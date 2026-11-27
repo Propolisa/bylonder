@@ -1986,10 +1986,14 @@
    "TOPBAR_MT_file"
   ],
   "operators": [
-   "wm.save_mainfile"
+   "wm.save_mainfile",
+   "file.find_missing_files"
   ],
   "code": [
    "src/workspace/folder-repository.js",
+   "src/workspace/external-files.js",
+   "src/blenkernel/bpath.js",
+   "src/editors/interface/components/MissingFilesDialog.vue",
    "src/workspace/repository.js",
    "src/workspace/explorer/FileTree.vue",
    "src/workspace/explorer/file-tree.js",
@@ -2000,6 +2004,7 @@
    "tests/file-tree.test.js",
    "tests/repository.test.js",
    "tests/menu-icon-fallback.test.js",
+   "tests/external-files-wasm.test.js",
    "tests/e2e/prod.mjs"
   ],
   "limits": [
@@ -2008,7 +2013,9 @@
    "The browser asks again for a folder's permission after a reload, with Reconnect in the status bar.",
    "Edits made outside the app show when the page regains focus; Chromium's FileSystemObserver reports them sooner where it has it.",
    "A folder holds the active scene as its .blend; the project's other scenes are kept in .bylonder/state.json.",
-   "Renames do not rewrite import statements."
+   "Renames do not rewrite import statements.",
+   "Find Missing Files matches by file name and the folders above it; a sequence's frames and a movie are found by their first file only.",
+   "Files that stay missing show as Blender shows them (pink textures); File > External Data > Find Missing Files asks again."
   ],
   "page": "docs/features/project-files.md",
   "open": "https://propolisa.github.io/bylonder/#example=project-files",

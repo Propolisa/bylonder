@@ -216,6 +216,7 @@
   "export_anim.bvh",
   "export_scene.fbx",
   "export_scene.gltf",
+  "file.find_missing_files",
   "fluid.preset_add",
   "font.case_set",
   "font.case_toggle",

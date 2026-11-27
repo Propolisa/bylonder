@@ -15,6 +15,7 @@
 // - Undo is Blender's (undo-api.cc): undoPush pushes a step of Main, undoLoad loads one and draws it.
 // - check() compares the overlap of both models; with `debug` on it runs after every flush and run.
 import { createBlenderIDs } from './blender-ids.js';
+import { keptImages } from './bpath.js';
 import { layerKey } from './scene/collections.js';
 import { dnaGet, dnaSet, dnaProperty, dnaIsText } from '../makesrna/dna-struct.js';
 import { syncBindings } from '../makesrna/rna-bylonder.js';
@@ -910,9 +911,9 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       return fn();
     },
     // The scene as a .blend file (its bytes), written by Blender's writer from Main.
-    writeBlend: (filepath) => api.withMeshes(() => blender.writeBlend(filepath)),
+    writeBlend: (filepath, kept) => api.withMeshes(() => blender.writeBlend(filepath, kept)),
     // Main as a project saves it: meshes Babylon built keep their stand-ins as they are (the project's code builds them).
-    projectBlend: () => { flush(); return blender.writeBlend(PROJECT_BLEND); },
+    projectBlend: () => { flush(); return blender.writeBlend(PROJECT_BLEND, keptImages()); },
     // A .blend's data read into Main and made Babylon's in `scene` (the view's adopt); returns the Babylon objects it
     // made and Blender's and Bylonder's warnings. Its scene settings and collections follow when the scene sync of the
     // world starts (ids.read).

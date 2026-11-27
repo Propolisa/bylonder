@@ -45,7 +45,7 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFolder: canOpenFolders() && (() => chooseFolder()), resetApp: () => resetApp(() => { dirty = false; clearTimeout(saveTimer); document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFolder: canOpenFolders() && (() => chooseFolder()), findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; clearTimeout(saveTimer); document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
 let repo,
   // The open project's folder on disk (folder-repository.js), or null for one kept in OPFS.
   folder = null,
@@ -704,6 +704,7 @@ window.addEventListener("message", (e) => {
   if (type === "text") textChanged(payload);
   // A library Main links from (blenkernel/libraries.js), kept with the project.
   if (type === "library") { project.files[payload.path] = binaryFile(payload.bytes); renderTree(); markDirty(false); }
+  if (type === "missing-files") findMissingFiles(payload).catch(failure);
   if (type === "preferences" && !payload.keep_scenes_loaded) unloadParked();
   if (type === "running" || type === "run-error") requestAnimationFrame(() => requestAnimationFrame(() => { reveal(); setTimeout(code, 0); }));
   // A folder's project always has its .blend: one opened without it gets it once the scene runs.
@@ -987,6 +988,50 @@ const openBlend = action(async (file) => {
   const created = await repo.create(file.name.replace(/\.blend$/i, ""), files);
   await load(created.id);
 });
+// The open .blend's missing external files (external-files.js), as the scene last reported them: looked for first in
+// the project's own files, then in the folder the project found files in before, then in one the user picks or drops.
+// What is found joins the project and the scene runs again with it.
+let missingFiles = [];
+async function findMissingFiles(missing, { ask = false } = {}) {
+  missingFiles = missing;
+  if (!missing.length && !ask) return;
+  const external = await import("./external-files.js");
+  const mapped = project.settings.external ?? {};
+  const own = external.matchFiles(missing.map((ref) => ref.file).filter((file) => !mapped[file]), Object.keys(project.files));
+  if (own.size && !ask) {
+    project.settings.external = { ...mapped, ...Object.fromEntries(own) };
+    markDirty(false);
+    return run();
+  }
+  let added = 0;
+  const adopt = async (folder) => {
+    const found = external.matchFiles(missing.map((ref) => ref.file), [...folder.files.keys()]);
+    const places = external.projectPaths(found, missing);
+    for (const [file, path] of found) {
+      project.files[places.get(file)] = binaryFile(new Uint8Array(await (await folder.files.get(path)()).arrayBuffer()));
+      project.settings.external = { ...project.settings.external, [file]: places.get(file) };
+    }
+    if (found.size) { external.rememberFolder(project.id, folder.handle); renderTree(); markDirty(false); }
+    added += found.size;
+    missing = missing.filter((ref) => !found.has(ref.file));
+    return { found: found.size, missing };
+  };
+  const remembered = await external.rememberedFolder(project.id);
+  if (remembered && !ask && (await remembered.queryPermission({ mode: "read" })) === "granted") {
+    await adopt(await external.folderOf(remembered));
+    if (added) return run();
+  }
+  const { missingFilesDialog } = await import("../editors/interface/missing-files-dialog.js");
+  await missingFilesDialog({
+    missing, remembered: remembered?.name,
+    search: async (source) => {
+      if (source === "remembered") await remembered.requestPermission({ mode: "read" });
+      const folder = source === "pick" ? await external.pickFolder() : source === "remembered" ? await external.folderOf(remembered) : await external.droppedFolder(source);
+      return folder && adopt(folder);
+    },
+  });
+  if (added) run();
+}
 const createExample = async (example) => repo.create(example.title, await example.files(), example.workspaces && { settings: { remember: false, workspaces: example.workspaces } });
 const openExample = action(async (example) => {
   await save();

@@ -26,6 +26,8 @@ import * as gameModule from "../io_scene_babylon/runtime/game/define.js";
 import { apply } from "../editors/undo/storage.js";
 import { openProject } from "./project-state.js";
 import { loadLibraries } from "../blenkernel/libraries.js";
+import { files } from "../port/wasm.js";
+import { projectFiles } from "../blenkernel/bpath.js";
 registerModifier(geometryNodesDefinition);
 
 // Builds the scene world from a run payload: runs the project's createScene, identifies editable objects
@@ -102,7 +104,10 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   importmap.textContent = JSON.stringify({ imports, scopes });
   document.head.append(importmap);
   // The libraries Main links from, before the project's .blend files are read (blenkernel/libraries.js).
-  await loadLibraries(input.files ?? [], async (path) => new Uint8Array(await (await fetch(sdk.asset(path))).arrayBuffer()));
+  const projectFile = async (path) => new Uint8Array(await (await fetch(sdk.asset(path))).arrayBuffer());
+  await loadLibraries(input.files ?? [], projectFile);
+  // The external files the project found for its .blend, where Blender opens them (blenkernel/bpath.js).
+  await Promise.all(Object.entries(input.external ?? {}).map(async ([file, path]) => { files.set(file, await projectFile(path)); projectFiles.add(file); }));
   // The scene builder: an index.js export (createScene unless the scene names another), or none for an empty
   // scene, which starts without objects and does not load the project code.
   const builder = input.scene ? input.scene.builder : "createScene";

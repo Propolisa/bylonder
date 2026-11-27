@@ -563,9 +563,10 @@ export class BlenderMain {
   collectionObjects(collection) { return addresses((p) => x.collection_items(collection, true, p)); }
   // Main as a .blend file, written by Blender's own writer (writefile.cc and each ID type's blend_write) through its
   // wm.save_as_mainfile operator, as a copy: the file's bytes. Image files live in the module only while the page runs,
-  // so every image is packed into the file first, painted and generated ones as they are now (image-api.cc image_pack).
-  writeBlend(filepath = '/untitled.blend') {
-    for (const image of this.ids(ID_IM)) x.image_pack(this.bmain, image);
+  // so every image is packed into the file first, painted and generated ones as they are now (image-api.cc image_pack),
+  // but those named in `kept`, whose files the project keeps (blenkernel/bpath.js).
+  writeBlend(filepath = '/untitled.blend', kept = new Set()) {
+    for (const image of this.ids(ID_IM)) if (!kept.has(this.name(image).slice(2))) x.image_pack(this.bmain, image);
     x.main_save_preferences();
     const { status, report } = this.run('wm.save_as_mainfile', { filepath, copy: true, check_existing: false, relative_remap: false, compress: false });
     const bytes = files.get(filepath);

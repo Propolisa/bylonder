@@ -5,7 +5,7 @@ import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFolder, resetApp }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFolder, findMissingFiles, resetApp }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -60,6 +60,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     // A .blend file of the scene, from Blender's writer in the scene window; a copy too, as the open project stays.
     'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run: () => send('save-blend') },
     'bylonder.project_fork': { run: click('fork-project') },
+    // File > External Data > Find Missing Files: one folder, picked or dropped, searched for every missing file.
+    'file.find_missing_files': { run: () => findMissingFiles() },
     'ed.undo': { keys: () => 'Ctrl Z', run: () => send('invoke', 'ed.undo') },
     'ed.redo': { keys: () => 'Shift Ctrl Z', run: () => send('invoke', 'ed.redo') },
     'screen.userpref_show': { run: () => send('invoke', 'screen.userpref_show') },

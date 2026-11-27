@@ -92,6 +92,7 @@ export async function publishRun(project) {
     animation: project.animation || null,
     remember: !!project.settings.remember,
     overrides: project.settings.remember ? project.overrides : {},
+    external: project.settings.external ?? {},
     projectId: project.id,
     code: await hash(JSON.stringify(project.files)),
     // The scene this run builds, and every scene with its saved data so render jobs can build any of them.

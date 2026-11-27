@@ -123,6 +123,7 @@ import { mountImageEditor } from "./editors/space_image/image-editor.js";
 import { mountConsole } from "./editors/space_console/console.js";
 import { setFileselectHost } from "./windowmanager/wm-fileselect.js";
 import { unkeptLibraries } from "./blenkernel/libraries.js";
+import { externalFiles } from "./blenkernel/bpath.js";
 import "./editors/io/io-ops.js";
 import { whenPythonStarts } from "./python/python.js";
 import { mountInfo } from "./editors/space_info/info.js";
@@ -149,6 +150,8 @@ removeEventListener("error", globalThis.startupError, true);
 removeEventListener("unhandledrejection", globalThis.startupError);
 const send = (type, payload) =>
   parent.postMessage({ channel, type, payload }, location.origin);
+// The external files Main's data reads that the file system does not hold (blenkernel/bpath.js), for the app to find.
+const reportMissingFiles = () => send("missing-files", externalFiles().filter((ref) => ref.missing));
 for (const level of ["log", "warn", "error"]) {
   const original = console[level];
   console[level] = (...args) => {
@@ -1114,5 +1117,6 @@ function dispose() {
 }
 performance.mark("bl:viewport-running");
 send("running", {});
+reportMissingFiles();
 window.addEventListener("pagehide", dispose, { once: true });
 if (import.meta.hot) import.meta.hot.dispose(dispose);

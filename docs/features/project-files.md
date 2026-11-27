@@ -16,8 +16,12 @@ ui:
   - TOPBAR_MT_file
 operators:
   - wm.save_mainfile
+  - file.find_missing_files
 code:
   - src/workspace/folder-repository.js
+  - src/workspace/external-files.js
+  - src/blenkernel/bpath.js
+  - src/editors/interface/components/MissingFilesDialog.vue
   - src/workspace/repository.js
   - src/workspace/explorer/FileTree.vue
   - src/workspace/explorer/file-tree.js
@@ -27,6 +31,7 @@ tests:
   - tests/file-tree.test.js
   - tests/repository.test.js
   - tests/menu-icon-fallback.test.js
+  - tests/external-files-wasm.test.js
   - tests/e2e/prod.mjs
 limits:
   - Open Folder needs the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser.
@@ -35,6 +40,8 @@ limits:
   - Edits made outside the app show when the page regains focus; Chromium's FileSystemObserver reports them sooner where it has it.
   - A folder holds the active scene as its .blend; the project's other scenes are kept in .bylonder/state.json.
   - Renames do not rewrite import statements.
+  - Find Missing Files matches by file name and the folders above it; a sequence's frames and a movie are found by their first file only.
+  - Files that stay missing show as Blender shows them (pink textures); File > External Data > Find Missing Files asks again.
 ---
 # Project Files
 
@@ -43,6 +50,13 @@ and its scene. The code editor's Explorer shows them as VS Code's does. A projec
 in a folder on disk opened with File > Open Folder: the folder holds the project's files as they are, its scene as a
 .blend (File > Save writes it, as desktop Blender's does) and `bylonder.json`, the project's settings, so the
 folder works with git and any editor.
+
+A .blend from desktop Blender often uses files beside it: textures, sounds, fonts, linked libraries. When one opens
+without them, Find Missing Files asks for the folder that holds them, picked or dropped on the dialog. Bylonder
+searches the folder and its subfolders once, copies every file it finds into the project where the .blend expects it,
+and opens the scene again with them. The project remembers the folder, so the next time it looks there first. The
+.blend's own paths are not changed, and its files stay external when Bylonder saves it. File > External Data > Find
+Missing Files opens the dialog at any time.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=project-files)
 
