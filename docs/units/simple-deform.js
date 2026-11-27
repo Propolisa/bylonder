@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Provenance: written from Blender's manual and the shipped unit's observed behaviour (unit-oracle.mjs), not from Blender's code.
-// Simple Deform (modifier:SIMPLE_DEFORM) as a unit of its own, the worked example of docs/escaping-the-gpl.md: Twist and
+// Simple Deform (modifier:SIMPLE_DEFORM) as a unit of its own, the worked example of docs/units/escaping-the-gpl.md: Twist and
 // Bend about the object's origin, with limits and a vertex group. Bend ignores the lock axes, as the shipped unit does;
 // Taper, Stretch and Twist's locks are not written, and such an entity is reported and stays as last drawn.
 

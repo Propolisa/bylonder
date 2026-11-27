@@ -1,4 +1,4 @@
-// A package's units (units.json, docs/escaping-the-gpl.md): each type key its scene computes with, its licence, the
+// A package's units (units.json, docs/units/escaping-the-gpl.md): each type key its scene computes with, its licence, the
 // files it uses, what uses it (entities or graph nodes, their IDs and the properties they read) and its interface as
 // the IR gives it. A unit the export replaces (File > Export's `replace`) ships none of its code: its entities name no
 // implementation, its shader pieces are left out, and a GPL file ships only while a unit not replaced uses it
@@ -99,7 +99,7 @@ export function unitManifest(ir, { kernels, blocks = {}, replace = [] } = {}) {
     }
   }
   for (const [type, { use, ...block }] of Object.entries(blocks)) add(type, { kind: 'block', licence: GPL, ...block }, use);
-  return { about: 'The units this package computes with, by type key (docs/escaping-the-gpl.md). A unit registered for a type key (bylonder/units.js register) runs in place of what the package ships; a replaced unit ships nothing and its entities stay baked until one is registered.', units };
+  return { about: 'The units this package computes with, by type key (docs/units/escaping-the-gpl.md). A unit registered for a type key (bylonder/units.js register) runs in place of what the package ships; a replaced unit ships nothing and its entities stay baked until one is registered.', units };
 }
 
 /** Leaves the replaced units' entities without an implementation: a registered unit runs them, else they stay baked. */

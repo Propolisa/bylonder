@@ -1,4 +1,4 @@
-// The GPL unit as the oracle of a user's own (docs/escaping-the-gpl.md): a package's shipped implementation and the
+// The GPL unit as the oracle of a user's own (docs/units/escaping-the-gpl.md): a package's shipped implementation and the
 // user's units run on the scene's own inputs, each control an entity reads at its default and a few values in its
 // range, and what differs is reported. Entities (a modifier, a driver) run alone on the inputs the shipped units give
 // them; a Geometry Nodes node runs inside the modifier whose graph holds it, the modifier's geometry compared; a shader

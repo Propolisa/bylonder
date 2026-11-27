@@ -30,7 +30,7 @@ for (const name of sources) {
   }
 }
 // The clean-room driver units (drivers/): MIT OR Apache-2.0, written from Blender's observed behavior only
-// (docs/clean-room/), and importing only each other.
+// (docs/units/clean-room/), and importing only each other.
 for (const name of readdirSync(join(runtime, 'drivers')).filter((n) => n.endsWith('.js'))) {
   const text = readFileSync(join(runtime, 'drivers', name), 'utf8');
   assert.doesNotMatch(text, /blender-port|port-override/i, `drivers/${name} holds no code derived from Blender`);

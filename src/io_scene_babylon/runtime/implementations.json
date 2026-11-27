@@ -7,6 +7,7 @@
     ],
     "constraint:*": [
       { "implementation": "Blender's constraint kernels (bylonder-constraints/constraints.wasm, 1.6 MB, 280 KB brotli; runtime/pose-kernels.js): an armature's pose as Main's depsgraph evaluates it, every constraint type that reads matrices alone (both IK solvers, Armature, B-Bone shapes and segments), run on its skeleton before each frame draws; each type runs on a unit registered for constraint:<TYPE> where there is one; the default where they cover the rig, kept where they give Main's pose at every frame the export samples", "license": "GPL-2.0-or-later", "fidelity": "exact" },
+      { "implementation": "clean-room rig runtime (runtime/native/, runtime/native-solve.js; docs/units/clean-room/constraints/), where the kernels are not shipped or do not cover a rig: an armature's pose after its bone constraints and drivers, from its rig description, with the meshes Babylon cannot skin deformed after it; kept where it gives Main's pose at every frame the export samples", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
       { "implementation": "page runtime (runtime/pose-constraints.js), where the kernels do not cover a rig: an armature's bone constraints (IK of one or two bones with or without a pole, Damped Track, Track To, Copy Rotation replacing all axes, Limit Rotation) in world, pose or local space at any influence, run on its skeleton before each frame draws; each type runs on a unit registered for constraint:<TYPE> where there is one; kept where it gives Main's pose at every frame the export samples. Not yet clean-room audited", "license": "MIT OR Apache-2.0", "fidelity": "approximate" },
       { "implementation": "Babylon's matrices (runtime/constraints-evaluator.js): an object's Track To, Copy Location, Copy Rotation (all axes, replacing) and Child Of (all channels) in world space at full influence, applied to its node before each frame draws, kept where they give Main's world matrix at every frame", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
@@ -25,19 +26,19 @@
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
     ],
     "driver:SINGLE_PROP": [
-      { "implementation": "clean-room driver units (runtime/drivers/, docs/clean-room/), run by the page's scheduler once a control the driver reads is set", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
+      { "implementation": "clean-room driver units (runtime/drivers/, docs/units/clean-room/), run by the page's scheduler once a control the driver reads is set", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
     ],
     "driver:TRANSFORMS": [
-      { "implementation": "clean-room driver units (runtime/drivers/, docs/clean-room/), run by the page's scheduler once a control the driver reads is set; rotation readings differ from Blender in about 0.3% of random cases, at float32 branch boundaries", "license": "MIT OR Apache-2.0", "fidelity": "approximate" },
+      { "implementation": "clean-room driver units (runtime/drivers/, docs/units/clean-room/), run by the page's scheduler once a control the driver reads is set; rotation readings differ from Blender in about 0.3% of random cases, at float32 branch boundaries", "license": "MIT OR Apache-2.0", "fidelity": "approximate" },
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
     ],
     "driver:LOC_DIFF": [
-      { "implementation": "clean-room driver units (runtime/drivers/, docs/clean-room/), run by the page's scheduler once a control the driver reads is set", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
+      { "implementation": "clean-room driver units (runtime/drivers/, docs/units/clean-room/), run by the page's scheduler once a control the driver reads is set", "license": "MIT OR Apache-2.0", "fidelity": "exact" },
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
     ],
     "driver:ROTATION_DIFF": [
-      { "implementation": "clean-room driver units (runtime/drivers/, docs/clean-room/), run by the page's scheduler once a control the driver reads is set; rotation readings differ from Blender in about 0.3% of random cases, at float32 branch boundaries", "license": "MIT OR Apache-2.0", "fidelity": "approximate" },
+      { "implementation": "clean-room driver units (runtime/drivers/, docs/units/clean-room/), run by the page's scheduler once a control the driver reads is set; rotation readings differ from Blender in about 0.3% of random cases, at float32 branch boundaries", "license": "MIT OR Apache-2.0", "fidelity": "approximate" },
       { "implementation": "sampled per frame from Main", "license": "data", "fidelity": "baked" }
     ],
     "driver:CONTEXT_PROP": [

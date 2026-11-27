@@ -16,6 +16,7 @@ const SECTIONS = [
   ['Overview', (p) => p === 'README.md'],
   ['Features', (p) => p.startsWith('docs/features/')],
   ['Architecture', (p) => /^docs\/[^/]+\.md$/.test(p)],
+  ['Units', (p) => /^docs\/units\/([^/]+|clean-room\/README)\.md$/.test(p)],
   ['Examples', (p) => p.startsWith('examples/')],
 ];
 const byTitle = (a, b) => a.title.localeCompare(b.title);

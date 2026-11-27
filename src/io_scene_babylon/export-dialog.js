@@ -56,12 +56,12 @@ function runtimesTree(values) {
   return setting(values, 'runtime', { label: 'Runtime', icon: 'BYLONDER', items: RUNTIME_ITEMS, children: features, inherited: () => OWN });
 }
 
-// A unit's state: Blender's code (GPL) shipped, or replaced by the page's own unit (docs/escaping-the-gpl.md).
+// A unit's state: Blender's code (GPL) shipped, or replaced by the page's own unit (docs/units/escaping-the-gpl.md).
 const UNIT_ITEMS = [['BLENDER', 'Blender (GPL)', "Blender's code, GPL-3.0-or-later, ships in the package"],
   ['REPLACED', 'Replaced', 'The page registers its own unit for it: the package ships none of its code']];
 const UNIT_CATEGORIES = { modifiers: ['Modifiers', 'MODIFIER'], shader: ['Shader Nodes', 'NODE_MATERIAL'], geometry: ['Geometry Nodes', 'GEOMETRY_NODES'], blocks: ['Blocks', 'LIGHT_AREA'] };
 const unitStateOf = (packageState, category, key) => category.units[key] ?? category.state ?? packageState ?? 'BLENDER';
-// The Units tree (docs/escaping-the-gpl.md): the scene's units by category, each Blender's (GPL) or replaced, unset
+// The Units tree (docs/units/escaping-the-gpl.md): the scene's units by category, each Blender's (GPL) or replaced, unset
 // inheriting from its category and the package; a unit's icon is its code's: Blender's, or the page's own.
 function unitsTree(values) {
   values.units = {};

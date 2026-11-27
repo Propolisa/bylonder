@@ -138,7 +138,7 @@ limits:
   - Grease Pencil drawings export as Blender draws them: Babylon (mapped) chosen for them is reported to the Info editor, as GreasedLine's own settings are not written yet.
   - A runtime a feature does not offer (Babylon (native) for an armature) is reported to the Info editor, and its instances export with their own.
   - The export's settings are asked each time; they are not saved with the project.
-  - File > Export > JavaScript's Units leaves a replaced unit's code out of the package; the page registers its own (docs/escaping-the-gpl.md). Curves, volumes, the compositor and a material not built from its graph cannot be replaced yet.
+  - File > Export > JavaScript's Units leaves a replaced unit's code out of the package; the page registers its own (docs/units/escaping-the-gpl.md). Curves, volumes, the compositor and a material not built from its graph cannot be replaced yet.
   - File > Export > JavaScript's Bundle runs esbuild in the browser: the first bundled export downloads Babylon.js's sources from Bylonder's own site (4.4 MB), kept by the browser so later exports bundle offline.
   - A bundled page still loads Babylon's shaders and the evaluators on demand, one small file each in bundle/: a page makes about 50 to 60 requests before its scene shows, and the package holds about 130 to 190 files.
   - A bundled package made for WebGPU carries Babylon's GLSL to WGSL compilers (2.7 MB in bundle/webgpu/), which a page fetches only when it creates a WebGPU engine.
@@ -227,7 +227,7 @@ control panel, on WebGL 2, loading Babylon.js from its CDN. [Open the demo](http
    Babylon module by module), and under it Minify; Control Panel; Branches, which step 9 shows; then Runtime with each
    feature that has a runtime choice and, under
    each, the scene's instances of it, then Units: the scene's units by category, each Blender's code (GPL) or Replaced
-   by a unit your page registers, whose code the package then leaves out ([Escaping the GPL](../escaping-the-gpl.md)). A setting left unset shows what it inherits greyed, with a linked decorator; hover
+   by a unit your page registers, whose code the package then leaves out ([Escaping the GPL](../units/escaping-the-gpl.md)). A setting left unset shows what it inherits greyed, with a linked decorator; hover
    it to see where the value comes from. Unset everywhere, each instance exports with its own
    [runtime](../runtimes.md).
 
@@ -243,7 +243,7 @@ control panel, on WebGL 2, loading Babylon.js from its CDN. [Open the demo](http
 8. **Replace units.** Under Units, set Shader Nodes to Replaced: each shader node inherits it, its icon a script for
    your own code instead of Blender's logo. Set Principled BSDF back to Blender (GPL). The package leaves out the
    replaced nodes' code, and your page registers its own units for them
-   ([Escaping the GPL](../escaping-the-gpl.md)).
+   ([Escaping the GPL](../units/escaping-the-gpl.md)).
 
    ![Shader nodes replaced but Principled BSDF](../media/features/import-export/export-javascript-units.png)
 

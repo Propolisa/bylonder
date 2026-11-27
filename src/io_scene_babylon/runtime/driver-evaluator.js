@@ -1,7 +1,7 @@
 // @ts-check
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The `driver` implementation of `driver:*` entities: a Blender driver run by the clean-room driver units (drivers/,
-// written from Blender's observed behavior only, docs/clean-room/), on its resolved inputs: its driver, with each single
+// written from Blender's observed behavior only, docs/units/clean-room/), on its resolved inputs: its driver, with each single
 // property's value, the objects its transform variables read, its F-Curve and the frame when its expression reads it.
 import { evaluateDriver } from './drivers/driver.js';
 import { evaluateFCurve, prepareFCurve } from './drivers/fcurve.js';

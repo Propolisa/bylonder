@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Template of a Geometry Nodes node unit (docs/escaping-the-gpl.md). The key is the node's (`node:<idname>`, units.json
+// Template of a Geometry Nodes node unit (docs/units/escaping-the-gpl.md). The key is the node's (`node:<idname>`, units.json
 // lists the package's with their sockets and kind); the evaluator calls `run` in the way the kind says:
 //   function  inputs by socket identifier, each an array of `size` values (one per element); give each output an array
 //   field     reads the geometry it is evaluated on: context { geometry, component, domain, size }; give arrays

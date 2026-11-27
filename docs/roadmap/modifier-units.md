@@ -4,7 +4,7 @@ Roadmap entry: [Modifier units with complete interfaces](../roadmap.md#modifier-
 
 A modifier already exports as an entity (`modifier:<TYPE>`, `docs/ir.md` Entities) that runs on a unit
 (`docs/ir.md` Units): Blender's code in `modifiers.wasm`, one modifier per call, or a replacement registered for the
-same type key (`docs/escaping-the-gpl.md`). `units.json` lists each unit's licence, files and interface. This entry
+same type key (`docs/units/escaping-the-gpl.md`). `units.json` lists each unit's licence, files and interface. This entry
 makes every modifier's interface complete and exact, so that any unit can be replaced by one with the same interface and
 nothing reaches a unit except through the IR.
 
@@ -18,7 +18,7 @@ nothing reaches a unit except through the IR.
    result. The bind result is an IR buffer, and the unit deforms with it.
 3. **Outputs are exact, element order included.** Vertex groups, shape keys, UVs and the next modifier read by index,
    so a replacement must give Blender's order, not only Blender's shape. The interface states this, and the check in
-   `docs/escaping-the-gpl.md` compares element order over the named scenes.
+   `docs/units/escaping-the-gpl.md` compares element order over the named scenes.
 4. **Stateful modifiers have their own contract.** Simulations (Cloth, Soft Body, Fluid, Dynamic Paint, particles) keep
    state between frames: a unit is a step (state and inputs in, state and outputs out), or the result is baked.
    Modifiers that need OpenVDB (Remesh in Voxel mode, the volume modifiers) are baked.
@@ -29,6 +29,6 @@ nothing reaches a unit except through the IR.
 
 ## Done when
 
-Every modifier type in the inventory (`docs/licence-free-live.md` Modifiers) has a complete interface in `units.json`,
+Every modifier type in the inventory (`docs/units/licence-free-live.md` Modifiers) has a complete interface in `units.json`,
 or is marked baked with its reason; one replacement unit per category (pure, other-object input, bind data) passes the
 check against Blender's unit; and the licence test runs in `npm test`.

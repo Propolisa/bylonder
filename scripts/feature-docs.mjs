@@ -1,6 +1,6 @@
 // Checks every feature page (docs/features/<id>.md, CLAUDE.md Feature docs) and writes from their front matter the
 // machine-readable index (docs/features/index.json) and the index page (docs/features/README.md), with each feature's
-// coverage of Blender's surface as the Blender Coverage view counts it.
+// coverage of Blender's surface as the Blender Coverage view counts it, and the unit registry page (docs/units/registry.md).
 // usage: node scripts/feature-docs.mjs [--check] [--links] [--runtime]   (--check fails when a page is invalid or the
 // index is out of date; --links fetches every Blender manual link; --runtime first saves what the built app runs of
 // Blender's own code, which the source scan cannot see, to src/coverage/runtime.json, which npm run test:prod checks)
@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { coverageText, frontMatter, LIMITS, MEDIA, openLink, REFERENCE, SECTIONS } from "../src/feature-docs.js";
 import { computeCoverage, runtimeAvailable, STATUS } from "../src/coverage/coverage.js";
 import { scanImplemented } from "./blender-coverage.mjs";
+import { registryPage } from "./units-registry.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const DIR = "docs/features/";
@@ -129,7 +130,8 @@ const warnings = [];
 const results = readdirSync(root + DIR).filter((f) => f.endsWith(".md") && f !== "README.md").sort().map(check);
 const errors = results.flatMap((r) => r.errors);
 const entries = results.map((r) => r.entry).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title));
-const outputs = { [DIR + "index.json"]: JSON.stringify(entries, null, 1) + "\n", [DIR + "README.md"]: indexPage(entries) };
+const outputs = { [DIR + "index.json"]: JSON.stringify(entries, null, 1) + "\n", [DIR + "README.md"]: indexPage(entries),
+  "docs/units/registry.md": registryPage(root) };
 const checking = process.argv.includes("--check");
 for (const [path, text] of Object.entries(outputs)) {
   if (!checking) writeFileSync(root + path, text);

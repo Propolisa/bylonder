@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Template of a modifier unit (docs/escaping-the-gpl.md). Rename the type key to the modifier's (units.json lists the
+// Template of a modifier unit (docs/units/escaping-the-gpl.md). Rename the type key to the modifier's (units.json lists the
 // package's, with each input's form), write `run`, then check it against the shipped unit:
 //   node tests/export-parity/unit-oracle.mjs <package> <this file>
 //

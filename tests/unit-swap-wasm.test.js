@@ -1,4 +1,4 @@
-// Swapping units (docs/escaping-the-gpl.md): a package's units.json names each unit with its licence, files, uses and
+// Swapping units (docs/units/escaping-the-gpl.md): a package's units.json names each unit with its licence, files, uses and
 // interface; the shipped Simple Deform is the oracle the worked example's own matches (unit-oracle.mjs); exported with
 // every GPL unit replaced, the package ships no GPL file, its entities stay baked until units are registered, and the
 // registered Simple Deform runs in place of modifiers.wasm.

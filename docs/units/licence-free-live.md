@@ -5,7 +5,8 @@ entities), feature-complete with today's export, driven by Bylonder's own IR (`d
 as atomic implementations behind a type key. Computed entities (a modifier's mesh, a node tree's outputs, a generated
 texture) stay computable in the page; each can later move to a licence-free unit by registering it, and nothing else.
 
-Owner's direction, 2026-11-09: no porting yet; first the IR and the framework that lets units land one at a time.
+Owner's direction: the IR and the framework that lets units land one at a time come first; units then land one at a
+time, ranked by the inventory below. What each unit runs on today is in the generated registry (`docs/units/registry.md`).
 
 ## The model
 

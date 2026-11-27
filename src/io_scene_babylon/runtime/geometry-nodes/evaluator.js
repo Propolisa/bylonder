@@ -266,7 +266,7 @@ export function createEvaluator(graphs, { unit = unitFor, resolve = () => null }
     };
 
     /**
-     * A geometry node as a kernel runs it (docs/licence-free-live.md, geo_node_eval): the node with the field nodes
+     * A geometry node as a kernel runs it (docs/units/licence-free-live.md, geo_node_eval): the node with the field nodes
      * feeding it, each other input a fragment input (`Group Input`, output `<i>`), each output a fragment output. A field
      * node implemented in JS rather than by a kernel is read from an attribute the caller stores (`external`).
      * @param {FlatNode} n

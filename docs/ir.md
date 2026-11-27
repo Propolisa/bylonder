@@ -3,7 +3,7 @@
 An exported scene described in Bylonder's own schema: its datablocks with all their data, how they reference each
 other, the properties a page can set, and what is computed from them. The IR alone describes the scene; Babylon is one
 renderer of it. The page's scheduler walks it and runs each computed entity through the unit registry
-(`docs/licence-free-live.md`). The schema is Bylonder's design and is MIT OR Apache-2.0. It uses Blender's identifiers
+(`docs/units/licence-free-live.md`). The schema is Bylonder's design and is MIT OR Apache-2.0. It uses Blender's identifiers
 (RNA paths, property, node and modifier type names) only as names; it holds no Blender code and needs none to be read.
 
 A package ships it as data, `scene.ir.json` beside `scene.js`, which reads it. The schema is defined once, in Zod
@@ -129,7 +129,7 @@ in `from` (`parent`, `data`, `material_slots[0].material`, `modifiers["Array"].o
 `animation_data.drivers[0].driver.variables[0].targets[0].id`). They come from the same walk as `data`. Relations that
 are not pointers come from Blender's depsgraph, `{ from, to, relation }`: `from` depends on `to` (`time` for the
 scene's time), `relation` naming it as Blender does (`Nodes Modifier`, `Time Source -> Modifier`). What neither shows is
-named in `docs/licence-free-live.md` (Relation gaps).
+named in `docs/units/licence-free-live.md` (Relation gaps).
 
 ## Properties
 
@@ -242,7 +242,7 @@ entity it cannot take is reported by path. An entity runs on the unit registered
 implementation its package ships, else stays baked. The scheduler awaits each result before what reads it, and
 `settled()` resolves once all have run. A package lists its units in `units.json`, with their licences, files, uses and
 interfaces, and File > Export's Replaced Units leaves out the code of those the page registers itself
-(`docs/escaping-the-gpl.md`).
+(`docs/units/escaping-the-gpl.md`).
 
 ## Reading
 

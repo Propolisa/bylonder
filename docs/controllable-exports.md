@@ -218,7 +218,7 @@ written by `dependency-export.js`) holds one `driver` operation per driver of an
 its expression, its variables (a single property as the control it reads; a transform channel, distance or rotational
 difference as the objects' transform controls and their static parts, parents included) and its own F-Curve. The
 `driver` evaluator (`runtime/driver-evaluator.js`) runs it with the clean-room units in `runtime/drivers/`, copied
-unchanged from the clean room with their proofs in `docs/clean-room/`. A driver needing Python, an F-Curve modifier
+unchanged from the clean room with their proofs in `docs/units/clean-room/`. A driver needing Python, an F-Curve modifier
 other than Cycles, an F-Curve the units miss where the export samples it against Blender's, or an input that is no control stays baked. A
 driver reading a bone (a corrective shape key's rotational difference or a bone's transform channel) runs with the armature's
 pose in `runtime/pose-constraints.js`, each frame after the bone constraints, where one skeleton skins one mesh for that armature.
@@ -271,7 +271,7 @@ with a submesh per material and smooth or flat normals per face, instances as th
 under the modifier's object (so they follow its transform without running the nodes again), points as a point cloud.
 Until an input is set, the baked result shows. The whole-scene Blender fallback (`scene.blend` opened in Blender's Main)
 that this replaces is gone, with the Include Source .blend option. Not yet: simulation zones, and the limits listed in
-`docs/licence-free-live.md`.
+`docs/units/licence-free-live.md`.
 
 ### Blocks library
 
@@ -574,7 +574,7 @@ does instead: native, baked, or left out.
    evaluator, Blender itself"). The scene is described by Bylonder's own IR (`docs/ir.md`) and the page's scheduler
    walks it, resolving each computed entity by type key: a clean unit, else Babylon-native, else a Blender atomic kernel
    (compiled shader code in a graph block, `modifiers.wasm` for one modifier, a Geometry Nodes node kernel), else baked
-   (`docs/licence-free-live.md`). Nothing structural comes from Blender at run time. Done: Geometry Nodes run on the IR,
+   (`docs/units/licence-free-live.md`). Nothing structural comes from Blender at run time. Done: Geometry Nodes run on the IR,
    and the interim `blender` evaluator, its `scene.blend` sidecar and the Include Source .blend option are removed.
 8. **Driver math as clean-room units (MIT)** (owner, 2026-11-09): simple expressions, the variables `SINGLE_PROP`,
    `TRANSFORMS`, `LOC_DIFF` and `ROTATION_DIFF` (values and world matrices read through the controller), and a driver's
@@ -654,7 +654,7 @@ Each step lands on its own, with its tests, and leaves exports working.
 5. **Dependency table, scheduler and driver units.** Checks: Steam Engine: setting the flywheel's rotation moves the
    crosshead as Main does, at many values; fuzz tests per ported unit against the module; the scheduler under 200 lines.
    Done: `tests/export-drivers-wasm.test.js` (every driven part and an added transform-channel driver at 40 angles, the
-   scheduler at 83 lines); the units' fuzz runs against the oracle are in `docs/clean-room/impl/`.
+   scheduler at 83 lines); the units' fuzz runs against the oracle are in `docs/units/clean-room/impl/`.
 6. **Evaluator loader and the Blender fallback** (interim, Decision 7; retired: Geometry Nodes run on the IR). Checks: the Geometry Nodes example: setting a modifier input by path
    loads the module once and the mesh equals the app's; a page whose knobs are all on fast paths never fetches the module
    or the `.blend` (counted fetches in a Node test).

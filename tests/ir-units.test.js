@@ -1,4 +1,4 @@
-// The unit registry over the IR (docs/licence-free-live.md, step 2): the Steam Engine's drivers, Live Modifiers and
+// The unit registry over the IR (docs/units/licence-free-live.md, step 2): the Steam Engine's drivers, Live Modifiers and
 // the Geometry Nodes example run each entity on the implementation their package ships, and a stand-in unit registered
 // for one type key (`modifier:BEVEL`) takes over its entity with no other change, its inputs parsed with its schema.
 // Each package's scene.ir.json is valid against the IR's JSON Schema.

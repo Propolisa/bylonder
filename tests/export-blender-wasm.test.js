@@ -1,4 +1,4 @@
-// Geometry Nodes in an exported page (docs/licence-free-live.md) on the Geometry Nodes example (examples/geometry-nodes):
+// Geometry Nodes in an exported page (docs/units/licence-free-live.md) on the Geometry Nodes example (examples/geometry-nodes):
 // the planet's modifier is an IR entity run by Bylonder's evaluator, each node through Blender's per-node kernels
 // (bylonder-geometry-nodes/), on the IR's own data. No package ships scene.blend; the scene module ships only as the
 // kernels (runtime-files.js GEOMETRY_NODES_KERNELS), until they have a module of their own. Controls on
