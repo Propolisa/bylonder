@@ -181,7 +181,7 @@ async function built(material) {
   }
 }
 
-// The Material Output the material draws from (the one EEVEE uses, shader-nodes.js eeveeOutput).
+// The Material Output the material draws from (the one EEVEE uses, runtime/node-materials.js outputNode).
 const blenderOutput = (material) => material._fragmentOutputNodes?.find((block) => block instanceof ShaderNodeOutputMaterial) ?? null;
 
 const isVolume = (output) => output instanceof ShaderNodeOutputVolume;

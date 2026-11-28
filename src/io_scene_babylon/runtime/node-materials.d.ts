@@ -40,6 +40,18 @@ export function treeFromGraph({ nodes, links }: {
  */
 export function refreshNodeMaterial(material: Any, tree: Tree, volumeOutput?: Any): any[];
 /**
+ * The output node a tree draws: of its Material (or World) Outputs, one for EEVEE before one for all renderers, the
+ * active one among equals, else the first.
+ * @param {TreeNode[]} nodes @returns {TreeNode | null}
+ */
+export function outputNode(nodes: TreeNode[]): TreeNode | null;
+/**
+ * The closure values an output block gives, lit as Babylon's PBR block lights a surface (base color, metallic,
+ * roughness and normal; its lighting weighed and its emission added), and the vertex stage.
+ * @param {Any} material @param {Any} nodes
+ */
+export function surface(material: Any, nodes: Any): void;
+/**
  * A tree's links with its reroutes passed through (a reroute links what links into it).
  * @param {{ nodes: { name: string, idname: string }[], links: [string, string, string, string][] }} tree
  * @returns {[string, string, string, string][]}
@@ -53,7 +65,7 @@ export function rerouted({ nodes, links }: {
 }): [string, string, string, string][];
 /** @param {Any} material */
 export function buildMaterial(material: Any): any;
-export function setNodeLibrary(nodes: NodeLibrary): void;
+export function setNodeLibrary(nodes: Partial<NodeLibrary>): void;
 export class BlenderNodeMaterial extends NodeMaterial {
     /** @param {string} name @param {Any} [scene] @param {Any} [options] */
     constructor(name: string, scene?: Any, options?: Any);
@@ -184,6 +196,30 @@ export class BlenderShaderBlock extends BlenderShaderBlock_base {
     /** @param {string} name @param {string} idname */
     constructor(name: string, idname: string);
 }
+export class BlenderUnitBlock extends NodeMaterialBlock {
+    /** @param {string} name @param {Piece} piece */
+    constructor(name: string, piece: Piece);
+    piece: Piece;
+    /** @type {Record<string, Any>} */
+    values: Record<string, Any>;
+    /** @type {Any[]} */
+    _uniforms: Any[];
+    /** @type {Any[]} */
+    _meshUniforms: Any[];
+    /** @type {Any[]} */
+    _textures: Any[];
+    /** @param {Any} state @param {Any} activeBlocks */
+    build(state: Any, activeBlocks: Any): boolean;
+    /** @param {Any} state */
+    initialize(state: Any): void;
+    /** As a tree's output: its values lit as a surface `material` draws. @param {Any} material */
+    attach(material: Any): void;
+    /** @param {Any} state */
+    _buildBlock(state: Any): this;
+    /** @param {Any} effect @param {Any} nodeMaterial @param {Any} [mesh] */
+    bind(effect: Any, nodeMaterial: Any, mesh?: Any): void;
+    #private;
+}
 export type Any = any;
 export type TreeNode = {
     name: string;
@@ -265,14 +301,6 @@ export type NodeLibrary = {
      */
     classes: Record<string, Any>;
     /**
-     * the output node a tree draws with
-     */
-    output: (nodes: TreeNode[]) => TreeNode | null;
-    /**
-     * the output a value linked to a closure input takes
-     */
-    implicitCast: (material: Any, name: string, source: Any) => Any;
-    /**
      * a repeat zone's blocks
      */
     zone: (input: TreeNode, output: TreeNode) => {
@@ -291,6 +319,43 @@ export type NodeLibrary = {
      */
     volumeOutput: Any;
 };
+/**
+ * A parameter of a piece's function, in order: a node input by socket identifier (linked, else its value as a uniform),
+ * an output by socket identifier, a value of the drawn point (`geometry`: `__position`, `__normal`, `__uv`, `__world`,
+ * `__view`, `__viewProjection`, `__cameraPosition`, `__tangent`), a per-mesh value (`mesh`: `$model`, `$texspace_size`)
+ * or the piece's `texture` by index. `type` is GLSL's: float, vec2, vec3, vec4, mat4, sampler2D or BlClosure.
+ */
+export type Param = {
+    type: string;
+    input?: string;
+    output?: string;
+    geometry?: string;
+    mesh?: string;
+    texture?: number;
+    fallback?: string;
+};
+/**
+ * A node's GLSL: the helper functions it calls by key, its own function's name and code, its parameters, and the
+ * textures its `texture` parameters sample (an image by name, or a table of RGBA floats).
+ */
+export type Piece = {
+    functions: Record<string, string>;
+    call: string;
+    code: string;
+    params: Param[];
+    textures?: Any[];
+};
+/**
+ * A unit for a shader node: its piece for a node of a graph (docs/ir.md Graphs: its settings and inputs).
+ */
+export type ShaderUnit = {
+    shader(node: {
+        name: string;
+        type: string;
+        settings: Record<string, any>;
+        inputs: Record<string, any>;
+    }): Piece;
+};
 import { NodeMaterial } from '@babylonjs/core';
 import { Observable } from '@babylonjs/core';
 /** @type {(mesh: Any) => { color: number[], index: number, random: number, attribute(type: string, name: string): number[] }} */
@@ -301,4 +366,5 @@ declare let objectInfo: (mesh: Any) => {
     attribute(type: string, name: string): number[];
 };
 declare const BLENDER: unique symbol;
+import { NodeMaterialBlock } from '@babylonjs/core';
 export {};
