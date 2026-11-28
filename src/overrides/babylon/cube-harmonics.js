@@ -66,6 +66,17 @@ export async function cubeHarmonics(texture) {
     size: texture.getSize().width, right, left, up, down, front, back, format: Constants.TEXTUREFORMAT_RGBA, type: Constants.TEXTURETYPE_FLOAT, gammaSpace: texture.gammaSpace });
 }
 
+/**
+ * The harmonics of a world of one color (scene linear).
+ * @param {number[]} color
+ * @returns {SphericalPolynomial}
+ */
+export function uniformHarmonics([r, g, b]) {
+  const face = new Float32Array([r, g, b, 1]);
+  return CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
+    size: 1, right: face, left: face, up: face, down: face, front: face, back: face, format: Constants.TEXTUREFORMAT_RGBA, type: Constants.TEXTURETYPE_FLOAT, gammaSpace: false });
+}
+
 /** @param {number} h a half float's bits */
 const fromHalf = (h) => {
   const e = (h >> 10) & 31, f = h & 1023, sign = h & 0x8000 ? -1 : 1;
