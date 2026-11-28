@@ -19,10 +19,24 @@ export function decodeTiles(files: {
     url: string;
     srgb: boolean;
 }[]): Promise<Tile[]>;
+/**
+ * A UDIM image's textures in a page, from its tile files, made once per scene and image.
+ * @param {import('@babylonjs/core').Scene} scene @param {string} image
+ * @param {{ number: number, url: string, srgb: boolean }[]} files
+ */
+export function pageTileTextures(scene: import("@babylonjs/core").Scene, image: string, files: {
+    number: number;
+    url: string;
+    srgb: boolean;
+}[]): Promise<ReturnType<typeof tileTextures> | null>;
 /** @typedef {{ number: number, width: number, height: number, float: boolean, srgb: boolean, pixels: Uint8Array | Float32Array }} Tile rows bottom first */
 /** @typedef {{ layers: Uint8Array | Float32Array, width: number, height: number, depth: number, float: boolean, srgb: boolean, map: Float32Array, mapWidth: number }} Packed */
 /** The largest tile a layer holds; larger tiles are halved until they fit. */
 export const MAX_TILE: 2048;
+export function loadedTileTextures(scene: import("@babylonjs/core").Scene, image: string): {
+    array: RawTexture2DArray;
+    map: RawTexture;
+} | null;
 export const TILE_BLOCK: "TileBlock";
 /**
  * A UDIM image's sampler in a node material: its tiles' array (`part` 'array') or its tile map ('map'), declared as a

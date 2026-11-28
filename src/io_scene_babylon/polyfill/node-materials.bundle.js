@@ -4366,6 +4366,7 @@ function readyInPasses(target2, mesh) {
 var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 
 // src/io_scene_babylon/polyfill/node-materials.js
+import { loadedTileTextures, pageTileTextures } from "../bylonder/tiled-images.js";
 var tables = {};
 var images = {};
 var textures2 = /* @__PURE__ */ new Map();
@@ -4390,6 +4391,7 @@ setShaderHost({
   ...recordedTables(tables),
   image: (name) => images[name] ?? null,
   imageTexture,
+  tiledImageTextures: (image, scene) => loadedTileTextures(scene, image.image),
   setting: (owner, path) => valueAt(idData(owner), path)
 });
 function nodeWorld(scene, material) {
@@ -4402,6 +4404,8 @@ function nodeWorld(scene, material) {
   const observer = scene.onBeforeRenderObservable.add(() => view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true));
   return { box: view.box };
 }
+var loading = /* @__PURE__ */ new WeakMap();
+var nodeMaterialsLoaded = (scene) => loading.get(scene);
 function nodeMaterials(entries, ir, scene, base) {
   root = base;
   irs.set(scene, ir);
@@ -4415,8 +4419,11 @@ function nodeMaterials(entries, ir, scene, base) {
     for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
   }
   for (const image of Object.values(images)) imageTexture(image, scene);
+  const tiled = Object.values(images).filter((image) => image.tiles);
+  loading.set(scene, Promise.all(tiled.map((image) => pageTileTextures(scene, image.image, image.tiles.map((tile) => ({ ...tile, url: root + tile.url }))))));
 }
 export {
   nodeMaterials,
+  nodeMaterialsLoaded,
   nodeWorld
 };
