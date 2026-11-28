@@ -578,7 +578,7 @@ import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued 
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
 import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
 // The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { filmEffect, nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -644,7 +644,7 @@ const SCREEN_SPACE = {${pipelineTypes.filter((type) => SCREEN_SPACE_PIPELINES[ty
 const PIPELINES = { ${pipelineClasses.join(', ')} };
 ` : ''}
 // Each built scene's IR, world, compositor and scene.bin buffers, which load gives its controls.
-const IRS = new WeakMap(), WORLDS = new WeakMap(), COMPOSITORS = new WeakMap(), DISPLAYS = new WeakMap(), SCENE_BUFFERS = new WeakMap(), TABLES = new WeakMap();${bundle && webgpu ? `
+const IRS = new WeakMap(), WORLDS = new WeakMap(), COMPOSITORS = new WeakMap(), DISPLAYS = new WeakMap(), SCENE_BUFFERS = new WeakMap(), TABLES = new WeakMap(), FILMS = new WeakMap();${bundle && webgpu ? `
 // Babylon's GLSL to WGSL compilers, which WebGPU needs, in the package.
 const compiler = (name) => ({ jsPath: new URL(\`${COMPILER_FOLDER}/\${name}.js\`, ROOT).href, wasmPath: new URL(\`${COMPILER_FOLDER}/\${name}.wasm\`, ROOT).href });
 const COMPILERS = { glslangOptions: compiler('glslang'), twgslOptions: compiler('twgsl') };` : ''}
@@ -674,6 +674,8 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
   const scene = await createScene(engine, engine.getRenderingCanvas());
   const blend = new BlendScene(scene, IRS.get(scene), { root: ROOT, world: WORLDS.get(scene), compositor: COMPOSITORS.get(scene), display: DISPLAYS.get(scene), buffers: SCENE_BUFFERS.get(scene), tables: TABLES.get(scene),
     reload: (old) => { old.dispose(); return load(engine); } });
+  // A control set starts the view's samples again, as Main evaluated does in the app.
+  blend.onChanged.add(() => FILMS.get(scene)?.reset());
   await entitiesRun(scene, blend);
   await shadersCompiled(scene);${game ? `
   if (game) await playGame(blend, seed);` : ''}${controlPanel ? `
@@ -764,7 +766,9 @@ ${settings.environment ? `  const env = SCENE.environment;
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
   if (world && !WORLDS.has(scene)) WORLDS.set(scene, ${worldOf}(scene, materials[world.material]));
 ${parse('EFFECT_LAYERS', data.effectLayers, "EffectLayer.Parse(entry, scene, ROOT)")}  if (SCENE.environmentProbe) scene.environmentTexture = scene.reflectionProbes.find((p) => p.name === SCENE.environmentProbe)?.cubeTexture ?? scene.environmentTexture;
-  scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;
+  scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;${builtMaterials ? `
+  // Its samples accumulated as the app's viewport accumulates them.
+  FILMS.set(scene, cameraEffects(scene).add(filmEffect(scene)));` : ''}
 ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
     const make = SCREEN_SPACE[entry.customType];
     if (make) SerializationHelper.Parse(() => make(entry, scene), entry, scene, ROOT);
