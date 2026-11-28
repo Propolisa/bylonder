@@ -15,6 +15,8 @@ import { curvesEntities } from './curves-export.js';
 import { pointCloudEntities } from './pointclouds-export.js';
 import { chosenState } from './export-options.js';
 import { entityOrder, IR_SCHEMA, IR_VERSION, referencesIn } from './runtime/ir.js';
+import { eeveeLightShapes, eeveeParity } from '../draw/eevee-parity.js';
+import { nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
 
 // Blender's two-letter ID codes, by the bpy.data collection of each ID type.
 const CODES = { objects: 'OB', meshes: 'ME', materials: 'MA', node_groups: 'NT', scenes: 'SC', actions: 'AC', collections: 'GR', worlds: 'WO',
@@ -190,6 +192,9 @@ const socketProperty = (properties, base, main = null) => (socket, node) => {
   return [...socket.default_value].map((v, i) => (properties[`${path}[${i}]`] ? { property: `${path}[${i}]` } : v));
 };
 
+// What the material builder (shader-nodes.js nodeMaterialFromTree) reads of a node, as the editor gives it.
+const shaderNode = (node) => ({ settings: nodeProperties(node), inputs: outputValues(node) });
+
 // The carried node trees as graphs: a node group (Geometry Nodes, a compositor) by its own key, a material's or a
 // world's by `<its key>/node_tree`, as EEVEE compiles it and the app builds its material: with its node groups and
 // closures inlined by Blender (main-view.js nodeTreeOf); an unlinked input set by a property refers to it.
@@ -199,7 +204,7 @@ function idGraphs(ids, properties, graphs, blender) {
     const collection = COLLECTION_OF.get(k.split(':')[0]), struct = collection && !id.name.includes('@') && safe(() => data[collection].get(id.name));
     if (collection === 'node_groups' && struct) writeGraph(struct, k, graphs, { value: socketProperty(properties, id.path) });
     else if ((collection === 'materials' || collection === 'worlds') && struct?.node_tree) {
-      const tree = struct.node_tree, write = (from, main) => writeGraph(from, `${k}/node_tree`, graphs, { value: socketProperty(properties, `${id.path}.node_tree`, main) });
+      const tree = struct.node_tree, write = (from, main) => writeGraph(from, `${k}/node_tree`, graphs, { value: socketProperty(properties, `${id.path}.node_tree`, main), own: shaderNode });
       if ([...tree.nodes].some((node) => INLINED.includes(node.bl_idname))) blender.withInlinedNodeTree(struct.as_pointer(), (inlined) => write(idStruct(inlined.id), tree));
       else write(tree);
     }
@@ -376,6 +381,7 @@ export function exportIR(world, { controls, collections = null, live, bin, anima
   for (const entity of Object.values(entities)) if (entity.implementation) for (const [ref] of referencesIn(entity.inputs)) if ('property' in ref) properties[ref.property].suggested = true;
   // What a driver sets is its driver's, as in Blender: still a control, but not one to suggest.
   for (const entity of Object.values(entities)) if (entity.type.startsWith('driver:')) for (const target of Object.values(entity.outputs ?? {})) if (target && 'property' in target) delete properties[target.property]?.suggested;
-  return { schema: IR_SCHEMA, version: IR_VERSION, scene: { ...(collections?.scene ?? { id: null, collection: null, view_layer: null }), time: { ...sceneTime(world.animation.time.state), sample_rates: sampleRates, clips, markers, sounds, played } }, ids,
+  return { schema: IR_SCHEMA, version: IR_VERSION, scene: { ...(collections?.scene ?? { id: null, collection: null, view_layer: null }), time: { ...sceneTime(world.animation.time.state), sample_rates: sampleRates, clips, markers, sounds, played },
+    render: { use_eevee_parity: eeveeParity(world.scene), use_eevee_light_shapes: eeveeLightShapes(world.scene) } }, ids,
     collections: collections?.collections ?? {}, references, properties, graphs, meshes, entities, order: entityOrder(entities) };
 }

@@ -102,7 +102,6 @@ export const ExportOptionsSchema = z.object({
   /** what the package holds (SCOPES) */
   scope: repaired('scope', z.enum(SCOPES.map(([id]) => id)), 'SCENE'),
   /** materials with Bylonder's EEVEE extensions, as Babylon's blocks */
-  eeveeParity: repaired('eeveeParity', z.boolean(), false),
   /** a package's scene.bin uncompressed, for a host that compresses it */
   hostCompression: repaired('hostCompression', z.boolean(), false),
   /** a package's animation sampled per frame where Babylon cannot play its F-Curves, instead of run as F-Curves in the page */

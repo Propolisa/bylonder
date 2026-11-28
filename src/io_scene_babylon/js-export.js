@@ -33,7 +33,8 @@ import { exportIR, idKey } from './ir-export.js';
 import { animationTables, irTables, keyed, tableKeys } from './scene-tables.js';
 import { packageState } from './scene-patch.js';
 import { channels, liveStack } from './modifiers-export.js';
-import { AREA_LIGHTS_LTC, AREA_SPECULAR, FOG_GLOW, PANEL_ICONS, BABYLON_ASSETS, CHUNKS, COMPILER_FOLDER, gplFolders, NODE_KERNELS, UNITS_FILE } from './runtime-files.js';
+import { eeveeParity } from '../draw/eevee-parity.js';
+import { AREA_LIGHTS_LTC, AREA_SPECULAR, FOG_GLOW, PANEL_ICONS, BABYLON_ASSETS, CHUNKS, COMPILER_FOLDER, gplFolders, NODE_KERNELS, NODE_MATERIALS_FILE, UNITS_FILE } from './runtime-files.js';
 import { AREA_SPECULAR_UNIT, FOG_GLOW_UNIT, PANEL_ICONS_UNIT, replaces, stripEntities, stripPieces, unitManifest } from './unit-manifest.js';
 import { CURVES_GLSL_FILE, curvesGlslFile } from './curves-export.js';
 import { exportVolumes, VOLUMES_FILE } from './volumes-export.js';
@@ -280,7 +281,8 @@ async function worldMaterial(scene, parity, graphOf) {
 // The per-node kernels of the materials built from the IR's graphs (runtime-files.js NODE_KERNELS), or null. A material
 // whose nodes the page cannot build from its graph ships its own code instead, its name added to `ownCode`.
 async function irMaterials(materials, graphs, ir, parity, ownCode) {
-  const source = await materialKernels(graphs, { parity });
+  const kernelBlock = (key) => materials.some((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key));
+  const source = await materialKernels(graphs.filter(([, key]) => kernelBlock(key)), { parity });
   const kernels = source && JSON.parse(source.slice(source.indexOf('export default ') + 'export default '.length).trim().replace(/;$/, ''));
   for (const [material, key] of graphs) {
     const at = materials.findIndex((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key) && entry.name === material.name);
@@ -382,9 +384,11 @@ function selectedWorld(world, selected) {
 export const exportModule = async (world, options) => (await exportPackage(world, options)).files;
 
 // The package's files, its tables by datablock and its buffers by key (scene-patch.js makes a patch of two).
-export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, parity = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
+export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
   const step = async (status) => { if (progress) { progress(status); await new Promise((resume) => setTimeout(resume)); } };
   const world = scope === 'SELECTED' ? selectedWorld(whole, selected) : whole;
+  // Drawn at the scene's own EEVEE Parity (Properties > Render), as the editor draws it.
+  const parity = eeveeParity(whole.scene);
   const states = { branchState, branches }, stackState = (node) => chosenState(states, 'modifiers', node.name) ?? (keepLive ? 'LIVE' : 'BAKED');
   const live = new Map(world.objects.filter((node) => stackState(node) === 'LIVE').map((node) => [node, liveStack(world, node)]).filter(([, stack]) => stack));
   // The scene's modifier stack (export-settings.js): Render shows what Disable in Viewports leaves off while it is read.
@@ -466,6 +470,8 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   imageFiles({ materials: data.materials.filter((m) => ownCode.includes(m.name)) }, images);
   const pieces = stripPieces(ir, shipped, replace), kernels = pieces && kernelsFile(pieces);
   const curves = Object.values(ir.entities).some((e) => e.implementation === 'curves');
+  // Materials the page builds with the app's blocks from their graphs (node-material-export.js builtMaterial).
+  const builtMaterials = data.materials.filter((m) => m.blenderGraph).length;
   const meshValued = data.materials.some((m) => m.blocks?.some((b) => b.name.startsWith(MESH_VALUE)));
   const environmentLit = data.materials.some((m) => m.blocks?.some((b) => ['BABYLON.ReflectionBlock', 'BABYLON.RefractionBlock'].includes(b.customType)));
   // A composite convolving with Glare's Fog Glow kernel (compositor-replay.js fogGlowRecording), Blender's unless replaced,
@@ -480,6 +486,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
     ...(areaSpecular && { [AREA_SPECULAR_UNIT]: { files: [AREA_SPECULAR], interface: { apply: '(material: PBRMaterial) => void' }, use: { materials: pbr } } }),
     ...(panelIcons && { [PANEL_ICONS_UNIT]: { files: [PANEL_ICONS], interface: { icons: 'Record<string, [svg: string, width: number, height: number]>' }, use: { what: "the control panel's Collections view and timeline" } } }),
     ...(volumes && { 'block:volumes': { files: [VOLUMES_FILE], swappable: false, use: { materials: volumes.materials.length } } }),
+    ...(builtMaterials && { 'block:node_materials': { files: [NODE_MATERIALS_FILE], swappable: false, use: { materials: builtMaterials } } }),
     ...(fogGlow && { [FOG_GLOW_UNIT]: { files: [FOG_GLOW], interface: { value: '(x: number, y: number, degreesPerTexel: number) => number' }, use: { what: "Glare's Fog Glow in the composite" } } }),
     ...(composited && { 'block:compositor': { files: ['scene.js'], swappable: false, use: { what: "Blender's compositor GLSL made at export, in scene.js" } } }),
     ...(ownCode.length && { 'block:material_code': { files: ['scene.js'], swappable: false, use: { materials: ownCode } } }),
@@ -557,7 +564,9 @@ import { clusterLights } from './bylonder/overrides/babylon/clustered-lights.js'
 import { parseCamera } from './bylonder/overrides/babylon/camera-quaternion.js';
 import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued || environmentLit ? `
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
-import kernels from './${NODE_KERNELS}';` : ''}${curves ? `
+import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
+// The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
+import { nodeMaterials } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -785,6 +794,7 @@ function addObjects(scene, { buffers, ir }, lookup = scene) {
   for (const entry of Object.values(materials)) for (const block of entry.blocks ?? []) if (typeof block.options?.code === 'number') block.options.code = CODE[block.options.code];
 ${kernels ? `  // Blender's nodes of each material and world, made from the IR's graphs.
   fillMaterials(Object.values(materials), ir, kernels);
+` : ''}${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
 ` : ''}${areaSpecular ? `  // Lights' specular as a registered unit gives it${blenderSpecular ? `, else as EEVEE's, as the app's PBR materials have it` : ', else as Babylon lights them'}.
   const areaSpecular = unitFor('${AREA_SPECULAR_UNIT}')?.apply${blenderSpecular ? ' ?? blenderAreaSpecular' : ''};
 ` : ''}${data.animationGroups.some((g) => g.targetedAnimations.some((t) => t.animation.dataType === Animation.ANIMATIONTYPE_MATRIX)) ? `  // Bones' poses interpolated between their keys, as between frames and on a grid sparser than the frames.
