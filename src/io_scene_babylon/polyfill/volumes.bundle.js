@@ -466,7 +466,7 @@ function influenceRadius(record) {
   return { surface, volume, max: Math.max(surface, volume) };
 }
 
-// src/render/sampling.js
+// src/io_scene_babylon/runtime/halton.js
 function halton(index, base) {
   let f = 1, r = 0;
   for (let i = index; i > 0; i = Math.floor(i / base)) {
@@ -475,6 +475,8 @@ function halton(index, base) {
   }
   return r;
 }
+
+// src/render/sampling.js
 function jitterProjection(m, [dx, dy], width, height, orthographic = false) {
   const x = 2 * dx / width, y = 2 * dy / height;
   if (orthographic) {

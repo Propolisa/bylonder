@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // override(babylon): a render-once shadow map skips casters whose shadow shader is still compiling and is not drawn again
 // (ShadowGenerator's customIsReadyFunction passes them while it draws); can go when Babylon redraws such a map itself.
 

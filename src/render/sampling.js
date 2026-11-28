@@ -2,12 +2,10 @@
 // sub-pixel offset (anti-aliasing) and, with motion blur on, moves time across the shutter interval
 // (true sub-frame motion blur, as in Blender's render, instead of the viewport's post-process approximation).
 
-// Low-discrepancy sequence used for jitter offsets (Halton base 2 and 3), centered on the pixel.
-export function halton(index, base) {
-  let f = 1, r = 0;
-  for (let i = index; i > 0; i = Math.floor(i / base)) { f /= base; r += f * (i % base); }
-  return r;
-}
+import { halton } from '../io_scene_babylon/runtime/halton.js';
+
+export { halton };
+// Jitter offsets (Halton base 2 and 3), centered on the pixel.
 export const jitter = (sample, samples) => (samples <= 1 ? [0, 0] : [halton(sample + 1, 2) - 0.5, halton(sample + 1, 3) - 0.5]);
 
 // Scene frame for each sample. Blender centers the shutter on the frame; the shutter is in frames and is
