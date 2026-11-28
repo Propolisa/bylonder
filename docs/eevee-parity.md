@@ -24,7 +24,8 @@ on WebGL 2, or is left out of that view with its off behaviour, and the Info edi
 
 ## Features
 
-On WebGPU every feature runs its WebGL 2 version today; compute versions come where Blender computes
+Every EEVEE setting and shader node the code does not read (`eevee-coverage.md`, generated) needs a row here: how it is
+handled, or that it is planned. On WebGPU every feature runs its WebGL 2 version today; compute versions come where Blender computes
 (`docs/webgpu.md`, Compute shaders). Planned rows say so.
 
 | Feature | Parity on | Parity off | WebGL 2 | WebGPU |

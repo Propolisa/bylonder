@@ -11,6 +11,7 @@ import { coverageText, frontMatter, LIMITS, MEDIA, openLink, REFERENCE, SECTIONS
 import { computeCoverage, runtimeAvailable, STATUS } from "../src/coverage/coverage.js";
 import { scanImplemented } from "./blender-coverage.mjs";
 import { registryPage } from "./units-registry.mjs";
+import { eeveeCoveragePage } from "./eevee-coverage.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const DIR = "docs/features/";
@@ -131,7 +132,7 @@ const results = readdirSync(root + DIR).filter((f) => f.endsWith(".md") && f !==
 const errors = results.flatMap((r) => r.errors);
 const entries = results.map((r) => r.entry).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title));
 const outputs = { [DIR + "index.json"]: JSON.stringify(entries, null, 1) + "\n", [DIR + "README.md"]: indexPage(entries),
-  "docs/units/registry.md": registryPage(root) };
+  "docs/units/registry.md": registryPage(root), "docs/eevee-coverage.md": eeveeCoveragePage(root) };
 const checking = process.argv.includes("--check");
 for (const [path, text] of Object.entries(outputs)) {
   if (!checking) writeFileSync(root + path, text);
