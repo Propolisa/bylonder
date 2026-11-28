@@ -3,6 +3,7 @@
 // taken out of what the world probe keeps and summed into a sun: its irradiance and the mean direction towards it. The
 // app's worlds and an exported page's world share it.
 import { Color3, Vector3 } from '@babylonjs/core';
+import { cubeFaces } from './cube-harmonics.js';
 
 // blender-port: eevee_colorspace_lib.bsl.hh brightness_clamp_max: a texel scaled down to `limit` at its brightest
 // channel, in place, what it took into `taken`.
@@ -36,19 +37,13 @@ export function extractSun(data, width, height, threshold) {
 // _FileFaces): the face's normal, then the world axes along its rows and down its columns.
 const FACES = [[[1, 0, 0], [0, 0, -1], [0, -1, 0]], [[-1, 0, 0], [0, 0, 1], [0, -1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, 1]],
   [[0, -1, 0], [1, 0, 0], [0, 0, -1]], [[0, 0, 1], [1, 0, 0], [0, -1, 0]], [[0, 0, -1], [-1, 0, 0], [0, -1, 0]]];
-const fromHalf = (h) => {
-  const e = (h >> 10) & 31, f = h & 1023, sign = h & 0x8000 ? -1 : 1;
-  return e === 0 ? sign * f * 2 ** -24 : e === 31 ? (f ? NaN : sign * Infinity) : sign * (1 + f / 1024) * 2 ** (e - 15);
-};
 
-// The light above `threshold` of a world's cube (a probe drawn without its clamp), as `extractSun` sums it: per texel
-// its solid angle, as EEVEE's octahedral texels weigh theirs.
+// The light above `threshold` of a world's cube (a probe drawn without its clamp, its faces read by cubeFaces), as
+// `extractSun` sums it: per texel its solid angle, as EEVEE's octahedral texels weigh theirs.
 export async function cubeSun(texture, threshold) {
   if (!(threshold > 0)) return null;
-  const size = texture.getSize().width, du = 2 / size, sum = [0, 0, 0], mean = new Vector3(), taken = [0, 0, 0];
-  const faces = await Promise.all(FACES.map((_, face) => texture.readPixels(face, 0, undefined, false)));
-  faces.forEach((pixels, face) => {
-    const data = pixels instanceof Uint16Array ? Float32Array.from(pixels, fromHalf) : new Float32Array(pixels.buffer ?? pixels);
+  const read = cubeFaces(texture), size = texture.getSize().width, du = 2 / size, sum = [0, 0, 0], mean = new Vector3(), taken = [0, 0, 0];
+  (await read)?.forEach((data, face) => {
     const [normal, alongX, alongY] = FACES[face];
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const u = -1 + du * (x + 0.5), v = -1 + du * (y + 0.5), solidAngle = (4 / size / size) / (1 + u * u + v * v) ** 1.5;

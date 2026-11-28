@@ -21,8 +21,14 @@ assert.ok(Vector3.Dot(band, sun.direction) > 0.99, `the sun points where its lig
 // A world drawn into a cube (a node world's probe): one bright texel at the middle of its +Y face, as the readback lays it.
 const size = 8, faces = Array.from({ length: 6 }, () => new Float32Array(size * size * 4).fill(0.5)), middle = (4 * size + 4) * 4;
 faces[2].set([30, 20, 10], middle);
-const cube = { getSize: () => ({ width: size }), readPixels: (face) => Promise.resolve(faces[face]) };
+// On WebGPU (no WebGL 2 context) the faces are read after the engine flushed the probe's draw: read before it, they are
+// the cube as it was, with no sun (half floats, as WebGPU's readback gives a half float target).
+const order = [], engine = { flushFramebuffer: () => order.push('flush') };
+const half = (v) => (v === 0.5 ? 0x3800 : v === 30 ? 0x4f80 : v === 20 ? 0x4d00 : v === 10 ? 0x4900 : 0);
+const cube = { isCube: true, getScene: () => ({ getEngine: () => engine }), getInternalTexture: () => null, getSize: () => ({ width: size }),
+  readPixels: (face) => { order.push('read'); return Promise.resolve(Uint16Array.from(faces[face], half)); } };
 const fromCube = await cubeSun(cube, 10), u = 1 / size, texel = (4 / size / size) / (1 + 2 * u * u) ** 1.5;
+assert.deepEqual(order.slice(0, 2), ['flush', 'read'], 'the probe drawn before its faces are read');
 assert.ok(Math.abs(fromCube.color.r - 20 * texel) < 1e-6, "the cube's sun has what the clamp took, by its texel's solid angle");
 assert.ok(fromCube.direction.y > 0.98 && fromCube.direction.x > 0, `the cube's sun points at its texel (${fromCube.direction})`);
 assert.equal(await cubeSun(cube, 0), null, 'no threshold, no sun');

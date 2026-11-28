@@ -11,10 +11,12 @@ import { Constants, CubeMapToSphericalPolynomialTools } from '@babylonjs/core';
 /** @typedef {import('@babylonjs/core').SphericalPolynomial} SphericalPolynomial */
 
 /**
+ * A cube's faces as RGBA floats, each read once the GPU has drawn it: on WebGL 2 through pixel buffers and a fence, else
+ * by Babylon's readback after a flush. The reads start at once, so a draw into the cube after the call is not read.
  * @param {BaseTexture} texture a cube in the usual face order (+X, -X, +Y, -Y, +Z, -Z), as an upright probe draws it
- * @returns {Promise<SphericalPolynomial | null>}
+ * @returns {Promise<Float32Array[] | null>}
  */
-export function cubeHarmonics(texture) {
+export function cubeFaces(texture) {
   const engine = /** @type {any} */ (texture.getScene()?.getEngine()), gl = engine?._gl, internal = texture.getInternalTexture();
   const resource = /** @type {any} */ (internal)?._hardwareTexture?.underlyingResource;
   if (typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext) || !internal || !resource) {
@@ -39,27 +41,42 @@ export function cubeHarmonics(texture) {
     const read = () => {
       if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(read, 4);
       gl.deleteSync(sync);
-      const [right, left, up, down, front, back] = buffers.map((buffer) => {
+      resolve(buffers.map((buffer) => {
         const pixels = new Float32Array(bytes / 4);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
         gl.deleteBuffer(buffer);
         return pixels;
-      });
+      }));
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      resolve(CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
-        size, right, left, up, down, front, back, format: Constants.TEXTUREFORMAT_RGBA, type: Constants.TEXTURETYPE_FLOAT, gammaSpace: texture.gammaSpace }));
     };
     read();
   });
 }
 
+/**
+ * @param {BaseTexture} texture a cube in the usual face order (+X, -X, +Y, -Y, +Z, -Z), as an upright probe draws it
+ * @returns {Promise<SphericalPolynomial | null>}
+ */
+export async function cubeHarmonics(texture) {
+  const faces = await cubeFaces(texture);
+  if (!faces) return null;
+  const [right, left, up, down, front, back] = faces;
+  return CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
+    size: texture.getSize().width, right, left, up, down, front, back, format: Constants.TEXTUREFORMAT_RGBA, type: Constants.TEXTURETYPE_FLOAT, gammaSpace: texture.gammaSpace });
+}
+
+/** @param {number} h a half float's bits */
+const fromHalf = (h) => {
+  const e = (h >> 10) & 31, f = h & 1023, sign = h & 0x8000 ? -1 : 1;
+  return e === 0 ? sign * f * 2 ** -24 : e === 31 ? (f ? NaN : sign * Infinity) : sign * (1 + f / 1024) * 2 ** (e - 15);
+};
+
 /** @param {BaseTexture} texture */
 async function facesInOrder(texture) {
   if (!texture.isCube) return null;
   texture.getScene()?.getEngine().flushFramebuffer();
-  const [right, left, up, down, front, back] = await Promise.all([0, 1, 2, 3, 4, 5].map((face) => texture.readPixels(face, undefined, undefined, false)));
-  const type = texture.textureType === Constants.TEXTURETYPE_FLOAT || texture.textureType === Constants.TEXTURETYPE_HALF_FLOAT ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
-  return CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
-    size: texture.getSize().width, right, left, up, down, front, back, format: Constants.TEXTUREFORMAT_RGBA, type, gammaSpace: texture.gammaSpace });
+  const faces = await Promise.all([0, 1, 2, 3, 4, 5].map((face) => texture.readPixels(face, undefined, undefined, false)));
+  return faces.map((pixels) => (pixels instanceof Uint16Array ? Float32Array.from(pixels, fromHalf)
+    : pixels instanceof Float32Array ? pixels : Float32Array.from(/** @type {Uint8Array} */ (pixels), (v) => v / 255)));
 }
