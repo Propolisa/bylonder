@@ -14,6 +14,7 @@ import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
 
 import { setting, valueAt } from '../../nodes/blender/shader-host.js';
+import { loadedTileTextures, pageTileTextures } from '../runtime/tiled-images.js';
 
 const tables = {}, images = {}, textures = new Map();
 // Each built material's Blender ID in the IR (by the material's id), and each scene's IR.
@@ -42,6 +43,7 @@ setShaderHost({
   ...recordedTables(tables),
   image: (name) => images[name] ?? null,
   imageTexture,
+  tiledImageTextures: (image, scene) => loadedTileTextures(scene, image.image),
   setting: (owner, path) => valueAt(idData(owner), path),
 });
 
@@ -58,6 +60,11 @@ export function nodeWorld(scene, material) {
   const observer = scene.onBeforeRenderObservable.add(() => (view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true)));
   return { box: view.box };
 }
+
+// Each scene's UDIM tiles loading, which its node materials sample.
+const loading = new WeakMap();
+/** Resolves once the scene's node materials have what they sample loaded. */
+export const nodeMaterialsLoaded = (scene) => loading.get(scene);
 
 /**
  * Readies the package's node materials (their `blenderGraph`) to parse in `scene`: each takes its graph's tree and its
@@ -77,4 +84,6 @@ export function nodeMaterials(entries, ir, scene, base) {
   }
   // Loaded with the scene, not as the nodes' shaders first compile.
   for (const image of Object.values(images)) imageTexture(image, scene);
+  const tiled = Object.values(images).filter((image) => image.tiles);
+  loading.set(scene, Promise.all(tiled.map((image) => pageTileTextures(scene, image.image, image.tiles.map((tile) => ({ ...tile, url: root + tile.url }))))));
 }

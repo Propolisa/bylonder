@@ -18,8 +18,8 @@ export const BUNDLES = { 'modifiers-worker.bundle.js': 'worker.js', 'constraints
 const PACKAGE_DATA = { name: 'package-data', setup: (build) => build.onResolve({ filter: /(^\.|\/nodes\/blender)\/(gpu-library\.js|node-types\.json)$/ },
   ({ path }) => ({ path: `./${path.split('/').pop().replace(/\.json$/, '.js')}`, external: true })) };
 
-// The page's film (runtime/film.js) is the one in bylonder/ beside the bundle's folder: one film's samples for all.
-const RUNTIME = { name: 'runtime', setup: (build) => build.onResolve({ filter: /\/runtime\/film\.js$/ }, () => ({ path: '../bylonder/film.js', external: true })) };
+// The page runtime's film and UDIM tiles are the ones in bylonder/ beside the bundle's folder: one state for all.
+const RUNTIME = { name: 'runtime', setup: (build) => build.onResolve({ filter: /\/runtime\/(film|tiled-images)\.js$/ }, ({ path }) => ({ path: `../bylonder/${path.split('/').pop()}`, external: true })) };
 
 export async function bundle(name) {
   const entry = BUNDLES[name];

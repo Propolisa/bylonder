@@ -115,10 +115,8 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
   }
 }
 
-// A surface, world or volume the page builds from its graph with the app's blocks: not one sampling a UDIM image yet,
-// whose tiles the page's host does not give yet.
-const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeOutputVolume].includes(blenderOutput(material).constructor)
-  && !material.attachedBlocks.some((block) => block._textures?.some(([, texture]) => texture?.tiled));
+// A surface, world or volume the page builds from its graph with the app's blocks.
+const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeOutputVolume].includes(blenderOutput(material).constructor);
 
 // The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
 // its nodes read of Blender (recordedHost).
@@ -147,9 +145,10 @@ function recordedHost(material) {
   try { for (const block of blocks) block._steps(); } finally { setShaderHost(host); }
   const names = [...new Set(blocks.map((block) => block.properties.image).filter(Boolean))];
   const images = names.map((name) => [name, host.image(name)]).filter(([, image]) => image).map(([name, image]) => {
+    const record = { image: name, alpha_mode: image.alpha_mode, colorspace_settings: { is_data: image.colorspace_settings.is_data }, is_float: image.is_float, source: image.source };
+    if (image.source === 'TILED') return { ...record, tiles: udimTiles(image) };
     const texture = host.imageTexture(image, material.getScene());
-    return { image: name, alpha_mode: image.alpha_mode, colorspace_settings: { is_data: image.colorspace_settings.is_data }, is_float: image.is_float, source: image.source,
-      srgb: !!texture?.getInternalTexture()?._useSRGBBuffer, base64String: texture && imageFile(texture) };
+    return { ...record, srgb: !!texture?.getInternalTexture()?._useSRGBBuffer, base64String: texture && imageFile(texture) };
   });
   return { tables, images };
 }
