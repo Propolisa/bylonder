@@ -5,11 +5,12 @@
 // as Main does (the chest rises and falls about a centimetre each breath, and the noise makes no two breaths alike), the
 // lightmapped meshes draw with Babylon's lightmapTexture on their second UV set, and the room's shadow shapes the sun on the figure.
 import assert from 'node:assert/strict';
-import { NullEngine, PBRMaterial, ShadowGenerator } from '@babylonjs/core';
+import { DirectionalLight, NullEngine, PBRMaterial, Scene, ShadowGenerator, Vector3 } from '@babylonjs/core';
 import { blendData } from '../src/python/bpy_rna.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
+import { lightType, pageShadowMaps, shadowFilter } from '../src/io_scene_babylon/runtime/shadow-maps.js';
 
 const { world, sync } = openExample('meditation');
 const rig = blendData().objects.get('Meditator'), scene = blendData().scenes.get('Meditation');
@@ -31,10 +32,14 @@ const main = FRAMES.map((frame) => { sync.frameChanged(frame); return chest(); }
 sync.frameChanged(1);
 const files = await exportModule(world, {});
 // The package's sun shadow is the one the scene's settings choose (PCSS, finest with three shadow rays), though Node's
-// Null engine draws neither: an export does not depend on the engine that made it.
+// Null engine draws neither: an export does not depend on the engine that made it. The page makes it with the editor's
+// shadow maps by its light's type, which filter a sun's by contact hardening.
 const sunShadow = Object.values(JSON.parse(/^const SHADOW_GENERATORS = (.*);$/m.exec(files['scene.js'])[1]))[0];
-assert.ok(sunShadow.useContactHardeningShadow && !sunShadow.usePoissonSampling && sunShadow.filteringQuality === ShadowGenerator.QUALITY_HIGH,
+const pageSun = new DirectionalLight('Sun', new Vector3(0, -1, 0), new Scene(new NullEngine()));
+assert.ok(files['scene.js'].includes('pageShadowMaps(scene, filmSample).add(light, lightType(light))') && sunShadow.filteringQuality === ShadowGenerator.QUALITY_HIGH
+  && shadowFilter(pageShadowMaps(pageSun.getScene()).add(pageSun, lightType(pageSun))).useContactHardeningShadow,
   "the page filters the sun's shadow with contact hardening at high quality");
+pageSun.getScene().dispose();
 const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
 await blend.settled();
