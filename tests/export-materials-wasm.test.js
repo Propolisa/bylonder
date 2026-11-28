@@ -1,5 +1,5 @@
 // Node materials in the JavaScript package: each unlinked node input is a control at its Blender RNA path, which names
-// the same value in Main, and setting it changes the material's InputBlock without building it again (the Lava,
+// the same value in Main, and setting it changes its node's input without building the material again (the Lava,
 // docs/lava-material.md); an Image Texture's image is a control too, a URL that swaps the texture (the Framed Print).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +19,9 @@ async function load(id) {
   return { blend, written, inputs: blend.controls().filter((c) => c.path.startsWith('materials[') && c.path.includes('.node_tree.')) };
 }
 const nodeMaterial = (blend, path) => blend.scene.getMaterialByName(/^materials\["(.+?)"\]/.exec(path)[1]);
-const blockName = (path) => path.replace(/^materials\[".+?"\]\./, '').replace(/\[\d\]$/, '');
+// The block of a control's node, which the page builds with the app's blocks.
+const nodeBlock = (blend, path) => nodeMaterial(blend, path).getBlockByName(/\.nodes\["(.+?)"\]/.exec(path)[1]);
+const socket = (path) => /\.inputs\[(\d+)\]/.exec(path)?.[1];
 
 const SCENARIOS = {
   async lava() {
@@ -32,14 +34,16 @@ const SCENARIOS = {
     };
     assert.ok(inputs.length > 5, `${inputs.length} node inputs are controls`);
     for (const control of inputs) assert.ok(Math.abs(mainValue(control.path) - control.default) < 1e-6, `${control.path}: ${control.default}, Main ${mainValue(control.path)}`);
-    const control = inputs.find((c) => !/\[\d\]$/.test(c.path)) ?? inputs[0], material = nodeMaterial(blend, control.path), block = material.getBlockByName(blockName(control.path));
-    assert.ok(block, `the material has the InputBlock ${blockName(control.path)}`);
+    // A value its range takes, as Blender's RNA clamps one.
+    const control = inputs.find((c) => !/\[\d\]$/.test(c.path) && !(c.hard_max < 7.5)), material = nodeMaterial(blend, control.path), block = nodeBlock(blend, control.path);
+    assert.ok(block, `the material has the node of ${control.path}`);
+    const id = block.declaration.inputs[+socket(control.path)].identifier;
     const buildId = material.buildId;
     assert.ok(material.attachedBlocks.length > 1 && buildId, 'the material built from its blocks');
     blend.set(control.path, 7.5);
-    assert.equal(typeof block.value === 'number' ? block.value : block.value.x, 7.5, 'set reaches the InputBlock');
+    assert.equal(block.values[id], 7.5, "set reaches the node's input");
     assert.equal(material.buildId, buildId, 'without building the material again');
-    console.log(`lava: ${inputs.length} node inputs are controls at their RNA paths, set without building again`);
+    console.log(`lava: ${inputs.length} node inputs are controls at their RNA paths, set on their nodes without building again`);
     blend.dispose();
     written.remove();
   },
@@ -49,10 +53,12 @@ const SCENARIOS = {
     // Its default is the package's file of the image, by its version.
     assert.ok(image && image.type === 'STRING' && /^images\/\d+\.png\?v=[\d.]+$/.test(image.default), `an image is a control: ${JSON.stringify(image)}`);
     assert.equal(blendData().materials.get(/^materials\["(.+?)"\]/.exec(image.path)[1]).node_tree.nodes.get(/nodes\["(.+?)"\]/.exec(image.path)[1]).bl_idname, 'ShaderNodeTexImage', 'its path names the Image Texture node');
-    const block = nodeMaterial(blend, image.path).getBlockByName(blockName(image.path)), before = block.texture;
+    const block = nodeBlock(blend, image.path), texture = () => block._textures?.find(([, t]) => typeof t !== 'function')?.[1];
+    for (let i = 0; i < 100 && !texture(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    const before = texture();
     blend.set(image.path, 'https://example.com/poster.png');
-    assert.notEqual(block.texture, before, 'set swaps the texture');
-    assert.equal(block.texture.url, 'https://example.com/poster.png');
+    assert.notEqual(texture(), before, 'set swaps the texture');
+    assert.equal(texture().url, 'https://example.com/poster.png');
     assert.equal(blend.get(image.path), 'https://example.com/poster.png');
     // Its world of one color lights the page as in the app (a cube of the color, with its spherical harmonics), and its
     // Background node's Color and Strength are controls.

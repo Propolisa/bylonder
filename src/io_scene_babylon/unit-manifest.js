@@ -49,11 +49,11 @@ function runGraphs({ entities, graphs }) {
 /**
  * The manifest of an IR's units, before `replace` strips them.
  * @param {any} ir
- * @param {{ kernels?: any, blocks?: Record<string, { files: string[], interface?: any, swappable?: false, use: any }>, replace?: string[] }} [options]
+ * @param {{ kernels?: any, built?: { kernels: any, files: string[] } | null, blocks?: Record<string, { files: string[], interface?: any, swappable?: false, use: any }>, replace?: string[] }} [options]
  * `kernels`: the shader pieces (runtime/materials.js Kernels); `blocks`: Blender's code the package carries outside
  * entities and graphs, by type key (`swappable: false` where no unit can take its place yet)
  */
-export function unitManifest(ir, { kernels, blocks = {}, replace = [] } = {}) {
+export function unitManifest(ir, { kernels, built = null, blocks = {}, replace = [] } = {}) {
   const units = {};
   const add = (type, unit, use) => {
     units[type] ??= { ...unit, replaced: unit.swappable !== false && replaces(replace, type), uses: [] };
@@ -88,13 +88,14 @@ export function unitManifest(ir, { kernels, blocks = {}, replace = [] } = {}) {
       interface: { kind: kindOf(own ? node : { type }), inputs: sockets?.inputs ?? {}, outputs: sockets?.outputs ?? {} } },
     { graph, node: name, ids: graphIds(graph), properties: own ? propertiesOf(node.inputs) : [] });
   }
-  for (const [kernel, { nodes }] of Object.entries(kernels?.graphs ?? {})) {
+  // A shader node, in the kernels the package ships or in the app's blocks the page builds materials with (`built`).
+  for (const [pieces, files] of [[kernels, [NODE_KERNELS]], [built?.kernels, built?.files]]) for (const [kernel, { nodes }] of Object.entries(pieces?.graphs ?? {})) {
     const graph = kernel.replace(/\/volume$/, '');
     for (const [name, { piece }] of Object.entries(nodes)) {
       const node = ir.graphs[graph]?.nodes.find((n) => n.name === name);
       if (!node) continue;
-      add(node.type, { kind: 'shader-node', licence: GPL, files: [NODE_KERNELS],
-        interface: { inputs: node.sockets?.inputs ?? {}, outputs: node.sockets?.outputs ?? {}, params: kernels.pieces[piece]?.params ?? [] } },
+      add(node.type, { kind: 'shader-node', licence: GPL, files,
+        interface: { inputs: node.sockets?.inputs ?? {}, outputs: node.sockets?.outputs ?? {}, params: pieces.pieces[piece]?.params ?? [] } },
       { graph, node: name, id: graph.split('/')[0], properties: propertiesOf(node.inputs) });
     }
   }
