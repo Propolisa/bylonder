@@ -3,6 +3,7 @@
 // (its animation system, constraints and Pose Mode tools); Babylon deforms the meshes. The same mapping writes the
 // skeletons, the skins and the pose's animation in File > Export > Babylon.
 import { Animation, Bone, BoundingInfo, Matrix, Skeleton, Vector3, VertexBuffer } from '@babylonjs/core';
+import { toBabylon, toBlender } from '../io_scene_babylon/runtime/axes.js';
 import { idStruct, pointerOf } from '../python/bpy_rna.js';
 import { babylonMatrix } from '../blenkernel/main-view.js';
 import { modifierStack } from '../modifiers/stack.js';
@@ -155,8 +156,7 @@ function vertexWeights(ob, bones, modifier, arm, space) {
 // A mesh's point (Blender's axes) in its armature's space, Blender's axes, `space` the mesh's matrix relative to the
 // armature's (Babylon's).
 function armaturePoint([x, y, z], space) {
-  const p = Vector3.TransformCoordinates(new Vector3(x, z, y), space);
-  return [p.x, p.z, p.y];
+  return toBlender(Vector3.TransformCoordinates(toBabylon([x, y, z]), space));
 }
 
 // Babylon's influencers per vertex: 4, or 8 with the extra buffers; AUTO is the fewest that hold every vertex's weights.

@@ -6,7 +6,7 @@ import { eulO_to_mat3, mat3_normalized_to_eulO } from "../../blenlib/math-rotati
 import { unit_m3 } from "../../blenlib/math-matrix.js";
 import { cursorRotationMatrix } from "../../blenkernel/scene/cursor.js";
 import { viewProjection } from "../space_view3d/view3d-project.js";
-import { toBabylon } from "../space_view3d/view3d-project.js";
+import { swapAxes, toBabylon } from "../../io_scene_babylon/runtime/axes.js";
 
 const recipeOf = (preset, options) => (preset.operator ? { operator: preset.operator, options } : { builder: preset.builder, options });
 // The operator's properties that place the object rather than build its mesh.
@@ -32,7 +32,7 @@ function defineBuilderProperties(preset) {
 // A rotation of Blender's (an XYZ Euler) as the node's.
 const babylonRotation = (euler) => {
   const m = eulO_to_mat3(euler, 1);
-  return Quaternion.FromRotationMatrix(Matrix.FromArray([0, 2, 1].flatMap((c) => [...toBabylon(m[c]).asArray(), 0]).concat([0, 0, 0, 1]))).toEulerAngles();
+  return Quaternion.FromRotationMatrix(Matrix.FromArray(swapAxes(m).flatMap((row) => [...toBabylon(row).asArray(), 0]).concat([0, 0, 0, 1]))).toEulerAngles();
 };
 
 export function createAddMesh(world, editor, history, commands, config, notify) {

@@ -10,6 +10,7 @@ import {
   NodeMaterialBlockConnectionPointTypes as T, NodeMaterialSystemValues as System, RawTexture, ScaleBlock, Texture,
   TransformBlock, Vector3, Vector4, VertexOutputBlock,
 } from '@babylonjs/core';
+import { toBlender } from './axes.js';
 import { unitFor } from './units.js';
 import { TILE_BLOCK } from './tiled-images.js';
 import { webgpuSamplers } from '../../overrides/webgpu/samplers.js';
@@ -27,9 +28,9 @@ const MESH_VALUES = {
 };
 /** @param {import('@babylonjs/core').AbstractMesh} mesh */
 function texspace(mesh) {
-  const { minimum: min, maximum: max } = mesh.getBoundingInfo().boundingBox, axes = (/** @type {Vector3} */ v) => [v.x, v.z, v.y];
+  const { minimum: min, maximum: max } = mesh.getBoundingInfo().boundingBox;
   const half = (/** @type {number} */ s) => (s === 0 ? 1 : s > 0 && s < 1e-5 ? 1e-5 : s);
-  return [axes(min.add(max).scale(0.5)), axes(max.subtract(min).scale(0.5)).map(half)];
+  return [toBlender(min.add(max).scale(0.5)), toBlender(max.subtract(min).scale(0.5)).map(half)];
 }
 // Whether the face drawn is reversed (shader-nodes.js REVERSED_FACES): a mesh value the page sets per pass, and the
 // global its nodes' code reads (FrontFacing), assigned from it at the start of the nodes' body.

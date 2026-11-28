@@ -8,9 +8,10 @@ import { imageTexture } from '../../imbuf/image-textures.js';
 import { tiledImageTextures } from '../../imbuf/tiled-image-textures.js';
 import { probeAmbient, probeCapture, sphereProbeAt, volumeProbeTextures } from '../../draw/light-probes.js';
 import { setShaderHost } from './shader-blocks.js';
-import { valueAt } from './shader-host.js';
+import { valueAt } from '../../io_scene_babylon/runtime/shader-host.js';
 
 export * from './shader-blocks.js';
+export * from '../../io_scene_babylon/runtime/node-materials.js';
 
 // The Blender ID each Babylon material (its Material or World) or scene draws, whose settings the blocks read: its
 // pointer, or a function giving the current one (a scene's).

@@ -7,13 +7,14 @@
 // (node-material-export.js materialLibrary).
 import './page-library.js';
 import { Texture } from '@babylonjs/core';
-import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.js';
+import '../../nodes/blender/shader-blocks.js';
+import { treeFromGraph } from '../runtime/node-materials.js';
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
 import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js';
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
 
-import { setting, valueAt } from '../../nodes/blender/shader-host.js';
+import { setShaderHost, setting, valueAt } from '../runtime/shader-host.js';
 import { loadedTileTextures, pageTileTextures } from '../runtime/tiled-images.js';
 
 const tables = {}, images = {}, textures = new Map();

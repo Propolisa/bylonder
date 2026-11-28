@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { MeshBuilder, NullEngine, Scene, ShaderMaterial, FreeCamera, Vector3 } from '@babylonjs/core';
 import { fillMissingAttributes as fillKinds, fillWhatItReads } from '../src/overrides/webgpu/missing-attributes.js';
-import { attributeKind } from '../src/nodes/blender/attributes.js';
+import { attributeKind } from '../src/io_scene_babylon/runtime/attributes.js';
 
 const fillMissingAttributes = (mesh, names) => fillKinds(mesh, names.map(attributeKind));
 

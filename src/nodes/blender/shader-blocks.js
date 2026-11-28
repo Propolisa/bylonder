@@ -1,28 +1,22 @@
-// Blender's shader nodes as Babylon node material blocks: one block class per Blender node type, registered under its
-// idname, so one NodeMaterial holds Babylon blocks and Blender nodes linked together. A block's sockets are the
-// node's declaration; its code is Blender's GLSL, linked as the node's GPU function links it; unlinked inputs are
-// uniforms, as Blender's GPU_uniform, so editing a value needs no rebuild.
-//
-// What Blender's GPU code reads of the point it shades (g_data, attributes, the object's texture space) comes from
-// Babylon's geometry: hidden inputs (named `__...`) linked to Babylon blocks named `blender:...`, which Bylonder's
-// editor does not draw. A closure (a SHADER socket) is what a surface reflects, emits and lets through, as EEVEE gathers
-// it (STAND_INS bl_closure); Material Output lights it once with Babylon's PBR block (BlenderSurfaceBlock) and writes
-// it through the scene's image processing (BlenderDisplayBlock).
+// Blender's shader nodes as the node material builder's library (io_scene_babylon/runtime/node-materials.js): one
+// block class per Blender node type, registered under its idname; a node's code is Blender's GLSL, linked as the node's
+// GPU function links it. What Blender's GPU code reads of the point it shades (g_data, attributes, the object's
+// texture space) is the builder's geometry, in Blender's axes (point). A closure (a SHADER socket) is what a surface
+// reflects, emits and lets through, as EEVEE gathers it (STAND_INS bl_closure); Material Output lights it once with
+// Babylon's PBR block (BlenderSurfaceBlock) and writes it through the scene's image processing (BlenderDisplayBlock).
 import {
-  BonesBlock, ClipPlanesBlock, Color4, ColorMergerBlock, ColorSplitterBlock, Constants, FogBlock, FragmentOutputBlock, ImageProcessingBlock, InputBlock,
-  InstancesBlock, Matrix, MorphTargetsBlock, NodeMaterial, NodeMaterialBlock,
-  NodeMaterialBlockConnectionPointTypes as T, NodeMaterialBlockTargets as Targets, NodeMaterialSystemValues as System, Observable,
-  RawTexture, RawTexture2DArray, ReflectionBlock, RefractionBlock, RegisterClass, ShaderStore, SubSurfaceBlock, Texture, TransformBlock, VertexOutputBlock,
+  ClipPlanesBlock, Color4, ColorMergerBlock, ColorSplitterBlock, Constants, FogBlock, FragmentOutputBlock, ImageProcessingBlock, InputBlock,
+  NodeMaterialBlock, NodeMaterialBlockConnectionPointTypes as T, NodeMaterialBlockTargets as Targets, ReflectionBlock, RefractionBlock, RegisterClass,
+  ShaderStore, SubSurfaceBlock, TransformBlock, VertexOutputBlock,
 } from '@babylonjs/core';
-import { attributeKind, requestedAttributes, TANGENT_KIND } from './attributes.js';
-import { BlenderRepeatWriteBlock, repeatZoneBlocks } from './repeat-zone.js';
+import { repeatZoneBlocks } from './repeat-zone.js';
 import { functions } from './gpu-library.js';
-import { engineGLSL } from './glsl.js';
+import { BLENDER_GLSL, engineGLSL, glslFunction } from './glsl.js';
+import { LUMINANCE } from '../../io_scene_babylon/runtime/sockets.js';
 import { SPHERE_PARALLAX, SPHERE_PARALLAX_UNIFORMS, bindSphereParallax, sphereParallaxCode, sphereParallaxDefinitions } from '../../draw/sphere-parallax.js';
-import { BABYLON_TYPES, convert, converts, glslType, glslValue, kindOf, LUMINANCE, socketType } from './sockets.js';
 import { availability, declaration, defaults } from './declarations.js';
-import { compileSteps, glslIdentifier, kindOfSocket, menuValue, muteLinks, setUniforms, socketOf, stack } from './node-code.js';
-import { defaultColorRamp, halfFloats } from '../../blenkernel/colorband-data.js';
+import { stack } from '../../io_scene_babylon/runtime/node-code.js';
+import { defaultColorRamp } from '../../blenkernel/colorband-data.js';
 import { defaultCurveMapping, plainCurveMapping } from '../../blenkernel/curvemapping-data.js';
 import { CurvesGeometryBlock, CurvesNormalBlock } from '../../draw/curves.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
@@ -37,74 +31,19 @@ import { BSDF_LUT_FUNCTIONS, LIGHT_LTC_FUNCTIONS, LIGHT_LUT, LUT_SAMPLE, lightLu
 import { debugTermCode, debugTermDefines, debugViewCode, debugViewDefines } from './debug-view.js';
 import { usesAreaLights } from '../../overrides/babylon/area-light-used.js';
 import { AREA_PRE_LIGHTING } from '../../overrides/webgpu/samplers.js';
-import '../../overrides/babylon/graph-roots.js';
 import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.js';
 import { SharedShadowDepthWrapper } from '../../overrides/babylon/shared-shadow-depth.js';
-import { setting, shaderHost } from './shader-host.js';
+import '../../overrides/babylon/graph-roots.js';
+import { setting, shaderHost } from '../../io_scene_babylon/runtime/shader-host.js';
+import {
+  ATTRIBUTE, askForAttributes, attributeBlock, blenderShader, BlenderShaderBlock, buildMaterial, geometryBlock, helper, meshValue, OUTPUT_VALUES, POINT,
+  RAY_TYPE, setNodeLibrary, transformed, wire, worldPosition,
+} from '../../io_scene_babylon/runtime/node-materials.js';
 import { ATLAS, CAPTURE, DEFINE as VOLUME_PROBES, GRIDS, SAMPLERS as PROBE_SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from '../../draw/volume-probe-shader.js';
 
-export { setShaderHost, setting, shaderHost } from './shader-host.js';
-
-// A NodeMaterial of Blender's nodes. Babylon's walks a block's inputs again for each path that reaches the block as it
-// prepares a build, which is exponential in a chain of shared values (an unrolled repeat zone's): this one prepares each
-// block once per pass.
-// A Dithered node material picks its shadow's program as it builds: built again when its Transparent Shadows changes.
-const shadowSeen = new WeakMap();
-export function transparentShadowChanged(material) {
-  const value = setting(material, 'use_transparent_shadow'), seen = shadowSeen.has(material);
-  if (seen && shadowSeen.get(material) === value) return;
-  shadowSeen.set(material, value);
-  if (seen && material.blenderDithered) material.build();
-}
-
-export class BlenderNodeMaterial extends NodeMaterial {
-  #initialized = new WeakMap();
-  #reset = new WeakMap();
-  // Whether `node` is new to a pass (keyed by its compilation state) of a walk.
-  static #first(walk, pass, node) {
-    if (!walk.has(pass)) walk.set(pass, new WeakSet());
-    const seen = walk.get(pass);
-    return !seen.has(node) && !!seen.add(node);
-  }
-  _initializeBlock(node, state, ...rest) { if (BlenderNodeMaterial.#first(this.#initialized, state, node)) super._initializeBlock(node, state, ...rest); }
-  _resetDualBlocks(node, id) { if (BlenderNodeMaterial.#first(this.#reset, this._fragmentCompilationState, node)) super._resetDualBlocks(node, id); }
-  // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
-  get blenderTransparentShadow() { return setting(this, 'use_transparent_shadow'); }
-  // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
-  constructor(...args) {
-    super(...args);
-    this.onBuildObservable.add(() => {
-      const fragment = this._fragmentCompilationState;
-      fragment._builtCompilationString = engineGLSL(this.getScene().getEngine(), fragment._builtCompilationString);
-      // Babylon wipes the defines of the render pass current at the build only: another pass's (the shader compile
-      // probe's, draw/shader-compile.js) would keep defines of blocks the build no longer has, for code without them.
-      for (const mesh of this.getBindedMeshes()) for (const subMesh of mesh.subMeshes ?? []) for (const { defines } of subMesh._drawWrappers.filter(Boolean)) if (defines?.reset) { defines.markAllAsDirty(); defines.reset(); }
-    });
-  }
-  // EEVEE's Dithered render method (the default): a surface that lets light through is hashed in the opaque pass,
-  // depth-tested and depth-writing, not sorted and blended (ShaderNodeOutputMaterial sets blenderDithered).
-  get #hashed() { return !!this.blenderDithered && this.transparencyMode == null; }
-  needAlphaBlending() { return !this.#hashed && super.needAlphaBlending(); }
-  needAlphaTesting() { return this.#hashed || super.needAlphaTesting(); }
-  // A copy (a game run's own) built from the same tree, with the same settings: Babylon's copy of the serialized blocks
-  // would lack the helper blocks a build links.
-  clone(name) {
-    if (!this.blenderTree) return super.clone(name);
-    const { material } = nodeMaterialFromTree(name, this.getScene(), this.blenderTree);
-    for (const key of NODE_MATERIAL_SETTINGS) if (this[key] !== undefined) material[key] = this[key];
-    // Its Blender settings are the original's (shader-host.js setting).
-    material.blenderCopyOf = this.blenderCopyOf ?? this;
-    return material;
-  }
-}
-
-// Babylon's own settings the app gives a node material beyond its tree (main-view.js drawShading, Blender's Blend Mode
-// and Backface Culling); what else the blocks read of Blender they read through shader-host.js setting.
-export const NODE_MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha'];
+export { setShaderHost, setting, shaderHost } from '../../io_scene_babylon/runtime/shader-host.js';
 
 const DIMENSIONS = ['1D', '2D', '3D', '4D'];
-// The outputs whose socket holds the node's value ('=identifier' in its values), drawn on the node (custom_draw).
-export const OUTPUT_VALUES = { ShaderNodeValue: ['Value'], ShaderNodeRGB: ['Color'], ShaderNodeNormal: ['Normal'] };
 const sortedStops = (ramp) => [...ramp.elements].sort((a, b) => a.position - b.position);
 
 // blender-port: node_shader_bsdf_principled.cc, node_shader_subsurface_scattering.cc: EEVEE scales a Random Walk's radius
@@ -740,495 +679,60 @@ void bl_ambient_occlusion(sampler2D depth, mat4 viewmat, mat4 winmat, float offs
 };
 // What a node reads of the world's normal (world_normals_get).
 const WORLD_NORMAL = { glsl: 'g_data.N' };
-
-// The geometry a node's code reads, as Babylon blocks: an attribute, a system value, or what the mesh's geometry block
-// gives (a mesh's position and normal, or a curves vertex's and its curve's values: curves.js CurvesGeometryBlock), by the
-// hidden input's name; a geometry attribute of Blender's ('__attribute name') is the vertex buffer the mesh gives for it.
-const GEOMETRY = {
-  __position: ['geometry', 'position', T.Vector3], __normal: ['geometry', 'normal', T.Vector3], __uv: ['attribute', 'uv', T.Vector2],
-  __hair_intercept: ['geometry', 'intercept', T.Float], __hair_length: ['geometry', 'length', T.Float], __hair_radius: ['geometry', 'radius', T.Float],
-  __hair_curve_N: ['geometry', 'curveN', T.Vector3], __hair_strand_id: ['geometry', 'strandId', T.Float], __is_strand: ['geometry', 'isStrand', T.Float],
-  __world: ['system', System.World, T.Matrix], __view: ['system', System.View, T.Matrix], __viewProjection: ['system', System.ViewProjection, T.Matrix],
-  __cameraPosition: ['system', System.CameraPosition, T.Vector3], __tangent: ['attribute', TANGENT_KIND, T.Vector4],
+// A value of the shaded point ('$name') in Blender's axes, as the node library gives it (runtime/node-materials.js).
+// blender-port: eevee_surf_world.bsl.hh surf_world, eevee_attributes_world_lib.glsl attr_load_orco,
+// eevee_nodetree_lib.bsl.hh coordinate_camera, coordinate_reflect (MAT_GEOM_WORLD): a world's point is the direction
+// it is seen in, which the world's box gives as its position from its centre, the eye; its normal faces the eye.
+const WORLD_POINT = {
+  $P: ({ declare, geometry }) => declare('bl_P', 'vec3', `normalize(${geometry('__position')}.xzy)`),
+  $N: ({ declare, link }) => declare('bl_N', 'vec3', `-${link('$P')}`),
+  $orco: ({ link }) => link('$P'), $object: ({ link }) => link('$P'), $object_normal: ({ link }) => link('$N'), $reflection: ({ link }) => link('$N'), $uv: () => 'vec3(0.0)',
+  $camera: ({ declare, geometry, link }) => declare('bl_camera', 'vec3', `normalize((${geometry('__view')} * vec4(${link('$P')}.xzy, 0.0)).xyz)`),
 };
-const ATTRIBUTE = '__attribute ';
-const geometrySpec = (name) => GEOMETRY[name] ?? ['attribute', attributeKind(name.slice(ATTRIBUTE.length)), T.Vector4];
-// The values of the shaded point ('$name') in Blender's axes, from the geometry inputs they use.
-const POINT = {
-  $P: ['__position', '__world'], $N: ['__normal', '__world'], $orco: ['__position'], $object: ['__position'], $object_normal: ['__normal'],
-  $uv: ['__uv'], $camera: ['__position', '__world', '__view'], $window: ['__position', '__world', '__viewProjection'],
-  $reflection: ['__position', '__normal', '__world', '__cameraPosition'], $camera_position: ['__cameraPosition'],
-  $is_strand: ['__is_strand'], $hair_radius: ['__hair_radius'], $hair_curve_N: ['__hair_curve_N'], $hair_strand_id: ['__hair_strand_id'],
-  $hair_intercept: ['__hair_intercept'], $hair_length: ['__hair_length'],
-};
-const pointGeometry = (id) => {
-  const [kind, name] = id.split(':');
-  if (kind === '$attribute') return [ATTRIBUTE + id.slice(kind.length + 1)];
-  if (kind === '$tangent') return [...POINT.$P, ...POINT.$N, ...(name ? [ATTRIBUTE + name] : [...POINT.$uv, '__tangent'])];
-  return POINT[id] ?? [];
-};
-// The geometry inputs a node's steps read.
-const geometryOf = (steps) => [...new Set(steps.filter(Boolean).flatMap(([, args]) => args.filter((a) => typeof a === 'string' && a[0] === '$').flatMap(pointGeometry)))];
-
-// A mesh drawn with a material whose nodes read attributes its draw buffers lack asks to be drawn again with them
-// (main-view.js), once for what the material reads.
-export const attributesWanted = new Observable();
-const asked = new WeakMap();
-function askForAttributes(material, mesh) {
-  const requests = requestedAttributes(material);
-  if (!requests.length) return;
-  const kinds = requests.map((r) => r.kind), key = kinds.join();
-  if (asked.get(mesh) === key || kinds.every((kind) => mesh.isVerticesDataPresent(kind))) return;
-  asked.set(mesh, key);
-  attributesWanted.notifyObservers(mesh);
-}
-
-// The object a mesh draws (ObjectInfos: color, pass index, random; its object and instancer attributes, and the view
-// layer's), as Bylonder's Main gives it (setObjectInfo); without one, an object's defaults.
-let objectInfo = () => ({ color: [1, 1, 1, 1], index: 0, random: 0, attribute: () => [0, 0, 0, 0] });
-export const setObjectInfo = (provide) => { objectInfo = provide; };
-// A Babylon matrix in Blender's axes: (x, y, z) is Babylon's (x, z, y) on both sides; a view looks down -z.
-const SWAP = [0, 2, 1, 3];
-const blenderAxes = (m, { rows = SWAP, flipRow = -1, flipColumn = -1 } = {}) => Matrix.FromArray(Array.from({ length: 16 }, (_, i) => {
-  const c = i >> 2, r = i & 3;
-  return m.m[SWAP[c] * 4 + rows[r]] * (r === flipRow ? -1 : 1) * (c === flipColumn ? -1 : 1);
-}));
-const IDENTITY_ROWS = [0, 1, 2, 3];
-// What each draw binds, made again only when its source matrix changed (Matrix.updateFlag), not per draw.
-const derived = new WeakMap();
-const derive = (m, kind, make) => {
-  const entries = derived.get(m) ?? derived.set(m, {}).get(m), entry = entries[kind];
-  return entry?.flag === m.updateFlag ? entry.value : (entries[kind] = { flag: m.updateFlag, value: make(m) }).value;
-};
-const VIEW_AXES = { rows: IDENTITY_ROWS, flipRow: 2 };
-const model = (mesh) => derive(mesh.getWorldMatrix(), 'model', (m) => blenderAxes(m));
-const modelInverse = (mesh) => derive(mesh.getWorldMatrix(), 'modelInverse', (m) => blenderAxes(m).invert());
-const viewmat = (scene) => derive(scene.getViewMatrix(), 'view', (m) => blenderAxes(m, VIEW_AXES));
-const viewinv = (scene) => derive(scene.getViewMatrix(), 'viewInverse', (m) => blenderAxes(m, VIEW_AXES).invert());
-const winmat = (scene) => derive(scene.getProjectionMatrix(), 'win', (m) => Matrix.FromArray(Array.from(m.m, (v, i) => ((i >> 2) === 2 ? -v : v))));
-// The rays a scene's world is drawn for (eevee_defines.hh RAY_TYPE_*): its view's, else its probe's while it renders.
-export const RAY_TYPE = { CAMERA: 0, DIFFUSE: 2, GLOSSY: 3 };
-const rayTypes = new WeakMap();
-export const setRayType = (scene, type) => rayTypes.set(scene, type);
-// Per drawn mesh values ('$name' read as uniforms): [Babylon type, value from the mesh and scene].
-const MESH_VALUES = {
-  $model: [T.Matrix, (mesh) => model(mesh)],
-  $model_inverse: [T.Matrix, (mesh) => modelInverse(mesh)],
-  $viewmat: [T.Matrix, (mesh, scene) => viewmat(scene)],
-  $viewinv: [T.Matrix, (mesh, scene) => viewinv(scene)],
-  $winmat: [T.Matrix, (mesh, scene) => winmat(scene)],
-  $object_color: [T.Vector4, (mesh) => objectInfo(mesh).color],
-  // Pass index, random and flags (OBJECT_NEGATIVE_SCALE).
-  $object_info: [T.Vector3, (mesh) => [objectInfo(mesh).index, objectInfo(mesh).random, mesh.getWorldMatrix().determinant() < 0 ? 16 : 0]],
-  $texspace_location: [T.Vector3, (mesh) => texspace(mesh)[0]],
-  $texspace_size: [T.Vector3, (mesh) => texspace(mesh)[1]],
-  $ray_type: [T.Float, (mesh) => rayTypes.get(mesh.getScene()) ?? RAY_TYPE.CAMERA],
-  // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
-  $sample_offset: [T.Float, (mesh) => ditherOffset(mesh.getScene())],
-};
-export const meshValue = (id) => MESH_VALUES[id] ?? (id.startsWith('$uniform_attribute:') && [T.Vector4, (mesh) => {
-  const [, type, ...name] = id.split(':');
-  return objectInfo(mesh).attribute(type, name.join(':'));
-}]);
-
-// A Bylonder helper block of a material, found by name or made (`blender:` and the name: GLSL takes a block's name
-// into its variables' names, where two underscores are reserved).
-function helper(material, name, make) {
-  const full = 'blender:' + name.replace(/^__/, '');
-  const found = material.attachedBlocks.find((b) => b.name === full);
-  if (found) return found;
-  const block = make(full);
-  material.attachedBlocks.push(block);
-  return block;
-}
-// An attribute's block is named as the attribute (Babylon reads it by its name), and shared.
-function attributeBlock(material, value, type) {
-  const found = material.attachedBlocks.find((b) => b.isAttribute && b.name === value);
-  if (found) return found;
-  const block = new InputBlock(value, undefined, type);
-  block.setAsAttribute(value);
-  material.attachedBlocks.push(block);
-  return block;
-}
-// Babylon's own vertex chain, as its PBR material has it: the mesh's position and normal through its morph targets, and
-// the world matrix through its instances and bones. Babylon's blocks take the attributes they read themselves.
-function morphTargets(material) {
-  const morph = helper(material, '__morphTargets', (name) => new MorphTargetsBlock(name));
-  wire(attributeBlock(material, 'position', T.Vector3).output, morph.position);
-  wire(attributeBlock(material, 'normal', T.Vector3).output, morph.normal);
-  morph.autoConfigure(material);
-  return morph;
-}
-function finalWorld(material) {
-  const world = helper(material, '__worldMatrix', (name) => Object.assign(new InputBlock(name, undefined, T.Matrix), { systemValue: System.World }));
-  const instances = helper(material, '__instances', (name) => new InstancesBlock(name));
-  wire(world.output, instances.world);
-  instances.autoConfigure(material);
-  const bones = helper(material, '__bones', (name) => new BonesBlock(name));
-  wire(instances.output, bones.world);
-  // Babylon's autoConfigure leaves the extra influences unwired, which a mesh skinned by more than 4 bones needs.
-  for (const name of ['matricesIndicesExtra', 'matricesWeightsExtra']) wire(attributeBlock(material, name, T.Vector4).output, bones[name]);
-  bones.autoConfigure(material);
-  return bones;
-}
-// The material's geometry block, its mesh's morphed position and normal into it, and the normal it shades with.
-function curvesGeometry(material) {
-  const geometry = helper(material, '__geometry', (name) => new CurvesGeometryBlock(name)), morph = morphTargets(material);
-  wire(morph.positionOutput, geometry.getInputByName('meshPosition'));
-  wire(morph.normalOutput, geometry.getInputByName('meshNormal'));
-  return geometry;
-}
-function shadingNormal(material) {
-  const geometry = curvesGeometry(material), normal = helper(material, '__shadingNormal', (name) => new CurvesNormalBlock(name));
-  for (const name of ['normal', 'curveN', 'binormal', 'timeWidth', 'radius']) wire(geometry.getOutputByName(name), normal.getInputByName(name));
-  return normal;
-}
-function geometryBlock(material, name) {
-  const [kind, value, type] = geometrySpec(name);
-  if (kind === 'attribute' && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
-  if (name === '__tangent') return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
-  if (kind === 'attribute') return attributeBlock(material, value, type);
-  if (name === '__normal') return shadingNormal(material);
-  if (kind === 'geometry') return { output: material.blenderGeometry?.(value) ?? curvesGeometry(material).getOutputByName(value) };
-  if (name === '__world') return finalWorld(material);
-  return helper(material, name, (full) => Object.assign(new InputBlock(full, undefined, type), { systemValue: value }));
-}
-// Links `from` into `to` unless it already is.
-const wire = (from, to) => { if (to.connectedPoint !== from) { to.connectedPoint?.disconnectFrom(to); from.connectTo(to, true); } };
-const transformed = (material, name, w) => helper(material, name, (full) => {
-  const block = new TransformBlock(full);
-  block.complementW = w;
-  return block;
-});
-// Position times World, the world position Babylon's blocks take.
-function worldPosition(material) {
-  const block = transformed(material, '__worldPosition', 1);
-  wire(geometryBlock(material, '__position').output, block.vector);
-  wire(geometryBlock(material, '__world').output, block.transform);
-  return block;
-}
-
-// Texture space of a mesh as BKE_mesh_texspace_calc makes it, from its geometry before modifiers: location and size.
-const texspaces = new WeakMap();
-function texspace(mesh) {
-  const base = mesh?.metadata?.wbModifierBase ?? mesh;
-  if (!base) return [[0, 0, 0], [1, 1, 1]];
-  if (!texspaces.has(base)) {
-    const positions = base.positions ?? base.getVerticesData?.('position') ?? [];
-    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < positions.length; i += 3) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], positions[i + k]); max[k] = Math.max(max[k], positions[i + k]); }
-    const axes = (v) => [v[0], v[2], v[1]];
-    const location = positions.length ? axes(min.map((v, k) => (v + max[k]) / 2)) : [0, 0, 0];
-    const size = positions.length ? axes(min.map((v, k) => (max[k] - v) / 2)).map((s) => (s === 0 ? 1 : s > 0 && s < 1e-5 ? 1e-5 : s)) : [1, 1, 1];
-    texspaces.set(base, [location, size]);
-  }
-  return texspaces.get(base);
-}
-
-// Color ramp tables as textures (GPU_color_band), by table.
-const rampTextures = new Map();
-export function rampTexture(table, scene) {
-  const key = table.join();
-  if (!rampTextures.get(key)?.getScene?.()?.isDisposed && rampTextures.get(key)?.getScene() === scene) return rampTextures.get(key);
-  const texture = new RawTexture(halfFloats(table), table.length / 4, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
-  texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-  texture.metadata = { table };
-  rampTextures.set(key, texture);
-  return texture;
-}
-
-// A precomputed sky as the texture GPU_image_sky makes of it: one layer, filtered linearly, repeating around and
-// extending at the poles.
-const skyTextures = new Map();
-function skyArrayTexture(sky, scene) {
-  const key = `${scene.uid} ${sky.key}`;
-  if (!skyTextures.has(key) || skyTextures.get(key).getScene() !== scene) {
-    const texture = new RawTexture2DArray(sky.pixels, sky.width, sky.height, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
-    Object.assign(texture, { wrapU: Texture.WRAP_ADDRESSMODE, wrapV: Texture.CLAMP_ADDRESSMODE });
-    skyTextures.set(key, texture);
-  }
-  return skyTextures.get(key);
-}
-
-// What an Image without pixels yet samples (GPU_texture_create_error's pink, as Blender draws a missing image).
-const empties = new WeakMap();
-function emptyTexture(scene) {
-  if (!empties.has(scene)) empties.set(scene, new RawTexture(new Uint8Array([255, 0, 255, 255]), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene));
-  return empties.get(scene);
-}
-
-const BLENDER = Symbol('blender');
-export const isBlenderShader = (block) => !!block?.[BLENDER];
-
-// A Blender node on a Babylon block class: its sockets the node's declaration (inputs read in the fragment shader),
-// its code its steps, its geometry hidden inputs.
-const blenderShader = (Base) => class extends Base {
-  constructor(name, idname, ...args) {
-    super(name, ...args);
-    this[BLENDER] = true;
-    this.idname = idname;
-    this.declaration = declaration('shader', idname);
-    Object.assign(this, defaults(this.declaration), { mute: false });
-    for (const s of this.declaration.inputs) {
-      const type = socketType(s.type)?.babylon;
-      if (type === undefined) continue;
-      this.registerInput(s.identifier, type, true, Targets.Fragment);
-      Object.assign(this.getInputByName(s.identifier), { displayName: s.name, acceptedConnectionPointTypes: [...BABYLON_TYPES] });
+function point(id, context) {
+  const { world: inWorld, geometry, declare, link, emit, name: block } = context;
+  if (inWorld && WORLD_POINT[id]) return WORLD_POINT[id](context);
+  const position = () => geometry('__position'), world = () => geometry('__world');
+  const worldPosition = () => `(${world()} * vec4(${position()}, 1.0))`;
+  switch (id) {
+    case '$P': return declare('bl_P', 'vec3', `${worldPosition()}.xzy`);
+    case '$N': return declare('bl_N', 'vec3', `normalize((${world()} * vec4(${geometry('__normal')}, 0.0)).xyz).xzy`);
+    case '$object': return declare('bl_object', 'vec3', `${position()}.xzy`);
+    case '$object_normal': return declare('bl_object_normal', 'vec3', `normalize(${geometry('__normal')}).xzy`);
+    case '$uv': return declare('bl_uv', 'vec3', `vec3(${geometry('__uv')}, 0.0)`);
+    case '$camera_position': return `${geometry('__cameraPosition')}.xzy`;
+    case '$camera': return declare('bl_camera', 'vec3', `(${geometry('__view')} * ${worldPosition()}).xyz`);
+    case '$window': {
+      const clip = declare('bl_clip', 'vec4', `${geometry('__viewProjection')} * ${worldPosition()}`);
+      return declare('bl_window', 'vec3', `vec3(${clip}.xy / ${clip}.w * 0.5 + 0.5, 0.0)`);
     }
-    for (const id of OUTPUT_VALUES[idname] ?? []) this.values['=' + id] = structuredClone(socketOf(this.declaration, '=' + id).default);
-    for (const s of this.declaration.outputs) {
-      const type = socketType(s.type)?.babylon;
-      if (type === undefined) continue;
-      this.registerOutput(s.identifier, type, Targets.Fragment);
-      adaptOutput(Object.assign(this.getOutputByName(s.identifier), { displayName: s.name }), type, s.type);
+    case '$reflection': {
+      const P = link('$P'), N = link('$N'), incident = `normalize(${geometry('__cameraPosition')}.xzy - ${P})`;
+      return declare('bl_reflection', 'vec3', `-reflect(${incident}, ${N})`);
     }
-  }
-
-  getClassName() { return this.idname; }
-  // Babylon names an output's variable after the output, which can be one of its defines (UV1, a second UV output's).
-  build(state, activeBlocks) {
-    if (this._buildId !== state.sharedData.buildId) for (const output of this._outputs) output.associatedVariableName ||= state._getFreeVariableName(`bl_out_${output.name}`);
-    return super.build(state, activeBlocks);
-  }
-  get availability() { return availability(this.declaration, this.properties, this.values); }
-  // Whether a socket is the node's own, not one Bylonder links its geometry or Babylon's code through.
-  declared(name) { return this.declaration.inputs.some((s) => s.identifier === name) || this.declaration.outputs.some((s) => s.identifier === name); }
-
-  // The geometry its steps read, as hidden inputs read in the fragment shader (Babylon carries an attribute there as a
-  // varying), linked to the material's geometry blocks.
-  initialize(state) {
-    super.initialize(state);
-    const material = state.sharedData.nodeMaterial;
-    this._world = !!material.blenderWorld;
-    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name).output, this._geometryInput(name));
-  }
-
-  _geometryInput(name) {
-    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets.Fragment);
-    return this.getInputByName(name);
-  }
-
-  _steps() {
-    return SHADER_NODES[this.idname]?.(this.properties, this.declaration, {
-      connected: (id) => !!this.getInputByName(id)?.isConnected,
-      linked: (id) => !!this.getOutputByName(id)?.hasEndpoints,
-      image: () => (this.properties.image ? shaderHost.image(this.properties.image) : null),
-      lobe: () => this.lobe ?? 0,
-      world: () => !!this._world,
-      value: (id) => this.values[id],
-    }) ?? [];
-  }
-
-  // The GLSL of each socket's link, made when first used: a linked input converted to the socket's type, a menu as
-  // its item, else the input's uniform; an output's once a step writes it; a value of the shaded point ('$name').
-  _links(state) {
-    if (this._built !== state.sharedData) Object.assign(this, { _built: state.sharedData, _uniforms: [], _textures: [], _meshUniforms: [] });
-    const links = new Map();
-    const input = (id) => {
-      const s = socketOf(this.declaration, id), type = socketType(s.type), point = this.getInputByName(id);
-      if (point?.isConnected) return convert(point.associatedVariableName, kindOf(point.connectedPoint.type), type.kind);
-      if (s.type === 'MENU') return menuValue(s, this.values[id]);
-      // Nothing (Closure(0)), which covers what is behind.
-      if (s.type === 'SHADER') return glslValue(0, 'closure');
-      const name = state._getFreeVariableName(glslIdentifier(id));
-      state._emitUniformFromString(name, type.babylon);
-      this._uniforms.push([name, id, type.kind]);
-      return name;
-    };
-    const geometry = (name) => this._geometryInput(name).associatedVariableName;
-    const declare = (prefix, type, value) => {
-      const name = state._getFreeVariableName(prefix);
-      state.compilationString += `${type} ${name} = ${value};\n`;
-      return name;
-    };
-    const meshUniform = (id) => {
-      const name = state._getFreeVariableName(glslIdentifier(id.slice(1)));
-      state._emitUniformFromString(name, meshValue(id)[0]);
-      this._meshUniforms.push([name, id]);
-      return name;
-    };
-    // blender-port: eevee_surf_world.bsl.hh surf_world, eevee_attributes_world_lib.glsl attr_load_orco,
-    // eevee_nodetree_lib.bsl.hh coordinate_camera, coordinate_reflect (MAT_GEOM_WORLD): a world's point is the direction
-    // it is seen in, which the world's box gives as its position from its centre, the eye; its normal faces the eye.
-    const worldPoint = {
-      $P: () => declare('bl_P', 'vec3', `normalize(${geometry('__position')}.xzy)`),
-      $N: () => declare('bl_N', 'vec3', `-${link('$P')}`),
-      $orco: () => link('$P'), $object: () => link('$P'), $object_normal: () => link('$N'), $reflection: () => link('$N'), $uv: () => 'vec3(0.0)',
-      $camera: () => declare('bl_camera', 'vec3', `normalize((${geometry('__view')} * vec4(${link('$P')}.xzy, 0.0)).xyz)`),
-    };
-    const point = (id) => {
-      if (this._world && worldPoint[id]) return worldPoint[id]();
-      if (meshValue(id)) return meshUniform(id);
-      const position = () => geometry('__position'), world = () => geometry('__world');
-      const worldPosition = () => `(${world()} * vec4(${position()}, 1.0))`;
-      switch (id) {
-        case '$P': return declare('bl_P', 'vec3', `${worldPosition()}.xzy`);
-        case '$N': return declare('bl_N', 'vec3', `normalize((${world()} * vec4(${geometry('__normal')}, 0.0)).xyz).xzy`);
-        case '$object': return declare('bl_object', 'vec3', `${position()}.xzy`);
-        case '$object_normal': return declare('bl_object_normal', 'vec3', `normalize(${geometry('__normal')}).xzy`);
-        case '$uv': return declare('bl_uv', 'vec3', `vec3(${geometry('__uv')}, 0.0)`);
-        case '$camera_position': return `${geometry('__cameraPosition')}.xzy`;
-        case '$camera': return declare('bl_camera', 'vec3', `(${geometry('__view')} * ${worldPosition()}).xyz`);
-        case '$window': {
-          const clip = declare('bl_clip', 'vec4', `${geometry('__viewProjection')} * ${worldPosition()}`);
-          return declare('bl_window', 'vec3', `vec3(${clip}.xy / ${clip}.w * 0.5 + 0.5, 0.0)`);
-        }
-        case '$reflection': {
-          const P = link('$P'), N = link('$N'), incident = `normalize(${geometry('__cameraPosition')}.xzy - ${P})`;
-          return declare('bl_reflection', 'vec3', `-reflect(${incident}, ${N})`);
-        }
-        // Generated: the position in the mesh's texture space, from [-1, 1] to [0, 1] as the orco attribute is.
-        case '$orco': return declare('bl_orco', 'vec3', `(${position()}.xzy - ${link('$texspace_location')}) / ${link('$texspace_size')} * 0.5 + 0.5`);
-        // port-override: Blender evaluates the height again at offset positions (GPU_differentiate_float_function);
-        // the height's screen derivatives stand for that, as Blender's GPU_FAST_DERIVATIVE path takes them.
-        case '$height_xy': {
-          const height = link('Height');
-          return declare('bl_height_xy', 'vec2', `vec2(${height}) + ${link('Filter Width')} * vec2(dFdx(${height}), dFdy(${height}))`);
-        }
-        // A curve's values (none for a mesh), as the geometry block gives them.
-        case '$is_strand': case '$hair_radius': case '$hair_curve_N': case '$hair_strand_id': case '$hair_intercept': case '$hair_length': return geometry(POINT[id][0]);
-        default: {
-          const [kind, name] = id.split(':');
-          if (kind === '$attribute') return geometry(ATTRIBUTE + id.slice(kind.length + 1));
-          if (kind === '$tangent') {
-            state._emitFunction('bl_uv_tangent', STAND_INS.bl_uv_tangent, '');
-            const uv = name ? link(attribute(name)) : link('$uv'), extracted = name ? 'vec4(0.0)' : geometry('__tangent');
-            return declare('bl_tangent', 'vec4', `bl_uv_tangent(${extracted}, ${link('$model_inverse')}, ${link('$P')}, ${link('$N')}, ${uv}.xy)`);
-          }
-          throw Error(`${this.name}: no ${id}`);
-        }
+    // Generated: the position in the mesh's texture space, from [-1, 1] to [0, 1] as the orco attribute is.
+    case '$orco': return declare('bl_orco', 'vec3', `(${position()}.xzy - ${link('$texspace_location')}) / ${link('$texspace_size')} * 0.5 + 0.5`);
+    // port-override: Blender evaluates the height again at offset positions (GPU_differentiate_float_function);
+    // the height's screen derivatives stand for that, as Blender's GPU_FAST_DERIVATIVE path takes them.
+    case '$height_xy': {
+      const height = link('Height');
+      return declare('bl_height_xy', 'vec2', `vec2(${height}) + ${link('Filter Width')} * vec2(dFdx(${height}), dFdy(${height}))`);
+    }
+    // A curve's values (none for a mesh), as the geometry block gives them.
+    case '$is_strand': case '$hair_radius': case '$hair_curve_N': case '$hair_strand_id': case '$hair_intercept': case '$hair_length': return geometry(POINT[id][0]);
+    default: {
+      const [kind, name] = id.split(':');
+      if (kind === '$attribute') return geometry(ATTRIBUTE + id.slice(kind.length + 1));
+      if (kind === '$tangent') {
+        emit('bl_uv_tangent', STAND_INS.bl_uv_tangent);
+        const uv = name ? link(attribute(name)) : link('$uv'), extracted = name ? 'vec4(0.0)' : geometry('__tangent');
+        return declare('bl_tangent', 'vec4', `bl_uv_tangent(${extracted}, ${link('$model_inverse')}, ${link('$P')}, ${link('$N')}, ${uv}.xy)`);
       }
-    };
-    const link = (id) => (links.has(id) || id.startsWith('@') ? links.get(id) : links.set(id, id.startsWith('$') ? point(id) : input(id)).get(id));
-    return { get: link, set: (id, v) => links.set(id, v) };
-  }
-
-  // The node's steps compiled into the fragment shader; its outputs' variables written.
-  _compile(state) {
-    const links = this._links(state);
-    if (this.mute) muteLinks(this.declaration, this.availability.inputs, links);
-    else {
-      const steps = this._steps();
-      // Blender's hashes take 32 bit integers, which a fragment shader's default (mediump) need not be.
-      state._emitFunction('bl_precision', 'precision highp int;\n', '');
-      if ([...this.declaration.inputs, ...this.declaration.outputs].some((s) => s.type === 'SHADER')) state._emitFunction('bl_closure', STAND_INS.bl_closure, '');
-      // Compiled before it is added: the values of the shaded point are declared as the steps first use them.
-      const code = compileSteps(this.declaration, steps, links, {
-        emit: (key, code) => {
-          if (key === 'bl_g_data') state._emitUniformFromString(REVERSED_FACES, T.Float);
-          state._emitFunction(key, code, '');
-        },
-        free: (prefix) => state._getFreeVariableName(prefix),
-        sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
-          if (depth) {
-            const name = state._getFreeVariableName('bl_depth'), scene = state.sharedData.scene;
-            state._emit2DSampler(name, '', false, undefined, false, 'highp');
-            readsSceneDepth(scene);
-            this._textures.push([name, () => sceneDepth(scene)]);
-            return name;
-          }
-          if (sky) {
-            const name = state._getFreeVariableName('bl_sky');
-            state._emit2DArraySampler(name);
-            // Made as it is first bound: a texture array needs WebGL 2.
-            const scene = state.sharedData.scene;
-            this._textures.push([name, () => skyArrayTexture(sky, scene)]);
-            return name;
-          }
-          if (tiled) {
-            const name = state._getFreeVariableName(tiled === 'array' ? 'bl_tiles' : 'bl_tile_map'), scene = state.sharedData.scene;
-            if (tiled === 'array') state._emit2DArraySampler(name);
-            else state._emit2DSampler(name, '', false, undefined, false, 'highp');
-            const mode = this.properties.interpolation === 'Closest' ? Texture.NEAREST_NEAREST_MIPLINEAR : Texture.TRILINEAR_SAMPLINGMODE;
-            // Made as it is first bound; an export writes the image's tiles instead (node-material-export.js).
-            this._textures.push([name, Object.assign(() => shaderHost.tiledImageTextures(image, scene, { sampling: mode })?.[tiled] ?? emptyTexture(scene), { tiled, image })]);
-            return name;
-          }
-          const name = state._getFreeVariableName(table ? 'bl_table' : 'bl_image');
-          state._emit2DSampler(name, '', false, undefined, false, 'highp');
-          const scene = state.sharedData.scene;
-          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }, this) ?? emptyTexture(scene)]);
-          return name;
-        },
-        functions: STAND_INS,
-        pointKind: (id) => (/^\$(attribute|tangent|uniform_attribute):/.test(id) ? 'vec4' : id === '$uv' ? 'vec3' : undefined),
-      });
-      state.compilationString += code;
-    }
-    return links;
-  }
-
-  _writeOutputs(state, links) {
-    for (const output of this.outputs) {
-      if (!output.hasEndpoints || !this.declared(output.name)) continue;
-      const kind = kindOfSocket(this.declaration, '@' + output.name), value = links.get('@' + output.name) ?? glslValue(0, kind);
-      // A closure is a struct of Blender's (STAND_INS bl_closure), which links only to closures.
-      if (kind === 'closure') state.compilationString += `${glslType(kind)} ${output.associatedVariableName} = ${value};\n`;
-      else state.compilationString += `${state._declareOutput(output)} = ${convert(value, kind, kindOf(output.type))};\n`;
+      throw Error(`${block}: no ${id}`);
     }
   }
-
-  _buildBlock(state) {
-    super._buildBlock(state);
-    if (state.shaderLanguage !== 0) throw Error(`${this.name}: Blender nodes build GLSL only`);
-    if (state.target !== Targets.Fragment) return this;
-    recordBuild(state, this, () => this._writeOutputs(state, this._compile(state)));
-    if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
-    // Babylon's material is ready when its blocks are: this one when its images are loaded (a world's probe bakes them).
-    if (this._textures?.length && !state.sharedData.blockingBlocks.includes(this)) state.sharedData.blockingBlocks.push(this);
-    return this;
-  }
-
-  isReady() {
-    return (this._textures ?? []).every(([, texture]) => typeof texture === 'function' || texture.isReady());
-  }
-
-  bind(effect, nodeMaterial, mesh) {
-    super.bind?.(effect, nodeMaterial, mesh);
-    setUniforms(effect, this._uniforms ?? [], this.values);
-    for (const [name, texture] of this._textures ?? []) effect.setTexture(name, typeof texture === 'function' ? texture() : texture);
-    if (!mesh) return;
-    for (const [name, id] of this._meshUniforms ?? []) {
-      const [type, value] = meshValue(id), v = value(mesh, nodeMaterial.getScene());
-      if (type === T.Matrix) effect.setMatrix(name, v);
-      else if (type === T.Vector3) effect.setFloat3(name, ...v);
-      else if (type === T.Float) effect.setFloat(name, v);
-      else effect.setFloat4(name, ...v);
-    }
-  }
-
-  serialize() {
-    return { ...super.serialize(), blender: { properties: this.properties, values: this.values, mute: this.mute } };
-  }
-
-  _deserialize(serialized, scene, rootUrl) {
-    super._deserialize(serialized, scene, rootUrl);
-    const { properties, values, mute } = serialized.blender ?? {};
-    Object.assign(this.properties, structuredClone(properties ?? {}));
-    Object.assign(this.values, values);
-    this.mute = !!mute;
-  }
-};
-
-// What a Blender node's build wrote into the fragment shader, kept for an export that writes the material's Blender
-// nodes as one of Babylon's CustomBlocks (io_scene_babylon/node-material-export.js): its code, in build order, the
-// functions it emitted, and the variable it read each of its inputs from.
-let builds = 0;
-function recordBuild(state, block, build) {
-  const emit = state._emitFunction, functions = [], start = state.compilationString.length;
-  state._emitFunction = (key, code, comments) => { functions.push([key, code]); return emit.call(state, key, code, comments); };
-  try { build(); } finally { delete state._emitFunction; }
-  block.built = { shared: state.sharedData, order: builds++, code: state.compilationString.slice(start), functions,
-    inputs: block.inputs.filter((input) => input.isConnected).map((input) => [input, input.associatedVariableName]) };
 }
 
-export class BlenderShaderBlock extends blenderShader(NodeMaterialBlock) {
-  constructor(name, idname) {
-    super(name, idname, Targets.Neutral);
-    if (idname === 'ShaderNodeValToRGB') this.properties.color_ramp ??= defaultColorRamp();
-    if (CURVE_MAPPINGS[idname]) this.properties.mapping ??= defaultCurveMapping(...CURVE_MAPPINGS[idname]);
-  }
-}
 
 // Babylon's reflection block writes its code only when the scene has an environment at build time, while its defines
 // follow the scene's: it keeps the environment it was built with, and the material builds again when the scene's
@@ -2144,34 +1648,19 @@ function fogged(material, radiance) {
   return merge.rgba;
 }
 
-// A Blender output takes the type of the Babylon inputs it links to, when Blender converts to it, as Blender's code
-// generation converts at the link: one Color output can feed a Color3 albedo and other Blender nodes' Float inputs.
-// Between Blender nodes, the sockets' own types decide (a closure links only to a closure).
-function adaptOutput(point, own, socket) {
-  // An input that takes its type from its link (AutoDetect) takes this output's own.
-  const babylonTargets = () => point.endpoints.filter((e) => !isBlenderShader(e.ownerBlock) && e._type !== own && e._type !== T.AutoDetect);
-  Object.defineProperty(point, 'type', { get: () => babylonTargets()[0]?.type ?? own, set: () => {}, configurable: true });
-  const check = point.checkCompatibilityState.bind(point);
-  point.checkCompatibilityState = (other) => {
-    if (isBlenderShader(other.ownerBlock)) {
-      const target = other.ownerBlock.declaration.inputs.find((s) => s.identifier === other.name);
-      return target && !converts(socketType(socket).kind, socketType(target.type)?.kind) ? 1 : check(other);
-    }
-    if (other.type === own) return check(other);
-    const target = babylonTargets()[0]?.type;
-    if (!converts(kindOf(own), kindOf(other.type)) || (target !== undefined && target !== other.type)) return 1;
-    const accepted = other.acceptedConnectionPointTypes;
-    other.acceptedConnectionPointTypes = [...accepted, point.type];
-    try { return check(other); } finally { other.acceptedConnectionPointTypes = accepted; }
-  };
-}
 
 // The block classes, one per Blender node Bylonder links, registered for Babylon's serialization.
 const OWN_CLASSES = { ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeShaderToRGB };
 export const shaderNodeClasses = Object.fromEntries([...Object.keys(SHADER_NODES), ...Object.keys(OWN_CLASSES)].map((idname) => {
   // A package's page declares only the nodes its materials use (io_scene_babylon/node-material-export.js materialLibrary).
   const label = declaration('shader', idname)?.name;
-  const Block = OWN_CLASSES[idname] ?? { [idname]: class extends BlenderShaderBlock { constructor(name) { super(name || label, idname); } } }[idname];
+  const Block = OWN_CLASSES[idname] ?? { [idname]: class extends BlenderShaderBlock {
+    constructor(name) {
+      super(name || label, idname);
+      if (idname === 'ShaderNodeValToRGB') this.properties.color_ramp ??= defaultColorRamp();
+      if (CURVE_MAPPINGS[idname]) this.properties.mapping ??= defaultCurveMapping(...CURVE_MAPPINGS[idname]);
+    }
+  } }[idname];
   RegisterClass('BABYLON.' + idname, Block);
   return [idname, Block];
 }));
@@ -2210,118 +1699,6 @@ export const outputValues = (node) => Object.fromEntries((OUTPUT_VALUES[node.bl_
   const value = [...node.outputs].find((s) => s.identifier === id).default_value;
   return ['=' + id, typeof value === 'number' ? value : [...value]];
 }));
-
-// A Blender node tree (plain: { nodes: [{ idname, name, properties, values }], links: [[from node, output, to node,
-// input]] }, as a read .blend's Main holds it) as a node material of the blocks for Blender's nodes, linked as in the
-// tree. Returns the material and the node types it has no block for, which it leaves out. The surface is drawn with
-// Material Output; given `volumeOutput`, a block class in its place, the tree's Volume is drawn with it instead
-// (draw/volumes.js), from the same tree (`material.blenderTree`).
-export function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
-  const material = new BlenderNodeMaterial(name, scene);
-  return { material, missing: fillNodeMaterial(material, tree, volumeOutput) };
-}
-
-// A graph of the IR (docs/ir.md Graphs) as the tree nodeMaterialFromTree builds: an input (or a vector's component) set
-// by a property takes the property's value.
-export function treeFromGraph({ nodes, links }, properties = {}) {
-  const valueOf = (value) => (Array.isArray(value) ? value.map(valueOf) : value?.property === undefined ? value : properties[value.property]?.default ?? null);
-  return { links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
-    name, idname: type.replace(/^node:/, ''), properties: settings, values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, valueOf(value)])),
-  })) };
-}
-
-// A material as a package writes it (io_scene_babylon/node-material-export.js): its tree, which it is built from as the
-// editor builds it, and the settings the editor gives it; else Babylon's serialization of a node material.
-BlenderNodeMaterial.Parse = function Parse(source, scene, rootUrl) {
-  if (!source.blenderTree) return NodeMaterial.Parse(source, scene, rootUrl);
-  const { material } = nodeMaterialFromTree(source.name, scene, source.blenderTree, source.blenderVolumeOutput ? ShaderNodeOutputVolume : null);
-  return Object.assign(material, { id: source.id }, source.settings);
-};
-RegisterClass('BABYLON.BlenderNodeMaterial', BlenderNodeMaterial);
-
-// What of a tree its material's code is made of: its nodes, links and properties, and the values code holds (a menu's
-// item, a name, a repeat zone's, the Radius a profile takes, and those that decide a surface's kind). Other values are
-// uniforms (BlenderShaderBlock.bind).
-const KIND_VALUES = {
-  ShaderNodeBsdfPrincipled: { Alpha: (v) => v < 1, 'Transmission Weight': (v) => v > 0, 'Subsurface Weight': (v) => v > 0, 'Subsurface Radius': (v) => v },
-  ShaderNodeSubsurfaceScattering: { Radius: (v) => v },
-};
-const codedValue = (node, id, value) => {
-  const kind = KIND_VALUES[node.idname]?.[id];
-  if (kind) return kind(value);
-  const coded = typeof value === 'string' || node.idname.startsWith('GeometryNodeRepeat')
-    || declaration('shader', node.idname)?.inputs.find((s) => s.identifier === id)?.type === 'MENU';
-  return coded ? value : undefined;
-};
-const codeOf = ({ nodes, links }) => JSON.stringify([links, nodes.map((node) => [node.name, node.idname, node.properties ?? null, node.mute ?? false,
-  Object.entries(node.values ?? {}).map(([id, value]) => [id, codedValue(node, id, value)])])]);
-
-/**
- * The material Main's tree draws, after the tree changed: a value change sets its uniform (no new shader, so a dragged
- * slider stays smooth), a change of what its code is made of (codeOf) builds it again from the tree.
- */
-export function refreshNodeMaterial(material, tree, volumeOutput = null) {
-  if (codeOf(tree) !== codeOf(material.blenderTree)) return fillNodeMaterial(material, tree, volumeOutput);
-  for (const node of tree.nodes) {
-    const block = material.getBlockByName(node.name);
-    if (block?.values) for (const [id, value] of Object.entries(node.values ?? {})) if (value !== null && id in block.values) block.values[id] = value;
-  }
-  material.blenderTree = tree;
-  return [];
-}
-
-function fillNodeMaterial(material, tree, volumeOutput) {
-  const blocks = new Map(), missing = new Set(), output = eeveeOutput(tree.nodes);
-  material.clear();
-  material.blenderTree = tree;
-  material.blenderWorld = output?.idname === 'ShaderNodeOutputWorld';
-  for (const node of tree.nodes) {
-    if (node.idname === 'GeometryNodeRepeatInput') {
-      const paired = tree.nodes.find((n) => n.name === node.properties?.paired_output);
-      if (!paired) { missing.add(node.idname); continue; }
-      const { zone, write } = repeatZoneBlocks(node, paired);
-      blocks.set(node.name, zone).set(paired.name, write);
-      material.attachedBlocks.push(zone, write);
-      continue;
-    }
-    if (node.idname === 'GeometryNodeRepeatOutput') continue;
-    const Block = node === output && volumeOutput ? volumeOutput : shaderNodeClasses[node.idname];
-    if (!Block) { if (!['NodeFrame', 'NodeReroute'].includes(node.idname)) missing.add(node.idname); continue; }
-    const block = new Block(node.name);
-    Object.assign(block.properties, structuredClone(node.properties ?? {}));
-    for (const [id, value] of Object.entries(node.values ?? {})) if (value !== null && id in block.values) block.values[id] = value;
-    blocks.set(node.name, block);
-    if (node === output) block.attach(material);
-    else material.attachedBlocks.push(block);
-  }
-  // The output's Volume is drawn by its own material, its Surface (and displacement) by this one.
-  const drawn = (to, input) => to !== output?.name || (input === 'Volume') === !!volumeOutput;
-  const links = rerouted(tree);
-  material.blenderVolume = links.some(([, , to, input]) => to === output?.name && input === 'Volume');
-  if (blocks.get(output?.name)) blocks.get(output.name).blenderVolume = material.blenderVolume;
-  for (const [from, output, to, input] of links.filter(([, , to, input]) => drawn(to, input))) {
-    const fromBlock = blocks.get(from), source = fromBlock instanceof BlenderRepeatWriteBlock ? fromBlock.zone.result(output) : fromBlock?.getOutputByName(output);
-    const target = blocks.get(to)?.getInputByName(input);
-    if (!source || !target) continue;
-    const fromShader = isShaderSocket(blocks.get(from), output, 'outputs'), toShader = isShaderSocket(blocks.get(to), input, 'inputs');
-    if (fromShader === toShader) source.connectTo(target);
-    else if (toShader) implicitEmission(material, `${from} ${output} Emission`, source).connectTo(target);
-  }
-  buildMaterial(material);
-  return [...missing];
-}
-
-// A tree's links with its reroutes passed through (node_tree_reroute_link: a reroute links what links into it).
-export function rerouted({ nodes, links }) {
-  const reroutes = new Set(nodes.filter((n) => n.idname === 'NodeReroute').map((n) => n.name));
-  const source = (node, output, seen = new Set()) => {
-    if (!reroutes.has(node) || seen.has(node)) return [node, output];
-    const into = links.find(([, , to]) => to === node);
-    return into ? source(into[0], into[1], seen.add(node)) : [node, output];
-  };
-  return links.filter(([, , to]) => !reroutes.has(to)).map(([from, output, to, input]) => [...source(from, output), to, input]);
-}
-
 // blender-port: nodes/shader/node_shader_tree.cc ntreeShaderOutputNode for SHD_OUTPUT_EEVEE: of the Material (or
 // World) Outputs, one for EEVEE before one for all renderers, the active one among equals, else the first.
 const OUTPUTS = ['ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld'];
@@ -2335,7 +1712,6 @@ function eeveeOutput(nodes) {
   }
   return output;
 }
-const isShaderSocket = (block, id, side) => block.declaration?.[side].find((s) => s.identifier === id)?.type === 'SHADER';
 // blender-port: nodes/shader/node_shader_tree.cc ntree_shader_implicit_closure_cast: data linked to a shader input is
 // an Emission of that color; a shader linked to a data input is no link.
 function implicitEmission(material, name, source) {
@@ -2345,14 +1721,25 @@ function implicitEmission(material, name, source) {
   return emission.getOutputByName('Emission');
 }
 
-// Babylon drops a build asked for while one waits for its blocks' code, so the latest asks again once that one ends
-// (after its observers: while they run, the build is still in progress).
-const QUEUED = Symbol('queued');
-export function buildMaterial(material) {
-  if (!material._buildIsInProgress) return material.build();
-  if (material[QUEUED]) return;
-  material[QUEUED] = true;
-  const again = () => queueMicrotask(() => { if (material[QUEUED]) { material[QUEUED] = false; buildMaterial(material); } });
-  material.onBuildObservable.addOnce(again);
-  material.onBuildErrorObservable.addOnce(again);
-}
+// Blender's nodes as the node material builder's library (runtime/node-materials.js).
+setNodeLibrary({
+  declaration: (idname) => declaration('shader', idname),
+  defaults,
+  availability,
+  steps: (idname, properties, decl, context) => SHADER_NODES[idname]?.(properties, decl, context),
+  functions: STAND_INS,
+  glsl: BLENDER_GLSL,
+  engineGLSL,
+  emitted: (state, key) => { if (key === 'bl_g_data') state._emitUniformFromString(REVERSED_FACES, T.Float); },
+  point,
+  // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
+  meshValues: { $sample_offset: [T.Float, (mesh) => ditherOffset(mesh.getScene())] },
+  readsSceneDepth,
+  sceneDepth,
+  classes: shaderNodeClasses,
+  output: eeveeOutput,
+  implicitCast: implicitEmission,
+  zone: repeatZoneBlocks,
+  curves: { Geometry: CurvesGeometryBlock, Normal: CurvesNormalBlock },
+  volumeOutput: ShaderNodeOutputVolume,
+});

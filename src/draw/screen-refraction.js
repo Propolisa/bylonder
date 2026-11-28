@@ -6,7 +6,7 @@
 // refracted ray meets the screen (Texture.PROJECTION_MODE). The ray is followed a millimetre, where EEVEE traces it to
 // what it hits: a surface shows what lies straight behind it.
 import { Constants, Material, RenderTargetTexture, Texture } from '@babylonjs/core';
-import { setting } from '../nodes/blender/shader-host.js';
+import { setting } from '../io_scene_babylon/runtime/shader-host.js';
 
 const STATE = Symbol('screenRefraction');
 // The Material's Raytraced Transmission, and the value its shader was last marked for.

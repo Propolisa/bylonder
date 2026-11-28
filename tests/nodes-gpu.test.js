@@ -10,8 +10,9 @@ import { OUTPUT_VALUES, SHADER_NODES, STAND_INS } from '../src/nodes/blender/sha
 import { halfFloats } from '../src/blenkernel/colorband.js';
 import { compositorNodeClasses } from '../src/nodes/blender/compositor-nodes.js';
 import { declaration, defaults } from '../src/nodes/blender/declarations.js';
-import { compileSteps, kindOfSocket, menuValue, socketOf } from '../src/nodes/blender/node-code.js';
-import { convert, glslValue, socketType } from '../src/nodes/blender/sockets.js';
+import { compileSteps, kindOfSocket, menuValue, socketOf } from '../src/io_scene_babylon/runtime/node-code.js';
+import { convert, glslValue, socketType } from '../src/io_scene_babylon/runtime/sockets.js';
+import { BLENDER_GLSL } from '../src/nodes/blender/glsl.js';
 import { GL_ARGS } from './e2e/tools.mjs';
 
 let chromium;
@@ -37,7 +38,7 @@ function shaderProgram({ node, properties, inputs, output }) {
   const body = compileSteps(decl, steps, links, {
     emit: (k, c) => functions.set(k, c), free: (n) => n + '_' + functions.size + '_' + Math.random().toString(36).slice(2, 7),
     sampler: ({ texture: table }) => { const name = 'bl_table_' + textures.length; textures.push([name, Array.from(halfFloats(table))]); return name; },
-    functions: STAND_INS,
+    functions: STAND_INS, library: BLENDER_GLSL,
   });
   const kind = kindOfSocket(decl, '@' + output);
   const samplers = textures.map(([name]) => `uniform sampler2D ${name};`);
