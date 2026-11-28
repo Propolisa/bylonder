@@ -164,9 +164,10 @@ function onWheel(event) {
   finish(props.modelValue + (event.deltaY < 0 ? 1 : -1) * step.value);
 }
 
-// Keys over the hovered button, as Blender handles them before the editor's keymap.
+// Keys over the hovered button, as Blender handles them before the editor's keymap. Hovered as the pointer is now: a
+// pointer that jumps into another frame can leave without a pointerleave.
 async function onHoverKey(event) {
-  if (!hovered.value || mode.value !== "idle" || props.disabled || event.target.closest?.("input,textarea")) return;
+  if (!root.value?.matches(":hover") || mode.value !== "idle" || props.disabled || event.target.closest?.("input,textarea")) return;
   const handled = { Backspace: () => finish(0), Delete: () => finish(0), "-": () => finish(-props.modelValue), Enter: edit }[event.key];
   const copy = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c", paste = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v";
   if (!handled && !copy && !paste) return;
