@@ -246,12 +246,16 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const workbenchShading = () => {
     const type = view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading;
     const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => {
-      const { space_data: { shading }, preferences } = contextStruct();
+      const { space_data: { shading }, scene: { display }, preferences } = contextStruct();
+      // Cavity's settings, the view's and the scene's (scene.display), as CavityEffect::init reads them.
+      const cavity = shading.show_cavity && { type: shading.cavity_type, ridge: shading.cavity_ridge_factor, valley: shading.cavity_valley_factor,
+        curvatureRidge: shading.curvature_ridge_factor, curvatureValley: shading.curvature_valley_factor,
+        distance: display.matcap_ssao_distance, attenuation: display.matcap_ssao_attenuation, ssaoSamples: display.matcap_ssao_samples };
       return { ...workbenchWorld(C), samples: solidSamples(preferences.view.viewport_aa),
-        outlineColor: shading.show_object_outline ? Color3.FromArray(shading.object_outline_color).toGammaSpace().asArray() : null };
+        outlineColor: shading.show_object_outline ? Color3.FromArray(shading.object_outline_color).toGammaSpace().asArray() : null, cavity };
     });
     solidFilmFor(value?.samples ?? 1);
-    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling, outlineColor: value?.outlineColor });
+    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling, outlineColor: value?.outlineColor, cavity: value?.cavity || null });
     viewBackground = value?.background?.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
     if (!value?.lights || type === 'wire') return;
     const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;

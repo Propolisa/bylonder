@@ -12,14 +12,16 @@
 import { Constants, MaterialHelperGeometryRendering, MultiRenderTarget, NodeMaterial } from '@babylonjs/core';
 
 const T = Constants;
-// Bylonder's own target: each surface's object id (Workbench's object_id_tx), which Solid's materials write.
-export const OBJECT_ID_TEXTURE_TYPE = 1000;
+// Bylonder's own targets, which Babylon's materials know nothing of: each surface's object id and its encoded view
+// normal (Workbench's object_id_tx and normal_tx), which Solid's materials write.
+export const OBJECT_ID_TEXTURE_TYPE = 1000, WORKBENCH_NORMAL_TEXTURE_TYPE = 1001;
 // By importance: the color first, then what more passes read.
-export const TARGETS = [T.PREPASS_COLOR_TEXTURE_TYPE, T.PREPASS_DEPTH_TEXTURE_TYPE, T.PREPASS_IRRADIANCE_TEXTURE_TYPE, T.PREPASS_ALBEDO_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE];
+export const TARGETS = [T.PREPASS_COLOR_TEXTURE_TYPE, T.PREPASS_DEPTH_TEXTURE_TYPE, T.PREPASS_IRRADIANCE_TEXTURE_TYPE, T.PREPASS_ALBEDO_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE,
+  WORKBENCH_NORMAL_TEXTURE_TYPE];
 const DEFINES = {
   [T.PREPASS_COLOR_TEXTURE_TYPE]: 'PREPASS_COLOR', [T.PREPASS_DEPTH_TEXTURE_TYPE]: 'PREPASS_DEPTH',
   [T.PREPASS_IRRADIANCE_TEXTURE_TYPE]: 'PREPASS_IRRADIANCE', [T.PREPASS_ALBEDO_TEXTURE_TYPE]: 'PREPASS_ALBEDO',
-  [OBJECT_ID_TEXTURE_TYPE]: 'PREPASS_OBJECT_ID',
+  [OBJECT_ID_TEXTURE_TYPE]: 'PREPASS_OBJECT_ID', [WORKBENCH_NORMAL_TEXTURE_TYPE]: 'PREPASS_WORKBENCH_NORMAL',
 };
 // What a target holds where nothing drew: no irradiance and "nothing to scatter" (alpha 1, Babylon's subsurface test).
 const CLEAR = { r: 0, g: 0, b: 0, a: 1 };

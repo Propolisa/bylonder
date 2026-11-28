@@ -107,6 +107,12 @@ COMPOSITOR_LIBRARY = 'source/blender/compositor/shaders/library'
 # library of their own: (its name, the file, the functions' signatures).
 BSL = [('workbench_hair.glsl', 'source/blender/draw/engines/workbench/shaders/workbench_prepass.bsl.hh',
         ['float3 hair_random_normal(', 'void hair_random_material(']),
+       # Solid shading's Cavity (src/draw/workbench-cavity.js): its screen-space cavity and curvature, and the normals they read.
+       ('workbench_cavity.glsl', 'source/blender/draw/engines/workbench/shaders/workbench_cavity.bsl.hh', ['void cavity_compute(']),
+       ('workbench_curvature.glsl', 'source/blender/draw/engines/workbench/shaders/workbench_curvature.bsl.hh',
+        ['float curvature_soft_clamp(', 'void curvature_compute(']),
+       ('workbench_common.glsl', 'source/blender/draw/engines/workbench/shaders/workbench_common.bsl.hh',
+        ['float3 normal_decode(', 'float2 normal_encode(']),
        # EEVEE's Dithered transparency: the hashed alpha threshold of its surfaces and the random one of its shadows.
        ('eevee_transparency.glsl', 'source/blender/draw/engines/eevee/shaders/eevee_transparency.bsl.hh',
         ['float hash(', 'float hash_3d(', 'float alpha_threshold(']),

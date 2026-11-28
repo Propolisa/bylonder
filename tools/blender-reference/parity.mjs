@@ -197,14 +197,29 @@ const SETUP = {
   "solid-viewport-background": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="background_type"][data-value="VIEWPORT"]`)),
   "solid-backface-culling": (app) => shadingOption(app, (p) => p.getByText("Backface Culling", { exact: true })),
   "solid-outline": (app) => shadingOption(app, (p) => p.getByText("Outline", { exact: true })),
+  "solid-cavity-world": (app) => cavity(app, "WORLD"),
+  "solid-cavity-screen": (app) => cavity(app, "SCREEN"),
+  "solid-cavity-both": (app) => cavity(app, "BOTH"),
 };
+// As ui-shots.py: the displaced sphere, Cavity turned on, then its type picked, then the view framed on it.
+async function cavity(app, kind) {
+  await displacedSphere(app);
+  await shadingOption(app, (p) => p.getByText("Cavity", { exact: true }));
+  await shadingOption(app, async (p) => {
+    await p.locator('[data-blender="cavity_type"]').first().click();
+    return app.frame().getByRole("menuitem", { name: kind[0] + kind.slice(1).toLowerCase(), exact: true });
+  });
+  await app.hover();
+  await app.page.keyboard.press("NumpadDecimal");
+  await app.hover(...REST);
+}
 // As ui-shots.py sets it: an option picked in the Viewport Shading popover, which a press outside closes.
 async function shadingOption(app, pick) {
   await app.locator('[data-blender="VIEW3D_PT_shading"]').first().click();
-  await pick(app.locator(".bl-popover-block").last()).first().click();
+  await (await pick(app.locator(".bl-popover-block").last())).first().click();
   // An empty place in the 3D View's header, whose press does nothing else.
   const header = await app.locator(".bl-view3d-header").first().boundingBox();
-  await app.page.mouse.click(header.x + header.width * 0.55, header.y + header.height / 2);
+  await app.page.mouse.click(header.x + header.width * 0.7, header.y + header.height / 2);
   await app.until(() => !document.querySelector(".bl-popover-block"));
   await app.hover(...REST);
 }

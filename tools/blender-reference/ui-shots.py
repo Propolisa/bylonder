@@ -251,6 +251,17 @@ def displaced_sphere():
     return sphere
 
 
+# The displaced sphere in Solid shading with Cavity of one type, set as the Viewport Shading popover sets it, framed.
+def cavity(kind):
+    def setup():
+        displaced_sphere()
+        shading = area("VIEW_3D").spaces.active.shading
+        shading.show_cavity = True
+        shading.cavity_type = kind
+        later(1.0, lambda: key("NUMPAD_PERIOD", *view3d_point(0.5, 0.5)))
+    return setup
+
+
 # Then the Shading workspace and a new material with the lava nodes, placed as lava.mjs places them.
 def lava_material():
     sphere = displaced_sphere()
@@ -318,6 +329,9 @@ SETUP = {
     "solid-viewport-background": lambda: setattr(area("VIEW_3D").spaces.active.shading, "background_type", 'VIEWPORT'),
     "solid-backface-culling": lambda: setattr(area("VIEW_3D").spaces.active.shading, "show_backface_culling", True),
     "solid-outline": lambda: setattr(area("VIEW_3D").spaces.active.shading, "show_object_outline", True),
+    "solid-cavity-world": cavity("WORLD"),
+    "solid-cavity-screen": cavity("SCREEN"),
+    "solid-cavity-both": cavity("BOTH"),
 }
 
 

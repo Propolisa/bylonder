@@ -39,5 +39,8 @@
   { "id": "solid-world-background", "title": "Solid shading over the World background (Background: World): the world's color", "settle": 2 },
   { "id": "solid-viewport-background", "title": "Solid shading over the Viewport background (Background: Viewport)", "settle": 2 },
   { "id": "solid-backface-culling", "title": "Solid shading with Backface Culling (Options: Backface Culling)", "settle": 2 },
-  { "id": "solid-outline", "title": "Solid shading with the Outline (Options: Outline): each object's silhouette in the outline color", "settle": 2 }
+  { "id": "solid-outline", "title": "Solid shading with the Outline (Options: Outline): each object's silhouette in the outline color", "settle": 2 },
+  { "id": "solid-cavity-world", "title": "Solid shading of the displaced sphere with Cavity (World): its ridges lit and valleys darkened", "settle": 3 },
+  { "id": "solid-cavity-screen", "title": "Solid shading of the displaced sphere with Cavity (Screen): its ridges lit and valleys darkened", "settle": 3 },
+  { "id": "solid-cavity-both", "title": "Solid shading of the displaced sphere with Cavity (Both): its ridges lit and valleys darkened", "settle": 3 }
 ]

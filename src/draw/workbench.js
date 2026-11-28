@@ -24,7 +24,8 @@ import { glslFunction, glslShader } from '../nodes/blender/glsl.js';
 import { draw } from '../nodes/blender/gpu-library.js';
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
 import { PassPostProcess } from '@babylonjs/core/PostProcesses/passPostProcess.js';
-import { OBJECT_ID_TEXTURE_TYPE, setViewTargets, viewTargets } from './view-targets.js';
+import { OBJECT_ID_TEXTURE_TYPE, WORKBENCH_NORMAL_TEXTURE_TYPE, setViewTargets, viewTargets } from './view-targets.js';
+import { createCavityPass } from './workbench-cavity.js';
 import { toBlenderView } from '../editors/space_view3d/view3d-project.js';
 
 // BKE_studiolight_default (studiolight.cc), a view's lighting until the module gives its own (workbench_world): each
@@ -54,7 +55,7 @@ function worldSpaceLights(lights, viewmat, rotZ) {
 }
 // Blender's lighting functions with what they call, each once. The matcap one reads the matcap samplers itself: WebGPU's
 // GLSL takes no sampler as a function argument (glslang: "sampler constructor must appear at point of use").
-const LIGHTING_GLSL = [...new Map([...glslFunction('get_world_lighting'), ...glslFunction('get_matcap_lighting')]).values()].join('\n')
+const LIGHTING_GLSL = [...new Map([...glslFunction('get_world_lighting'), ...glslFunction('get_matcap_lighting'), ...glslFunction('normal_encode')]).values()].join('\n')
   .replace(/sampler2D diffuse_matcap, sampler2D specular_matcap, /, '').replace(/\bdiffuse_matcap\b/g, 'matcapDiffuse').replace(/\bspecular_matcap\b/g, 'matcapSpecular')
   .replace(/vec3 bl_get_matcap_lighting\(sampler2DArray[^]*?\n}\n?/, '');
 // View3DShading.xray_alpha's default.
@@ -194,11 +195,14 @@ varying vec4 vColor;
 #else
 #define BASE_COLOR baseColor
 #endif
+// The surface's normal in Blender's view space, facing the eye, as shaded_color found it.
+vec3 bl_view_normal;
 vec3 shaded_color() {
   vec3 N = normalize(vec3(vNormalView.xy, -vNormalView.z));
   vec3 P = vec3(vPositionView.xy, -vPositionView.z);
   vec3 I = projection[3][3] == 0.0 ? normalize(-P) : vec3(0.0, 0.0, 1.0);
   if (dot(N, I) < 0.0) N = -N;
+  bl_view_normal = N;
   world_data_load();
   // V3D_LIGHTING_*, as workbench_composite.bsl.hh picks them.
   if (lighting == 2) return bl_get_matcap_lighting(BASE_COLOR, N, I);
@@ -207,15 +211,17 @@ vec3 shaded_color() {
 }`;
 const FRAGMENT = `${LIGHTING}
 void main() { gl_FragColor = vec4(linear_to_srgb(shaded_color()), 1.0); }`;
-// With Outline: the surface's object id beside its color, into the view's OBJECT_ID target (view-targets.js), as
-// Workbench's prepass writes object_id_tx.
+// With Outline or Cavity: the surface's object id and encoded normal beside its color, into the view's OBJECT_ID and
+// NORMAL targets (view-targets.js), as Workbench's prepass writes object_id_tx and normal_tx.
 const ID_FRAGMENT = `${LIGHTING}
 uniform float objectId;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
+layout(location = 2) out vec4 fragNormal;
 void main() {
   fragColor = vec4(linear_to_srgb(shaded_color()), 1.0);
   fragObjectId = vec4(objectId, 0.0, 0.0, 1.0);
+  fragNormal = vec4(bl_normal_encode(true, bl_view_normal), 0.0, 1.0);
 }`;
 // Blender's Outline (workbench_effect_outline_frag.glsl as it is) over a copy of the view's object ids, its
 // premultiplied outline blended over the view's color as Workbench's OutlinePass blends it; what it reads of WorldData
@@ -470,12 +476,13 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   // meshes (named __) draw only when Workbench shades them (instances of objects and meshes, main-view.js drawInstances).
   const shadedMesh = (mesh) => (mesh.metadata?.curves ? !mesh.metadata.overlay : (!mesh.name.startsWith('__') || mesh.metadata?.workbench) && !mesh.metadata?.overlay && !(mesh instanceof LinesMesh) && mesh.getTotalVertices() > 0);
   const assign = (mesh, camera) => mesh.setMaterialForRenderPass(camera.renderPassId, materialOf(mesh, shaded.get(camera), colorTypes.get(camera), outlines.has(camera)));
-  // Each view's Outline (View3DShading.show_object_outline): its color, and the pass its targets are the input of
-  // (view-targets.js draws a view into its targets for its first post-process); its views draw object ids too.
+  // Each view's Outline (View3DShading.show_object_outline color) and Cavity (its settings), and the pass its targets
+  // are the input of (view-targets.js draws a view into its targets for its first post-process); such views draw object
+  // ids and normals too.
   const outlines = new Map();
-  const outline = (camera, color) => {
+  const outline = (camera, color, cavity) => {
     const known = outlines.get(camera);
-    if (!color) {
+    if (!color && !cavity) {
       if (!known) return;
       setViewTargets(camera, []);
       camera.detachPostProcess(known.pass);
@@ -483,11 +490,11 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
       outlines.delete(camera);
       return;
     }
-    if (known) { known.color = color; return; }
+    if (known) { Object.assign(known, { color, cavity }); return; }
     const pass = new PassPostProcess('__workbenchOutlinePass', 1, null, Constants.TEXTURE_NEAREST_SAMPLINGMODE, scene.getEngine());
     camera.attachPostProcess(pass, 0);
-    setViewTargets(camera, [OBJECT_ID_TEXTURE_TYPE]);
-    outlines.set(camera, { color, pass });
+    setViewTargets(camera, [OBJECT_ID_TEXTURE_TYPE, WORKBENCH_NORMAL_TEXTURE_TYPE]);
+    outlines.set(camera, { color, cavity, pass });
   };
   const added = scene.onNewMeshAddedObservable.add((mesh) => {
     // Builders add vertices after construction; decide once the mesh is set up.
@@ -557,10 +564,16 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   });
   const copyIds = pass.effect('workbenchOutlineIds', COPY_FRAGMENT, [], ['source']);
   const outlinePass = pass.effect('workbenchOutline', OUTLINE_FRAGMENT, ['viewportSizeInv', 'uiScale', 'outlineColor'], ['objectIds']);
+  const cavityPass = createCavityPass(scene, pass);
   const outlined = scene.onAfterRenderingGroupObservable.add(({ renderingGroupId, camera }) => {
-    const color = outlines.get(camera)?.color, targets = color && viewTargets(camera);
-    if (renderingGroupId !== 0 || !targets || engine._currentRenderTarget !== targets.renderTarget || !copyIds.effect.isReady() || !outlinePass.effect.isReady()) return;
+    const effects = outlines.get(camera), targets = effects && viewTargets(camera);
+    if (renderingGroupId !== 0 || !targets || engine._currentRenderTarget !== targets.renderTarget) return;
+    // The pass at the canvas's size, the Outline's target with it. Cavity first, as workbench_composite.bsl.hh applies
+    // it before the outline pass.
     pass.fit([outlineIds]);
+    if (effects.cavity && cavityPass.ready()) cavityPass.draw(camera, targets, effects.cavity);
+    const color = effects.color;
+    if (!color || !copyIds.effect.isReady() || !outlinePass.effect.isReady()) return;
     engine.bindFramebuffer(outlineIds.renderTarget);
     pass.draw(copyIds, camera, (effect) => effect.setTexture('source', targets.texture(OBJECT_ID_TEXTURE_TYPE)));
     engine.unBindFramebuffer(outlineIds.renderTarget);
@@ -605,12 +618,12 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     shading: (camera) => shaded.get(camera),
     // Solid ('solid'), Solid with X-ray ('xray'), Wireframe ('wire') or the scene's materials (null) for what `camera`
     // renders, with Solid's color type (View3DShading.color_type), its Single color and Backface Culling. Not per frame.
-    setShading(camera, type, colorType = 'MATERIAL', { singleColor = null, backfaceCulling = false, outlineColor = null } = {}) {
+    setShading(camera, type, colorType = 'MATERIAL', { singleColor = null, backfaceCulling = false, outlineColor = null, cavity = null } = {}) {
       if (singleColor) singleColors.set(camera, singleColor); else singleColors.delete(camera);
       if (backfaceCulling) culled.add(camera); else culled.delete(camera);
-      const outlined = type === 'solid' && !!outlineColor;
+      const outlined = type === 'solid' && !!(outlineColor || cavity);
       const reassign = outlined !== outlines.has(camera);
-      outline(camera, outlined ? outlineColor : null);
+      outline(camera, outlined ? outlineColor : null, outlined ? cavity : null);
       if (!reassign && (shaded.get(camera) ?? null) === type && colorTypes.get(camera) === colorType) return;
       if (type) shaded.set(camera, type); else shaded.delete(camera);
       colorTypes.set(camera, colorType);
@@ -634,6 +647,7 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
       black?.dispose();
       scene.onBeforeRenderingGroupObservable.remove(resolved);
       scene.onAfterRenderingGroupObservable.remove(outlined);
+      cavityPass.dispose();
       transparent.onBeforeBindObservable.remove(fitted);
       for (const lines of wires.values()) lines.dispose();
       for (const camera of [...shaded.keys()]) this.setShading(camera, null);

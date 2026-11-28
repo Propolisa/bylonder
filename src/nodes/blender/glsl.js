@@ -9,6 +9,7 @@ import { callArguments, specializeSamplers } from '../../overrides/webgpu/sample
 // Where GLSL ES differs from the desktop GLSL Blender targets: (function, or null for any it is found in, text or
 // pattern, replacement, reason), applied to each of the function's overloads it is found in.
 const INT_TO_FLOAT = 'GLSL ES has no implicit int to float conversion';
+const RESOURCE_TABLES = "Workbench's resource tables are globals the user's prelude declares (src/draw/workbench.js)";
 const FIXES = [
   [null, /\bfloat (\w+) = ([ijk])\b/g, 'float $1 = float($2)', INT_TO_FLOAT],
   [null, /\bi <= (ceil\()?params\.detail/g, 'float(i) <= $1params.detail', INT_TO_FLOAT],
@@ -34,6 +35,17 @@ const FIXES = [
   ['tiled_image_lookup', '10 * tile_pos.y', '10.0 * tile_pos.y', INT_TO_FLOAT],
   ['tiled_image_lookup', 'tile >= textureSize(map, 0).x', 'tile >= float(textureSize(map, 0).x)', INT_TO_FLOAT],
   ['tiled_image_lookup', /(?:int2|ivec2)\(tile, ([01])\)/g, 'ivec2(int(tile), $1)', 'GLSL ES has no implicit float to int conversion'],
+  ['normal_decode', 'n.z = 1 - f / 2;', 'n.z = 1.0 - f / 2.0;', INT_TO_FLOAT],
+  // Workbench's Cavity (src/draw/workbench.js): its resource tables (the cavity's samples and jitter, the world data)
+  // are globals the prelude declares, its namespaced call is the library's name, and the object ids are a float copy.
+  [/^(cavity|curvature)_compute$/, /\(\s*const workbench::inout (Cavity cavity|World world),\s*(const workbench::inout World world,)?/, '(', RESOURCE_TABLES],
+  [/^(cavity|curvature)_compute$/, 'WorldData &world_data = world.world_data;', '', RESOURCE_TABLES],
+  [/^(cavity|curvature)_compute$/, /workbench_normal_decode/g, 'bl_normal_decode', 'its namespaced call is the library function\'s name'],
+  ['cavity_compute', 'cavity.jitter_tx', 'cavity_jitter_tx', RESOURCE_TABLES],
+  ['cavity_compute', 'cavity.cavity_samples[i]', 'cavity_samples[i]', RESOURCE_TABLES],
+  ['curvature_compute', 'normal_diff < 0)', 'normal_diff < 0.0)', INT_TO_FLOAT],
+  ['curvature_compute', 'usampler2D object_id_tx', 'highp sampler2D object_id_tx', 'object ids are a float copy here'],
+  ['curvature_compute', /uint (object_\w+) = texture\(object_id_tx, ([^;]+)\)\.r;/g, 'uint $1 = uint(texture(object_id_tx, $2).r);', 'object ids are a float copy here'],
 ];
 
 const PREFIX = 'bl_';
