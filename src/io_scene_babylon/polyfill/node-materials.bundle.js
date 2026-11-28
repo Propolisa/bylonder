@@ -1108,7 +1108,7 @@ void main() {
   if (depth >= 1.0) { gl_FragColor = vec4(1.0); return; }
   ViewMatrices view = ViewMatrices(mat4(1.0), mat4(1.0), winmat, wininv);
   vec3 vP = _point_screen_to_view(view, vec3(vUV, depth));
-  vec3 n = textureLod(normalSampler, vUV, 0.0).xyz;
+  vec3 n = texelFetch(normalSampler, ivec2(vUV * vec2(textureSize(normalSampler, 0))), 0).xyz;
   n = normalize(normalsUnsigned > 0.5 ? n * 2.0 - 1.0 : n);
   vec3 vN = vec3(n.xy, -n.z);
   vec2 pixel = gl_FragCoord.xy;
