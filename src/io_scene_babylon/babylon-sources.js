@@ -17,16 +17,29 @@ async function archive(url) {
 
 // Each archive's files, unzipped once a session, by URL.
 const unzipped = new Map();
-/** The text of @babylonjs/core `version`'s file at a path (`Engines/engine.js`), as the app serves it. */
-export async function babylonSources(version, base = document.baseURI) {
+const archiveFiles = (version, base) => {
   const url = new URL(babylonArchive(version), base).href;
-  const files = await (unzipped.get(url) ?? unzipped.set(url, (async () => {
+  return unzipped.get(url) ?? unzipped.set(url, (async () => {
     const { unzipSync } = await import('fflate');
     return unzipSync(new Uint8Array(await (await archive(url)).arrayBuffer()));
-  })().catch((error) => { unzipped.delete(url); throw error; })).get(url));
+  })().catch((error) => { unzipped.delete(url); throw error; })).get(url);
+};
+
+/** The text of @babylonjs/core `version`'s file at a path (`Engines/engine.js`), as the app serves it. */
+export async function babylonSources(version, base = document.baseURI) {
+  const files = await archiveFiles(version, base);
   const { strFromU8 } = await import('fflate');
   return (path) => {
     if (!files[path]) throw Error(`@babylonjs/core ${version} has no ${path}`);
     return strFromU8(files[path]);
   };
 }
+
+let published = null;
+/**
+ * @babylonjs/core `version`'s modules where a page's import map can point `@babylonjs/core/` (the Export editor's
+ * Package page, which then loads only the modules its scene imports): `publish(files)` puts them there, once a session,
+ * and gives their base URL.
+ */
+export const publishedBabylon = (version, publish, base = document.baseURI) => (published ??= archiveFiles(version, base).then(publish)
+  .catch((error) => { published = null; throw error; }));

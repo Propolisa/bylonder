@@ -137,9 +137,10 @@ export function createPackagePreview({ world, options = {}, publish, post, set =
   };
 }
 
-/** The page a package shows in the Export editor's Package mode: its scene, patched and set from the app by `channel`'s messages. */
-export const previewPage = (channel) => `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+/** The page a package shows in the Export editor's Package mode: its scene, patched and set from the app by `channel`'s messages, its import map giving `@babylonjs/core/` from `babylon`. */
+export const previewPage = (channel, babylon) => `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${babylon ? `
+<script type="importmap">${JSON.stringify({ imports: { '@babylonjs/core/': babylon } })}</script>` : ''}
 <style>html, body, canvas { margin: 0; width: 100%; height: 100%; display: block; overflow: hidden; background: #000; }</style></head>
 <body><canvas id="view"></canvas>
 <script type="module">
