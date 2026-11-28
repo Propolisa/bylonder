@@ -1156,7 +1156,9 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     store[LIGHT_FRAGMENT_LTC] ??= shapeLights(store[LIGHT_FRAGMENT]);
     this._lightShapes = eeveeLightShapes(state.sharedData.scene);
     const fragment = this._lightShapes ? LIGHT_FRAGMENT_LTC : LIGHT_FRAGMENT;
-    state.compilationString = state.compilationString.replaceAll('#include<lightFragment>', `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    state.compilationString = state.compilationString.replace(/#include<(?:bl)?lightFragment>/g, `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    // The lights' shadows looked up from the offset point, in this copy of them (_shadowReceiver).
+    if (shadowReceiverOffset(state.sharedData.scene)) state.compilationString = receiverOffsetIncludes(state.compilationString, 'fragment', '', SHADOW_EYE, fragment);
     if (this._lightShapes) {
       state._emit2DSampler(LIGHT_LUT);
       state._emitFunction('bl_ltc_lut', LUT_SAMPLE, '');
