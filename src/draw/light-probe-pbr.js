@@ -8,22 +8,26 @@ import { setting } from '../nodes/blender/shader-host.js';
 import { guardedDefinitions } from '../nodes/blender/glsl.js';
 import { probeAmbient, probeCapture, sphereProbeAt, volumeProbeTextures } from './light-probes.js';
 import { ATLAS, CAPTURE, DEFINE, GRIDS, SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from './volume-probe-shader.js';
+import { SPHERE_PARALLAX, SPHERE_PARALLAX_UNIFORMS, sphereParallaxCode, sphereParallaxDefinitions, updateSphereParallax } from './sphere-parallax.js';
 
 const NAME = 'BlenderLightProbes', SINGLE_SIDED = 'BL_PROBE_SINGLE_SIDED';
 const OFFSET = 'blProbeOffset', CLAMP = 'blProbeClamp', AMBIENT = 'blProbeAmbient', EYE = 'blProbeEye';
-const UNIFORMS = [[OFFSET, 'float', 1], [CLAMP, 'vec2', 2], [EYE, 'vec3', 3], [AMBIENT, 'float', 1]];
+const UNIFORMS = [[OFFSET, 'float', 1], [CLAMP, 'vec2', 2], [EYE, 'vec3', 3], [AMBIENT, 'float', 1], ...SPHERE_PARALLAX_UNIFORMS];
 
 let code = null;
 const customCode = () => code ??= {
   CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef ${DEFINE}
 ${SAMPLERS}#endif
-${guardedDefinitions(volumeProbeFunctions())}
+${guardedDefinitions([...volumeProbeFunctions(), ...sphereParallaxDefinitions()])}
 float bl_probe_capture_visibility = 0.0;
 vec3 bl_probe_clamp(vec3 radiance, float limit) {
   float luma = max(1e-8, max(radiance.r, max(radiance.g, radiance.b)));
   return radiance * (1.0 - max(0.0, luma - limit) / luma);
 }
 `,
+  // The reflection vector toward the Sphere probe's parallax volume, as BlenderReflectionBlock turns it.
+  '!(vec3 reflectionVector=computeReflectionCoords\\(vec4\\(vPositionW,1\\.0\\),[^;]*;)': `$1
+${sphereParallaxCode('vPositionW', 'reflectionVector')}`,
   // After the reflection block, as BlenderReflectionBlock's code follows Babylon's.
   '!(#define CUSTOM_REFLECTION\\s*#endif\\s*#endif)': `$1
 #if defined(REFLECTION) && defined(${DEFINE})
@@ -55,7 +59,7 @@ finalColor.a = blCaptureAlpha;
 
 class BlenderLightProbesPlugin extends MaterialPluginBase {
   constructor(material) {
-    super(material, NAME, 320, { [DEFINE]: false, [CAPTURE]: false, [SINGLE_SIDED]: false }, true, false);
+    super(material, NAME, 320, { [DEFINE]: false, [CAPTURE]: false, [SINGLE_SIDED]: false, [SPHERE_PARALLAX]: false }, true, false);
     // Bound at every draw: Babylon's material cache skips a rebind between a frame's draws, and a capture draws apart.
     Object.assign(this, { doNotSerialize: true, registerForExtraEvents: true });
     this._enable(true);
@@ -63,7 +67,8 @@ class BlenderLightProbesPlugin extends MaterialPluginBase {
   getClassName() { return `${NAME}Plugin`; }
   // WebGPU's WGSL PBR takes no probes: their code is GLSL, for Babylon's GLSL PBR on both engines.
   isCompatible() { return true; }
-  prepareDefines(defines, scene) {
+  prepareDefines(defines, scene, mesh) {
+    defines[SPHERE_PARALLAX] = !!mesh && !!sphereProbeAt(scene, mesh.getBoundingInfo().boundingSphere.centerWorld);
     const capture = probeCapture(scene);
     defines[CAPTURE] = !!capture;
     defines[DEFINE] = !!volumeProbeTextures(scene, capture);
@@ -87,6 +92,7 @@ class BlenderLightProbesPlugin extends MaterialPluginBase {
     if (!texture || !defines?.REFLECTION) return;
     BindIBLParameters(scene, defines, uniformBuffer, material._reflectionColor, texture, material.realTimeFiltering, true, true, true, false, true);
     BindIBLSamplers(scene, defines, uniformBuffer, texture, material.realTimeFiltering);
+    updateSphereParallax(uniformBuffer, this._sphere);
   }
   hardBindForSubMesh(uniformBuffer, scene, engine, subMesh) {
     const sphere = this._sphereFor(subMesh);
