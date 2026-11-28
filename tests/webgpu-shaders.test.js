@@ -1,6 +1,6 @@
 // Bylonder's shaders as WebGPU compiles them: each processed by Babylon's WebGPU shader processor and converted to WGSL
 // by the glslang and Tint builds the app serves, with no glslang error and nothing in the WGSL that WebGPU rejects (a
-// NaN constant, an explicitly strided array). The floor grid, the volume passes, a Principled (PBR) and a node material
+// NaN constant, an explicitly strided array). The floor grid, the volume passes, Fast GI's horizon scan, a Principled (PBR) and a node material
 // drawing hair, lit by an area light, a shader of the user's naming what WGSL reserves and one declaring uniforms in
 // lists; and every converted GLSL shader keeps GLSL's freedom to take derivatives in any control flow.
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import '@babylonjs/core/Shaders/postprocess.vertex.js';
 import { compilersPresent, createCompilers, WebGPUShaderEngine } from './webgpu-shaders.js';
 import { createGridOverlay } from '../src/draw/overlay-grid.js';
 import { INTEGRATION, RESOLVE, scatterShader } from '../src/draw/volume-shaders.js';
+import { scanShader } from '../src/draw/fast-gi.js';
 import { engineGLSL } from '../src/nodes/blender/glsl.js';
 import { pbrFromGLSL } from '../src/overrides/webgpu/pbr-from-glsl.js';
 import { shortEffectNames } from '../src/overrides/webgpu/short-effect-names.js';
@@ -45,7 +46,7 @@ await compiled('floor grid', () => {
   const { meshes } = createGridOverlay(scene);
   return () => meshes.forEach((mesh) => mesh.material.isReady(mesh));
 });
-for (const [name, fragmentShader] of [['volume scatter', scatterShader(['SUN', 'SPOT', 'CUBE'])], ['volume integration', INTEGRATION], ['volume resolve', RESOLVE]]) {
+for (const [name, fragmentShader] of [['volume scatter', scatterShader(['SUN', 'SPOT', 'CUBE'])], ['volume integration', INTEGRATION], ['volume resolve', RESOLVE], ['Fast GI scan', scanShader(8)]]) {
   await compiled(name, () => {
     const { effect } = new EffectWrapper({ engine, name, fragmentShader: engineGLSL(engine, fragmentShader), useShaderStore: false, uniforms: [], samplers: [] });
     return () => effect.isReady();
