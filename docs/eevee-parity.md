@@ -46,6 +46,7 @@ handled, or that it is planned. On WebGPU every feature runs its WebGL 2 version
 | Raytraced Transmission (refraction of what lies behind) | Opaque scene drawn per view and sampled on screen, straight through, Blended surfaces too (better than EEVEE, which shows the world there; as Cycles); planned: traced along the ray over the targets | Same as on today (Babylon's glTF transmission technique); the traced version is parity only | Same | Same |
 | Screen-Trace reflections (Raytracing) | Babylon's SSR pipeline; planned: every closure over the targets | Babylon's SSR pipeline | Same | Same |
 | Fast GI and the Ambient Occlusion node | Babylon's SSAO2 and Bylonder's AO node | Same | Same | Same |
+| Transparent Shadows (Material > Settings; Blend Mode is the Render Method's older name, BLEND for Blended, HASHED for Dithered) | A Dithered caster's shadow hashed with its own shader; a Blended one's dithered by Babylon's soft transparent shadow (`src/overrides/babylon/transparent-shadow.js`); opaque with it off. Planned: a Blended node material's, which casts opaque | Same | Same | Same |
 | Soft shadows (a sun's Angle, a light's Radius) | Babylon's contact hardening filter and the film's samples | Same | Same | Same |
 | Volumes | Bylonder's froxel volumes | Same | Fragment passes | Same as WebGL 2 |
 | Light probes (sphere, volume) | Bylonder's probe bake and sampling | Same | Fragment passes | Same as WebGL 2 |

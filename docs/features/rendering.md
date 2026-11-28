@@ -54,6 +54,8 @@ tests:
   - tests/light-shadows.test.js
   - tests/render.test.js
   - tests/subsurface.test.js
+  - tests/transparent-shadow.test.js
+  - tests/world-sun.test.js
   - tests/view-transform.test.js
   - tests/world-nodes-wasm.test.js
 limits:
@@ -61,6 +63,7 @@ limits:
   - Glass and metal reflect the room through Screen-Trace raytracing where it is on screen, else the world or a Sphere probe; Plane probes reflect nothing yet.
   - Screen-traced reflections (Raytracing with the Screen-Trace method) ignore a Principled BSDF's Specular IOR Level: a surface at Specular 0 still reflects as a plain dielectric does.
   - A world's node tree draws as the background and lights the scene through one world probe baked when the world changes, clamped at the world's Sun Threshold as EEVEE's, with the sun EEVEE makes of what it clamps (its Angle and Shadow; exported pages have no world sun yet); a Sky Texture's Preetham and Hosek / Wilkie models, the world's Volume and its Background's blur are not drawn yet, and the tree's values are not followed while it is edited.
+  - A material's Transparent Shadows works as EEVEE's for Dithered and Blended surfaces: its shadow lets light through by its Alpha, or is opaque with it off; a Blended surface's shadow is dithered by Babylon's fixed pattern, not EEVEE's hash; a Blended node material casts an opaque shadow with Transparent Shadows on, where EEVEE's lets light through by its Alpha.
   - A material with Raytraced Transmission (and the scene's Raytracing on) shows the objects straight behind it, not bent by its IOR as EEVEE's traced rays bend them; a Blended one does too, where EEVEE shows the world and Cycles what lies behind (Rain's corneas); other glass refracts the world only.
   - With EEVEE Parity's Light Shapes, glossy surfaces take each light's specular over its shape with EEVEE's tables, as EEVEE does; a light's diffuse is still Babylon's toward its center.
   - A world of nodes lights diffuse surfaces through Babylon's spherical harmonics of it, close to EEVEE's but more saturated where the world's colors change sharply (a white ball under a world of red, green and blue halves differs by dE 5 on average, up to 18).

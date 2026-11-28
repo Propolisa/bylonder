@@ -591,6 +591,30 @@ try {
     }
   });
 
+  // Render Image of the Shader Node Gallery draws the sun's shadows on its floor: the floor band below the spheres is
+  // dark where the cube, sphere, rod and torus shade it (a blended caster in the map once hid every shadow there).
+  await step("Render Image of the Shader Node Gallery draws its floor shadows", async () => {
+    const opened = await openApp(browser, server.url, { link: "shader-gallery", node: null });
+    try {
+      const result = opened.frame().locator(".render-result");
+      await opened.page.click('[data-blender="TOPBAR_MT_render"]');
+      await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
+      await result.locator("[data-status]").filter({ hasText: /^(Finished|Render failed)/ }).waitFor({ timeout: 120000 });
+      const shaded = await opened.frame().evaluate(() => {
+        const canvas = document.querySelector(".render-result canvas"), { width, height } = canvas;
+        const { data } = canvas.getContext("2d").getImageData(0, Math.round(height * 0.86), width, Math.round(height * 0.11));
+        let dark = 0;
+        for (let i = 0; i < data.length; i += 4) if (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2] < 150) dark++;
+        return dark / (data.length / 4);
+      });
+      // The objects alone darken 7% of the band; with their shadows, 24%.
+      assert.ok(shaded > 0.15, `the floor band's dark share ${shaded.toFixed(3)}`);
+      assert.deepEqual(opened.errors, [], "page errors");
+    } finally {
+      await opened.close();
+    }
+  });
+
   // Picking Cycles after a render (whose memory the page then reuses) loads it on every thread (port/side-modules.js),
   // and Properties shows its panels without further input.
   await step("Cycles loads after a render and shows its panels", async () => {
