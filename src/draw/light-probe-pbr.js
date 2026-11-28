@@ -2,11 +2,11 @@
 // reflection block takes them (nodes/blender/shader-nodes.js BlenderReflectionBlock): the volume probes' irradiance in
 // place of the environment's, the environment's reflection scaled by the light around the point, and a probe's capture
 // (light-probes.js) drawing the surface as a surfel sees it. Babylon's own extension point: a material plugin's code.
-import { MaterialPluginBase } from '@babylonjs/core';
+import { BindIBLParameters, BindIBLSamplers, MaterialPluginBase } from '@babylonjs/core';
 import { ditherOffset } from '../render/dither.js';
 import { setting } from '../nodes/blender/shader-host.js';
 import { guardedDefinitions } from '../nodes/blender/glsl.js';
-import { probeAmbient, probeCapture, volumeProbeTextures } from './light-probes.js';
+import { probeAmbient, probeCapture, sphereProbeAt, volumeProbeTextures } from './light-probes.js';
 import { ATLAS, CAPTURE, DEFINE, GRIDS, SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from './volume-probe-shader.js';
 
 const NAME = 'BlenderLightProbes', SINGLE_SIDED = 'BL_PROBE_SINGLE_SIDED';
@@ -75,13 +75,27 @@ class BlenderLightProbesPlugin extends MaterialPluginBase {
   getUniforms() {
     return { ubo: UNIFORMS.map(([name, type, size]) => ({ name, type, size })), fragment: UNIFORMS.map(([name, type]) => `uniform ${type} ${name};`).join('\n') };
   }
+  // The Sphere probe whose influence holds the drawn mesh, as BlenderReflectionBlock takes it; the material binds again
+  // where it changes, its reflection set by the probe's texture.
+  _sphereFor(subMesh) {
+    const sphere = sphereProbeAt(this._material.getScene(), subMesh.getMesh().getBoundingInfo().boundingSphere.centerWorld);
+    if (sphere !== this._sphere) this._material.getScene().resetCachedMaterial();
+    return this._sphere = sphere;
+  }
+  bindForSubMesh(uniformBuffer, scene, engine, subMesh) {
+    const texture = this._sphere?.texture, material = this._material, defines = subMesh.materialDefines;
+    if (!texture || !defines?.REFLECTION) return;
+    BindIBLParameters(scene, defines, uniformBuffer, material._reflectionColor, texture, material.realTimeFiltering, true, true, true, false, true);
+    BindIBLSamplers(scene, defines, uniformBuffer, texture, material.realTimeFiltering);
+  }
   hardBindForSubMesh(uniformBuffer, scene, engine, subMesh) {
+    const sphere = this._sphereFor(subMesh);
     const effect = subMesh.effect, capture = probeCapture(scene), textures = volumeProbeTextures(scene, capture);
     if (!effect || !textures || this._material.shaderLanguage !== 0) return;
     effect.setTexture(ATLAS, textures.atlas);
     effect.setTexture(GRIDS, textures.grids);
     uniformBuffer.updateFloat(OFFSET, ditherOffset(scene));
-    uniformBuffer.updateFloat(AMBIENT, probeAmbient(scene, this._material.reflectionTexture ?? scene.environmentTexture));
+    uniformBuffer.updateFloat(AMBIENT, probeAmbient(scene, sphere?.texture ?? this._material.reflectionTexture ?? scene.environmentTexture));
     if (capture) { uniformBuffer.updateFloat2(CLAMP, capture.clampDirect, capture.clampIndirect); uniformBuffer.updateVector3(EYE, capture.eye); }
   }
   getCustomCode(shaderType, shaderLanguage = 0) { return shaderType === 'fragment' && shaderLanguage === 0 ? customCode() : null; }
