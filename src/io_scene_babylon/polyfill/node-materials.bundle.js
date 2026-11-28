@@ -665,6 +665,36 @@ function repeatZoneBlocks(input, output) {
 import { functions } from "./gpu-library.js";
 import { LUMINANCE } from "../bylonder/sockets.js";
 
+// src/draw/sphere-parallax.js
+var SPHERE_PARALLAX = "BL_SPHERE_PARALLAX";
+var TO_PROBE = "blSphereToProbe";
+var LOCATION = "blSphereLocation";
+var SHAPE = "blSphereParallax";
+var SPHERE_PARALLAX_UNIFORMS = [[TO_PROBE, "mat4", 16], [LOCATION, "vec3", 3], [SHAPE, "vec2", 2]];
+var PARALLAX_GLSL = `vec3 bl_sphere_parallax(vec3 P, vec3 L) {
+  vec3 lP = (${TO_PROBE} * vec4(P, 1.0)).xyz;
+  vec3 lL = mat3(${TO_PROBE}) * L / ${SHAPE}.x;
+  float dist = ${SHAPE}.y > 0.5 ? bl_line_unit_box_intersect_dist(lP, lL) : bl_line_unit_sphere_intersect_dist(lP, lL);
+  return P + L * dist - ${LOCATION};
+}
+`;
+var sphereParallaxDefinitions = () => [
+  ...glslFunction("line_unit_sphere_intersect_dist"),
+  ...glslFunction("line_unit_box_intersect_dist"),
+  ["bl_sphere_parallax", `#ifdef ${SPHERE_PARALLAX}
+${PARALLAX_GLSL}#endif
+`]
+];
+var sphereParallaxCode = (P, L) => `#ifdef ${SPHERE_PARALLAX}
+${L} = bl_sphere_parallax(${P}, ${L});
+#endif
+`;
+function bindSphereParallax(effect, sphere) {
+  effect.setMatrix(TO_PROBE, sphere.toProbe);
+  effect.setVector3(LOCATION, sphere.location);
+  effect.setFloat2(SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
+}
+
 // src/nodes/blender/declarations.js
 import types from "./node-types.js";
 import { declarations as declared } from "./gpu-library.js";
@@ -1283,8 +1313,8 @@ function receiverOffset(code, stage, { position, normal: normal2, eye }, lights)
   return code;
 }
 var INCLUDES = { vertex: ["shadowsVertex", "worldPos", "blShadowNormal"], fragment: ["lightFragment", "vPositionW", "normalW"] };
-function receiverOffsetIncludes(code, stage, normal2, eye) {
-  const [name, position, offsetNormal] = INCLUDES[stage], store = ShaderStore3.IncludesShadersStore, own = `bl${name}`;
+function receiverOffsetIncludes(code, stage, normal2, eye, name = INCLUDES[stage][0]) {
+  const [, position, offsetNormal] = INCLUDES[stage], store = ShaderStore3.IncludesShadersStore, own = `bl${name}`;
   store[own] ??= receiverOffset(store[name], stage, { position, normal: offsetNormal, eye }, ["{X}"]);
   const assign = stage === "vertex" ? `${offsetNormal}=${normal2};
 ` : "";
@@ -3051,18 +3081,7 @@ var PROBE_CLAMP = "blProbeClamp";
 var PROBE_AMBIENT = "blProbeAmbient";
 var PROBE_EYE = "blProbeEye";
 var PROBE_SINGLE_SIDED = "BL_PROBE_SINGLE_SIDED";
-var SPHERE_PARALLAX = "BL_SPHERE_PARALLAX";
-var SPHERE_TO_PROBE = "blSphereToProbe";
-var SPHERE_LOCATION = "blSphereLocation";
-var SPHERE_SHAPE = "blSphereParallax";
 var CAPTURE_GLOBALS = "float bl_probe_capture_visibility = 0.0;\nfloat bl_probe_capture_alpha = 0.0;\nbool bl_probe_capture_front = true;\n";
-var SPHERE_PARALLAX_GLSL = `vec3 bl_sphere_parallax(vec3 P, vec3 L) {
-  vec3 lP = (${SPHERE_TO_PROBE} * vec4(P, 1.0)).xyz;
-  vec3 lL = mat3(${SPHERE_TO_PROBE}) * L / ${SPHERE_SHAPE}.x;
-  float dist = ${SPHERE_SHAPE}.y > 0.5 ? bl_line_unit_box_intersect_dist(lP, lL) : bl_line_unit_sphere_intersect_dist(lP, lL);
-  return P + L * dist - ${SPHERE_LOCATION};
-}
-`;
 var BlenderReflectionBlock = class extends ReflectionBlock {
   getClassName() {
     return "BlenderReflectionBlock";
@@ -3085,11 +3104,7 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
   bind(effect, nodeMaterial, mesh, subMesh) {
     const sphere = this._sphere = this._sphereFor(mesh);
     super.bind(effect, nodeMaterial, mesh, subMesh);
-    if (sphere) {
-      effect.setMatrix(SPHERE_TO_PROBE, sphere.toProbe);
-      effect.setVector3(SPHERE_LOCATION, sphere.location);
-      effect.setFloat2(SPHERE_SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
-    }
+    if (sphere) bindSphereParallax(effect, sphere);
     const capture = shaderHost.probeCapture(this._scene), textures2 = shaderHost.volumeProbeTextures(this._scene, capture);
     if (!textures2) return;
     effect.setTexture(ATLAS, textures2.atlas);
@@ -3104,19 +3119,10 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
   handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ) {
     const code = super.handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ);
     if (!worldPos) return code;
-    for (const [symbol, glsl4] of [...glslFunction("line_unit_sphere_intersect_dist"), ...glslFunction("line_unit_box_intersect_dist")]) {
-      state._emitFunction(symbol, glsl4, "");
-    }
-    state._emitUniformFromString(SPHERE_TO_PROBE, T7.Matrix);
-    state._emitUniformFromString(SPHERE_LOCATION, T7.Vector3);
-    state._emitUniformFromString(SPHERE_SHAPE, T7.Vector2);
-    state._emitFunction("bl_sphere_parallax", `#ifdef ${SPHERE_PARALLAX}
-${SPHERE_PARALLAX_GLSL}#endif
-`, "");
-    return `${code}#ifdef ${SPHERE_PARALLAX}
-${this._reflectionVectorName} = bl_sphere_parallax(${worldPos}.xyz, ${this._reflectionVectorName});
-#endif
-`;
+    const types2 = { mat4: T7.Matrix, vec3: T7.Vector3, vec2: T7.Vector2 };
+    for (const [name, type] of SPHERE_PARALLAX_UNIFORMS) state._emitUniformFromString(name, types2[type]);
+    for (const [symbol, glsl4] of sphereParallaxDefinitions()) state._emitFunction(symbol, glsl4, "");
+    return code + sphereParallaxCode(`${worldPos}.xyz`, this._reflectionVectorName);
   }
   getCode(state, normalVarName) {
     const { bindableBlocks, forcedBindableBlocks } = state.sharedData;
@@ -3441,7 +3447,8 @@ refractionVector=bl_sphere_parallax(vPositionW,refractionVector);
     store[LIGHT_FRAGMENT_LTC] ??= shapeLights(store[LIGHT_FRAGMENT]);
     this._lightShapes = eeveeLightShapes(state.sharedData.scene);
     const fragment = this._lightShapes ? LIGHT_FRAGMENT_LTC : LIGHT_FRAGMENT;
-    state.compilationString = state.compilationString.replaceAll("#include<lightFragment>", `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    state.compilationString = state.compilationString.replace(/#include<(?:bl)?lightFragment>/g, `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    if (shadowReceiverOffset(state.sharedData.scene)) state.compilationString = receiverOffsetIncludes(state.compilationString, "fragment", "", SHADOW_EYE, fragment);
     if (this._lightShapes) {
       state._emit2DSampler(LIGHT_LUT);
       state._emitFunction("bl_ltc_lut", LUT_SAMPLE, "");
