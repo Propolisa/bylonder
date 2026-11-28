@@ -9,8 +9,8 @@ matches EEVEE, which the side by sides check, but an unread setting or node is c
 
 | Blender struct | Read | Not read |
 |---|---|---|
-| Scene EEVEE (render settings) | 32 of 53 | `gi_diffuse_bounces`, `gi_cubemap_resolution`, `gi_visibility_resolution`, `gi_glossy_clamp`, `gi_irradiance_pool_size`, `use_taa_reprojection`, `use_shadow_jitter_viewport`, `volumetric_ray_depth`, `volumetric_light_clamp`, `bokeh_max_size`, `bokeh_threshold`, `bokeh_neighbor_max`, `use_bokeh_jittered`, `bokeh_overblur`, `motion_blur_depth_scale`, `motion_blur_max`, `motion_blur_steps`, `shadow_pool_size`, `shadow_step_count`, `use_overscan`, `overscan_size` |
-| Material | 42 of 48 | `blend_method`, `use_screen_refraction`, `use_sss_translucency`, `refraction_depth`, `use_thickness_from_shadow`, `volume_intersection_method` |
+| Scene EEVEE (render settings) | 31 of 53 | `gi_diffuse_bounces`, `gi_cubemap_resolution`, `gi_visibility_resolution`, `gi_glossy_clamp`, `gi_irradiance_pool_size`, `use_taa_reprojection`, `use_shadow_jitter_viewport`, `volumetric_ray_depth`, `volumetric_light_clamp`, `bokeh_max_size`, `bokeh_threshold`, `bokeh_neighbor_max`, `use_bokeh_jittered`, `bokeh_overblur`, `motion_blur_depth_scale`, `motion_blur_max`, `motion_blur_steps`, `shadow_pool_size`, `shadow_step_count`, `light_threshold`, `use_overscan`, `overscan_size` |
+| Material | 43 of 48 | `blend_method`, `use_screen_refraction`, `use_sss_translucency`, `refraction_depth`, `volume_intersection_method` |
 | World | 27 of 35 | `use_eevee_finite_volume`, `mist_settings`, `lightgroup`, `probe_resolution`, `sun_shadow_maximum_resolution`, `sun_shadow_filter_radius`, `use_sun_shadow_jitter`, `sun_shadow_jitter_overblur` |
 | Light | 35 of 35 | none |
 | Light Probe | 21 of 31 | `show_clip`, `show_influence`, `visibility_buffer_bias`, `visibility_bleed_bias`, `visibility_blur`, `visibility_collection`, `invert_visibility_collection`, `show_data`, `use_data_display`, `data_display_size` |

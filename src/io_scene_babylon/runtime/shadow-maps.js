@@ -24,6 +24,8 @@ const MAP_SIZE = 2048;
 const FITTED_MAP_SIZE = 4096;
 // How far, in meters, a caster's depth is pushed back from the light: below a brick's bump, past a cube map texel.
 const DEPTH_BIAS = 0.005;
+// How far a caster's depth is pushed back in its map's depth units (Babylon's generator bias).
+export const SHADOW_BIAS = 0.002;
 
 // Render > Shadows > Resolution: the maps' size scale (EEVEE's shadow_resolution_scale).
 const resolutionScale = (/** @type {import('@babylonjs/core').Scene} */ scene) => setting(scene, 'eevee.shadow_resolution_scale') ?? 1;
@@ -86,7 +88,7 @@ export function createShadowGenerator(light, type) {
   else if (type === 'SUN') softSun(/** @type {any} */ (light), generator);
   else Object.assign(generator, { usePercentageCloserFiltering: true, filteringQuality: ShadowGenerator.QUALITY_HIGH });
   // Casters stay where they are: each receiver offsets its own lookup (overrides/babylon/shadow-receiver-offset.js).
-  Object.assign(generator, { bias: 0.002, normalBias: 0 });
+  Object.assign(generator, { bias: SHADOW_BIAS, normalBias: 0 });
   const map = generator.getShadowMap();
   if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   drawAgainUntilComplete(generator);

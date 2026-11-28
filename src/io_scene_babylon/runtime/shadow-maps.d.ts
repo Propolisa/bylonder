@@ -43,6 +43,7 @@ export function shadowMaps(scene: import("@babylonjs/core").Scene, { sample, sha
  * @param {import('@babylonjs/core').Scene} scene @param {(scene: any) => number | null} [sample]
  */
 export function pageShadowMaps(scene: import("@babylonjs/core").Scene, sample?: (scene: any) => number | null): ReturnType<typeof shadowMaps>;
+export const SHADOW_BIAS: 0.002;
 export function lightType(light: Light): LightType | null;
 export function shadowFilter(generator: ShadowGenerator): {
     filteringQuality: number;
