@@ -92,6 +92,7 @@ ${"#endif\n".repeat(chains.length)}`;
 
 // src/nodes/blender/glsl.js
 var INT_TO_FLOAT = "GLSL ES has no implicit int to float conversion";
+var RESOURCE_TABLES = "Workbench's resource tables are globals the user's prelude declares (src/draw/workbench.js)";
 var FIXES = [
   [null, /\bfloat (\w+) = ([ijk])\b/g, "float $1 = float($2)", INT_TO_FLOAT],
   [null, /\bi <= (ceil\()?params\.detail/g, "float(i) <= $1params.detail", INT_TO_FLOAT],
@@ -120,7 +121,18 @@ var FIXES = [
   ["tiled_image_lookup", "tile_layer < 0)", "tile_layer < 0.0)", INT_TO_FLOAT],
   ["tiled_image_lookup", "10 * tile_pos.y", "10.0 * tile_pos.y", INT_TO_FLOAT],
   ["tiled_image_lookup", "tile >= textureSize(map, 0).x", "tile >= float(textureSize(map, 0).x)", INT_TO_FLOAT],
-  ["tiled_image_lookup", /(?:int2|ivec2)\(tile, ([01])\)/g, "ivec2(int(tile), $1)", "GLSL ES has no implicit float to int conversion"]
+  ["tiled_image_lookup", /(?:int2|ivec2)\(tile, ([01])\)/g, "ivec2(int(tile), $1)", "GLSL ES has no implicit float to int conversion"],
+  ["normal_decode", "n.z = 1 - f / 2;", "n.z = 1.0 - f / 2.0;", INT_TO_FLOAT],
+  // Workbench's Cavity (src/draw/workbench.js): its resource tables (the cavity's samples and jitter, the world data)
+  // are globals the prelude declares, its namespaced call is the library's name, and the object ids are a float copy.
+  [/^(cavity|curvature)_compute$/, /\(\s*const workbench::inout (Cavity cavity|World world),\s*(const workbench::inout World world,)?/, "(", RESOURCE_TABLES],
+  [/^(cavity|curvature)_compute$/, "WorldData &world_data = world.world_data;", "", RESOURCE_TABLES],
+  [/^(cavity|curvature)_compute$/, /workbench_normal_decode/g, "bl_normal_decode", "its namespaced call is the library function's name"],
+  ["cavity_compute", "cavity.jitter_tx", "cavity_jitter_tx", RESOURCE_TABLES],
+  ["cavity_compute", "cavity.cavity_samples[i]", "cavity_samples[i]", RESOURCE_TABLES],
+  ["curvature_compute", "normal_diff < 0)", "normal_diff < 0.0)", INT_TO_FLOAT],
+  ["curvature_compute", "usampler2D object_id_tx", "highp sampler2D object_id_tx", "object ids are a float copy here"],
+  ["curvature_compute", /uint (object_\w+) = texture\(object_id_tx, ([^;]+)\)\.r;/g, "uint $1 = uint(texture(object_id_tx, $2).r);", "object ids are a float copy here"]
 ];
 var PREFIX = "bl_";
 var IDENT = /[A-Za-z_]\w*/y;
@@ -1078,19 +1090,69 @@ import { SubSurfaceScatteringPostProcess } from "@babylonjs/core/PostProcesses/s
 // src/draw/view-targets.js
 import { Constants as Constants4, MaterialHelperGeometryRendering, MultiRenderTarget, NodeMaterial } from "@babylonjs/core";
 var T4 = Constants4;
-var TARGETS = [T4.PREPASS_COLOR_TEXTURE_TYPE, T4.PREPASS_DEPTH_TEXTURE_TYPE, T4.PREPASS_IRRADIANCE_TEXTURE_TYPE, T4.PREPASS_ALBEDO_TEXTURE_TYPE];
+var OBJECT_ID_TEXTURE_TYPE = 1e3;
+var WORKBENCH_NORMAL_TEXTURE_TYPE = 1001;
+var TARGETS = [
+  T4.PREPASS_COLOR_TEXTURE_TYPE,
+  T4.PREPASS_DEPTH_TEXTURE_TYPE,
+  T4.PREPASS_IRRADIANCE_TEXTURE_TYPE,
+  T4.PREPASS_ALBEDO_TEXTURE_TYPE,
+  OBJECT_ID_TEXTURE_TYPE,
+  WORKBENCH_NORMAL_TEXTURE_TYPE
+];
 var DEFINES = {
   [T4.PREPASS_COLOR_TEXTURE_TYPE]: "PREPASS_COLOR",
   [T4.PREPASS_DEPTH_TEXTURE_TYPE]: "PREPASS_DEPTH",
   [T4.PREPASS_IRRADIANCE_TEXTURE_TYPE]: "PREPASS_IRRADIANCE",
-  [T4.PREPASS_ALBEDO_TEXTURE_TYPE]: "PREPASS_ALBEDO"
+  [T4.PREPASS_ALBEDO_TEXTURE_TYPE]: "PREPASS_ALBEDO",
+  [OBJECT_ID_TEXTURE_TYPE]: "PREPASS_OBJECT_ID",
+  [WORKBENCH_NORMAL_TEXTURE_TYPE]: "PREPASS_WORKBENCH_NORMAL"
 };
-var FORMATS = { [T4.PREPASS_DEPTH_TEXTURE_TYPE]: T4.TEXTUREFORMAT_R };
+var CLEAR = { r: 0, g: 0, b: 0, a: 1 };
+var FORMATS = { [T4.PREPASS_DEPTH_TEXTURE_TYPE]: T4.TEXTUREFORMAT_R, [OBJECT_ID_TEXTURE_TYPE]: T4.TEXTUREFORMAT_R };
+var FLOAT_TARGETS = /* @__PURE__ */ new Set([T4.PREPASS_DEPTH_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE]);
 var descriptions = MaterialHelperGeometryRendering.GeometryTextureDescriptions;
 if (!descriptions.some((d) => d.type === T4.PREPASS_COLOR_TEXTURE_TYPE)) {
   descriptions.push({ type: T4.PREPASS_COLOR_TEXTURE_TYPE, name: "Color", clearType: 0, define: "PREPASS_COLOR", defineIndex: "PREPASS_COLOR_INDEX" });
 }
 var STATE2 = Symbol("viewTargets");
+var stateOf2 = (scene) => scene[STATE2] ??= createState(scene);
+var writesTargets = (effect, mesh, material) => effect._multiTarget && !!material && (!(material instanceof NodeMaterial) || material.blenderViewTargets) && !material.needAlphaBlendingForMesh(mesh);
+function createState(scene) {
+  const engine = scene.getEngine(), views = /* @__PURE__ */ new Map();
+  const current = () => views.get(scene.activeCamera);
+  const drawing = (view) => view && engine._currentRenderTarget === view.mrt.renderTarget;
+  scene._beforeRenderingMeshStage.registerStep(90, null, (mesh, subMesh, batch, effect) => {
+    const view = current();
+    if (!effect || !drawing(view)) return;
+    engine.bindAttachments(writesTargets(effect, mesh, subMesh.getMaterial()) ? view.all : view.color);
+  });
+  scene._afterRenderingMeshStage.registerStep(90, null, () => {
+    const view = current();
+    if (drawing(view)) engine.bindAttachments(view.color);
+  });
+  scene.onBeforeDrawPhaseObservable.add(() => {
+    const view = current();
+    if (!drawing(view)) return;
+    engine.bindAttachments(view.others);
+    engine.clear(CLEAR, true, false, false);
+    engine.bindAttachments(view.color);
+  });
+  scene.onBeforeCameraRenderObservable.add((camera) => {
+    const view = views.get(camera);
+    if (!view) return;
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true), size2 = view.mrt.getSize();
+    if (size2.width !== width || size2.height !== height) view.mrt.resize({ width, height });
+    const first = camera._postProcesses.find(Boolean);
+    if (first !== view.first) {
+      if (view.first) view.first.inputTexture = null;
+      view.first = first;
+    }
+    if (first && first.inputTexture !== view.mrt.renderTarget) first.inputTexture = view.mrt.renderTarget;
+  });
+  return { views };
+}
+var viewTargets = (camera) => stateOf2(camera.getScene()).views.get(camera)?.targets ?? null;
 
 // src/draw/subsurface.js
 var T5 = Constants5;
@@ -4498,11 +4560,12 @@ function createFilm(scene, camera) {
     jittered = null;
   });
   const afterFrame = scene.onAfterRenderObservable.add(() => sampling.delete(scene));
+  const restored = engine.onContextRestoredObservable.add(() => controls.reset());
   const controls = {
     manual: false,
-    // The render target the scene draws into (the first post-process's input: the film's, or the volumes' resolve's
-    // before it, draw/volumes.js), its depth a texture.
-    target: () => (camera._postProcesses.find(Boolean) ?? film).inputTexture ?? null,
+    // The render target the scene draws into (the view's targets, draw/view-targets.js, else the first post-process's
+    // input: the film's, or the volumes' resolve's before it, draw/volumes.js), its depth a texture.
+    target: () => viewTargets(camera)?.renderTarget ?? (camera._postProcesses.find(Boolean) ?? film).inputTexture ?? null,
     samples: () => 1,
     // Starts again: the next sample is the first.
     reset() {
@@ -4542,6 +4605,7 @@ function createFilm(scene, camera) {
       scene.onBeforeCameraRenderObservable.remove(before);
       scene.onAfterCameraRenderObservable.remove(after);
       scene.onAfterRenderObservable.remove(afterFrame);
+      engine.onContextRestoredObservable.remove(restored);
       if (jittered) camera.unfreezeProjectionMatrix();
       film.dispose(camera);
       resolve.dispose(camera);
