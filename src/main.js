@@ -4,6 +4,7 @@ import { mountNodeEditor } from './editors/space_node/node-editor.js';
 import { crossingLosses } from "./blenkernel/light/light-home.js";
 import { report } from "./windowmanager/wm-reports.js";
 import { loadCycles, sceneEngine } from "./render/cycles.js";
+import { registerCyclesPreferences } from "./render/cycles-panels.js";
 import { syncLightDirections } from "./runtime/object-transform.js";
 import { createCompositorBackdrop } from './editors/space_node/compositor-backdrop.js';
 import { createNodeContexts } from './editors/space_node/contexts.js';
@@ -538,6 +539,7 @@ setContextPointer(blenderMain().C);
 // then Blender's key configuration with them, before any editor uses them.
 readPreferences();
 registerBylonderPreferences(bylonderIcon());
+registerCyclesPreferences();
 loadKeyconfig(blenderMain().C);
 // A touch device's own factory settings, where this browser has no saved Preferences (docs/mobile.md Density).
 const touchSettings = !savedPreferences() && touchKeyconfig(window);
