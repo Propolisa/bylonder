@@ -833,10 +833,13 @@ function materialSettings(owner, ma) {
   drawsId(owner, ma);
   screenRefractionChanged(owner);
   transparencyOverlapChanged(owner);
-  // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows): a node material
-  // reads it itself.
+  // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows), and whether its
+  // faces turned away from a light cast none (Shadow Backface Culling): a node material reads them itself.
   if (owner instanceof BlenderNodeMaterial) transparentShadowChanged(owner);
-  else setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
+  else {
+    setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
+    owner.blenderShadowBackfaceCulling = idStruct(ma).use_backface_culling_shadow;
+  }
 }
 const viewportDisplay = (ma) => ({ color: dnaGet('Material', ma, 'diffuse_color').slice(0, 3), metallic: dnaGet('Material', ma, 'metallic'),
   roughness: dnaGet('Material', ma, 'roughness') });

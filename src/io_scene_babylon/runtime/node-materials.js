@@ -82,6 +82,8 @@ export class BlenderNodeMaterial extends NodeMaterial {
   blenderVolume;
   // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
   get blenderTransparentShadow() { return setting(this, 'use_transparent_shadow'); }
+  // Material > Settings > Shadow Backface Culling, as the shadow maps read it (overrides/babylon/shadow-backface-culling.js).
+  get blenderShadowBackfaceCulling() { return setting(this, 'use_backface_culling_shadow'); }
   // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
   /** @param {string} name @param {Any} [scene] @param {Any} [options] */
   constructor(name, scene, options) {

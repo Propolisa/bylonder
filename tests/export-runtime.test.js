@@ -10,7 +10,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { controlTypes } from '../src/io_scene_babylon/controls-export.js';
 import { schemaFile, zodFiles } from '../scripts/ir-runtime.mjs';
-import { BLOCK_FILES, CHARACTER_FILES, EVALUATOR_FILES, GAME_FILES, MATERIAL_FILES, OVERRIDE_FILES, PANEL_FILES, RUNTIME_FILES } from '../src/io_scene_babylon/runtime-files.js';
+import { BLOCK_FILES, CHARACTER_FILES, EVALUATOR_FILES, GAME_FILES, importedOverrides, MATERIAL_FILES, PANEL_FILES, RUNTIME_FILES } from '../src/io_scene_babylon/runtime-files.js';
 
 const runtime = fileURLToPath(new URL('../src/io_scene_babylon/runtime/', import.meta.url));
 const tsc = (args) => execFileSync(process.execPath, [fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)), ...args], { encoding: 'utf8' });
@@ -51,8 +51,12 @@ const blocks = Object.values(BLOCK_FILES).flatMap((name) => [name, name.replace(
 const files = readdirSync(runtime, { recursive: true }).map((name) => String(name).split(sep).join('/')).filter((name) => name !== 'tsconfig.json' && !statSync(join(runtime, name)).isDirectory());
 assert.deepEqual(files.sort(), [...new Set([...RUNTIME_FILES, ...blocks, ...MATERIAL_FILES, ...PANEL_FILES, ...CHARACTER_FILES, ...GAME_FILES, ...Object.values(EVALUATOR_FILES).flatMap((e) => e.runtime)])].sort(), 'every file of runtime/ ships');
 
-// The overrides every package carries (src/overrides/): licensed as the runtime, importing only Babylon.
-for (const name of OVERRIDE_FILES.filter((n) => n.endsWith('.js'))) {
+// The overrides packages carry (src/overrides/), those scene.js (js-export.js) and the runtime import: licensed as the
+// runtime, importing only Babylon, each with its declarations.
+const importers = [fileURLToPath(new URL('../src/io_scene_babylon/js-export.js', import.meta.url)), ...files.filter((name) => name.endsWith('.js')).map((name) => join(runtime, name))];
+const shipped = importedOverrides(importers.map((path) => readFileSync(path, 'utf8')).join('\n'));
+for (const name of shipped.filter((n) => n.endsWith('.d.ts'))) assert.ok(statSync(new URL(`../src/overrides/${name}`, import.meta.url), { throwIfNoEntry: false }), `overrides/${name} declares it`);
+for (const name of shipped.filter((n) => n.endsWith('.js'))) {
   const text = readFileSync(new URL(`../src/overrides/${name}`, import.meta.url), 'utf8');
   assert.match(text, /SPDX-License-Identifier: MIT OR Apache-2.0/, `overrides/${name} carries its license`);
   for (const [, specifier] of text.matchAll(/(?:import|from)\s*\(?\s*'([^']+)'/g)) assert.equal(specifier, '@babylonjs/core', `overrides/${name} imports ${specifier}`);

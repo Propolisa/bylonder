@@ -7,6 +7,7 @@ import { CascadedShadowGenerator, Light, Matrix, RenderTargetTexture, ShadowGene
 import { drawAgainUntilComplete } from '../../overrides/babylon/shadow-map-complete.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
 import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
+import { shadowBackfaceCulling } from '../../overrides/babylon/shadow-backface-culling.js';
 import { softSun } from '../../overrides/babylon/soft-sun.js';
 import { fitCascadeDepths } from '../../overrides/babylon/sun-cascades.js';
 import { halton } from './halton.js';
@@ -74,7 +75,7 @@ export function createShadowGenerator(light, type) {
   const map = generator.getShadowMap();
   if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   drawAgainUntilComplete(generator);
-  return transparentShadows(generator);
+  return shadowBackfaceCulling(transparentShadows(generator));
 }
 
 /**
