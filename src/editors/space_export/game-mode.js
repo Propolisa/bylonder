@@ -1,22 +1,20 @@
-// The Game area (docs/data-flow.md, From .blend to the game views), Bylonder's own editor: the scene as File > Export >
-// JavaScript ships it, run by the exported page's own runtime (load, BlendScene) in the app's module graph
-// (game-run.js), on an engine of its own on the area's canvas, made as the page makes it (scene.js createEngine). Its tables are the live package's (package-preview.js): each edit, undo or redo reaches
-// the game as a patch, one way, from Main; nothing the game runs writes into Main or the live package, which it holds
-// frozen. Pause holds the game's frame; Reset drops the run and loads the live version again; Stop ends it and frees
-// its engine. Play takes the area into Focus Mode (`fullscreen`), and the game draws only while its area is shown.
+// The Export editor's Game mode (docs/features/export.md; docs/data-flow.md, From .blend to the game views): the scene
+// as File > Export > JavaScript ships it, run by the exported page's own runtime (load, BlendScene) in the app's module
+// graph (game-run.js), on an engine of its own on the area's canvas, made as the page makes it (scene.js createEngine).
+// Its tables are the live package's (package-preview.js): while Live, each edit, undo or redo reaches the game as a
+// patch, one way, from Main; nothing the game runs writes into Main or the live package, which it holds frozen. Pause
+// holds the game's frame; Reset drops the run and loads the live version again; Stop ends it and frees its engine.
+// Play takes the area into Focus Mode (`fullscreen`), and the game draws only while its area is shown. The project's
+// game code (`code`, game-code.js) is the editor's, shared by its areas.
 import * as core from '@babylonjs/core';
-import { createApp, h, reactive } from 'vue';
-import GameView from './GameView.vue';
+import { reactive } from 'vue';
 import { createGameRun } from './game-run.js';
-import { createPackagePreview } from '../space_package/package-preview.js';
+import { createPackagePreview } from './package-preview.js';
 import { packagedFiles } from '../../io_scene_babylon/export.js';
-import { exportOptions } from '../../io_scene_babylon/export-options.js';
 import { EVALUATIONS, exportEvaluation, setExportEvaluation } from '../../io_scene_babylon/export-settings.js';
 import { sharedStatus } from '../../io_scene_babylon/runtime/shared-resources.js';
-import { publishFiles, removeRun, RUN_CACHE } from '../../workspace/module-host.js';
-import { registerOperator } from '../../windowmanager/wm-operators.js';
+import { publishFiles, removeRun } from '../../workspace/module-host.js';
 import { runGame } from '../../io_scene_babylon/runtime/game/run.js';
-import { createGameCode, errorAt } from './game-code.js';
 import { renderSettings } from '../../workspace/render-settings.js';
 import { areaRenderLoop, watchShown } from '../screen/area-shown.js';
 import { audioContext } from '../../io_scene_babylon/runtime/character/sound.js';
@@ -31,15 +29,9 @@ const sources = import.meta.glob(['../../io_scene_babylon/runtime/**/*.js', '../
 const havok = () => import('@babylonjs/havok').then((m) => m.default());
 const appModule = (source) => (source === '@babylonjs/core' ? core : sources[`../../${source}`]());
 
-export function mountGameView(section, { world, header, run: files, codeError, fullscreen }) {
+/** `options`: the area's export options (export-view.js), read at each export; `code` and `assets`: the project's. */
+export function createGameMode({ world, options, code, assets, fullscreen }) {
   const state = reactive({ status: '', shared: '', busy: false, running: false, paused: false, evaluation: exportEvaluation(world) });
-  // On the app's own engine kind, WebGPU or WebGL 2, so a rig the native runtime deforms computes where the app does.
-  // A project with game code gets its actions as clips too, which behaviours play (entity.play). Never bundled: the run
-  // links scene.js to the app's own modules (package-link.js), so a bundle would only cost time.
-  const hasGameCode = !!files?.files.some((path) => /^src\/.+\.m?js$/.test(path));
-  // Its project too, whose game may run physics: then the rigid bodies are the game's to simulate, not baked.
-  const project = hasGameCode && { files: files.files, read: async (path) => new Uint8Array(await (await fetch(files.root + path)).arrayBuffer()) };
-  const options = { ...exportOptions({ controlPanel: false, target: world.scene.getEngine().isWebGPU ? 'WEBGPU' : 'WEBGL2', bundle: false, ...(hasGameCode && { animations: 'BOTH' }) }), ...(project && { project }) };
   // Each run draws on a canvas of its own, so a stopped run's drawing context goes with it.
   const newCanvas = () => {
     const made = Object.assign(document.createElement('canvas'), { className: 'block h-full w-full outline-none', tabIndex: 0 });
@@ -53,7 +45,8 @@ export function mountGameView(section, { world, header, run: files, codeError, f
   // The area's size is the game's, as a page's canvas is its engine's.
   // The new size is taken at the start of the next frame, never between a frame's encoding and its submit, where a
   // WebGPU canvas texture the resize replaced would be submitted.
-  let resize = false, unwatch = () => {};
+  // Drawn while its area shows it, or while it is in a window of its own (export-view.js).
+  let resize = false, unwatch = () => {}, inArea = true, outside = false;
   const render = () => {
     if (resize) { resize = false; game.engine.resize(); }
     if (!state.paused) game.blend?.scene.render();
@@ -61,7 +54,7 @@ export function mountGameView(section, { world, header, run: files, codeError, f
   const loop = areaRenderLoop(render, { engine: () => game.engine, wanted: () => state.running });
   const watch = () => {
     unwatch();
-    const resized = new ResizeObserver(() => { resize = true; }), hidden = watchShown(canvas, loop.shown);
+    const resized = new ResizeObserver(() => { resize = true; }), hidden = watchShown(canvas, (now) => { inArea = now; loop.shown(now || outside); });
     resized.observe(canvas);
     unwatch = () => { resized.disconnect(); hidden(); };
   };
@@ -91,16 +84,7 @@ export function mountGameView(section, { world, header, run: files, codeError, f
       hold(parts.length ? `Camera edit not shown: the game's code ${parts.join(' and ')}` : '');
     });
   };
-  // The project's game code (game-code.js) over the run: one world per loaded run, so Reset and a fresh load start it
-  // fresh, while a patch keeps it; a saved file swaps its definitions in, keeping each behaviour's state.
-  const publish = async (path, content) => (await caches.open(RUN_CACHE)).put(files.root + path, new Response(content, { headers: { 'Content-Type': 'text/javascript' } }));
-  const code = files && createGameCode({ ...files, publish });
-  // The project's files the game reads (an Ink story), served with the run's.
-  const assets = files && { url: (path) => files.root + path, text: async (path) => (await fetch(files.root + path)).text() };
   let played = null;
-  // The project's behaviours are loaded at once: the Behaviors panel lists them before the game plays.
-  const loadingCode = code?.load().catch((error) => report(`Game code: ${error.message}`));
-  const swapTimers = new Map();
   const stopGame = () => {
     played?.dispose();
     played = null;
@@ -111,7 +95,7 @@ export function mountGameView(section, { world, header, run: files, codeError, f
     if (played?.blend === blend) return played.world.sync();
     if (!code || !blend) return;
     stopGame();
-    await loadingCode;
+    await code.ready;
     if (game.blend !== blend) return;
     const started = await runGame(blend, code, { canvas, assets, engine: game.engine, havok, paused: () => state.paused, report: (error, where) => report(`${where}: ${error?.message ?? error}`) });
     if (game.blend !== blend || played) return started.dispose();
@@ -209,12 +193,11 @@ export function mountGameView(section, { world, header, run: files, codeError, f
     state.paused = false;
     report(`Loaded fresh with the ${label} stack`);
   });
-  registerOperator('bylonder.game_play', { poll: () => !state.busy, run: play });
-  registerOperator('bylonder.game_pause', { poll: () => state.running, run: pause });
-  registerOperator('bylonder.game_stop', { poll: () => state.running && !state.busy, run: stop });
-  registerOperator('bylonder.game_reset', { poll: () => state.running && !state.busy, run: reset });
-  createApp({ render: () => h(GameView, { ...state, evaluations: EVALUATIONS, header, canvas, onPlay: play, onPause: pause, onStop: stop, onReset: reset, onEvaluation: evaluate }) }).mount(section);
   return {
+    state,
+    get canvas() { return canvas; },
+    play, pause, stop, reset, evaluate, report,
+    regenerate: () => (state.running ? preview.reload() : play()),
     changed: () => {
       state.evaluation = exportEvaluation(world);
       if (state.running || state.busy) preview.changed();
@@ -226,33 +209,16 @@ export function mountGameView(section, { world, header, run: files, codeError, f
     get drawing() { return loop.running; },
     /** The game's world while it plays (game/world.js). */
     get world() { return played?.world ?? null; },
-    /** The project's game code (game-code.js), and when it is first loaded. */
-    code,
-    codeReady: loadingCode,
-    /** A project file edited: game code is swapped into the playing game once typing pauses, keeping state. */
-    codeChanged(path, content) {
-      if (!code) return;
-      clearTimeout(swapTimers.get(path));
-      swapTimers.set(path, setTimeout(async () => {
-        // A version that does not load or whose create throws never replaces the running one; its error shows here and
-        // on its line in the code editor until a version runs.
-        const failed = (error) => {
-          report(`${path}: ${error?.message ?? error}`);
-          codeError?.({ path, message: String(error?.message ?? error), ...errorAt(error, path) });
-        };
-        try {
-          const next = await code.candidate(path, content);
-          if (!next) return;
-          const errors = played ? played.world.swap(next.behaviors, next.game) : [];
-          if (errors.length) return failed(errors[0]);
-          next.accept();
-          codeError?.({ path, message: null });
-          report(`Swapped in ${path}`);
-        } catch (error) {
-          failed(error);
-        }
-      }, 600));
+    /** In a window of its own (`win`), drawn there; or back in its area (null). */
+    // Back home, its loop starts again: Babylon queues each frame on its canvas's window, and the closed one's queue ends.
+    window(win) {
+      outside = !!win;
+      resize = true;
+      if (!win) { watch(); loop.shown(false); }
+      loop.shown(inArea || outside);
     },
+    /** The project's game code swapped in (game-code.js `next`): the errors of the behaviours that did not take it. */
+    swap: (next) => (played ? played.world.swap(next.behaviors, next.game) : []),
     dispose() {
       stopGame();
       unwatch();

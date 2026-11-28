@@ -1,5 +1,5 @@
 // The scene's export settings Bylonder keeps in the .blend (`scene.bylonder`, a custom property desktop Blender keeps):
-// which modifier stack a package evaluates. File > Export > JavaScript and the Game area's header show and set the one
+// which modifier stack a package evaluates. File > Export > JavaScript and the Export editor's Game mode's header show and set the one
 // value.
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { defineAssignedProperties, registerClass } from '../python/bpy_rna.js';

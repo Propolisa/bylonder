@@ -1,7 +1,7 @@
 // The project's game code as a package ships it (docs/sdk-model.md, Packaging): game.js, the project's src/ bundled
 // with the libraries it imports, under the project's own licence and apart from Blender's code and Bylonder's runtime;
 // THIRD-PARTY.md with the notices of the libraries inlined in it; and the project's content/ the code reads through
-// `assets`. The page's load() runs it as the Game area does (runtime/game/run.js).
+// `assets`. The page's load() runs it as the Export editor's Game mode does (runtime/game/run.js).
 
 /** The libraries game code may import, inlined into game.js: each package's entry by import path. */
 export const GAME_LIBRARIES = {

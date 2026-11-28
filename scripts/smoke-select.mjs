@@ -27,6 +27,7 @@ export const AREAS = [
   [/^src\/editors\/space_image\//, /UV Editor|Texture Paint|Render Image/],
   [/^src\/(nodes|compositor|editors\/space_node)\//, /Shader|Compositor|compositor|composite|Geometry Node|material|Material|Displace/],
   [/^src\/(io_scene_babylon|editors\/io|editors\/space_file)\//, /Import|Export|File > Open|\.blend/],
+  [/^src\/editors\/space_(export|game|package)\//, /Export|Game|Play/],
   [/^src\/editors\/interface\//, /menu|field|Properties|selector|UI unit|Inter|shortcut/],
   [/^src\/editors\/(space_view3d|transform)\//, /view|View|orbit|G moves|numpad|camera|Cursor|select/],
   [/^src\/(modifiers|editors\/object)\//, /Object|Add|Modifier|modifiers|M opens|Displace|Shade/],

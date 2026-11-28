@@ -66,7 +66,7 @@ async function projectGame(project) {
 }
 /**
  * Export options for `world`'s project: with its game (game.js) when it has one, which the page's load() plays, and the
- * .blend's actions as clips too, which behaviours play (entity.play), as the Game area exports them.
+ * .blend's actions as clips too, which behaviours play (entity.play), as the Export editor's Game mode exports them.
  */
 export const withProject = (world, options) => (hasGame(world.project) ? { ...options, game: true, project: world.project, animations: 'BOTH' } : options);
 

@@ -1,7 +1,7 @@
 // @ts-check
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // A game's physics (defineGame's `physics: 'havok'`): Babylon's Havok plugin on the run's scene, stepped by the run's
-// clock in fixed steps rather than by the frame, so a seed reproduces a run in the page, the Game area, a test and a
+// clock in fixed steps rather than by the frame, so a seed reproduces a run in the page, the Export editor's Game mode, a test and a
 // replay alike. Game code uses Babylon's physics API unwrapped (PhysicsAggregate, PhysicsBody) on `babylon.scene`.
 import { HavokPlugin, PhysicsAggregate, PhysicsMotionType, PhysicsShapeType, Vector3 } from '@babylonjs/core';
 

@@ -24,7 +24,7 @@ await record("game-code", { example: "rock-hard-cafe", node: "Rock", size: { wid
   await page.click('[data-blender="TOPBAR_MT_window"]');
   await page.getByRole("menuitem", { name: "Toggle Project Code" }).click();
   // Play: the Game area alone, the hand reaching for the cup on the machine's tray and setting it down on the rock.
-  await app.bylonder((b) => b.dock.show("game"));
+  await app.bylonder((b) => { b.dock.show("export"); b.exports.area("export").actions.mode("GAME"); });
   await app.settled();
   await app.bylonder((b) => b.dock.maximize("game"));
   await app.settled();
@@ -32,11 +32,11 @@ await record("game-code", { example: "rock-hard-cafe", node: "Rock", size: { wid
   await play.click();
   await header.locator("text=Playing").waitFor({ timeout: 180000 });
   await r.pause(1500);
-  const top = await header.boundingBox(), area = await app.locator("#game-section").boundingBox();
+  const top = await header.boundingBox(), area = await app.locator("#export-section").boundingBox();
   await r.gif("play", { x: area.x, y: top.y, width: area.width, height: area.y + area.height - top.y }, async () => {
     // Where a place over the counter (at the hand's height) is on screen, by the game's own camera: the cup on the tray
     // once brewed, or the near side of the waiting rock's top.
-    const canvas = await app.locator("#game-section canvas").boundingBox();
+    const canvas = await app.locator("#export-section canvas").boundingBox();
     const where = async (what) => {
       for (let tries = 0; tries < 100; tries++) {
         const at = await app.bylonder((b, what) => {

@@ -1,7 +1,7 @@
 // @ts-check
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // A game run on a loaded scene (docs/sdk-model.md, Packaging): the project's behaviours, the built-in ones and its game
-// over the BlendScene, input from the canvas's keys, stepped before each frame, gone with dispose(). The Game area, an
+// over the BlendScene, input from the canvas's keys, stepped before each frame, gone with dispose(). The Export editor's Game mode, an
 // exported page and Node run their games through it, so they play alike.
 import { createWorld } from './world.js';
 import { blendHost } from './blend-host.js';

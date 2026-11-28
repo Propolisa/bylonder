@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import * as core from '@babylonjs/core';
 import { blendData } from '../src/python/bpy_rna.js';
-import { createPackagePreview } from '../src/editors/space_package/package-preview.js';
-import { createGameRun } from '../src/editors/space_game/game-run.js';
+import { createPackagePreview } from '../src/editors/space_export/package-preview.js';
+import { createGameRun } from '../src/editors/space_export/game-run.js';
 import { addBehavior, behaviorNames, removeBehavior, setBehaviorProp } from '../src/blenkernel/behaviors.js';
 import { defineBehavior, float, color, enumOf, enumValue, collection } from '../src/io_scene_babylon/runtime/game/define.js';
 import { createWorld } from '../src/io_scene_babylon/runtime/game/world.js';

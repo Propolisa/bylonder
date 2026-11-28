@@ -1,8 +1,8 @@
 ---
 id: game
 title: Game
-summary: Bylonder's own editor that plays the scene as File > Export > JavaScript ships it, run by the exported page's runtime, while edits, undo and redo made in the app reach the running game.
-expect: Play exports the scene in memory and runs it in the area on an engine of its own, as its page does; a value edit (a move, a material colour, backface culling or alpha cutoff, a light's power, exposure, colour or spot cone, a camera's lens, sensor or orthographic scale, the scene camera's place, which game code that moves the camera builds on, the view's exposure or gamma, visibility, a shape key, a custom property) shows in the game on the next frame, and the scoped export behind it checks it once the app is idle, loading the game fresh if they disagree; other edits reach it as a patch after that export (about a second on Rigged Character); the game's own state never writes back to the scene; Reset starts the game again from the scene as it is now; Play takes as long as an export, and takes the area into Focus Mode with the page fullscreen, which Esc, Back or the corner button leave; Stop ends the game and frees its engine, scene, physics and sound; a Game area hidden by the layout draws nothing.
+summary: The Export editor's Game mode, which plays the scene as File > Export > JavaScript ships it, run by the exported page's runtime, while edits, undo and redo made in the app reach the running game.
+expect: Play exports the scene in memory and runs it in the area on an engine of its own, as its page does; a value edit (a move, a material colour, backface culling or alpha cutoff, a light's power, exposure, colour or spot cone, a camera's lens, sensor or orthographic scale, the scene camera's place, which game code that moves the camera builds on, the view's exposure or gamma, visibility, a shape key, a custom property) shows in the game on the next frame, and the scoped export behind it checks it once the app is idle, loading the game fresh if they disagree; other edits reach it as a patch after that export (about a second on Rigged Character); the game's own state never writes back to the scene; Reset starts the game again from the scene as it is now; Play takes as long as an export, and takes the area into Focus Mode with the page fullscreen, which Esc, Back or the corner button leave; Stop ends the game and frees its engine, scene, physics and sound; an Export area in Game mode hidden by the layout draws nothing.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/files/import_export.html
@@ -22,12 +22,13 @@ operators:
   - ed.undo
   - ed.redo
 code:
-  - src/editors/space_game/game-view.js
-  - src/editors/space_game/GameView.vue
-  - src/editors/space_game/game-run.js
-  - src/editors/space_game/package-link.js
+  - src/editors/space_export/game-mode.js
+  - src/editors/space_export/export-view.js
+  - src/editors/space_export/ExportView.vue
+  - src/editors/space_export/game-run.js
+  - src/editors/space_export/package-link.js
   - src/editors/screen/area-shown.js
-  - src/editors/space_package/package-preview.js
+  - src/editors/space_export/package-preview.js
   - src/io_scene_babylon/controls-export.js
   - src/io_scene_babylon/export-settings.js
   - src/io_scene_babylon/scoped-export.js
@@ -42,7 +43,6 @@ tests:
   - tests/package-preview-wasm.test.js
   - tests/export-scoped-wasm.test.js
 limits:
-  - A separate window is not built yet.
   - A change of the scene, its world, a node group or a collection exports the whole scene, so on a large scene it reaches the game after an export's time.
   - The scene's frame range, frame rate, gravity, motion blur, render engine and EEVEE settings load the game fresh after the export (tests/controls-coverage-wasm.test.js lists them); a light's type, shape, area size and influence radius, and a camera's type and sensor fit, remake that object through an export of it alone, started at once (about 0.1 s on Rigged Character, a light's type about 1 s).
   - Exported pages do not draw a light's color temperature, transmission, power normalization, soft falloff, spread, or Blender's shadow resolution, filter, jitter and cascade settings yet (their shadows have a fixed bias, map size and filter per light type), so editing those changes nothing in the game. tests/controls-coverage-wasm.test.js lists them.
@@ -53,20 +53,19 @@ limits:
 
 # Game
 
-The Game area plays the scene the way an exported page does: File > Export > JavaScript's package, written in memory
+The Export editor's Game mode ([Export Editor](export.md)) plays the scene the way an exported page does: File > Export > JavaScript's package, written in memory
 and run by the page's own runtime in the app's own modules, on an engine of its own. While it plays, what you change in the app reaches it: an edit, undo or redo becomes
-a patch the running game applies, keeping its state. Nothing the game does writes back to the scene. It is Bylonder's
-own editor, chosen from an area's editor type menu.
+a patch the running game applies, keeping its state. Nothing the game does writes back to the scene.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=rigged-character)
 
 ## Steps
 
-1. Open an area's editor type menu and choose Game, then press Play. The scene is exported and its page plays in the
-   area, in Focus Mode: the area alone, without its header, and the page fullscreen. Preferences > System > Bylonder >
-   Play in Focus Mode turns that off.
+1. Open an area's editor type menu and choose Export, choose Game in the mode menu at the header's left, then press
+   Play. The scene is exported and its page plays in the area, in Focus Mode: the area alone, without its header, and
+   the page fullscreen. Preferences > System > Bylonder > Play in Focus Mode turns that off.
 
-   ![Game chosen and played in Focus Mode](../media/features/game/play.gif)
+   ![Played in Focus Mode](../media/features/game/play.gif)
 
 2. Press Esc, the phone's Back, or the faint button in the top right corner: the area goes back to its place in the
    layout and the game keeps playing. In its header, Pause holds the game and Reset starts it again from the scene as

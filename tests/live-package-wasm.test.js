@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { blendData } from '../src/python/bpy_rna.js';
 import { exportPackage } from '../src/io_scene_babylon/js-export.js';
 import { packageState } from '../src/io_scene_babylon/scene-patch.js';
-import { createPackagePreview } from '../src/editors/space_package/package-preview.js';
+import { createPackagePreview } from '../src/editors/space_export/package-preview.js';
 import { openExample } from './open-example.js';
 
 const { world, sync } = openExample('rigged-character');

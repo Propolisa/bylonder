@@ -1,5 +1,5 @@
 // tags: behaviors
-// types/blend.d.ts (editors/space_game/game-types.js): the .blend's names and the project's Ink knots as the global
+// types/blend.d.ts (editors/space_export/game-types.js): the .blend's names and the project's Ink knots as the global
 // interface the framework's declarations read, so TypeScript completes `action('…')` and the rest and fails on a name
 // that is not one; with none written, any string is taken.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gameTypes, inkKnots, projectKnots } from '../src/editors/space_game/game-types.js';
+import { gameTypes, inkKnots, projectKnots } from '../src/editors/space_export/game-types.js';
 import { tempDir } from './temp-dir.js';
 
 assert.deepEqual(inkKnots('=== rock_reaction ===\n{~*clack*}\n-> END\n\n=== shift_over\n{served} served.\n'), ['rock_reaction', 'shift_over']);
