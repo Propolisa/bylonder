@@ -11,8 +11,9 @@ import {
 } from '@babylonjs/core';
 import { repeatZoneBlocks } from './repeat-zone.js';
 import { functions } from './gpu-library.js';
-import { BLENDER_GLSL, engineGLSL, glslFunction } from './glsl.js';
+import { BLENDER_GLSL, engineGLSL } from './glsl.js';
 import { LUMINANCE } from '../../io_scene_babylon/runtime/sockets.js';
+import { SPHERE_PARALLAX, SPHERE_PARALLAX_UNIFORMS, bindSphereParallax, sphereParallaxCode, sphereParallaxDefinitions } from '../../draw/sphere-parallax.js';
 import { availability, declaration, defaults } from './declarations.js';
 import { stack } from '../../io_scene_babylon/runtime/node-code.js';
 import { defaultColorRamp } from '../../blenkernel/colorband-data.js';
@@ -778,17 +779,7 @@ function environmentOf(material) {
 // LightprobeRenderData::load gives every closure its volume sample. While a probe is captured (BL_PROBE_CAPTURE) it reads
 // the capture's own atlas, light and visibility of the bounce before.
 const PROBE_OFFSET = 'blProbeOffset', PROBE_CLAMP = 'blProbeClamp', PROBE_AMBIENT = 'blProbeAmbient', PROBE_EYE = 'blProbeEye', PROBE_SINGLE_SIDED = 'BL_PROBE_SINGLE_SIDED';
-const SPHERE_PARALLAX = 'BL_SPHERE_PARALLAX', SPHERE_TO_PROBE = 'blSphereToProbe', SPHERE_LOCATION = 'blSphereLocation', SPHERE_SHAPE = 'blSphereParallax';
 const CAPTURE_GLOBALS = 'float bl_probe_capture_visibility = 0.0;\nfloat bl_probe_capture_alpha = 0.0;\nbool bl_probe_capture_front = true;\n';
-// blender-port: eevee_lightprobe_sphere.bsl.hh parallax_eval: a reflection ray from P turned toward where it meets the
-// probe's parallax volume, seen from the probe.
-const SPHERE_PARALLAX_GLSL = `vec3 bl_sphere_parallax(vec3 P, vec3 L) {
-  vec3 lP = (${SPHERE_TO_PROBE} * vec4(P, 1.0)).xyz;
-  vec3 lL = mat3(${SPHERE_TO_PROBE}) * L / ${SPHERE_SHAPE}.x;
-  float dist = ${SPHERE_SHAPE}.y > 0.5 ? bl_line_unit_box_intersect_dist(lP, lL) : bl_line_unit_sphere_intersect_dist(lP, lL);
-  return P + L * dist - ${SPHERE_LOCATION};
-}
-`;
 export class BlenderReflectionBlock extends ReflectionBlock {
   getClassName() { return 'BlenderReflectionBlock'; }
   // The scene's environment, or the Sphere probe whose influence holds the drawn mesh (draw/light-probes.js).
@@ -805,11 +796,7 @@ export class BlenderReflectionBlock extends ReflectionBlock {
   bind(effect, nodeMaterial, mesh, subMesh) {
     const sphere = this._sphere = this._sphereFor(mesh);
     super.bind(effect, nodeMaterial, mesh, subMesh);
-    if (sphere) {
-      effect.setMatrix(SPHERE_TO_PROBE, sphere.toProbe);
-      effect.setVector3(SPHERE_LOCATION, sphere.location);
-      effect.setFloat2(SPHERE_SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
-    }
+    if (sphere) bindSphereParallax(effect, sphere);
     const capture = shaderHost.probeCapture(this._scene), textures = shaderHost.volumeProbeTextures(this._scene, capture);
     if (!textures) return;
     effect.setTexture(ATLAS, textures.atlas);
@@ -821,14 +808,10 @@ export class BlenderReflectionBlock extends ReflectionBlock {
   handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ) {
     const code = super.handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ);
     if (!worldPos) return code;
-    for (const [symbol, glsl] of [...glslFunction('line_unit_sphere_intersect_dist'), ...glslFunction('line_unit_box_intersect_dist')]) {
-      state._emitFunction(symbol, glsl, '');
-    }
-    state._emitUniformFromString(SPHERE_TO_PROBE, T.Matrix);
-    state._emitUniformFromString(SPHERE_LOCATION, T.Vector3);
-    state._emitUniformFromString(SPHERE_SHAPE, T.Vector2);
-    state._emitFunction('bl_sphere_parallax', `#ifdef ${SPHERE_PARALLAX}\n${SPHERE_PARALLAX_GLSL}#endif\n`, '');
-    return `${code}#ifdef ${SPHERE_PARALLAX}\n${this._reflectionVectorName} = bl_sphere_parallax(${worldPos}.xyz, ${this._reflectionVectorName});\n#endif\n`;
+    const types = { mat4: T.Matrix, vec3: T.Vector3, vec2: T.Vector2 };
+    for (const [name, type] of SPHERE_PARALLAX_UNIFORMS) state._emitUniformFromString(name, types[type]);
+    for (const [symbol, glsl] of sphereParallaxDefinitions()) state._emitFunction(symbol, glsl, '');
+    return code + sphereParallaxCode(`${worldPos}.xyz`, this._reflectionVectorName);
   }
   getCode(state, normalVarName) {
     // Bound for every mesh drawn: each may be in another Sphere probe's influence.
