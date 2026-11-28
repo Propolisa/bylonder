@@ -14,7 +14,9 @@ export const renderDefaults = {
   eevee: { taaSamples: 16, taaRenderSamples: 16, useRaytracing: false, rayTracingMethod: 'SCREEN', screenTraceQuality: 0.25, screenTraceThickness: 0.5, traceMaxRoughness: 0.5, shadowRayCount: 1,
     // Raytracing > Fast GI Approximation, as Blender's defaults.
     useFastGi: true, fastGiMethod: 'GLOBAL_ILLUMINATION', fastGiDistance: 0, fastGiResolution: '2', fastGiStepCount: 8, fastGiRayCount: 2, fastGiQuality: 0.25,
-    fastGiThicknessNear: 0.1, fastGiBias: 0.05 },
+    fastGiThicknessNear: 0.1, fastGiBias: 0.05,
+    // Clamping > Surface Direct Light, and the scene's Direct and Indirect Light Strength (draw/light-contribution.js).
+    clampSurfaceDirect: 0, directLightIntensity: 1, indirectLightIntensity: 1 },
   viewSettings: { viewTransform: 'STANDARD', look: 'NONE', exposure: 0, gamma: 1 },
   displaySettings: { displayDevice: 'sRGB' },
 };
