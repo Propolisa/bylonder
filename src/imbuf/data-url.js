@@ -56,3 +56,38 @@ export function imageDataUrl(rgba, width, height, { srgb = false } = {}) {
   const opaque = () => { for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return false; return true; };
   return srgb && opaque() ? dataUrl('image/jpeg', encodeJpeg(rgba, width, height)) : pngDataUrl(rgba, width, height);
 }
+
+// A channel of a Radiance scanline, run-length encoded as Radiance's own writer does: runs of 4 or more as one byte.
+function encodedChannel(bytes, out) {
+  for (let i = 0; i < bytes.length;) {
+    let run = 1;
+    while (run < 127 && i + run < bytes.length && bytes[i + run] === bytes[i]) run++;
+    if (run >= 4) { out.push(128 + run, bytes[i]); i += run; continue; }
+    let end = i + 1;
+    while (end < bytes.length && end - i < 128 && !(end + 2 < bytes.length && bytes[end] === bytes[end + 1] && bytes[end] === bytes[end + 2])) end++;
+    out.push(end - i, ...bytes.subarray(i, end));
+    i = end;
+  }
+}
+
+// Float RGB pixels (rows bottom first, as Blender's) as a Radiance HDR file (RGBE, rows top first), which Babylon's
+// textures load as float: an opaque float image keeps its range above 1.
+export function hdrDataUrl(rgba, width, height) {
+  const out = [...new TextEncoder().encode(`#?RADIANCE
+FORMAT=32-bit_rle_rgbe
+
+-Y ${height} +X ${width}
+`)];
+  const channels = [0, 1, 2, 3].map(() => new Uint8Array(width));
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4, rgb = [rgba[i], rgba[i + 1], rgba[i + 2]].map((v) => Math.max(0, v)), exponent = Math.ceil(Math.log2(Math.max(...rgb)) + 1e-9);
+      const scale = 256 / 2 ** exponent, zero = !(Math.max(...rgb) > 1e-32);
+      for (let c = 0; c < 3; c++) channels[c][x] = zero ? 0 : Math.min(255, rgb[c] * scale);
+      channels[3][x] = zero ? 0 : exponent + 128;
+    }
+    out.push(2, 2, width >> 8, width & 255);
+    for (const channel of channels) encodedChannel(channel, out);
+  }
+  return dataUrl('image/vnd.radiance', Uint8Array.from(out));
+}

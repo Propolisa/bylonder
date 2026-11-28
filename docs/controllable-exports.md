@@ -676,8 +676,10 @@ Each step lands on its own, with its tests, and leaves exports working.
    Built: a package loads in Node (Use it from Node, above). An export writes each image from Blender's data, never a
    GPU read-back, so the app and Node write the same files (`imbuf/image-textures.js` `imageFile`): an unchanged image
    whose file Blender holds (packed, or in the module's file system) in a format browsers load (PNG, JPEG, WebP) ships
-   that file as it is; any other (generated, painted, OpenEXR, Radiance HDR) ships as a PNG of its buffer, a float one
-   straight at 8 bits, so high dynamic range is lost. With the Framed Print's two images saved as JPEG, its package
+   that file as it is; any other (generated, painted, OpenEXR, Radiance HDR) ships its buffer: an opaque float one as a
+   Radiance HDR file (`.hdr`, RGBE, which Babylon loads as float), so an HDRI keeps its range; others as a PNG or JPEG,
+   a float one with alpha straight at 8 bits. A file's version follows it as `?v=<length>-<hash>`, so its extension
+   stays the last dot of its URL, which Babylon picks its loader by. With the Framed Print's two images saved as JPEG, its package
    is 0.73 MB, 2.11 MB when they were PNGs of their pixels.
 9. **Blender add-on.** A thin desktop add-on, File > Export > Bylonder Package, that saves the `.blend` and runs the
    same exporter headless through the headless SDK (Node and the module). One exporter, a native entry for Blender
