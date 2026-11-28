@@ -655,7 +655,7 @@ const STRUCTS = {
     use_raytracing: synced(sliceValue('renderSettings', 'eevee.useRaytracing')),
     ray_tracing_method: synced(sliceValue('renderSettings', 'eevee.rayTracingMethod')),
     ...Object.fromEntries(['use_fast_gi', 'fast_gi_method', 'fast_gi_distance', 'fast_gi_resolution', 'fast_gi_step_count', 'fast_gi_ray_count', 'fast_gi_quality',
-      'fast_gi_thickness_near', 'fast_gi_bias', 'clamp_surface_direct', 'direct_light_intensity', 'indirect_light_intensity', 'use_shadows'].map((name) => [name, synced(sliceValue('renderSettings', `eevee.${name.replace(/_(\w)/g, (_, c) => c.toUpperCase())}`))])),
+      'fast_gi_thickness_near', 'fast_gi_bias', 'clamp_surface_direct', 'direct_light_intensity', 'indirect_light_intensity', 'use_shadows', 'shadow_resolution_scale'].map((name) => [name, synced(sliceValue('renderSettings', `eevee.${name.replace(/_(\w)/g, (_, c) => c.toUpperCase())}`))])),
     ray_tracing_options: (world, r) => r.pointer('RaytraceEEVEE', world),
   },
   RaytraceEEVEE: {

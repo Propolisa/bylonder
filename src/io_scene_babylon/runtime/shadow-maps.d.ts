@@ -34,8 +34,7 @@ export function shadowMaps(scene: import("@babylonjs/core").Scene, { sample, sha
     version?: () => number;
 }): {
     maps: Map<Light, ShadowMap>;
-    /** A light's shadow map, made again. @param {Light} light @param {LightType} type */
-    add(light: Light, type: LightType): ShadowGenerator;
+    add: (light: Light, type: LightType) => ShadowGenerator;
     remove: (light: Light) => void;
     dispose(): void;
 };
@@ -61,6 +60,7 @@ export type LightType = "POINT" | "SUN" | "SPOT" | "AREA";
 export type ShadowMap = {
     generator: ShadowGenerator;
     type: LightType;
+    scale: number;
     state?: string;
 };
 /**
