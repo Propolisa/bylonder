@@ -1300,7 +1300,8 @@ const checks = {
   // The Volumes example's light shafts draw in Rendered: its volume passes compile and fill the film (on WebGPU too).
   // Light Probe > Bake Light Cache: the Irradiance Volume bakes what each point sees, so the sky no longer lights the pot
   // in the room's corner (EEVEE's volume probes, draw/light-probes.js). Blender 5.2.3's EEVEE renders the pot 0.224 before
-  // the bake and 0.150 after; the walls and ceiling, just outside the volume, keep the world's light there too.
+  // the bake and 0.150 after it at the example's resolution, 0.187 at the check's; the walls and ceiling, just outside the
+  // volume, keep the world's light there too.
   "a baked Irradiance Volume shades the corner the sky does not reach": { open: { link: "light-probes", node: "Room Volume" }, async run() {
     await app.bylonder((b) => b.views.input.setShading("rendered"));
     await app.hover();
@@ -1318,11 +1319,17 @@ const checks = {
       }, shot.toString("base64"));
     };
     const before = await pot();
+    // A quarter of the example's samples, so a software GPU (CI) bakes in time.
+    await app.bylonder((b) => {
+      b.editor.selection.replace([b.world.scene.getNodeByName("Room Volume")]);
+      for (const [axis, value] of [["x", 6], ["y", 5], ["z", 4]]) b.runOperator("wm.context_set_int", { data_path: `object.data.resolution_${axis}`, value });
+    });
+    await app.settled();
     await app.bylonder((b) => b.runOperator("object.lightprobe_cache_bake", { subset: "ALL" }));
     await app.settled();
     await app.until((b) => b.world.renderSettings.converged(), null, 90000);
     const after = await pot();
-    assert.ok(after < before * 0.8, `the pot's mean value before the bake ${before}, after ${after}`);
+    assert.ok(after < before * 0.9, `the pot's mean value before the bake ${before}, after ${after}`);
   } },
 
   // The bake's capture sees what is around each sample: inside a closed box (tests/fixtures/lightprobe-box.blend) no
