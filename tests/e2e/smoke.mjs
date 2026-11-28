@@ -6,7 +6,7 @@ import { ffmpeg, ffprobe } from "../../tools/media.mjs";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
@@ -2449,7 +2449,9 @@ try {
       console.log(`ok    ${name} (${Date.now() - started} ms)`);
     } catch (error) {
       failed++;
-      const shot = `${tmpdir()}/e2e-${name.replace(/\W+/g, "-")}.png`;
+      // In test-results/, which CI keeps for a failed run.
+      mkdirSync("test-results", { recursive: true });
+      const shot = join("test-results", `e2e-${name.replace(/\W+/g, "-")}.png`);
       await app?.page.screenshot({ path: shot }).catch(() => {});
       console.log(`FAIL  ${name}\n${error.stack}\nScreenshot: ${shot}`);
     } finally {
