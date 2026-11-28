@@ -40,6 +40,12 @@ export function asObject(node) {
   return node;
 }
 
+// Turns a light (an object) to shine along `direction`; its direction follows before the next frame.
+export function aimLight(light, direction) {
+  light.rotation.copyFrom(rotationTo(direction));
+  light.rotationQuaternion = null;
+}
+
 // Keeps lights' directions on their rotations, before each frame.
 export function syncLightDirections(scene) {
   const last = new WeakMap(), quaternion = new Quaternion();

@@ -390,6 +390,8 @@ export function createMainView(state) {
       ? nodeMaterialFromTree(`__world ${name}`, scene, tree) : null;
     if (nodes?.missing.length) warnings.push(`World "${name}": its ${nodes.missing.join(', ')} nodes are not opened`);
     if (nodes) nodes.material.blenderProbeClamp = [idStruct(wo).sun_threshold, idStruct(blender.scene).eevee.clamp_surface_indirect];
+    // Its sun's size and shadows (World > Settings > Sun: Angle, Shadow), for the sun EEVEE makes above the threshold.
+    if (nodes) nodes.material.blenderWorldSun = { angle: idStruct(wo).sun_angle, shadow: idStruct(wo).use_sun_shadow };
     createWorld(scene, color && { color: [...color].slice(0, 3), strength: background?.values.Strength, node: background?.name, nodes: nodes?.material });
     ids.adopted.set('world', wo);
   }

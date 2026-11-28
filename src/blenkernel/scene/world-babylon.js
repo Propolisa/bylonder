@@ -1,7 +1,9 @@
 import { BackgroundMaterial, Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, HDRFiltering, Matrix, MeshBuilder, BaseTexture, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
 import { RAY_TYPE, setRayType } from '../../nodes/blender/shader-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
+import { aimLight } from '../../runtime/object-transform.js';
 import { StudioLightTexture, firstBand } from './world-sun.js';
+import { cubeSun } from '../../overrides/babylon/world-sun.js';
 import { uprightProbe } from '../../overrides/babylon/world-probe.js';
 import { setProbeWorld } from '../../draw/light-probes.js';
 import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
@@ -44,7 +46,18 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
   let skybox = null, skyboxKey = '', rendered = false, sceneLinear = false, useAuthored = false, backgroundColor = new Color3();
   const probe = worldProbe(scene);
   // A baked probe of the world's nodes lights the scene in place of the one before it.
-  const nodes = worldNodesView(scene, (baked) => { if (scene.environmentTexture === probe.texture) scene.environmentTexture = baked; });
+  const nodes = worldNodesView(scene, (baked) => { if (scene.environmentTexture === probe.texture) scene.environmentTexture = baked; }, (sun, settings) => setWorldSun(sun, settings));
+  // EEVEE's world sun: the light above the world's Sun Threshold as a sun of its Sun Angle, casting shadows by its
+  // Shadow setting (World > Settings > Sun); none where nothing is above it.
+  let worldSun = null;
+  const setWorldSun = (sun, { angle = 0, shadow = true } = {}) => {
+    if (!sun) { worldSun?.dispose(); worldSun = null; return; }
+    const strength = Math.max(sun.color.r, sun.color.g, sun.color.b);
+    worldSun ??= createLight('__worldSun', 'SUN', { energy: 0, angle, use_shadow: shadow }, scene);
+    Object.assign(lightRecord(worldSun), { energy: strength, color: sun.color.asArray().map((c) => c / strength), angle, use_shadow: shadow });
+    deriveBabylonLight(worldSun);
+    aimLight(worldSun, sun.direction.scale(-1));
+  };
   const texture = key => {
     if (!key) return null;
     if (!textures.has(key)) {
@@ -218,6 +231,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
       skybox?.dispose(false, true);
       if (scene.environmentTexture === probe.texture || scene.environmentTexture === nodes.texture) scene.environmentTexture = null;
       nodes.dispose();
+      setWorldSun(null);
       probe.dispose();
       for (const [key, tex] of textures) if (key !== 'scene') tex.dispose();
     },
@@ -252,7 +266,7 @@ function worldProbe(scene) {
 // two kinds of rays apart; others draw both alike, as glossy rays. The probe is drawn while a view draws scene linear
 // colors (the material's display encoding left to the view), once the material is ready for it.
 const SHOWN = 0x0fffffff;
-function worldNodesView(scene, onTexture) {
+function worldNodesView(scene, onTexture, onSun) {
   let box = null, baking = null, bakes = 0;
   // What the scene's materials read: one texture for every bake, so a rebake rebuilds none of them.
   const texture = Object.assign(new BaseTexture(scene), { name: '__worldNodesProbe', isCube: true, gammaSpace: false, coordinatesMode: Texture.CUBIC_MODE });
@@ -272,11 +286,16 @@ function worldNodesView(scene, onTexture) {
     box.computeWorldMatrix(true);
     const render = (type) => { setRayType(scene, type); try { drawn.render(); } finally { setRayType(scene, RAY_TYPE.CAMERA); } };
     const lightPath = material.attachedBlocks.some((block) => block.idname === 'ShaderNodeLightPath');
+    // The world unclamped first, for the sun EEVEE takes out of it above its Sun Threshold (overrides/babylon/world-sun.js).
+    render(RAY_TYPE.CAMERA);
+    // Read in this frame, before the probe's own draws: a frame between them changes what it draws.
+    const sun = cubeSun(drawn, material.blenderProbeClamp?.[0]);
     render(lightPath ? RAY_TYPE.DIFFUSE : RAY_TYPE.GLOSSY);
     const sh = cubeHarmonics(drawn);
     if (lightPath) render(RAY_TYPE.GLOSSY);
     box.metadata.baked = true;
     const polynomial = await sh;
+    if (id === bakes) onSun(await sun, material.blenderWorldSun);
     await new HDRFiltering(scene.getEngine()).prefilter(drawn);
     if (id === bakes) {
       const filtered = drawn.getInternalTexture();
@@ -295,6 +314,7 @@ function worldNodesView(scene, onTexture) {
       if (box?.material === material) return;
       box?.dispose(false, false);
       box = null;
+      onSun(null);
       if (!material) return;
       box = MeshBuilder.CreateBox('__worldNodes', { size: 2 }, scene);
       Object.assign(box, { material, infiniteDistance: true, isPickable: false, applyFog: false, doNotSerialize: true, alwaysSelectAsActiveMesh: true, layerMask: 0,

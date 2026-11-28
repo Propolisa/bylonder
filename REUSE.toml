@@ -65,6 +65,7 @@ path = [
   "src/editors/render/preview-scene.js",
   "src/blenkernel/scene/world-babylon.js",
   "src/blenkernel/scene/world-sun.js",
+  "src/overrides/babylon/world-sun.js",
   "src/draw/curves.js",
   "src/draw/curves-blocks.js",
   "src/compositor/fog-glow.js",
