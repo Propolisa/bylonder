@@ -53,11 +53,10 @@ export function blenderDitheredPBR(material) {
 // A Dithered node material picks its shadow's program as it builds.
 const rebuildShadow = (material) => { if (material.blenderDithered && typeof material.build === 'function') material.build(); };
 
-// A material's Transparent Shadows: a PBR material's shadow follows it at once (OPAQUE_SHADOW).
+// A material's Transparent Shadows: its shadow follows it at once (OPAQUE_SHADOW). A Blender node material reads its
+// own from Blender's data (shader-blocks.js).
 export function setTransparentShadow(material, value) {
-  if (material.blenderTransparentShadow === value) return;
-  material.blenderTransparentShadow = value;
-  rebuildShadow(material);
+  if (!material.blenderTree) material.blenderTransparentShadow = value;
 }
 
 // A material's Render Method: EEVEE draws a Blended surface without writing its depth (no depth prepass), so what lies

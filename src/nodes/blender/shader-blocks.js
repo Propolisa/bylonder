@@ -47,6 +47,15 @@ export { setShaderHost, setting, shaderHost } from './shader-host.js';
 // A NodeMaterial of Blender's nodes. Babylon's walks a block's inputs again for each path that reaches the block as it
 // prepares a build, which is exponential in a chain of shared values (an unrolled repeat zone's): this one prepares each
 // block once per pass.
+// A Dithered node material picks its shadow's program as it builds: built again when its Transparent Shadows changes.
+const shadowSeen = new WeakMap();
+export function transparentShadowChanged(material) {
+  const value = setting(material, 'use_transparent_shadow'), seen = shadowSeen.has(material);
+  if (seen && shadowSeen.get(material) === value) return;
+  shadowSeen.set(material, value);
+  if (seen && material.blenderDithered) material.build();
+}
+
 export class BlenderNodeMaterial extends NodeMaterial {
   #initialized = new WeakMap();
   #reset = new WeakMap();
@@ -58,6 +67,8 @@ export class BlenderNodeMaterial extends NodeMaterial {
   }
   _initializeBlock(node, state, ...rest) { if (BlenderNodeMaterial.#first(this.#initialized, state, node)) super._initializeBlock(node, state, ...rest); }
   _resetDualBlocks(node, id) { if (BlenderNodeMaterial.#first(this.#reset, this._fragmentCompilationState, node)) super._resetDualBlocks(node, id); }
+  // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
+  get blenderTransparentShadow() { return setting(this, 'use_transparent_shadow'); }
   // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
   constructor(...args) {
     super(...args);

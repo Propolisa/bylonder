@@ -2,6 +2,7 @@
 // material's setting is off, which draws them opaque (a material drawing its own shadow keeps every texel).
 import assert from 'node:assert/strict';
 import { castsTransparentShadow, OPAQUE_SHADOW, transparentShadows } from '../src/overrides/babylon/transparent-shadow.js';
+import { BlenderNodeMaterial, setShaderHost, shaderHost } from '../src/nodes/blender/shader-blocks.js';
 
 const generator = transparentShadows({ _isReadyCustomDefines(defines) { defines.push('#define CASCADED'); } });
 assert.ok(generator.transparencyShadow && generator.enableSoftTransparentShadow, 'transparent casters drawn, dithered by their alpha');
@@ -14,4 +15,11 @@ assert.deepEqual(definesFor({}), ['#define SM_SOFTTRANSPARENTSHADOW 1', '#define
 assert.deepEqual(definesFor({ blenderTransparentShadow: false }), ['#define SM_SOFTTRANSPARENTSHADOW 0', '#define CASCADED', `#define ${OPAQUE_SHADOW}`],
   'Transparent Shadows off: opaque, the generator\'s own defines kept');
 assert.equal(castsTransparentShadow(null), true, 'a caster without a material lets light through as Blender\'s default');
+// A Blender node material reads its own through the shader host: Blender's data in the app, the IR on a page.
+const settings = new Map();
+setShaderHost({ ...shaderHost, setting: (owner, path) => (path === 'use_transparent_shadow' ? settings.get(owner) : undefined) });
+const node = Object.create(BlenderNodeMaterial.prototype);
+assert.equal(castsTransparentShadow(node), true, 'a node material lets light through by default');
+settings.set(node, false);
+assert.equal(castsTransparentShadow(node), false, "and casts opaque by its material's setting");
 console.log('Transparent shadows: a caster\'s shadow is dithered by its alpha, or opaque with its material\'s Transparent Shadows off');
