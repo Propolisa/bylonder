@@ -661,6 +661,7 @@ const STRUCTS = {
   RaytraceEEVEE: {
     screen_trace_quality: synced(sliceValue('renderSettings', 'eevee.screenTraceQuality')),
     screen_trace_thickness: synced(sliceValue('renderSettings', 'eevee.screenTraceThickness')),
+    trace_max_roughness: synced(sliceValue('renderSettings', 'eevee.traceMaxRoughness')),
   },
   ColorManagedViewSettings: {
     view_transform: { ...sliceValue('renderSettings', 'viewSettings.viewTransform'), items: choices(viewTransforms) },
