@@ -212,6 +212,8 @@ class BlenderLightShapesPlugin extends MaterialPluginBase {
   isCompatible() { return true; }
   prepareDefines(defines, scene) { defines[DEFINE] = eeveeLightShapes(scene); }
   getSamplers(samplers) { samplers.push(LIGHT_LUT); }
+  // The table is made before the first draw: a texture made mid-draw takes one of that draw's units.
+  isReadyForSubMesh(defines, scene) { if (defines[DEFINE]) lightLut(scene); return true; }
   bindForSubMesh(uniformBuffer, scene) { if (eeveeLightShapes(scene)) uniformBuffer.setTexture(LIGHT_LUT, lightLut(scene)); }
   // GLSL: Bylonder's PBR materials compile from it on WebGPU too (overrides/webgpu/pbr-from-glsl.js).
   getCustomCode(shaderType, shaderLanguage = 0) {
