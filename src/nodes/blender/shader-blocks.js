@@ -21,6 +21,7 @@ import { CurvesGeometryBlock, CurvesNormalBlock } from '../../draw/curves.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
 import { eeveeLightShapes, eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
 import { nodeFastGI, occludeIrradiance } from '../../draw/fast-gi.js';
+import { RECEIVER_FUNCTIONS, RECEIVER_NORMAL, receiverOffsetIncludes, shadowReceiverOffset } from '../../overrides/babylon/shadow-receiver-offset.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
@@ -980,7 +981,12 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
   }
 
   _buildBlock(state) {
-    if (state.target !== Targets.Fragment) return this.lobe || this.scoped ? this._scoped(state, () => super._buildBlock(state)) : super._buildBlock(state);
+    if (state.target !== Targets.Fragment) {
+      const start = state.compilationString.length;
+      const built = this.lobe || this.scoped ? this._scoped(state, () => super._buildBlock(state)) : super._buildBlock(state);
+      this._shadowReceiver(state, start, 'vertex', `${this.worldNormal.associatedVariableName}.xyz`);
+      return built;
+    }
     state._emitFunction('bl_closure', STAND_INS.bl_closure, '');
     let closure = this.closure.associatedVariableName;
     if (this._merged) {
@@ -994,6 +1000,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
         super._buildBlock(state);
         this._dielectricReflectance(state, start, closure);
         this._fastGI(state, start);
+        this._shadowReceiver(state, start, 'fragment');
       };
       let lit = 'finalColor.rgb';
       if (this.scoped) {
@@ -1094,6 +1101,8 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, 'thickness_mode') === 'SLAB' ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
     if (nodeFastGI.on(nodeMaterial.getScene())) nodeFastGI.bind(effect, nodeMaterial.getScene());
+    const camera = nodeMaterial.getScene().activeCamera;
+    if (camera) effect.setVector3(SHADOW_EYE, camera.globalPosition);
   }
 
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -1142,6 +1151,16 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     state._emit2DSampler(nodeFastGI.sampler, nodeFastGI.define);
     state._emitUniformFromString(nodeFastGI.viewport, T.Vector4, nodeFastGI.define);
     state.compilationString = state.compilationString.slice(0, start) + occludeIrradiance(state.compilationString.slice(start));
+  }
+
+  // Each light's shadow looked up from the point offset off the surface (overrides/babylon/shadow-receiver-offset.js), as
+  // a PBR material's.
+  _shadowReceiver(state, start, stage, normal = '') {
+    const scene = state.sharedData.scene;
+    if (!shadowReceiverOffset(scene)) return;
+    state._emitFunction('blShadowReceiver', RECEIVER_FUNCTIONS + (stage === 'vertex' ? RECEIVER_NORMAL : ''), '');
+    state._emitUniformFromString(SHADOW_EYE, T.Vector3);
+    state.compilationString = state.compilationString.slice(0, start) + receiverOffsetIncludes(state.compilationString.slice(start), stage, normal, SHADOW_EYE);
   }
 
   // Babylon's PBR code declares fixed names: a second one runs in a scope of its own.
@@ -1359,6 +1378,7 @@ vec3 bl_thickness_refract(vec3 I, vec3 N, float eta) {
 // What a surface gives the view's targets (BlenderSurfaceBlock._viewTargets), which the material output writes.
 const VIEW_TARGET_GLOBALS = 'vec3 bl_target_albedo = vec3(0.0);\nvec3 bl_sss_light = vec3(0.0);\nfloat bl_sss_radius = 0.0;\n';
 const SSS_PROFILE = 'bl_sss_profile';
+const SHADOW_EYE = 'blShadowEye';
 const REVERSED_FACES = 'bl_reversed_faces', DITHERED = 'BL_DITHERED', DITHER_OFFSET = 'bl_dither_offset', frontPass = new WeakSet();
 // Material Output (node_shader_output_material.cc) as Babylon's fragment output: the Surface closure's radiance through
 // Babylon's image processing, as the material's color. A material it is added to gets the vertex output Babylon needs.
