@@ -4415,7 +4415,7 @@ var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 // src/render/film.js
 import { Camera as Camera2, Constants as Constants11, Matrix as Matrix3, PostProcess, ShaderStore as ShaderStore5 } from "@babylonjs/core";
 
-// src/render/sampling.js
+// src/io_scene_babylon/runtime/halton.js
 function halton(index, base) {
   let f = 1, r = 0;
   for (let i = index; i > 0; i = Math.floor(i / base)) {
@@ -4424,6 +4424,8 @@ function halton(index, base) {
   }
   return r;
 }
+
+// src/render/sampling.js
 function jitterProjection(m, [dx, dy], width, height, orthographic = false) {
   const x = 2 * dx / width, y = 2 * dy / height;
   if (orthographic) {
@@ -4488,6 +4490,7 @@ function filmWeights(jitter, radius = FILTER_RADIUS2) {
 }
 var filmJitter = (sample) => [halton(sample + 1, 2) - 0.5, halton(sample + 1, 3) - 0.5];
 var sampling = /* @__PURE__ */ new WeakMap();
+var filmSample = (scene) => sampling.get(scene) ?? null;
 function createFilm(scene, camera) {
   const engine = scene.getEngine(), type = Constants11.TEXTURETYPE_HALF_FLOAT;
   const film = new PostProcess("__film", "blenderFilm", ["texelSize", "jitter", "radius", "weightScale", "single"], null, 1, null, Constants11.TEXTURE_NEAREST_SAMPLINGMODE, engine, false, null, type);
@@ -4700,6 +4703,7 @@ function nodeMaterials(entries, ir, scene, base) {
 }
 export {
   filmEffect,
+  filmSample,
   nodeMaterials,
   nodeWorld
 };

@@ -13,6 +13,8 @@ import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js'
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
 import { createFilm } from '../../render/film.js';
+
+export { filmSample } from '../../render/film.js';
 import { setting, valueAt } from '../../nodes/blender/shader-host.js';
 
 const tables = {}, images = {}, textures = new Map();

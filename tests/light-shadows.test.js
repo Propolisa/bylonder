@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { MeshBuilder, NullEngine, PBRMaterial, RenderTargetTexture, Scene, Vector3, FreeCamera } from '@babylonjs/core';
 import { createLight } from '../src/blenkernel/light/light-home.js';
-import { createLightShadows, shadowJitter, shadowRange } from '../src/blenkernel/light/light-shadows.js';
+import { createLightShadows, shadowRange } from '../src/blenkernel/light/light-shadows.js';
+import { shadowJitter } from '../src/io_scene_babylon/runtime/shadow-maps.js';
 import { createFilm, filmJitter } from '../src/render/film.js';
 import { evaluatedMatrix, setEvaluatedMatrix } from '../src/runtime/object-transform.js';
 import { Camera, Matrix, ShadowGenerator } from '@babylonjs/core';
