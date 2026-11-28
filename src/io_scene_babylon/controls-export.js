@@ -228,7 +228,8 @@ export const SYNCED = {
     resolution_x: REBUILD, resolution_y: REBUILD, resolution_percentage: REBUILD,
     fps: RELOAD, fps_base: RELOAD, use_motion_blur: RELOAD, motion_blur_shutter: RELOAD, engine: RELOAD,
   },
-  SceneEEVEE: { ...Object.fromEntries(['taa_render_samples', 'shadow_ray_count', 'use_raytracing', 'ray_tracing_method', 'fast_gi_method', 'fast_gi_distance']
+  SceneEEVEE: { ...Object.fromEntries(['taa_render_samples', 'shadow_ray_count', 'use_raytracing', 'ray_tracing_method', 'use_fast_gi', 'fast_gi_method',
+    'fast_gi_distance', 'fast_gi_resolution', 'fast_gi_step_count', 'fast_gi_ray_count', 'fast_gi_quality', 'fast_gi_thickness_near', 'fast_gi_bias']
     .map((name) => [name, RELOAD])), taa_samples: drawn(RELOAD), clamp_surface_indirect: drawn(RELOAD) },
   RaytraceEEVEE: { screen_trace_quality: RELOAD, screen_trace_thickness: RELOAD },
   // Exposure and Gamma set the page's display transform (runtime/view-transform.js, a `display` bind).

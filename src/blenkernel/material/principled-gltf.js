@@ -12,6 +12,7 @@ import { blenderAreaSpecular } from '../light/area-specular.js';
 import { blenderLightShapes } from '../light/light-ltc.js';
 import { blenderLightProbes } from '../../draw/light-probe-pbr.js';
 import { blenderDitheredPBR } from './dithered-pbr.js';
+import { blenderFastGI } from '../../draw/fast-gi.js';
 
 // io/com/constants.py
 const GLTF_IOR = 1.5, BLENDER_COAT_ROUGHNESS = 0.03;
@@ -133,6 +134,7 @@ export function applyPBR(material, values) {
   blenderDitheredPBR(material);
   blenderLightProbes(material);
   blenderLightShapes(material);
+  blenderFastGI(material);
 }
 // The properties that differ, as messages.
 export const differencesPBR = (material, values) => values.filter(([path, value]) => !same(value, read(material, path)))

@@ -46,6 +46,7 @@ const FIXES = [
   ['curvature_compute', 'normal_diff < 0)', 'normal_diff < 0.0)', INT_TO_FLOAT],
   ['curvature_compute', 'usampler2D object_id_tx', 'highp sampler2D object_id_tx', 'object ids are a float copy here'],
   ['curvature_compute', /uint (object_\w+) = texture\(object_id_tx, ([^;]+)\)\.r;/g, 'uint $1 = uint(texture(object_id_tx, $2).r);', 'object ids are a float copy here'],
+  ['acos_fast', /\((v(?:\.[xy])?) >= 0\)/g, '($1 >= 0.0)', INT_TO_FLOAT],
 ];
 
 const PREFIX = 'bl_';
@@ -304,6 +305,45 @@ const prefixed = (text) => { const isSymbol = symbolAt(text); return text.replac
 // Each shader adds its own: its create info (CREATE_INFO_*), entry point (ENTRY_POINT_*, the entry as bl_main) and
 // compilation constants (SRT_CONSTANT_*).
 export const SHADER_TOOL_MACROS = { SHADER_LIBRARY_CREATE_INFO: [['x'], ''], srt_access: [['T', 'member'], 'member'], _ref: [['T', 'name'], 'inout T name'], constexpr: 'const' };
+
+// Of a whole shader as glslShader gives it, the top-level declarations (structs, functions, their prototypes, constants)
+// that `roots` reach, in their order: what one entry of a file of many needs, without the rest's resources.
+export function reachable(code, roots) {
+  const chunks = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') depth++;
+    else if ((c === '}' && --depth === 0) || (c === ';' && depth === 0)) {
+      // A struct's definition ends at the semicolon after its brace.
+      if (c === '}' && /^\s*;/.test(code.slice(i + 1))) continue;
+      chunks.push(code.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  const named = chunks.map((text) => ({ text, name: /^\s*struct\s+(\w+)/.exec(text)?.[1] ?? /^[\w\s]*?\b(\w+)\s*\(/.exec(text)?.[1]
+    ?? /^\s*const\s+\w+\s+(\w+)/.exec(text)?.[1] }));
+  const kept = new Set(), queue = [...roots];
+  while (queue.length) {
+    const name = queue.pop();
+    if (kept.has(name)) continue;
+    kept.add(name);
+    for (const { text, name: own } of named) if (own === name) for (const [used] of text.matchAll(NAMES)) if (!kept.has(used)) queue.push(used);
+  }
+  return named.filter(({ name }) => kept.has(name)).map(({ text }) => text).join('');
+}
+
+// A whole shader as glslShader gives it, with the library's functions, structs and constants it uses but does not
+// declare itself (the includes its shader tool left out) prefixed, after their GLSL ES definitions, each once.
+export function withLibrary(code) {
+  const own = new Set(declarations(code).map(([name]) => name)), isSymbol = symbolAt(code), definitions = new Map();
+  const body = code.replace(NAMES, (name, at) => {
+    if (own.has(name) || !isSymbol(name, at)) return name;
+    for (const [key, glsl] of glslFunction(name)) definitions.set(key, glsl);
+    return glslName(name);
+  });
+  return [...definitions.values(), body].join('\n');
+}
 
 // A whole shader of Blender's (a draw engine's, gpu-library.js `draw`) as GLSL ES for its stage: its includes and
 // create info left to `macros`, which stand in for what they declare (as name to body, or to [params, body]), after
