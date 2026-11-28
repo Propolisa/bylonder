@@ -27,7 +27,7 @@ import { CurvesGeometryBlock, CurvesNormalBlock } from '../../draw/curves.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
 import { eeveeLightShapes, eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
 import { nodeFastGI, occludeIrradiance } from '../../draw/fast-gi.js';
-import { RECEIVER_FUNCTIONS, RECEIVER_NORMAL, receiverOffsetIncludes, shadowReceiverOffset } from '../../overrides/babylon/shadow-receiver-offset.js';
+import { RECEIVER_FUNCTIONS, RECEIVER_NORMAL, receiverOffsetIncludes, receiverPlaneFunctions, shadowReceiverOffset } from '../../overrides/babylon/shadow-receiver-offset.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
@@ -1662,6 +1662,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     state._emitFunction('blShadowReceiver', RECEIVER_FUNCTIONS + (stage === 'vertex' ? RECEIVER_NORMAL : ''), '');
     state._emitUniformFromString(SHADOW_EYE, T.Vector3);
     state.compilationString = state.compilationString.slice(0, start) + receiverOffsetIncludes(state.compilationString.slice(start), stage, normal, SHADOW_EYE);
+    if (stage === 'fragment') receiverPlaneFunctions(state.functions);
   }
 
   // Babylon's PBR code declares fixed names: a second one runs in a scope of its own.

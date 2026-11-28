@@ -61,7 +61,7 @@ export function createShadowGenerator(light, type) {
   else if (type === 'SUN') softSun(/** @type {any} */ (light), generator);
   else Object.assign(generator, { usePercentageCloserFiltering: true, filteringQuality: ShadowGenerator.QUALITY_HIGH });
   // Casters stay where they are: each receiver offsets its own lookup (overrides/babylon/shadow-receiver-offset.js).
-  Object.assign(generator, { bias: 0.002, normalBias: 0 });
+  Object.assign(generator, { bias: type === 'SUN' ? 0 : 0.002, normalBias: 0 });
   const map = generator.getShadowMap();
   if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   drawAgainUntilComplete(generator);

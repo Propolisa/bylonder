@@ -22,7 +22,7 @@ export const setShadowReceiverOffset = (scene, value) => offsetOn.set(scene, val
 // filter's footprint on that slope: EEVEE's amounts.
 export const RECEIVER_FUNCTIONS = `vec3 blShadowReceiver(vec3 position, vec3 normal, vec3 eye, vec3 toLight, float texelRadius) {
   vec3 N = normalize(normal);
-  if (dot(N, eye - position) < 0.0) N = -N;
+  if (dot(N, toLight) < 0.0) N = -N;
   float cosTheta = abs(dot(N, normalize(toLight)));
   float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
   // The filter's footprint on the receiver's slope too (tan, up to 45 degrees), as EEVEE offsets for its filter radius.
@@ -82,19 +82,24 @@ function receiverOffset(code, stage, { position, normal, eye }, lights) {
 // to the light then finds itself as its own blocker unless the caster's depth is pushed back. Each tap compares with
 // the receiver's plane there instead (its depth slope from screen derivatives, the receiver-plane depth bias of Isidoro,
 // GDC 2006), so the caster keeps no depth bias, which leaked light along creases.
-const SLOPES = (guard) => `vec2 blSlopeM=vec2(0.),blSlopeZ=vec2(0.);
+const SLOPES = (guard) => `${PLANE}vec2 blSlopeM=vec2(0.),blSlopeZ=vec2(0.);
 ${guard ? `#ifdef ${guard}` : ''}
 {vec2 blDx=dFdx(uvDepth.xy),blDy=dFdy(uvDepth.xy);float blDet=blDx.x*blDy.y-blDx.y*blDy.x;
 if (abs(blDet)>1e-14) {mat2 blInv=mat2(blDy.y,-blDy.x,-blDx.y,blDx.x)/blDet;
 blSlopeM=blInv*vec2(dFdx(depthMetric),dFdy(depthMetric));blSlopeZ=blInv*vec2(dFdx(uvDepth.z),dFdy(uvDepth.z));}}
 ${guard ? '#endif' : ''}
 `;
+// The plane's depth at a tap, kept within a share of the map's depth range (Babylon's former caster bias): beyond a
+// silhouette or on a curved receiver the plane extrapolated over a wide filter is no longer the surface.
+const PLANE = `
+#define blPlane(slope, tap) clamp(dot(slope, tap), -0.0002, 0.002)
+`;
 const SEARCH_TAP = 'lightSizeUV*lightSizeUVCorrection*shadowMapSizeInverse*PoissonSamplers32[i].xy';
 const PCSS = [
   ['uvDepth.z=clamp(ZINCLIP,0.,GREATEST_LESS_THAN_ONE);vec4 uvDepthLayer', (guard) => `uvDepth.z=clamp(ZINCLIP,0.,GREATEST_LESS_THAN_ONE);
 ${SLOPES(guard)}vec4 uvDepthLayer`],
-  [`${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric)`, () => `${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric+dot(blSlopeM,${SEARCH_TAP}))`],
-  ['shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius);', () => 'shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius+vec4(0.,0.,0.,dot(blSlopeZ,(offset*filterRadius).xy)));'],
+  [`${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric)`, () => `${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric+blPlane(blSlopeM,${SEARCH_TAP}))`],
+  ['shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius);', () => 'shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius+vec4(0.,0.,0.,blPlane(blSlopeZ,(offset*filterRadius).xy)));'],
 ];
 /** Babylon's cascaded PCSS function comparing over the receiver's plane, under `guard` (a define) if given. @param {string} code @param {string} [guard] */
 const receiverPlane = (code, guard) => PCSS.reduce((text, [plain, planar]) => text.split(plain).join(planar(guard)), code);
