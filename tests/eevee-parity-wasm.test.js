@@ -12,7 +12,8 @@ import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { createRNA } from '../src/makesrna/rna-bylonder.js';
 import { createMainSync } from '../src/blenkernel/main-sync.js';
 import { bylonderIcon } from '../src/python/bpy_icons.js';
-import { eeveeLightShapes, eeveeParity, pullEeveeParity, registerEeveeParityTypes } from '../src/draw/eevee-parity.js';
+import { eeveeLightShapes, eeveeParity } from '../src/draw/eevee-parity.js';
+import { pullEeveeParity, registerEeveeParityTypes } from '../src/draw/eevee-parity-settings.js';
 
 registerEeveeParityTypes(bylonderIcon());
 const open = (bytes) => {

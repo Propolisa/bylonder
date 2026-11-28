@@ -42,6 +42,9 @@ export const noticeFiles = (folder) => Object.entries(NOTICE).map(([name, from])
 export const NODE_KERNELS = 'bylonder-nodes/nodes.js';
 // EEVEE's volume passes and blocks, the app's (polyfill/volumes.js), for a package that draws volumes (volumes-export.js).
 const VOLUMES = { folder: 'bylonder-volumes', files: { 'volumes.js': 'io_scene_babylon/polyfill/volumes.bundle.js' } };
+// The app's node material blocks (polyfill/node-materials.js), for a package whose page builds its node materials.
+const NODE_MATERIALS = { folder: 'bylonder-materials', files: { 'materials.js': 'io_scene_babylon/polyfill/node-materials.bundle.js' } };
+export const NODE_MATERIALS_FILE = `${NODE_MATERIALS.folder}/materials.js`;
 // EEVEE's light specular for the page's PBR materials, as the app gives its own (blenkernel/light/area-specular.js).
 export const AREA_SPECULAR = 'bylonder-area-specular/area-specular.js';
 // Glare's Fog Glow kernel, Blender's, for a composite whose plans convolve with it (compositor/fog-glow.js).
@@ -52,7 +55,7 @@ export const PANEL_ICONS = 'bylonder-icons/icons.js';
 const text = (files) => (typeof files === 'string' ? files : `${files['scene.ir.json'] ?? ''}${files['scene.js'] ?? ''}`);
 const evaluatorsOf = (files) => Object.entries(EVALUATOR_FILES).filter(([name]) => text(files).includes(`"implementation":"${name}"`)).map(([, e]) => e);
 // The folders of Blender's code a package with these files ships, and their files: [package path, src/ path].
-const withFolders = (files) => [...evaluatorsOf(files), ...(text(files).includes(`${VOLUMES.folder}/`) ? [VOLUMES] : [])];
+const withFolders = (files) => [...evaluatorsOf(files), ...[VOLUMES, NODE_MATERIALS].filter((e) => text(files).includes(`${e.folder}/`))];
 // The package's manifest of units (unit-manifest.js), beside scene.js.
 export const UNITS_FILE = 'units.json';
 // Whether a GPL file ships: while a unit the manifest does not replace uses it, or always for a package without one.
@@ -123,7 +126,7 @@ export const packageRuntime = (files) => [...RUNTIME_FILES, ...evaluatorsOf(file
 // app's module graph (space_game/package-link.js); undefined for what the export writes.
 // The volume passes are their bundle's source, which the app imports itself.
 const SOURCES = { [AREA_SPECULAR]: 'blenkernel/light/area-specular.js', [FOG_GLOW]: 'compositor/fog-glow.js', [PANEL_ICONS]: 'io_scene_babylon/panel-icons.js',
-  [`${VOLUMES.folder}/volumes.js`]: 'io_scene_babylon/polyfill/volumes.js', ...Object.fromEntries(folderPaths(EVALUATOR_FILES.curves)), ...Object.fromEntries(folderPaths(EVALUATOR_FILES.pointcloud)) };
+  [`${VOLUMES.folder}/volumes.js`]: 'io_scene_babylon/polyfill/volumes.js', [NODE_MATERIALS_FILE]: 'io_scene_babylon/polyfill/node-materials.js', ...Object.fromEntries(folderPaths(EVALUATOR_FILES.curves)), ...Object.fromEntries(folderPaths(EVALUATOR_FILES.pointcloud)) };
 export const appSource = (path) => {
   const [folder, ...rest] = path.split('/'), name = rest.join('/');
   if (folder === 'bylonder') return name.startsWith('overrides/') ? name : `io_scene_babylon/runtime/${name}`;

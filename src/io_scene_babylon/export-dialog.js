@@ -8,7 +8,6 @@ import { sceneUnits } from './unit-manifest.js';
 import { EVALUATIONS, exportEvaluation, setExportEvaluation } from './export-settings.js';
 import { hasGame } from './game-export.js';
 
-const PARITY_NOTE = "Lights materials as Blender's EEVEE does (view vector, second reflection as clearcoat). Off: Babylon's own lighting; Blender's texture nodes still export as one custom block.";
 const BAKE_NOTE = "Samples every animated value the page cannot play as its F-Curve at each frame, as Babylon keys. Off: F-Curves Babylon plays exactly stay its keys and the others run as F-Curves in the page; what the page cannot run yet is still sampled, each named in the Info editor.";
 const HOST_NOTE = "scene.bin uncompressed, for a host that serves it with Brotli (most CDNs): about half the size there, about four times it elsewhere. Off: gzipped in the file, the same size on any host.";
 
@@ -187,9 +186,8 @@ export async function exportDialog(world, format, title, run) {
     import('../editors/interface/components/tailwind.css'),
   ]);
   const js = format !== 'babylon';
-  const values = reactive({ eeveeParity: false, hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, controlPanel: null, devTools: null, navigation: null });
-  const fields = [{ name: 'eeveeParity', label: 'EEVEE Parity', note: PARITY_NOTE },
-    ...(js ? [{ name: 'hostCompression', label: 'Host Compresses Geometry', note: HOST_NOTE }, { name: 'bakeAnimation', label: 'Bake Animation', note: BAKE_NOTE }] : [])];
+  const values = reactive({ hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, controlPanel: null, devTools: null, navigation: null });
+  const fields = js ? [{ name: 'hostCompression', label: 'Host Compresses Geometry', note: HOST_NOTE }, { name: 'bakeAnimation', label: 'Bake Animation', note: BAKE_NOTE }] : [];
   const branches = js ? sceneBranches(world, { live: format === 'js-live' }) : {};
   const game = js && hasGame(world.project), stated = game ? await world.project.license() : null;
   values.license = null;

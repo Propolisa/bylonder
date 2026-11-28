@@ -73,8 +73,9 @@ const socketValue = (socket, graph) => {
  * @param {any} tree
  * @param {string} key
  * @param {Record<string, any>} [graphs]
- * @param {{ value?(socket: any, node: any, tree: any): any }} [options] `value` may give an unlinked input's value as a
- *   reference (`{ property }`) instead of the value itself
+ * @param {{ value?(socket: any, node: any, tree: any): any, own?(node: any): { settings: object, inputs: object } }} [options]
+ *   `value` may give an unlinked input's value as a reference (`{ property }`) instead of the value itself; `own`, what a
+ *   graph's builder reads of a node in its own form, over its settings and inputs
  * @returns {Record<string, any>} graphs
  */
 export function writeGraph(tree, key, graphs = {}, options = {}) {
@@ -124,7 +125,9 @@ export function writeGraph(tree, key, graphs = {}, options = {}) {
       if (value !== undefined) inputs[socket.identifier] = value;
     }
     for (const socket of enabled(node.outputs)) sockets.outputs[socket.identifier] = socket.type;
-    graph.nodes.push({ name: node.name, type: `node:${node.bl_idname}`, settings: structOf(node, { graph: group, seen: new Map() }, '', SKIP), inputs, sockets, ...(multi.length && { multi_input: multi }) });
+    const own = options.own?.(node);
+    graph.nodes.push({ name: node.name, type: `node:${node.bl_idname}`, settings: { ...structOf(node, { graph: group, seen: new Map() }, '', SKIP), ...own?.settings },
+      inputs: { ...inputs, ...own?.inputs }, sockets, ...(multi.length && { multi_input: multi }) });
   }
 
   // A multi-input socket (Join Geometry) takes its links in their sort order, the highest first, as Blender does.

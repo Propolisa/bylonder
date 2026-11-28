@@ -14,9 +14,6 @@ import { readCache, writeCache } from './light-probe-cache.js';
 import { withRendererStates } from '../overrides/babylon/effect-renderer-states.js';
 import { uprightProbe } from '../overrides/babylon/world-probe.js';
 import { cubeHarmonics } from '../overrides/babylon/cube-harmonics.js';
-import { contextStruct, pointerOf } from '../python/bpy_rna.js';
-import { registerOperator } from '../windowmanager/wm-operators.js';
-import { report } from '../windowmanager/wm-reports.js';
 import { shNew } from './spherical-harmonics.js';
 import { buildAtlas, describeGrid, gridSamplePosition, GRID_TEXELS } from './volume-probe-atlas.js';
 
@@ -24,7 +21,7 @@ const C0 = 0.282094792, C1 = 0.488602512;
 
 // Per scene: the atlas the views sample, and a capture in progress.
 const states = new WeakMap();
-const stateOf = (scene) => states.get(scene) ?? states.set(scene, { textures: null, capture: null, key: '', grids: [] }).get(scene);
+export const stateOf = (scene) => states.get(scene) ?? states.set(scene, { textures: null, capture: null, key: '', grids: [] }).get(scene);
 
 // The capture being drawn when the engine draws into its target, else null.
 export function probeCapture(scene) {
@@ -125,7 +122,7 @@ function watch(scene, on) {
     state.watching = null;
   }
 }
-function refresh(scene) {
+export function refresh(scene) {
   const state = stateOf(scene), baked = state.grids.filter((grid) => grid.cache);
   const environment = scene.environmentTexture, polynomial = environment?.sphericalPolynomial;
   const key = JSON.stringify(baked.map(({ matrix, settings, cache }) => [matrix, settings, cache.key, cache.size]))
@@ -358,57 +355,6 @@ function captureWorld(world, captures) {
   const sh = captures ? Float32Array.from(world) : shNew();
   for (const k of [0, 1, 2, 3]) sh[k * 4 + 3] = 0;
   return sh;
-}
-
-// ---- Light Probe > Bake Light Cache and Delete Light Cache (render_shading.cc OBJECT_OT_lightprobe_cache_bake, _free).
-
-// The volume probes of a subset (LIGHTCACHE_SUBSET_*), as lightprobe_cache_irradiance_volume_subset_get picks them.
-function subsetOf(scene, subset) {
-  const context = contextStruct(), volumes = (stateOf(scene).probes ?? []).filter((probe) => probe.data.type === 'VOLUME');
-  if (subset === 'ACTIVE') { const active = context.view_layer?.objects?.active; return volumes.filter((probe) => active && pointerOf(active)[2] === probe.ob); }
-  if (subset === 'SELECTED') { const selected = new Set([...(context.selected_objects ?? [])].map((ob) => pointerOf(ob)[2])); return volumes.filter((probe) => selected.has(probe.ob)); }
-  return volumes;
-}
-// Caches read again after a bake or a delete, which the page made without an evaluation.
-function reread(scene) {
-  const state = stateOf(scene);
-  for (const grid of state.grids) grid.cache = readCache(grid.ob);
-  refresh(scene);
-}
-
-// `world.scene` is the scene whose probes bake; `onChanged` runs after a bake changed Main (an undo step).
-let baking = null;
-// Resolves once a bake started is done (main.js settled).
-export const lightProbesSettled = () => baking ?? Promise.resolve();
-export function registerLightProbeOperators(world, onChanged = () => {}) {
-  // The views show their last image while captures draw (their frames would shade as captures), and start again on the
-  // baked light.
-  const holdViews = (on) => { world.views?.freeze(on); if (!on) world.renderSettings?.resetFilms?.(); };
-  registerOperator('object.lightprobe_cache_bake', {
-    poll: () => !baking && subsetOf(world.scene, 'ALL').length > 0,
-    run: ({ subset = 'ALL' } = {}) => {
-      const scene = world.scene, probes = subsetOf(scene, subset);
-      if (!probes.length) return 'CANCELLED';
-      baking = (async () => {
-        holdViews(true);
-        try {
-          for (const [i, probe] of probes.entries()) {
-            let shown = -1;
-            await bakeVolumeProbe(scene, probe, (fraction) => {
-              const percent = Math.floor(((i + fraction) / probes.length) * 100);
-              if (percent >= shown + 10) { shown = percent; report('INFO', `Baking light cache: ${percent}%`); }
-            });
-          }
-          reread(scene);
-          onChanged();
-          report('INFO', 'Light cache baked');
-        } catch (error) {
-          report('ERROR', `Light cache bake failed: ${error.message}`);
-        } finally { holdViews(false); baking = null; }
-      })();
-      return 'FINISHED';
-    },
-  });
 }
 
 // ---- Sphere probes (eevee_lightprobe_sphere.cc): the scene drawn into a cube at each Sphere probe and filtered by

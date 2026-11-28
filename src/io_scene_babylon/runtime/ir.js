@@ -150,12 +150,20 @@ export const TimeSchema = z.object({
 });
 const TIME = () => ({ frame_current: 1, frame_start: 1, frame_end: 250, fps: 24, fps_base: 1, loop: true, sample_rates: {}, clips: {}, markers: [], sounds: [], played: {} });
 
-/** The scene the page shows: its ID, its scene collection (the collections' root), the view layer it draws and its time. */
+/** Bylonder's render settings of the scene (Properties > Render > EEVEE Parity), which its materials are drawn with. */
+export const RenderSchema = z.object({
+  use_eevee_parity: z._default(z.boolean(), true),
+  use_eevee_light_shapes: z._default(z.boolean(), true),
+});
+const RENDER = () => ({ use_eevee_parity: true, use_eevee_light_shapes: true });
+
+/** The scene the page shows: its ID, its scene collection (the collections' root), the view layer it draws, its time and render settings. */
 export const SceneSchema = z.object({
   id: z._default(z.nullable(Name), null),
   collection: z._default(z.nullable(Name), null),
   view_layer: z._default(z.nullable(Name), null),
   time: fresh(TimeSchema, TIME),
+  render: fresh(RenderSchema, RENDER),
 });
 
 /** A Mesh datablock's data an entity reads (a native rig's: rig-description.js splitMeshes), packed in scene.bin; `key`, its buffers' names. */
@@ -165,7 +173,7 @@ export const IR_SCHEMA = 'bylonder-ir', IR_VERSION = 2;
 export const IRSchema = z.object({
   schema: z.literal(IR_SCHEMA),
   version: z.literal(IR_VERSION),
-  scene: fresh(SceneSchema, () => ({ id: null, collection: null, view_layer: null, time: TIME() })),
+  scene: fresh(SceneSchema, () => ({ id: null, collection: null, view_layer: null, time: TIME(), render: RENDER() })),
   ids: fresh(z.record(matching(/^[A-Z]{2,3}:/), IDSchema), () => ({})),
   collections: fresh(z.record(Name, CollectionSchema), () => ({})),
   references: fresh(z.array(IDReferenceSchema), () => []),
