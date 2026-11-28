@@ -1,8 +1,8 @@
 name: Gates
 
 # The gates before main (scripts/gates.mjs) on GitHub's runners, each part on a machine of its own: one production
-# build, the unit tests and the production check on every push. The e2e smoke tests and workflows run locally while we
-# iterate; a manual run (workflow_dispatch) adds them here in shards.
+# build, the unit tests, the production check and the e2e smoke checks a push's changes reach (all of them and the
+# workflows when every check is needed), in shards. A manual run (workflow_dispatch) runs every check and workflow.
 on:
   push:
     branches: ['claude/**']
@@ -15,8 +15,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      runs: ${{ steps.select.outputs.runs }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # origin/main, which the changes are measured from.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -35,10 +40,16 @@ jobs:
       - run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+      # The browser jobs and the smoke checks they run (scripts/gates.mjs --ci).
+      - id: select
+        run: node scripts/gates.mjs --ci ${{ github.event_name == 'workflow_dispatch' && '--full' || '' }} | tee /dev/stderr | grep '^runs=' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist
+          path: |
+            dist
+            smoke-checks.txt
+          if-no-files-found: error
           retention-days: 1
 
   unit:
@@ -77,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["smoke 0/3", "smoke 1/3", "smoke 2/3", "workflows 0/2", "workflows 1/2", "prod"]') || fromJSON('["prod"]') }}
+        run: ${{ fromJSON(needs.build.outputs.runs) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,7 +102,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: dist
-          path: dist
       - uses: actions/cache@v4
         with:
           path: .tools/playwright
@@ -101,6 +111,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -- ${{ matrix.run }}
+          export SMOKE_CHECKS="$(cat smoke-checks.txt)"
           if [ "$1" = prod ]; then node tests/e2e/prod.mjs; else SHARD=$2 node tests/e2e/$1.mjs; fi
       # A failing check's pictures (tests/e2e/prod.mjs pixelDifference).
       - if: failure()
