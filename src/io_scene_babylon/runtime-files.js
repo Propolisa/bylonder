@@ -8,7 +8,7 @@ const declared = (...names) => names.flatMap((name) => [`${name}.js`, `${name}.d
 export const CHARACTER_FILES = declared(...['api', 'names', 'core', 'pose-api', 'roles', 'movement', 'collision', 'input', 'contacts', 'locomotion', 'camera', 'sound', 'rootmotion', 'clip', 'pose', 'rig', 'procedural', 'mirror', 'quality', 'collections', ...['index', 'aim', 'feet', 'gaze', 'impact', 'lean', 'limbs', 'reach', 'space', 'springs', 'breathe', 'eyes'].map((n) => `effects/${n}`)].map((n) => `character/${n}`));
 // The game framework (runtime/game/), which a package carries when its scene.js runs game code.
 export const GAME_FILES = [...declared(...['define', 'world', 'blend-host', 'input', 'character', 'physics', 'run'].map((n) => `game/${n}`)), 'game/names.d.ts'];
-export const RUNTIME_FILES = [...declared('blend-scene', 'collections', 'playhead', 'clips', 'buffers', 'world', 'scheduler', 'ready', 'skin-skeleton', 'ir', 'units', 'mesh', 'ortho-scale', 'zod', 'asset', 'scene-loader', 'dual-quaternion-skinning', 'tiled-images', 'scene-tables', 'shared-resources', 'package-modules', 'camera-effects', 'film', 'sockets', 'attributes', 'shader-host', 'node-code', 'node-materials', 'axes', 'texels', 'shadow-maps', 'halton', 'statics'), 'ir.schema.json', 'implementations.json', 'LICENSE.md'];
+export const RUNTIME_FILES = [...declared('blend-scene', 'collections', 'playhead', 'clips', 'buffers', 'world', 'scheduler', 'ready', 'skin-skeleton', 'ir', 'units', 'mesh', 'ortho-scale', 'zod', 'asset', 'scene-loader', 'dual-quaternion-skinning', 'tiled-images', 'scene-tables', 'shared-resources', 'package-modules', 'camera-effects', 'film', 'sockets', 'attributes', 'shader-host', 'node-code', 'node-materials', 'page-materials', 'image-sampling', 'axes', 'texels', 'shadow-maps', 'halton', 'statics'), 'ir.schema.json', 'implementations.json', 'LICENSE.md'];
 // GPL's notice and text, beside Blender's code in a package (src/ paths).
 const NOTICE = { 'LICENSE.md': 'io_scene_babylon/blender-code.LICENSE.md', COPYING: '../LICENSES/GPL-3.0-or-later.txt' };
 // Stopgap: the scene module stands in as a package's Geometry Nodes kernels (its gn_* entry points, one node a call)
@@ -38,8 +38,8 @@ export const EVALUATOR_FILES = {
 };
 // GPL's notice and text in a folder of a package: [package path, src/ path].
 export const noticeFiles = (folder) => Object.entries(NOTICE).map(([name, from]) => [`${folder}/${name}`, from]);
-// The per-node shader kernels made at export from Blender's GLSL (node-material-export.js materialKernels).
-export const NODE_KERNELS = 'bylonder-nodes/nodes.js';
+// The interfaces of the shader nodes a package's page draws with its own units (unit-manifest.js interfacesFile).
+export const NODE_INTERFACES = 'bylonder-nodes/nodes.js';
 // EEVEE's volume passes and blocks, the app's (polyfill/volumes.js), for a package that draws volumes (volumes-export.js).
 const VOLUMES = { folder: 'bylonder-volumes', files: { 'volumes.js': 'io_scene_babylon/polyfill/volumes.bundle.js' } };
 // The app's node material blocks (polyfill/node-materials.js), for a package whose page builds its node materials.
@@ -74,8 +74,7 @@ export const gplFiles = (files) => {
   const ships = shipping(files);
   const own = withFolders(files).filter((e) => e.folder).flatMap(folderPaths)
     .concat([AREA_SPECULAR, FOG_GLOW, PANEL_ICONS].filter((path) => text(files).includes(path)).map((path) => [path, SOURCES[path]])).filter(([path]) => ships(path));
-  const kernels = text(files).includes(NODE_KERNELS) && ships(NODE_KERNELS) ? [NODE_KERNELS] : [];
-  return [...own, ...[...new Set([...own.map(([path]) => path), ...kernels].map((path) => path.split('/')[0]))].flatMap(noticeFiles)];
+  return [...own, ...[...new Set(own.map(([path]) => path.split('/')[0]))].flatMap(noticeFiles)];
 };
 // Bylonder's overrides of Babylon and WebGPU (src/overrides/), which a package carries in bylonder/overrides/ when its
 // scene.js or runtime files import them, and how a runtime file imports one there.
@@ -112,7 +111,7 @@ export const appFiles = (files) => [...APP_FILES.filter(([path]) => String(files
 // scene.js only when it imports them.
 export const BLOCK_FILES = { 'bylonder-blocks.js': 'blocks.js', 'bylonder-view-transform.js': 'view-transform.js', 'bylonder-area-light.js': 'area-light.js',
   'bylonder-fft-convolution.js': 'fft-convolution.js' };
-// The material builder (runtime/materials.js) and the registry it resolves nodes through, for a scene.js that imports it.
+// The mesh values and environment Babylon's node materials read (runtime/materials.js), for a scene.js that imports it.
 export const MATERIAL_FILES = declared('materials');
 // The control panel (runtime/control-panel.js) and what it loads on first open, for a scene.js that imports it.
 export const PANEL_FILES = declared('control-panel', 'control-panel-ui', 'control-panel-model', 'control-panel-camera', 'control-panel-coverage', 'dev-tools');

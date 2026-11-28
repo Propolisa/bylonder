@@ -20,8 +20,8 @@ import { exportControls, controlTypes, sceneOf, withUI } from './controls-export
 import { evaluateForRender } from './render-evaluation.js';
 import { exportEvaluation } from './export-settings.js';
 import { exportCollections } from './collections-export.js';
-import { exportNodeMaterial, kernelsFile, materialKernels, materialLibrary } from './node-material-export.js';
-import { fillMaterials, MESH_VALUE } from './runtime/materials.js';
+import { exportNodeMaterial, materialLibrary } from './node-material-export.js';
+import { MESH_VALUE } from './runtime/materials.js';
 import { exportSounds } from './sound-export.js';
 import { worldNodes } from '../blenkernel/scene/world-babylon.js';
 import { createSceneBin } from './scene-bin.js';
@@ -34,8 +34,8 @@ import { animationTables, irTables, keyed, tableKeys } from './scene-tables.js';
 import { packageState } from './scene-patch.js';
 import { channels, liveStack } from './modifiers-export.js';
 import { eeveeParity } from '../draw/eevee-parity.js';
-import { AREA_LIGHTS_LTC, AREA_SPECULAR, FOG_GLOW, PANEL_ICONS, BABYLON_ASSETS, CHUNKS, COMPILER_FOLDER, gplFolders, NODE_KERNELS, NODE_MATERIALS_FILE, UNITS_FILE } from './runtime-files.js';
-import { AREA_SPECULAR_UNIT, FOG_GLOW_UNIT, PANEL_ICONS_UNIT, replaces, stripEntities, stripPieces, unitManifest } from './unit-manifest.js';
+import { AREA_LIGHTS_LTC, AREA_SPECULAR, FOG_GLOW, PANEL_ICONS, BABYLON_ASSETS, CHUNKS, COMPILER_FOLDER, gplFolders, NODE_INTERFACES, NODE_MATERIALS_FILE, UNITS_FILE } from './runtime-files.js';
+import { AREA_SPECULAR_UNIT, FOG_GLOW_UNIT, PANEL_ICONS_UNIT, interfacesFile, replaces, stripEntities, unitManifest } from './unit-manifest.js';
 import { CURVES_GLSL_FILE, curvesGlslFile } from './curves-export.js';
 import { exportVolumes, VOLUMES_FILE } from './volumes-export.js';
 import { blendData, idStruct } from '../python/bpy_rna.js';
@@ -278,42 +278,13 @@ async function worldMaterial(scene, parity, graphOf) {
   return material ? exportNodeMaterial(material, { parity, graph: graphOf(material) }) : null;
 }
 
-// The per-node kernels of the materials made from the IR's graphs (runtime-files.js NODE_KERNELS), or null, and those of
-// the materials the page builds with the app's blocks, which name their nodes' units. A material whose nodes the page
-// cannot make from its graph ships its own code instead, its name added to `ownCode`.
-const kernelsOf = async (graphs, parity) => {
-  const source = await materialKernels(graphs, { parity });
-  return source && JSON.parse(source.slice(source.indexOf('export default ') + 'export default '.length).trim().replace(/;$/, ''));
-};
-async function irMaterials(materials, graphs, ir, parity, ownCode) {
-  const kernelBlock = (key) => materials.some((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key));
-  const built = await kernelsOf(graphs.filter(([, key]) => materials.some((entry) => entry.blenderGraph === key)), parity);
-  const kernels = await kernelsOf(graphs.filter(([, key]) => kernelBlock(key)), parity);
-  for (const [material, key] of graphs) {
-    const at = materials.findIndex((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key) && entry.name === material.name);
-    if (at < 0) continue;
-    try {
-      fillMaterials([structuredClone(materials[at])], ir, kernels);
-    } catch (error) {
-      console.warn(`${material.name}: built from its own code, not the IR (${error.message})`);
-      materials[at] = await exportNodeMaterial(material, { parity });
-      ownCode.push(material.name);
-    }
-  }
-  return { kernels: materials.some((entry) => entry.blocks?.some((block) => block.options?.blender)) ? kernels : null, built };
-}
-
 // The IR graph key of each material and world of Blender's nodes (ir-export.js idGraphs), which the page builds them
-// from (runtime/materials.js fillMaterials); `graphs` collects them, for their kernels. With `volume`, its volume
-// material (volumes-export.js) and the mesh it draws in, whose kernels are the graph's `<key>/volume`.
-function materialGraphs(world, graphs) {
+// from (runtime/page-materials.js).
+function materialGraphs(world) {
   const sync = world.mainSync, mainWorld = sync && idStruct(sync.blender.scene).world;
-  return (material, volume = null) => {
+  return (material) => {
     const ma = sync?.materialOf(material), id = ma ? idStruct(ma) : material === worldNodes.get(world.scene) ? mainWorld : null;
-    if (!id?.node_tree) return null;
-    const key = `${idKey(id)}/node_tree`;
-    graphs.push(volume ? [volume.material, key, { kernel: `${key}/volume`, mesh: volume.mesh }] : [material, key]);
-    return key;
+    return id?.node_tree ? `${idKey(id)}/node_tree` : null;
   };
 }
 
@@ -421,10 +392,8 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
 }
 
 async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, devTools, navigation, navigationModes, states, sampling, simulated }) {
-  const graphs = [], graphOf = materialGraphs(world, graphs), asset = !!world.only;
-  // The page builds its node materials with the app's blocks, unless units take over nodes, which they do in the IR's kernels.
-  const page = !replace.some((key) => key.startsWith('node:'));
-  const data = await serializeScene(world, { geometry: false, live, mapped, parity, page, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
+  const graphOf = materialGraphs(world), asset = !!world.only;
+  const data = await serializeScene(world, { geometry: false, live, mapped, parity, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
   if (chosenState(states, 'postProcessing') === 'OFF') Object.assign(data, { renderingPipelines: [], postProcesses: [] });
   // Selected objects bring none of the scene's settings: its world, environment, effect layers or volumes.
   if (asset) Object.assign(data, { environmentTexture: undefined, effectLayers: [] });
@@ -472,17 +441,18 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const irJson = json(ir);
   sampledGaps(data, ir);
   greasePencilClock(world, ir, data.animationGroups, timelineGroups.length > 0);
-  const ownCode = [], { kernels: shipped, built } = await irMaterials(data.materials, graphs, ir, parity, ownCode), code = sharedCode(data.materials);
-  // Materials made again from their own code carry their images inline: moved to files as the others' were.
-  imageFiles({ materials: data.materials.filter((m) => ownCode.includes(m.name)) }, images);
-  const pieces = stripPieces(ir, shipped, replace), kernels = pieces && kernelsFile(pieces);
+  const code = sharedCode(data.materials);
   const curves = Object.values(ir.entities).some((e) => e.implementation === 'curves');
-  // Materials the page builds with the app's blocks from their graphs (node-material-export.js builtMaterial).
+  // Materials the page builds from their graphs (node-material-export.js builtMaterial): each node by the unit the page
+  // registers for it, else by Blender's library (bylonder-materials/), shipped while a node is not replaced.
   const builtMaterials = data.materials.filter((m) => m.blenderGraph).length;
-  // A world of nodes the page builds with the app's blocks is drawn as the app draws it (draw/world-nodes.js).
+  const builtGraphs = [...new Set(data.materials.filter((m) => m.blenderGraph).map((m) => m.blenderGraph))];
+  // A world of nodes the page builds is drawn as the app draws it (draw/world-nodes.js).
   const worldOf = worldEntry?.blenderGraph ? 'nodeWorld' : 'worldNodes';
-  const materialData = builtMaterials ? Object.fromEntries(Object.entries(materialLibrary(data.materials.filter((m) => m.blenderGraph).map((m) => ir.graphs[m.blenderGraph])))
+  const blenderNodes = worldOf === 'nodeWorld' || builtGraphs.some((key) => ir.graphs[key].nodes.some((node) => !replaces(replace, node.type)));
+  const materialData = blenderNodes ? Object.fromEntries(Object.entries(materialLibrary(builtGraphs.map((key) => ir.graphs[key])))
     .map(([name, text]) => [`${NODE_MATERIALS_FILE.split('/')[0]}/${name}`, text])) : {};
+  const nodeFiles = blenderNodes ? [NODE_MATERIALS_FILE, ...Object.keys(materialData)] : [];
   const meshValued = data.materials.some((m) => m.blocks?.some((b) => b.name.startsWith(MESH_VALUE)));
   const environmentLit = data.materials.some((m) => m.blocks?.some((b) => ['BABYLON.ReflectionBlock', 'BABYLON.RefractionBlock'].includes(b.customType)));
   // A composite convolving with Glare's Fog Glow kernel (compositor-replay.js fogGlowRecording), Blender's unless replaced,
@@ -493,15 +463,14 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   // Blender's icons unless a unit replaces them.
   const timeline = ir.scene.time.frame_end > ir.scene.time.frame_start && controls.some((c) => c.bind?.frame);
   const panelIcons = controlPanel && (Object.keys(collected?.collections ?? {}).length > 1 || timeline), blenderIcons = panelIcons && !replaces(replace, PANEL_ICONS_UNIT);
-  const units = json(unitManifest(computed, { kernels: shipped, built: built && { kernels: built, files: [NODE_MATERIALS_FILE, ...Object.keys(materialData)] }, replace, blocks: {
+  const unitList = unitManifest(computed, { shaderGraphs: builtGraphs, shaderFiles: nodeFiles, replace, blocks: {
     ...(areaSpecular && { [AREA_SPECULAR_UNIT]: { files: [AREA_SPECULAR], interface: { apply: '(material: PBRMaterial) => void' }, use: { materials: pbr } } }),
     ...(panelIcons && { [PANEL_ICONS_UNIT]: { files: [PANEL_ICONS], interface: { icons: 'Record<string, [svg: string, width: number, height: number]>' }, use: { what: "the control panel's Collections view and timeline" } } }),
     ...(volumes && { 'block:volumes': { files: [VOLUMES_FILE], swappable: false, use: { materials: volumes.materials.length } } }),
-    ...(builtMaterials && { 'block:node_materials': { files: [NODE_MATERIALS_FILE, ...Object.keys(materialData)], swappable: false, use: { materials: builtMaterials } } }),
+    ...(blenderNodes && { 'block:node_materials': { files: nodeFiles, swappable: false, use: { materials: builtMaterials } } }),
     ...(fogGlow && { [FOG_GLOW_UNIT]: { files: [FOG_GLOW], interface: { value: '(x: number, y: number, degreesPerTexel: number) => number' }, use: { what: "Glare's Fog Glow in the composite" } } }),
     ...(composited && { 'block:compositor': { files: ['scene.js'], swappable: false, use: { what: "Blender's compositor GLSL made at export, in scene.js" } } }),
-    ...(ownCode.length && { 'block:material_code': { files: ['scene.js'], swappable: false, use: { materials: ownCode } } }),
-  } }));
+  } }), units = json(unitList), interfaces = interfacesFile(unitList);
   volumes?.dispose();
   parentInstances(objects);
   const pipelineTypes = [...new Set(data.renderingPipelines.map((p) => p.customType))];
@@ -538,7 +507,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
 // It imports Babylon module by module, so a page loads only the modules its scene uses. In a page, map them to the
 // same version: <script type="importmap">{ "imports": { "@babylonjs/core/": "${CDN}" } }</script>
 // or, with @babylonjs/core installed, bundle it beside this module and import ./scene.bundle.js: npx esbuild scene.js --bundle
-// --splitting --format=esm --minify --external:node:* --outdir=. --entry-names=[name].bundle --chunk-names=bundle/[name]-[hash]`}${[...gplFolders({ 'scene.ir.json': irJson, [UNITS_FILE]: units }), ...(pieces && Object.keys(pieces.pieces).length ? [NODE_KERNELS.split('/')[0]] : []), ...(volumes ? [VOLUMES_FILE.split('/')[0]] : [])].map((folder) => `
+// --splitting --format=esm --minify --external:node:* --outdir=. --entry-names=[name].bundle --chunk-names=bundle/[name]-[hash]`}${[...gplFolders({ 'scene.ir.json': irJson, [UNITS_FILE]: units }), ...(volumes ? [VOLUMES_FILE.split('/')[0]] : [])].map((folder) => `
 // Includes GPL code: ${folder}/, Blender's code (GPL-3.0-or-later, ${folder}/LICENSE.md), loaded only when a control
 // that needs it is set.`).join('')}${blenderSpecular ? `
 // Includes GPL code: ${AREA_SPECULAR}, Blender's light specular (GPL-3.0-or-later, ${AREA_SPECULAR.split('/')[0]}/LICENSE.md).` : ''}${blenderFogGlow ? `
@@ -574,11 +543,12 @@ import './bylonder/overrides/babylon/srgb-texture-parse.js';
 import { lightBudget, reachLights } from './bylonder/overrides/babylon/light-reach.js';${clustered ? `
 import { clusterLights } from './bylonder/overrides/babylon/clustered-lights.js';` : ''}
 import { parseCamera } from './bylonder/overrides/babylon/camera-quaternion.js';
-import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued || environmentLit ? `
-import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
-import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
-// The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { nodeMaterials, nodeMaterialsLoaded, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { orthoScaled } from './bylonder/ortho-scale.js';${meshValued || environmentLit ? `
+import { ${[meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${builtMaterials ? `
+// The node materials, built from the IR's graphs as they are parsed.
+import { nodeMaterials, nodeMaterialsLoaded } from './bylonder/page-materials.js';` : ''}${blenderNodes ? `
+// Blender's nodes, for each node no registered unit takes.
+import ${worldOf === 'nodeWorld' ? '{ nodeWorld } from ' : ''}'./${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -811,9 +781,7 @@ function addObjects(scene, { buffers, ir }, lookup = scene) {
   const materials = structuredClone(MATERIALS);
   // A custom block's code is written once for every material that shares it.
   for (const entry of Object.values(materials)) for (const block of entry.blocks ?? []) if (typeof block.options?.code === 'number') block.options.code = CODE[block.options.code];
-${kernels ? `  // Blender's nodes of each material and world, made from the IR's graphs.
-  fillMaterials(Object.values(materials), ir, kernels);
-` : ''}${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
+${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
 ` : ''}${areaSpecular ? `  // Lights' specular as a registered unit gives it${blenderSpecular ? `, else as EEVEE's, as the app's PBR materials have it` : ', else as Babylon lights them'}.
   const areaSpecular = unitFor('${AREA_SPECULAR_UNIT}')?.apply${blenderSpecular ? ' ?? blenderAreaSpecular' : ''};
 ` : ''}${data.animationGroups.some((g) => g.targetedAnimations.some((t) => t.animation.dataType === Animation.ANIMATIONTYPE_MATRIX)) ? `  // Bones' poses interpolated between their keys, as between frames and on a grid sparser than the frames.
@@ -878,7 +846,7 @@ import { ${[...usedNames(source), ...pipelineClasses].join(', ')} } from '@babyl
     renderingPipelines: data.renderingPipelines, postProcesses: data.postProcesses, volumes: volumes?.config ?? null,
     // The display's exposure and gamma are the scene's controls: a patch carries them, the scene's entry does not.
     display: display && { ...display, exposure: undefined, exponent: undefined }, compositor: composited?.compositor ?? null } }, ...irTables(ir) });
-  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(kernels && { [NODE_KERNELS]: kernels }), ...materialData, ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles };
+  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(interfaces && { [NODE_INTERFACES]: interfaces }), ...materialData, ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles };
   // `ir` and `version` (scene.bin's and the IR's, which scene.js asks for its data by) for a run given them by reference.
   return { files, tables, buffers: bin.arrays(), ir, version };
 }

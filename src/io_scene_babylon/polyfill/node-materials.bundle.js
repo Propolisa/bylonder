@@ -406,9 +406,6 @@ var engineGLSL = (engine, source) => engine.isWebGPU ? specializeSamplers(source
 import * as library2 from "./gpu-library.js";
 if (library2.symbols) useLibrary(library2.symbols);
 
-// src/io_scene_babylon/polyfill/node-materials.js
-import { Texture as Texture5 } from "@babylonjs/core";
-
 // src/nodes/blender/shader-blocks.js
 import {
   ClipPlanesBlock,
@@ -2501,10 +2498,10 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
       effect.setVector3(SPHERE_LOCATION, sphere.location);
       effect.setFloat2(SPHERE_SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
     }
-    const capture = shaderHost.probeCapture(this._scene), textures3 = shaderHost.volumeProbeTextures(this._scene, capture);
-    if (!textures3) return;
-    effect.setTexture(ATLAS, textures3.atlas);
-    effect.setTexture(GRIDS, textures3.grids);
+    const capture = shaderHost.probeCapture(this._scene), textures2 = shaderHost.volumeProbeTextures(this._scene, capture);
+    if (!textures2) return;
+    effect.setTexture(ATLAS, textures2.atlas);
+    effect.setTexture(GRIDS, textures2.grids);
     effect.setFloat(PROBE_OFFSET, ditherOffset(this._scene));
     effect.setFloat(PROBE_AMBIENT, shaderHost.probeAmbient(this._scene, this._getTexture()));
     if (capture) {
@@ -3372,9 +3369,6 @@ setNodeLibrary({
   volumeOutput: ShaderNodeOutputVolume
 });
 
-// src/io_scene_babylon/polyfill/node-materials.js
-import { treeFromGraph } from "../bylonder/node-materials.js";
-
 // src/nodes/blender/shader-host-record.js
 var TABLES = ["colorRampTable", "curveMappingGPU", "blackbodyTable", "wavelengthTable", "skyTexture"];
 var argsKey = (args) => JSON.stringify(args);
@@ -3382,20 +3376,8 @@ var mapped = (value, map) => Array.isArray(value) ? value.map(map) : value && ty
 var decoded = (value) => Array.isArray(value?.float32) ? Float32Array.from(value.float32) : mapped(value, decoded);
 var recordedTables = (record) => Object.fromEntries(TABLES.map((name) => [name, (...args) => decoded(record[name]?.[argsKey(args)] ?? null)]));
 
-// src/imbuf/image-sampling.js
-import { Texture as Texture3 } from "@babylonjs/core";
-var ADDRESS = { REPEAT: Texture3.WRAP_ADDRESSMODE, EXTEND: Texture3.CLAMP_ADDRESSMODE, CLIP: Texture3.CLAMP_ADDRESSMODE, MIRROR: Texture3.MIRROR_ADDRESSMODE };
-var ADDRESS_UV = { EQUIRECTANGULAR: [ADDRESS.REPEAT, ADDRESS.EXTEND], MIRROR_BALL: [ADDRESS.EXTEND, ADDRESS.EXTEND] };
-var SAMPLING = {
-  Linear: Texture3.TRILINEAR_SAMPLINGMODE,
-  Closest: Texture3.NEAREST_NEAREST_MIPLINEAR,
-  Cubic: Texture3.TRILINEAR_SAMPLINGMODE,
-  Smart: Texture3.TRILINEAR_SAMPLINGMODE,
-  Environment: Texture3.LINEAR_LINEAR
-};
-
 // src/draw/world-nodes.js
-import { BaseTexture, HDRFiltering, MeshBuilder, Texture as Texture4 } from "@babylonjs/core";
+import { BaseTexture, HDRFiltering, MeshBuilder, Texture as Texture3 } from "@babylonjs/core";
 import { RAY_TYPE as RAY_TYPE2, setRayType } from "../bylonder/node-materials.js";
 import { setting as setting4 } from "../bylonder/shader-host.js";
 
@@ -3537,7 +3519,7 @@ function uprightProbe(name, size, scene, { near, far, mipmaps = true } = {}) {
 var SHOWN = 268435455;
 function worldNodesView(scene, onTexture, onSun) {
   let box = null, baking = null, bakes = 0;
-  const texture2 = Object.assign(new BaseTexture(scene), { name: "__worldNodesProbe", isCube: true, gammaSpace: false, coordinatesMode: Texture4.CUBIC_MODE });
+  const texture2 = Object.assign(new BaseTexture(scene), { name: "__worldNodesProbe", isCube: true, gammaSpace: false, coordinatesMode: Texture3.CUBIC_MODE });
   const bake = async () => {
     baking = null;
     const { material } = box, id = ++bakes;
@@ -3635,34 +3617,15 @@ function readyInPasses(target2, mesh) {
 var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 
 // src/io_scene_babylon/polyfill/node-materials.js
-import { setShaderHost as setShaderHost2, setting as setting5, valueAt } from "../bylonder/shader-host.js";
-import { loadedTileTextures, pageTileTextures } from "../bylonder/tiled-images.js";
+import { readNodeMaterials } from "../bylonder/page-materials.js";
+import { setShaderHost as setShaderHost2 } from "../bylonder/shader-host.js";
 var tables = {};
-var images = {};
-var textures2 = /* @__PURE__ */ new Map();
-var idKeys = /* @__PURE__ */ new Map();
-var irs = /* @__PURE__ */ new WeakMap();
-function idData(owner) {
-  const isMaterial = typeof owner?.getScene === "function", ir = irs.get(isMaterial ? owner.getScene() : owner);
-  return ir?.ids[isMaterial ? idKeys.get(owner.id) : ir.scene.id]?.data;
-}
-var root = "";
-function imageTexture(image, scene, { interpolation = "Linear", extension = "REPEAT" } = {}, block = null) {
-  if (!image.url && !block?.imageUrl) return null;
-  const url = block?.imageUrl ?? root + image.url, key = `${scene.uid} ${url} ${interpolation} ${extension}`;
-  if (textures2.has(key)) return textures2.get(key);
-  const texture2 = new Texture5(url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
-  [texture2.wrapU, texture2.wrapV] = ADDRESS_UV[extension] ?? [ADDRESS[extension] ?? ADDRESS.REPEAT, ADDRESS[extension] ?? ADDRESS.REPEAT];
-  texture2.name = image.image;
-  textures2.set(key, texture2);
-  return texture2;
-}
-setShaderHost2({
-  ...recordedTables(tables),
-  image: (name) => images[name] ?? null,
-  imageTexture,
-  tiledImageTextures: (image, scene) => loadedTileTextures(scene, image.image),
-  setting: (owner, path) => valueAt(idData(owner), path)
+setShaderHost2(recordedTables(tables));
+readNodeMaterials((entries, ir, scene) => {
+  const render = ir.scene.render ?? {};
+  setEeveeParity(scene, render.use_eevee_parity ?? true);
+  setEeveeLightShapes(scene, render.use_eevee_light_shapes ?? true);
+  for (const entry of entries) for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
 });
 function nodeWorld(scene, material) {
   const view = worldNodesView(scene, (baked) => {
@@ -3674,26 +3637,6 @@ function nodeWorld(scene, material) {
   const observer = scene.onBeforeRenderObservable.add(() => view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true));
   return { box: view.box };
 }
-var loading = /* @__PURE__ */ new WeakMap();
-var nodeMaterialsLoaded = (scene) => loading.get(scene);
-function nodeMaterials(entries, ir, scene, base) {
-  root = base;
-  irs.set(scene, ir);
-  const render = ir.scene.render ?? {};
-  setEeveeParity(scene, render.use_eevee_parity ?? true);
-  setEeveeLightShapes(scene, render.use_eevee_light_shapes ?? true);
-  for (const entry of entries.filter((e) => e.blenderGraph)) {
-    entry.blenderTree = treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties);
-    idKeys.set(entry.id, entry.blenderGraph.replace(/\/node_tree$/, ""));
-    for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
-    for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
-  }
-  for (const image of Object.values(images)) imageTexture(image, scene);
-  const tiled = Object.values(images).filter((image) => image.tiles);
-  loading.set(scene, Promise.all(tiled.map((image) => pageTileTextures(scene, image.image, image.tiles.map((tile) => ({ ...tile, url: root + tile.url }))))));
-}
 export {
-  nodeMaterials,
-  nodeMaterialsLoaded,
   nodeWorld
 };

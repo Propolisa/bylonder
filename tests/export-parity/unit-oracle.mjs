@@ -139,18 +139,22 @@ for (const { key, values, inputs, oracle } of cases) {
   }
 }
 
-// Shader nodes: each graph holding one builds with the unit's piece.
+// Shader nodes: each graph holding one builds with the unit's piece in place of Blender's node.
 const shaderTypes = Object.keys(units).filter((type) => units[type].shader);
-if (shaderTypes.length && existsSync(join(dir, 'bylonder-nodes/nodes.js'))) {
-  const [{ fuse }, { default: kernels }] = await Promise.all([runtime('materials.js'), import(pathToFileURL(join(dir, 'bylonder-nodes/nodes.js')).href)]);
-  for (const kernel of Object.keys(kernels.graphs)) {
-    const graph = kernel.replace(/\/volume$/, ''), held = ir.graphs[graph]?.nodes.filter((n) => shaderTypes.some((t) => covers(t) && n.type === t)) ?? [];
+if (shaderTypes.length) {
+  const { nodeMaterialFromTree, treeFromGraph } = await runtime('node-materials.js');
+  for (const [graph, { type, nodes }] of Object.entries(ir.graphs)) {
+    const held = type === 'SHADER' ? nodes.filter((n) => shaderTypes.some((t) => covers(t) && n.type === t)) : [];
     if (!held.length) continue;
+    const { material } = nodeMaterialFromTree(`oracle ${graph}`, blend.scene, treeFromGraph(ir.graphs[graph], ir.properties));
     try {
-      fuse(ir, graph, { kernels, kernel, sources: (source) => `bl_in_${source.replace(/\W/g, '_')}` }).code([]);
+      for (let i = 0; i < 100 && !material._buildWasSuccessful; i++) await new Promise((done) => setTimeout(done, 20));
+      if (!material._buildWasSuccessful) throw Error('does not build');
       result.checked++;
     } catch (error) {
       result.failures.push(`${graph} (${held.map((n) => n.name).join(', ')}): ${error.message}`);
+    } finally {
+      material.dispose();
     }
   }
 }

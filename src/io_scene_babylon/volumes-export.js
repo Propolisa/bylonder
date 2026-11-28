@@ -28,7 +28,7 @@ export const hasVolumes = (scene) => !!scene.activeCamera && volumes.enabled(sce
 
 // The volumes of the scene as its camera draws them: { config, materials } (the volume materials' serializations, and
 // `dispose` once the export no longer reads them), or null when it draws none. `meshes`: the exported meshes' ids;
-// `lights`: the exported lights' ids; `graphOf(material, volume)`: the IR graph of a material's tree (js-export.js
+// `lights`: the exported lights' ids; `graphOf(material)`: the IR graph of a material's tree (js-export.js
 // materialGraphs).
 export async function exportVolumes(scene, { parity, graphOf, meshes, lights }) {
   const camera = scene.activeCamera;
@@ -39,8 +39,7 @@ export async function exportVolumes(scene, { parity, graphOf, meshes, lights }) 
   for (const [domain, source] of domains) {
     const { material } = nodeMaterialFromTree(`__volume ${source.name}`, scene, source.blenderTree, ShaderNodeOutputVolume);
     made.push(material);
-    const graph = graphOf(source, { material, mesh: domain });
-    const entry = await exportNodeMaterial(material, { parity, graph, kernel: graph && `${graph}/volume`, mesh: domain });
+    const entry = await exportNodeMaterial(material, { parity, graph: graphOf(source) });
     if (!entry) continue;
     material.entry = entry;
     config.domains.push([domain?.id ?? null, entry.uniqueId]);

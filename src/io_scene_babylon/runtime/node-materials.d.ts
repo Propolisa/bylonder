@@ -1,5 +1,18 @@
 /** @param {Any} material */
 export function transparentShadowChanged(material: Any): void;
+/**
+ * A node's interface as the library describes it, no code: the parameters a unit's piece for it takes (Param), its
+ * inputs and outputs by socket, then the geometry, per mesh values and textures its steps read. `connected(id)` and
+ * `linked(id)` tell which inputs and outputs the node's graph links.
+ * @param {string} idname @param {Record<string, Any>} properties
+ * @param {{ connected(id: string): boolean, linked(id: string): boolean, image?(): Any }} links
+ * @returns {Param[]}
+ */
+export function nodeInterface(idname: string, properties: Record<string, Any>, { connected, linked, image }: {
+    connected(id: string): boolean;
+    linked(id: string): boolean;
+    image?(): Any;
+}): Param[];
 /** @param {Any} material @param {Any} mesh */
 export function askForAttributes(material: Any, mesh: Any): void;
 /** @param {Any} material @param {string} name @param {(name: string) => Any} make @returns {Any} */

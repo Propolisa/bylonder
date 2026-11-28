@@ -1,14 +1,11 @@
 // tags: materials, webgpu
-// Materials on the IR (runtime/materials.js): a material's nodes, made into per-node kernels at export, are fused again
-// from the IR graph alone into a NodeMaterial of Babylon's own blocks; an exported material is built from its graph
-// with the app's own blocks. The
-// result builds, compiles to WGSL as Babylon's WebGPU engine does, and draws each graph of one structure with one body;
-// a unit registered for node:ShaderNodeTexNoise takes over that node with nothing else changed.
+// Materials on the IR: an exported material is its graph's key, which the page builds with the editor's own blocks
+// (runtime/page-materials.js); built from the IR alone, it compiles to WGSL as Babylon's WebGPU engine does, and a unit
+// registered for node:ShaderNodeTexNoise takes over that node with nothing else changed.
 import assert from 'node:assert/strict';
 import { FreeCamera, Material, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { BlenderNodeMaterial, nodeMaterialFromTree, treeFromGraph } from '../src/nodes/blender/shader-nodes.js';
-import { exportNodeKernels, exportNodeMaterial, materialKernels } from '../src/io_scene_babylon/node-material-export.js';
-import { buildNodeMaterial, fuse } from '../src/io_scene_babylon/runtime/materials.js';
+import { exportNodeMaterial } from '../src/io_scene_babylon/node-material-export.js';
 import { register, unregister } from '../src/io_scene_babylon/runtime/units.js';
 import { compilersPresent, createCompilers, WebGPUShaderEngine } from './webgpu-shaders.js';
 
@@ -57,37 +54,25 @@ for (const [material, tree] of materials) {
   }) };
 }
 
-const kernels = { functions: {}, pieces: {}, graphs: {} };
-for (const [material] of materials) assert.ok(await exportNodeKernels(material, key(material.name), { into: kernels }), `${material.name}: kernels`);
-assert.ok(Object.keys(kernels.pieces).every((name) => kernels.pieces[name].code.includes(`void ${name}(`)), 'each piece is one function named by its code');
-const source = await materialKernels(materials.map(([material]) => [material, key(material.name)]));
-assert.match(source, /^\/\/ SPDX-License-Identifier: GPL-3\.0-or-later\n/, "the package's kernels file is GPL");
-assert.deepEqual((await import(`data:text/javascript,${encodeURIComponent(source)}`)).default, kernels, 'and holds the kernels');
-const pieces = (name) => Object.values(kernels.graphs[key(name)].nodes).map((n) => n.piece).sort();
-assert.deepEqual(pieces('Lava 2'), pieces('Lava'), 'materials of one structure share their nodes\' functions');
-const body = (name) => fuse(ir, key(name), { kernels, sources: (source) => source }).code([]).join('\n');
-assert.equal(body('Lava 2'), body('Lava'), 'and their body');
-
-// No inverse() of a product in a material's shader: the GLSL to WGSL conversion repeats its argument in every term of
-// the inverse, which DXC (WebGPU on D3D12) took up to 140 s to compile (runtime/materials.js MATRICES).
-const INVERTED_PRODUCT = /\binverse\((?:[^()]|\([^()]*\))*?\*/;
-const invertsNoProduct = (code, name) => assert.doesNotMatch(code, INVERTED_PRODUCT, `${name}: inverts no product of matrices`);
-assert.match(body('Bumpy'), /\binverse\(/, "Bumpy's body inverts the object's matrix (Normal Map's tangent)");
-for (const name of Object.keys(TREES)) invertsNoProduct(body(name), name);
-
 const ready = async (material) => {
   for (let i = 0; i < 100 && !material._buildWasSuccessful; i++) await new Promise((resolve) => setTimeout(resolve, 20));
   return material._buildWasSuccessful;
 };
 
+// No inverse() of a product in a material's shader: the GLSL to WGSL conversion repeats its argument in every term of
+// the inverse, which DXC (WebGPU on D3D12) took up to 140 s to compile.
+const INVERTED_PRODUCT = /\binverse\((?:[^()]|\([^()]*\))*?\*/;
+
 // An exported material is its graph's key, which the page builds with the app's blocks (BlenderNodeMaterial.Parse),
 // the tables its nodes read recorded (a Color Ramp's).
+const entries = [];
 for (const [material] of materials) {
   const entry = await exportNodeMaterial(material, { graph: key(material.name) });
   assert.equal(entry.blenderGraph, key(material.name), `${material.name}: the export names its graph`);
   assert.equal(!!entry.blenderHost.tables.colorRampTable, material.name.startsWith('Lava'), `${material.name}: the tables its nodes read are recorded`);
   const parsed = Material.Parse({ ...entry, blenderTree: treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties) }, new Scene(engine), '');
   assert.ok(parsed instanceof BlenderNodeMaterial && await ready(parsed), `${material.name}: the page builds it from the IR`);
+  entries.push(entry);
 }
 
 // From the IR alone, on Babylon's WebGPU path: compiled by glslang and Tint.
@@ -97,32 +82,32 @@ new FreeCamera('camera', new Vector3(0, 0, -5), view);
 // A color ramp's table, which a NullEngine never marks as uploaded.
 const createRawTexture = gpu.createRawTexture.bind(gpu);
 gpu.createRawTexture = (...args) => Object.assign(createRawTexture(...args), { isReady: true });
+const parse = (entry, name) => Material.Parse({ ...entry, name, id: name, blenderTree: treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties) }, view, '');
 const compiled = async (material) => {
   assert.ok(await ready(material), `${material.name}: builds from the IR`);
-  if (!compiler) return;
+  const fragment = material._fragmentCompilationState._builtCompilationString;
+  assert.doesNotMatch(fragment, INVERTED_PRODUCT, `${material.name}: inverts no product of matrices`);
+  if (!compiler) return fragment;
   const mesh = Object.assign(MeshBuilder.CreateSphere(material.name, {}, view), { material }), from = gpu.results.length;
   let drawn = false;
   for (let i = 0; i < 300 && !drawn; i++) { drawn = material.isReadyForSubMesh(mesh, mesh.subMeshes[0]); await new Promise((resolve) => setTimeout(resolve, 10)); }
   // A material of the same shader as one before reuses its effect.
   assert.ok(drawn, `${material.name}: compiled`);
   for (const { errors } of gpu.results.slice(from)) assert.deepEqual(errors, [], material.name);
-  invertsNoProduct(material._fragmentCompilationState._builtCompilationString, material.name);
+  return fragment;
 };
-for (const [material] of materials) await compiled(buildNodeMaterial(ir, key(material.name), view, { kernels, name: `${material.name} (IR)` }));
+for (const entry of entries) await compiled(parse(entry, `${entry.name} (IR)`));
 
 // A stand-in for Noise Texture takes over every Noise node.
 register('node:ShaderNodeTexNoise', {
-  shader: (node) => ({ functions: {}, call: 'stand_in_noise', code: 'void stand_in_noise(float scale, out float fac, out vec4 color) { fac = 0.5 * scale; color = vec4(vec3(fac), 1.0); }',
+  shader: () => ({ functions: {}, call: 'stand_in_noise', code: 'void stand_in_noise(float scale, out float fac, out vec4 color) { fac = 0.5 * scale; color = vec4(vec3(fac), 1.0); }',
     params: [{ input: 'Scale', type: 'float' }, { output: 'Fac', type: 'float' }, { output: 'Color', type: 'vec4' }] }),
 });
 try {
-  const noise = Object.values(kernels.graphs[key('Planet')].nodes).find((n) => kernels.pieces[n.piece].params.some((p) => p.input === 'Detail')).piece;
-  const material = buildNodeMaterial(ir, key('Planet'), view, { kernels, name: 'Planet (stand-in)' });
-  await compiled(material);
-  const fragment = material._fragmentCompilationState._builtCompilationString;
+  const fragment = await compiled(parse(entries.find((e) => e.name === 'Planet'), 'Planet (stand-in)'));
   assert.match(fragment, /stand_in_noise\(/, 'the stand-in runs');
-  assert.ok(!fragment.includes(`${noise}(`), "the package's noise does not");
+  assert.doesNotMatch(fragment, /noise_fbm\(/, "Blender's noise does not");
 } finally {
   unregister('node:ShaderNodeTexNoise');
 }
-console.log(`IR materials: ${materials.length} graphs fused from ${Object.keys(kernels.pieces).length} node functions, built${compiler ? ' and compiled to WGSL' : ''}; a stand-in Noise unit takes over`);
+console.log(`IR materials: ${materials.length} graphs built from the IR${compiler ? ' and compiled to WGSL' : ''}; a stand-in Noise unit takes over`);
