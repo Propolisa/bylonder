@@ -12,7 +12,7 @@
 import {
   AddBlock, BonesBlock, ColorSplitterBlock, Constants, FragmentOutputBlock, InputBlock, InstancesBlock, Matrix, MorphTargetsBlock, NodeMaterial,
   NodeMaterialBlock, NodeMaterialBlockConnectionPointTypes as T, NodeMaterialBlockTargets as Targets, NodeMaterialSystemValues as System, Observable,
-  RawTexture, RawTexture2DArray, RegisterClass, ScaleBlock, Texture, TransformBlock, VertexOutputBlock,
+  RawTexture, RawTexture2DArray, RegisterClass, ScaleBlock, Texture, TransformBlock, Vector3, VertexOutputBlock,
 } from '@babylonjs/core';
 import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.js';
 import { attributeKind, requestedAttributes, TANGENT_KIND } from './attributes.js';
@@ -664,6 +664,32 @@ function vertexCopy(material, point) {
   return copy.getOutputByName(point.name);
 }
 
+// EEVEE's Max Displacement (Material > Settings): a mesh drawn with a material that displaces it has its bounds grown by
+// that distance on every side, so what moves out of them is not culled (ObjectBounds::sync's inflate_bounds). Kept on
+// each mesh until its bounds are computed again.
+const displacing = new WeakMap(), grown = new WeakMap();
+/** @param {Any} material */
+function inflatesBounds(material) {
+  const scene = material.getScene(), materials = displacing.get(scene) ?? new Set();
+  if (!displacing.has(scene)) {
+    displacing.set(scene, materials);
+    scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
+      for (const mesh of scene.meshes) if (materials.has(mesh.material)) growBounds(mesh, setting(mesh.material, 'max_vertex_displacement') ?? 0);
+    });
+  }
+  materials.add(material);
+}
+/** @param {Any} mesh @param {number} distance in world units */
+function growBounds(mesh, distance) {
+  const info = mesh.getBoundingInfo(), last = grown.get(mesh);
+  if (last && last.distance === distance && info.minimum.equals(last.min) && info.maximum.equals(last.max)) return;
+  const [min, max] = last && info.minimum.equals(last.min) && info.maximum.equals(last.max) ? [last.base[0], last.base[1]] : [info.minimum.clone(), info.maximum.clone()];
+  const scale = mesh.absoluteScaling, pad = new Vector3(distance / (Math.abs(scale.x) || 1), distance / (Math.abs(scale.y) || 1), distance / (Math.abs(scale.z) || 1));
+  const grownMin = min.subtract(pad), grownMax = max.add(pad);
+  info.reConstruct(grownMin, grownMax, mesh.getWorldMatrix());
+  grown.set(mesh, { distance, base: [min, max], min: info.minimum.clone(), max: info.maximum.clone() });
+}
+
 /** Whether a material moves its mesh by its Material Output's Displacement (EEVEE's Displacement Only or Both). @param {Any} material */
 export const displacesMesh = (material) => ['DISPLACEMENT', 'BOTH'].includes(setting(material, 'displacement_method') ?? 'BUMP');
 // The world position moved by the Material Output's Displacement (in world space, Blender's axes) where the material
@@ -685,8 +711,10 @@ export class DisplacedBlock extends NodeMaterialBlock {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
     const source = material.attachedBlocks.find((/** @type {Any} */ b) => b.getClassName() === 'ShaderNodeOutputMaterial')?.getInputByName('Displacement')?.connectedPoint;
-    if (source && displacesMesh(material)) wire(vertexCopy(material, source), this.displacement);
-    else this.displacement.connectedPoint?.disconnectFrom(this.displacement);
+    if (source && displacesMesh(material)) {
+      wire(vertexCopy(material, source), this.displacement);
+      inflatesBounds(material);
+    } else this.displacement.connectedPoint?.disconnectFrom(this.displacement);
   }
   /** @param {Any} state */
   _buildBlock(state) {
