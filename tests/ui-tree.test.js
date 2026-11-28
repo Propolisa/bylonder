@@ -150,4 +150,12 @@ assert.equal(explode.particle_uv, 'UVMap');
 pick('vertex_group', 'Group');
 assert.equal(explode.vertex_group, 'Group');
 
+// A property drawn with a popover (prop_with_popover) opens its panel, as Blender's handler does.
+const SPACE_VIEW3D = 1;
+const view3d = new AnimArea(blender, SPACE_VIEW3D);
+view3d.layout(RGN_TYPE_HEADER, 0, 0, 1400, 26);
+const orientation = view3d.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).flatMap(buttons).find((b) => b.popover === 'VIEW3D_PT_transform_orientations');
+assert.ok(orientation, 'the Transform Orientation button names its popover');
+assert.ok(buttons(view3d.inContext(RGN_TYPE_HEADER, (C) => buttonMenu(C, orientation))).length, 'its popover draws');
+
 console.log(`Blender's uiLayout: ${drawn.length} panels, the header and menus as trees`);
