@@ -270,7 +270,8 @@ const checks = {
     await app.until((b) => b.dock.focusMode && b.dock.focused === "game" && b.game.drawing, null, 120000);
     assert.ok(await fullscreen(), "the page is fullscreen");
     assert.equal(await app.frame().locator('[data-section="game"] .dock-heading').isVisible(), false, "Focus Mode hides the header");
-    await app.page.keyboard.press("Escape");
+    // Esc leaves the browser's fullscreen (Playwright's Esc does not), which leaves Focus Mode.
+    await app.frame().evaluate(() => document.exitFullscreen());
     await app.until((b) => !b.dock.focused);
     assert.equal(await fullscreen(), false);
     assert.ok(await app.frame().locator('[data-section="game"] .dock-heading').isVisible(), "the area is back in the layout");
@@ -1488,8 +1489,7 @@ const checks = {
   async "the Texture tab previews the displaced sphere's Clouds texture"() {
     await displacedSphere(app);
     const image = app.locator('[data-blender="TEXTURE_PT_preview"] .bl-preview img').first();
-    await image.waitFor({ timeout: 30000 });
-    const { spread, chroma } = await image.evaluate(async (img) => {
+    const preview = () => image.evaluate(async (img) => {
       await img.decode();
       const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
       c.drawImage(img, 0, 0);
@@ -1497,7 +1497,10 @@ const checks = {
       let min = 255, max = 0, chroma = 0;
       for (let i = 0; i < d.length; i += 4) { min = Math.min(min, d[i]); max = Math.max(max, d[i]); chroma = Math.max(chroma, Math.abs(d[i] - d[i + 1]), Math.abs(d[i + 1] - d[i + 2])); }
       return { spread: max - min, chroma };
-    });
+    }, null, { timeout: 30000 });
+    // The preview of the texture's first type (Image or Movie, black without an image) shows until Clouds' is made.
+    let { spread, chroma } = await preview();
+    for (const until = Date.now() + 30000; spread <= 60 && Date.now() < until; ({ spread, chroma } = await preview())) await app.page.waitForTimeout(250);
     assert.ok(chroma <= 2, `a grayscale texture previews in grays (channels apart by up to ${chroma})`);
     assert.ok(spread > 60, `the clouds' values spread over ${spread} of 255`);
   },
@@ -1943,7 +1946,8 @@ const checks = {
     await app.bylonder((b) => b.world.animation.time.configure({ frameEnd: 400 }));
     await menu("TOPBAR_MT_render", "Render Animation");
     await app.until((b, selector) => /^Frame \d+/.test(document.querySelector(selector).textContent), renderStatus, 60000);
-    await app.locator(".render-result [data-cancel]").click();
+    // Forced: Playwright's stability wait counts animation frames, which a software renderer (CI) spends on the render.
+    await app.locator(".render-result [data-cancel]").click({ force: true });
     await app.until((b, selector) => document.querySelector(selector).textContent === "Render cancelled", renderStatus, 5000);
   } },
 
@@ -1973,7 +1977,10 @@ const checks = {
     await splash.getByRole("button", { name: "Examples…" }).click();
     const list = splash.locator(".bl-splash-columns > div").first();
     const titles = await list.getByRole("button").allTextContents();
-    assert.deepEqual(titles.slice(0, 2).map((t) => t.trim()), ["Akari Noodle House", "Temple Light"]);
+    // examples.js lists the examples newest first; the splash leaves out the application templates.
+    const examples = readFileSync(new URL("../../src/workspace/examples.js", import.meta.url), "utf8");
+    const newest = [...examples.matchAll(/\{ id: "[^"]+", title: "([^"]+)"(?!, template: true)/g)].slice(0, 2).map(([, title]) => title);
+    assert.deepEqual(titles.slice(0, 2).map((t) => t.trim()), newest);
     const { client, scroll, rows } = await list.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight, rows: el.clientHeight / el.querySelector("button").offsetHeight }));
     assert.ok(scroll > client && rows > 10, `${rows} rows show of a list that scrolls`);
     assert.match(await list.evaluate((el) => getComputedStyle(el).backgroundAttachment), /local.*scroll/, "the edge's shade scrolls away with the rows");
@@ -1986,12 +1993,13 @@ const checks = {
     await menu("TOPBAR_MT_file", "Open...");
     await (await chooser).setFiles(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube.003"), null, { timeout: 120000 });
+    // A software renderer (CI) takes minutes over these shaders and their shadow maps.
     for (const shading of ["material", "rendered"]) {
       await app.bylonder((b, shading) => b.views.input.setShading(shading), shading);
-      await app.until((b) => b.world.scene.isReady(), null, 60000);
+      await app.until((b) => b.world.scene.isReady(), null, 180000);
     }
     // All the film's samples, each drawing the shadows anew.
-    await app.until((b) => b.world.renderSettings.converged(), null, 60000);
+    await app.until((b) => b.world.renderSettings.converged(), null, 180000);
     assert.equal(await app.bylonder((b) => b.world.scene.lights.filter((l) => l.getShadowGenerator()).length), 4, "three lights and Material Preview's sun cast shadows");
   } },
 
