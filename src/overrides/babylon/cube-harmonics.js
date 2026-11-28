@@ -3,6 +3,8 @@
 // A cube texture's spherical harmonics read back without stalling the page: on WebGL 2 its faces are copied into pixel
 // buffers and read once a fence says the GPU is done, where Babylon's readback (CubeMapToSphericalPolynomialTools)
 // waits for the GPU on the main thread (seconds on a large scene's load); goes when Babylon reads textures back async.
+// Elsewhere the faces are read in their own order, where Babylon's readback swaps a render target's up and down faces
+// for its ReflectionProbe, which an upright probe (world-probe.js) draws the right way up.
 import { Constants, CubeMapToSphericalPolynomialTools } from '@babylonjs/core';
 
 /** @typedef {import('@babylonjs/core').BaseTexture} BaseTexture */
@@ -16,7 +18,7 @@ export function cubeHarmonics(texture) {
   const engine = /** @type {any} */ (texture.getScene()?.getEngine()), gl = engine?._gl, internal = texture.getInternalTexture();
   const resource = /** @type {any} */ (internal)?._hardwareTexture?.underlyingResource;
   if (typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext) || !internal || !resource) {
-    return Promise.resolve(CubeMapToSphericalPolynomialTools.ConvertCubeMapTextureToSphericalPolynomial(texture));
+    return facesInOrder(texture);
   }
   const size = internal.width, bytes = size * size * 16, framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -42,7 +44,7 @@ export function cubeHarmonics(texture) {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
         gl.deleteBuffer(buffer);
-        return flipRows(pixels, size);
+        return pixels;
       });
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       resolve(CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
@@ -52,10 +54,12 @@ export function cubeHarmonics(texture) {
   });
 }
 
-// WebGL reads a face's rows bottom first.
-/** @param {Float32Array} pixels @param {number} size */
-function flipRows(pixels, size) {
-  const flipped = new Float32Array(pixels.length), row = size * 4;
-  for (let y = 0; y < size; y++) flipped.set(pixels.subarray(y * row, (y + 1) * row), (size - 1 - y) * row);
-  return flipped;
+/** @param {BaseTexture} texture */
+async function facesInOrder(texture) {
+  if (!texture.isCube) return null;
+  texture.getScene()?.getEngine().flushFramebuffer();
+  const [right, left, up, down, front, back] = await Promise.all([0, 1, 2, 3, 4, 5].map((face) => texture.readPixels(face, undefined, undefined, false)));
+  const type = texture.textureType === Constants.TEXTURETYPE_FLOAT || texture.textureType === Constants.TEXTURETYPE_HALF_FLOAT ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
+  return CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
+    size: texture.getSize().width, right, left, up, down, front, back, format: Constants.TEXTUREFORMAT_RGBA, type, gammaSpace: texture.gammaSpace });
 }

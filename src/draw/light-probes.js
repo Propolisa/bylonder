@@ -8,11 +8,12 @@
 // same quantities another way: from each sample the scene is drawn into the six faces of a cube by the materials'
 // capture variant (diffuse light alone, the bounce before from the grid itself, and in alpha the visibility of distant
 // light that bounce carries), projected onto EEVEE's first-band harmonics, bounce after bounce.
-import { BaseTexture, Color4, Constants, CubeMapToSphericalPolynomialTools, EffectRenderer, EffectWrapper, HDRFiltering, Matrix, RawTexture, RawTexture3D, ReflectionProbe, RenderTargetTexture, Texture, Vector3, Viewport } from '@babylonjs/core';
+import { BaseTexture, Color3, Color4, Constants, EffectRenderer, EffectWrapper, HDRFiltering, Matrix, RawTexture, RawTexture3D, ReflectionProbe, RenderTargetTexture, Texture, Vector3, Viewport } from '@babylonjs/core';
 import { ToHalfFloat } from '@babylonjs/core/Misc/textureTools.js';
 import { readCache, writeCache } from './light-probe-cache.js';
 import { withRendererStates } from '../overrides/babylon/effect-renderer-states.js';
 import { uprightProbe } from '../overrides/babylon/world-probe.js';
+import { cubeHarmonics } from '../overrides/babylon/cube-harmonics.js';
 import { contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { registerOperator } from '../windowmanager/wm-operators.js';
 import { report } from '../windowmanager/wm-reports.js';
@@ -227,10 +228,10 @@ const readyIn = (target, meshes) => {
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 // A cube drawn at a point by Babylon's ReflectionProbe, in scene linear colors, between `near` and `far`, cleared to
-// `clear`, with mip levels for filtering when `mipmaps`; `upright`: its up and down faces the right way up for a cube
-// materials sample as an environment (world-probe.js).
+// `clear`, with mip levels for filtering when `mipmaps`; `upright`: the right way up for a cube materials sample as an
+// environment (world-probe.js).
 function captureCube(scene, size, near, far, meshes, { mipmaps = false, clear, upright = false } = {}) {
-  const probe = upright ? uprightProbe('__lightProbeCapture', size, scene) : new ReflectionProbe('__lightProbeCapture', size, scene, mipmaps, true, true);
+  const probe = upright ? uprightProbe('__lightProbeCapture', size, scene, { near, far, mipmaps }) : new ReflectionProbe('__lightProbeCapture', size, scene, mipmaps, true, true);
   const cube = probe.cubeTexture;
   Object.assign(cube, { gammaSpace: false, refreshRate: RenderTargetTexture.REFRESHRATE_RENDER_ONCE }, clear && { clearColor: clear });
   probe.renderList.push(...meshes);
@@ -238,7 +239,7 @@ function captureCube(scene, size, near, far, meshes, { mipmaps = false, clear, u
   scene.reflectionProbes.splice(scene.reflectionProbes.indexOf(probe), 1);
   cube.onBeforeRenderObservable.add(() => {
     // The probe's own clip distances, which Babylon's probe takes from the active camera.
-    scene.setTransformMatrix(scene.getViewMatrix(), Matrix.PerspectiveFovLH(Math.PI / 2, 1, near, far, scene.getEngine().isNDCHalfZRange));
+    if (!upright) scene.setTransformMatrix(scene.getViewMatrix(), Matrix.PerspectiveFovLH(Math.PI / 2, 1, near, far, scene.getEngine().isNDCHalfZRange));
     // The probe's eye in each side's scene uniforms, and every material bound again: Babylon's materials bind the eye
     // once a frame, so a second cube drawn in the same frame would shade from the first one's place.
     scene.finalizeSceneUbo();
@@ -444,16 +445,42 @@ export function sphereProbeAt(scene, P) {
   return null;
 }
 
+// The world as a Sphere probe sees it (eevee_lightprobe_sphere.cc, which draws the world behind the scene): its color
+// (scene linear), drawn where nothing else is; a world of nodes or an image is drawn by its own box (WORLD_MESHES).
+export function setProbeWorld(scene, color) {
+  const state = stateOf(scene);
+  if (state.worldColor?.equals(color)) return;
+  state.worldColor = color.clone();
+  state.spheresDirty = true;
+}
+const WORLD_MESHES = ['__worldNodes', '__worldSkybox'];
+// The world's boxes drawn around the probe, where they follow the camera (infiniteDistance), and shown, where they show
+// only where a view is rendered (world-babylon.js gate).
+function aroundProbe(meshes, P, draw) {
+  const saved = meshes.map((mesh) => ({ mesh, enabled: mesh.isEnabled(), layerMask: mesh.layerMask, position: mesh.position.clone() }));
+  for (const mesh of meshes) Object.assign(mesh, { infiniteDistance: false, layerMask: 0x0fffffff }).position.copyFrom(P);
+  meshes.forEach((mesh) => { mesh.setEnabled(true); mesh.computeWorldMatrix(true); });
+  try { draw(); } finally {
+    for (const { mesh, enabled, layerMask, position } of saved) {
+      Object.assign(mesh, { infiniteDistance: true, layerMask }).position.copyFrom(position);
+      mesh.setEnabled(enabled);
+    }
+  }
+}
+
 // Draws a sphere probe's cube and filters it into its texture, as world-babylon.js worldNodesView bakes the world's.
 async function captureSphere(scene, sphere) {
-  const meshes = scene.meshes.filter((mesh) => captured(mesh) || mesh.name === '__worldNodes');
+  const meshes = scene.meshes.filter((mesh) => captured(mesh) || WORLD_MESHES.includes(mesh.name));
   // The probe's Clip Start and End.
-  const probe = captureCube(scene, SPHERE_SIZE, sphere.data.clip_start, sphere.data.clip_end, meshes, { mipmaps: true, upright: true }), cube = probe.cubeTexture;
+  const probe = captureCube(scene, SPHERE_SIZE, sphere.data.clip_start, sphere.data.clip_end, meshes,
+    { mipmaps: true, upright: true, clear: Color4.FromColor3(stateOf(scene).worldColor ?? new Color3()) }), cube = probe.cubeTexture;
   probe.position.copyFrom(sphere.location);
+  const world = meshes.filter((mesh) => WORLD_MESHES.includes(mesh.name));
   try {
     while (!readyIn(cube, probe.renderList)) await frame();
-    cube.render();
-    const polynomial = await CubeMapToSphericalPolynomialTools.ConvertCubeMapTextureToSphericalPolynomial(cube);
+    // Drawn twice: the first draw after the world's boxes move leaves them out of its first face.
+    aroundProbe(world, sphere.location, () => { cube.render(); cube.render(); });
+    const polynomial = await cubeHarmonics(cube);
     await new HDRFiltering(scene.getEngine()).prefilter(cube);
     const filtered = cube.getInternalTexture();
     filtered.incrementReferences();

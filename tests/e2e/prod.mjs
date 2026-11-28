@@ -42,7 +42,9 @@ blend.scene.onAfterRenderObservable.add(async () => {
   const w = 320, h = 200, r = (1 / 6) / Math.tan(0.4) * (h / 2), pixels = await engine.readPixels(0, 0, w, h);
   // WebGPU reads the canvas in its own format, blue first where that is bgra8unorm.
   const bgra = engine.isWebGPU && navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm';
-  const at = (dy) => { const i = (Math.round(h / 2 + dy * r) * w + w / 2) * 4, rgb = Array.from(pixels.slice(i, i + 3)); return bgra ? rgb.reverse() : rgb; };
+  // WebGL reads the canvas's rows bottom first, WebGPU top first.
+  const row = (dy) => Math.round(h / 2 + (engine.isWebGPU ? -dy : dy) * r);
+  const at = (dy) => { const i = (row(dy) * w + w / 2) * 4, rgb = Array.from(pixels.slice(i, i + 3)); return bgra ? rgb.reverse() : rgb; };
   window.sphere = { webgpu: !!engine.isWebGPU, top: at(0.75), bottom: at(-0.75) };
 });
 engine.runRenderLoop(() => blend.scene.render());

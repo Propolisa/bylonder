@@ -3,6 +3,7 @@ import { RAY_TYPE, setRayType } from '../../nodes/blender/shader-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
 import { StudioLightTexture, firstBand } from './world-sun.js';
 import { uprightProbe } from '../../overrides/babylon/world-probe.js';
+import { setProbeWorld } from '../../draw/light-probes.js';
 import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
 import { PrefilteredEXRCubeTexture } from '../../overrides/webgpu/prefiltered-ready.js';
 import { WORLD_CUBE_TYPE } from '../../overrides/webgpu/float-world-cube.js';
@@ -168,6 +169,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
       scene.environmentTexture = env ?? (material && nodes.baked ? nodes.texture : lights ? probe.texture : null);
       scene.environmentIntensity = env ? background.strength : 1;
       backgroundColor = color;
+      setProbeWorld(scene, color);
       showBackground();
       setSkybox(background?.image, env && world.visibility.camera ? env : null, background, world?.home === 'BABYLON' && world.visibility.camera);
       if (preview) {
@@ -237,6 +239,8 @@ function worldNodesView(scene, onTexture) {
     probe.position.copyFrom(scene.activeCamera?.globalPosition ?? probe.position);
     while (!readyInPasses(drawn, box)) await new Promise((resolve) => setTimeout(resolve, 16));
     if (id !== bakes || !box) { probe.dispose(); return; }
+    // The box follows the active camera (infiniteDistance), whose matrix this frame may have been placed for another view.
+    box.computeWorldMatrix(true);
     const render = (type) => { setRayType(scene, type); try { drawn.render(); } finally { setRayType(scene, RAY_TYPE.CAMERA); } };
     const lightPath = material.attachedBlocks.some((block) => block.idname === 'ShaderNodeLightPath');
     render(lightPath ? RAY_TYPE.DIFFUSE : RAY_TYPE.GLOSSY);

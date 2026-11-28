@@ -55,7 +55,8 @@ limits:
   - Surfaces outside the grid add no bounced light during a bake (EEVEE's surfels there still bounce light), so a grid that stops short of the walls lights the room a little less.
   - Capture Emission is always on, and a capture's shadows are the lights' shadow maps as the views have them.
   - Plane probes reflect nothing yet; glossy surfaces near one take the Sphere probe's or the world's reflection.
-  - A mirror inside a Sphere probe's influence reflects a disc of the floor near its top where EEVEE's reflects the sky: the parallax of the lookup differs from EEVEE's.
+  - A material that is only a Principled BSDF reflects the world, not a Sphere probe; one with other nodes takes the probe.
+  - A mirror under a Sphere probe reflects the world below it where EEVEE's shows the probe's own view of the mirror.
   - Each object reflects one Sphere probe, the one whose influence holds its center, where EEVEE picks a probe per pixel; Sphere probes are drawn at 256 pixels a side whatever the scene's Sphere Resolution.
   - Light probes have no Babylon runtime: Babylon's own reflection probes have no irradiance volumes, and an export to Babylon leaves the bake out.
 ---
