@@ -63,7 +63,7 @@ const fragmentLookup = (position, n) => String.raw`(computeShadow\w*Cube\()` + e
 // A cube face spans 90 degrees: its texel's radius is sqrt(2) times the distance over its size.
 const fragmentOffset = (position, normal, eye, n) => `blShadowReceiver(${position},${normal},${eye},light${n}.vLightData.xyz-${position},`
   + `1.41421356*length(light${n}.vLightData.xyz-${position})/${mapSize(n)}),light${n}.vLightData.xyz`;
-const escaped = (text) => text.replace(/[.*[\]()}{]/g, '\\$&');
+const escaped = (text) => text.replace(/[.*+?[\]()}{]/g, '\\$&');
 
 /**
  * Shader code whose lookups for the lights indexed `lights` take the offset point; `position` (a vec4 in the vertex
@@ -78,9 +78,37 @@ function receiverOffset(code, stage, { position, normal, eye }, lights) {
   return code;
 }
 
+// A sun's contact hardening filter (PCSS) compares each tap with the receiver's depth at its center: a surface sloped
+// to the light then finds itself as its own blocker unless the caster's depth is pushed back. Each tap compares with
+// the receiver's plane there instead (its depth slope from screen derivatives, the receiver-plane depth bias of Isidoro,
+// GDC 2006), so the caster keeps no depth bias, which leaked light along creases.
+const SLOPES = (guard) => `vec2 blSlopeM=vec2(0.),blSlopeZ=vec2(0.);
+${guard ? `#ifdef ${guard}` : ''}
+{vec2 blDx=dFdx(uvDepth.xy),blDy=dFdy(uvDepth.xy);float blDet=blDx.x*blDy.y-blDx.y*blDy.x;
+if (abs(blDet)>1e-14) {mat2 blInv=mat2(blDy.y,-blDy.x,-blDx.y,blDx.x)/blDet;
+blSlopeM=blInv*vec2(dFdx(depthMetric),dFdy(depthMetric));blSlopeZ=blInv*vec2(dFdx(uvDepth.z),dFdy(uvDepth.z));}}
+${guard ? '#endif' : ''}
+`;
+const SEARCH_TAP = 'lightSizeUV*lightSizeUVCorrection*shadowMapSizeInverse*PoissonSamplers32[i].xy';
+const PCSS = [
+  ['uvDepth.z=clamp(ZINCLIP,0.,GREATEST_LESS_THAN_ONE);vec4 uvDepthLayer', (guard) => `uvDepth.z=clamp(ZINCLIP,0.,GREATEST_LESS_THAN_ONE);
+${SLOPES(guard)}vec4 uvDepthLayer`],
+  [`${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric)`, () => `${SEARCH_TAP}),layer)).r;if (blockerDepth<depthMetric+dot(blSlopeM,${SEARCH_TAP}))`],
+  ['shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius);', () => 'shadow+=texture2D(shadowSampler,uvDepthLayer+offset*filterRadius+vec4(0.,0.,0.,dot(blSlopeZ,(offset*filterRadius).xy)));'],
+];
+/** Babylon's cascaded PCSS function comparing over the receiver's plane, under `guard` (a define) if given. @param {string} code @param {string} [guard] */
+const receiverPlane = (code, guard) => PCSS.reduce((text, [plain, planar]) => text.split(plain).join(planar(guard)), code);
+
 // A node material's code holds Babylon's lookups as includes, expanded per light only when its effect compiles (it has
 // no hook after that): it includes copies of them taking the offset point, under names of its own.
 const INCLUDES = { vertex: ['shadowsVertex', 'worldPos', 'blShadowNormal'], fragment: ['lightFragment', 'vPositionW', 'normalW'] };
+/** A node material's fragment functions (a build state's), Babylon's shadow functions compared over the receiver's plane. @param {Record<string, string>} functions */
+export function receiverPlaneFunctions(functions) {
+  const store = ShaderStore.IncludesShadersStore, name = 'shadowsFragmentFunctions', own = `bl${name}`;
+  if (!functions[name]) return;
+  store[own] ??= receiverPlane(store[name]);
+  functions[name] = functions[name].replace(`#include<${name}>`, `#include<${own}>`);
+}
 /**
  * Node material code whose shadow includes take the offset point; the vertex stage's world normal is `normal`.
  * @param {string} code @param {'vertex' | 'fragment'} stage @param {string} normal @param {string} eye
@@ -117,7 +145,7 @@ class ShadowReceiverOffsetPlugin extends MaterialPluginBase {
       return { CUSTOM_VERTEX_DEFINITIONS: RECEIVER_FUNCTIONS, ...Object.fromEntries(lights.flatMap((n) => CASCADES.map((cascade) =>
         [`!!${escaped(vertexLookup('worldPos', n, cascade))}`, either(vertexOffset('worldPos', 'vNormalW', 'vEyePosition.xyz', n, cascade), vertexLookup('worldPos', n, cascade))]))) };
     }
-    return { CUSTOM_FRAGMENT_DEFINITIONS: RECEIVER_FUNCTIONS, ...Object.fromEntries(lights.map((n) =>
+    return { CUSTOM_FRAGMENT_DEFINITIONS: RECEIVER_FUNCTIONS, ...Object.fromEntries(PCSS.map(([plain, planar]) => [`!!${escaped(plain)}`, planar(DEFINE)])), ...Object.fromEntries(lights.map((n) =>
       [`!${fragmentLookup('vPositionW', n)}`, `$1${either(fragmentOffset('vPositionW', 'normalW', 'vEyePosition.xyz', n), `vPositionW,light${n}.vLightData.xyz`)}`])) };
   }
 }
