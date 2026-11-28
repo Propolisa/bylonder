@@ -207,6 +207,8 @@ export function createFilm(scene, camera) {
     },
     /** The jitter, in pixels, of the sample rendering now (none once the film is complete). @returns {Jitter} */
     get jitter() { return state.adding ? state.jitter : [0, 0]; },
+    /** The samples it holds: their weighted sum and its weight (0 before the first), the light the view drew last. */
+    history: () => ({ texture: resolve.inputTexture?.texture ?? null, weights: state.weights }),
     /** Whether the view holds all its samples. */
     get converged() { return controls.manual || count >= controls.samples(); },
     /**
