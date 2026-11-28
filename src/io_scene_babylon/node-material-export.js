@@ -1,5 +1,8 @@
-// A node material of Blender's shader nodes (nodes/blender/shader-nodes.js) as Babylon's own blocks, so an exported
-// scene loads in plain Babylon.js: the Blender nodes become one CustomBlock whose code is what their build wrote (the
+// A node material of Blender's shader nodes (nodes/blender/shader-nodes.js) as a package writes it. A JavaScript
+// package's page builds a material drawn by a Material Output from its IR graph with the app's own blocks
+// (polyfill/node-materials.js): the export writes the graph's key, the material's settings and the tables and images
+// its nodes read. Otherwise (a .babylon file, a world, a volume) it is Babylon's own blocks, so the scene loads in plain
+// Babylon.js: the Blender nodes become one CustomBlock whose code is what their build wrote (the
 // closure they gather, given as the PBR block's inputs), Bylonder's surface, display and output blocks Babylon's PBR,
 // image processing and fragment output blocks, and Babylon's blocks stay as they are. With EEVEE Parity (an export
 // option), the view's direction is EEVEE's and a material's reflection lobes light as Babylon's clearcoat; without
@@ -10,8 +13,9 @@ import {
 } from '@babylonjs/core';
 import {
   BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
-  ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
+  setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
+import { recordingTables } from '../nodes/blender/shader-host-record.js';
 import { BlenderVolumeOutputBlock } from '../draw/volume-blocks.js';
 import { CurvesGeometryBlock, CurvesNormalBlock } from '../draw/curves.js';
 import { glslValue, LUMINANCE } from '../nodes/blender/sockets.js';
@@ -50,6 +54,8 @@ const PBR_SETTINGS = ['lightFalloff', 'useAlphaTest', 'alphaTestCutoff', 'useAlp
   'realTimeFiltering', 'realTimeFilteringQuality', 'useEnergyConservation', 'useRadianceOcclusion', 'useHorizonOcclusion', 'unlit', 'forceNormalForward',
   'directIntensity', 'environmentIntensity', 'specularIntensity', 'generateOnlyFragmentCode'];
 const MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha'];
+// What the app sets on a node material from Blender's Material beyond its tree (main-view.js drawShading).
+const BLENDER_SETTINGS = ['blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction'];
 
 // Blender's matrices of the drawn object and view from Babylon's (shader-nodes.js MESH_VALUES): Blender's axes swap y
 // and z (S), and its view looks down -z (F). Both are their own inverses, so an inverse inverts Babylon's matrix alone
@@ -87,6 +93,7 @@ const literal = (value) => (Array.isArray(value) ? `vec${value.length}(${value.m
 export async function exportNodeMaterial(material, { parity = false, graph = null, kernel = graph, mesh = null } = {}) {
   if (!blenderOutput(material)) return null;
   await built(material);
+  if (graph && builtOnPage(material)) return builtMaterial(material, graph);
   const scene = material.getScene();
   const out = new NodeMaterial(material.name, scene);
   try {
@@ -105,6 +112,32 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
   } finally {
     out.dispose();
   }
+}
+
+// A surface the page builds from its graph with the app's blocks: not a world's nor a volume's yet.
+const builtOnPage = (material) => blenderOutput(material).constructor === ShaderNodeOutputMaterial;
+
+// The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
+// its nodes read of Blender (recordedHost).
+function builtMaterial(material, graph) {
+  const settings = Object.fromEntries([...MATERIAL_SETTINGS, ...BLENDER_SETTINGS].filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
+  return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, blenderGraph: graph, settings,
+    blenderHost: recordedHost(material) };
+}
+
+// The tables Blender's module made for the material's nodes, and its images as the page loads them: each one's file
+// (imageFile, which the package writes beside scene.js) and what the nodes read of it.
+function recordedHost(material) {
+  const blocks = material.attachedBlocks.filter(isBlenderShader), tables = {}, host = { ...shaderHost };
+  setShaderHost(recordingTables(host, tables));
+  try { for (const block of blocks) block._steps(); } finally { setShaderHost(host); }
+  const names = [...new Set(blocks.map((block) => block.properties.image).filter(Boolean))];
+  const images = names.map((name) => [name, host.image(name)]).filter(([, image]) => image).map(([name, image]) => {
+    const texture = host.imageTexture(image, material.getScene());
+    return { image: name, alpha_mode: image.alpha_mode, colorspace_settings: { is_data: image.colorspace_settings.is_data }, is_float: image.is_float, source: image.source,
+      srgb: !!texture?.getInternalTexture()?._useSRGBBuffer, base64String: texture && imageFile(texture) };
+  });
+  return { tables, images };
 }
 
 // The material built, its Blender nodes' code written (a material no view has drawn yet builds for the export; a build

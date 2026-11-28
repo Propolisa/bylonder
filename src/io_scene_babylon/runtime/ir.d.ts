@@ -335,7 +335,12 @@ export const TimeSchema: import("zod/mini").ZodMiniObject<{
         delay: number;
     }>, any>>>;
 }, import("zod/v4/core").$strip>;
-/** The scene the page shows: its ID, its scene collection (the collections' root), the view layer it draws and its time. */
+/** Bylonder's render settings of the scene (Properties > Render > EEVEE Parity), which its materials are drawn with. */
+export const RenderSchema: import("zod/mini").ZodMiniObject<{
+    use_eevee_parity: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniBoolean<boolean>>;
+    use_eevee_light_shapes: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniBoolean<boolean>>;
+}, import("zod/v4/core").$strip>;
+/** The scene the page shows: its ID, its scene collection (the collections' root), the view layer it draws, its time and render settings. */
 export const SceneSchema: import("zod/mini").ZodMiniObject<{
     id: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniNullable<import("zod/mini").ZodMiniString<string>>>;
     collection: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniNullable<import("zod/mini").ZodMiniString<string>>>;
@@ -441,6 +446,13 @@ export const SceneSchema: import("zod/mini").ZodMiniObject<{
             delay: number;
         }>;
     }, any>>>;
+    render: import("zod/mini").ZodMiniDefault<z.ZodMiniType<{
+        use_eevee_parity: boolean;
+        use_eevee_light_shapes: boolean;
+    }, any, import("zod/v4/core").$ZodTypeInternals<{
+        use_eevee_parity: boolean;
+        use_eevee_light_shapes: boolean;
+    }, any>>>;
 }, import("zod/v4/core").$strip>;
 /** A Mesh datablock's data an entity reads (a native rig's: rig-description.js splitMeshes), packed in scene.bin; `key`, its buffers' names. */
 export const MeshDataSchema: import("zod/mini").ZodMiniObject<{
@@ -512,6 +524,10 @@ export const IRSchema: import("zod/mini").ZodMiniObject<{
                 delay: number;
             }>;
         };
+        render: {
+            use_eevee_parity: boolean;
+            use_eevee_light_shapes: boolean;
+        };
     }, any, import("zod/v4/core").$ZodTypeInternals<{
         id: string | null;
         collection: string | null;
@@ -566,6 +582,10 @@ export const IRSchema: import("zod/mini").ZodMiniObject<{
                 file: string;
                 delay: number;
             }>;
+        };
+        render: {
+            use_eevee_parity: boolean;
+            use_eevee_light_shapes: boolean;
         };
     }, any>>>;
     ids: import("zod/mini").ZodMiniDefault<z.ZodMiniType<Record<string, {

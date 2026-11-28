@@ -1,13 +1,14 @@
 // tags: materials, webgpu
 // Materials on the IR (runtime/materials.js): a material's nodes, made into per-node kernels at export, are fused again
-// from the IR graph alone: into an exported material's node block, or into a NodeMaterial of Babylon's own blocks. The
+// from the IR graph alone into a NodeMaterial of Babylon's own blocks; an exported material is built from its graph
+// with the app's own blocks. The
 // result builds, compiles to WGSL as Babylon's WebGPU engine does, and draws each graph of one structure with one body;
 // a unit registered for node:ShaderNodeTexNoise takes over that node with nothing else changed.
 import assert from 'node:assert/strict';
-import { FreeCamera, MeshBuilder, NullEngine, Scene, Vector3, NodeMaterial } from '@babylonjs/core';
-import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { FreeCamera, Material, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
+import { BlenderNodeMaterial, nodeMaterialFromTree, treeFromGraph } from '../src/nodes/blender/shader-nodes.js';
 import { exportNodeKernels, exportNodeMaterial, materialKernels } from '../src/io_scene_babylon/node-material-export.js';
-import { buildNodeMaterial, fillMaterials, fuse } from '../src/io_scene_babylon/runtime/materials.js';
+import { buildNodeMaterial, fuse } from '../src/io_scene_babylon/runtime/materials.js';
 import { register, unregister } from '../src/io_scene_babylon/runtime/units.js';
 import { compilersPresent, createCompilers, WebGPUShaderEngine } from './webgpu-shaders.js';
 
@@ -79,16 +80,14 @@ const ready = async (material) => {
   return material._buildWasSuccessful;
 };
 
-// An exported material's node block filled from the IR.
+// An exported material is its graph's key, which the page builds with the app's blocks (BlenderNodeMaterial.Parse),
+// the tables its nodes read recorded (a Color Ramp's).
 for (const [material] of materials) {
   const entry = await exportNodeMaterial(material, { graph: key(material.name) });
-  const nodes = entry.blocks.find((b) => b.name === 'blender:nodes');
-  assert.deepEqual(nodes.options.code, [], `${material.name}: the export ships no code for its nodes`);
-  fillMaterials([entry], ir, kernels);
-  assert.match(nodes.options.code.join('\n'), /void bl_nodes\(/, `${material.name}: the page makes it from the IR`);
-  invertsNoProduct(nodes.options.code.join('\n'), material.name);
-  const parsed = NodeMaterial.Parse(entry, new Scene(engine));
-  assert.ok(await ready(parsed), `${material.name}: the filled material builds`);
+  assert.equal(entry.blenderGraph, key(material.name), `${material.name}: the export names its graph`);
+  assert.equal(!!entry.blenderHost.tables.colorRampTable, material.name.startsWith('Lava'), `${material.name}: the tables its nodes read are recorded`);
+  const parsed = Material.Parse({ ...entry, blenderTree: treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties) }, new Scene(engine), '');
+  assert.ok(parsed instanceof BlenderNodeMaterial && await ready(parsed), `${material.name}: the page builds it from the IR`);
 }
 
 // From the IR alone, on Babylon's WebGPU path: compiled by glslang and Tint.

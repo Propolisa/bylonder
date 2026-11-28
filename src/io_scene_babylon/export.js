@@ -13,6 +13,7 @@ import { exportModule } from './js-export.js';
 import { appFiles, gplFiles, packagedModules, packagedRuntime, packageOverrides, packageRuntime } from './runtime-files.js';
 import { MODULES } from './module-files.js';
 import { exportOptions } from './export-options.js';
+import { eeveeParity } from '../draw/eevee-parity.js';
 import { gameFiles, hasGame } from './game-export.js';
 
 const runtime = import.meta.glob('./runtime/**/*', { query: '?raw', import: 'default', eager: true });
@@ -28,6 +29,7 @@ const SOURCES = {
   'draw/curves-blocks.js': text(() => import('../draw/curves-blocks.js?raw')),
   'draw/pointcloud.js': text(() => import('../draw/pointcloud.js?raw')),
   'io_scene_babylon/polyfill/volumes.bundle.js': text(() => import('./polyfill/volumes.bundle.js?raw')),
+  'io_scene_babylon/polyfill/node-materials.bundle.js': text(() => import('./polyfill/node-materials.bundle.js?raw')),
   'blenkernel/light/area-specular.js': text(() => import('../blenkernel/light/area-specular.js?raw')),
   'compositor/fog-glow.js': text(() => import('../compositor/fog-glow.js?raw')),
   'io_scene_babylon/panel-icons.js': text(() => import('./panel-icons.js?raw')),
@@ -83,8 +85,7 @@ const FORMATS = {
 export async function exportScene(world, { format, selected = [], ...options }) {
   const { extension, type, build } = FORMATS[format];
   const name = world.sceneSettings.state.name || 'scene';
-  const { eeveeParity, ...rest } = exportOptions(options);
-  const blob = new Blob([await build(world, name, { parity: eeveeParity, selected, ...rest })], { type });
+  const blob = new Blob([await build(world, name, { parity: eeveeParity(world.scene), selected, ...exportOptions(options) })], { type });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.${extension}` });
   document.body.append(a);
   a.click();
