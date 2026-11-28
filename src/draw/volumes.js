@@ -3,7 +3,7 @@
 // with a volume material made from its tree, lit by Blender's lights. A scene without volumes draws none of it. The
 // scene's Volumes settings (Properties > Render > Volumes) drive it.
 import { renderExtension } from './render-extension.js';
-import { nodeMaterialFromTree, ShaderNodeOutputVolume } from '../nodes/blender/shader-nodes.js';
+import { nodeMaterialFromTree, refreshNodeMaterial, ShaderNodeOutputVolume } from '../nodes/blender/shader-nodes.js';
 import { isBlenderLight, lightRecord } from '../blenkernel/light/light-home.js';
 import { filmSample } from '../render/film.js';
 import { cameraVolumes as volumePasses, drawable, packLights as packVolumeLights, VOLUME_DEFAULTS } from './volume-passes.js';
@@ -43,7 +43,8 @@ const blenderLight = (light) => (isBlenderLight(light) ? lightRecord(light) : nu
 export const packLights = (scene, camera, domains) => packVolumeLights(scene, camera, domains, blenderLight);
 
 // The volume material of a domain: its material's tree drawn with its Volume (ShaderNodeOutputVolume), made again when
-// the material or its tree changes. The surface material's values (edited in the node editor) are the volume's.
+// the material changes and refreshed as its tree changes (refreshNodeMaterial). The surface material's values (edited
+// in the node editor) are the volume's.
 function volumeMaterials(scene) {
   const made = new Map();
   const release = (domain) => { made.get(domain)?.material.dispose(); made.delete(domain); };
@@ -52,7 +53,8 @@ function volumeMaterials(scene) {
     material(domain) {
       const source = domain.material;
       let entry = made.get(domain);
-      if (entry && (entry.source !== source || entry.tree !== source.blenderTree)) { release(domain); entry = null; }
+      if (entry && entry.source !== source) { release(domain); entry = null; }
+      if (entry && entry.tree !== source.blenderTree) refreshNodeMaterial(entry.material, (entry.tree = source.blenderTree), ShaderNodeOutputVolume);
       if (!entry) {
         const { material } = nodeMaterialFromTree(`__volume ${source.name}`, scene, source.blenderTree, ShaderNodeOutputVolume);
         made.set(domain, entry = { source, tree: source.blenderTree, material });

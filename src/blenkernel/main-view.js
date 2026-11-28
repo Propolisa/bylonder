@@ -27,7 +27,7 @@ import { armatureChanged } from '../draw/overlay-armature.js';
 import { principledPBR, applyPBR } from './material/principled-gltf.js';
 import { materialType } from './material/schema.js';
 import { drawnSlots } from './material/library.js';
-import { attributesWanted, nodeMaterialFromTree, nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
+import { attributesWanted, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial } from '../nodes/blender/shader-nodes.js';
 import { pullEeveeParity } from '../draw/eevee-parity.js';
 import { pullRenderExtensions } from '../draw/render-extension.js';
 import { syncVolumeProbes } from '../draw/light-probes.js';
@@ -407,10 +407,16 @@ export function createMainView(state) {
     }
     // By the material's class: a saved project opens its .blend before the world has its material library.
     const type = struct === 'Material' ? materialType(owner) : null;
-    if (type === 'node') return;
+    if (type === 'node') return refreshTree(record, owner, struct, warnings);
     const pbr = type === 'pbr' && mainPBR(blender, record.ptr);
     if (pbr) applyPBR(owner, pbr);
     pullTree(record.ptr, rna.pointer(struct, owner), owner.name, warnings, !pbr);
+  }
+  // A node material drawn from Main's tree (nodeMaterialFromTree) takes the tree's values, or is built again when what
+  // its code is made of changed.
+  function refreshTree(record, material, struct, warnings) {
+    const tree = material.blenderTree && nodeTreeOf(record.ptr, warnings, struct);
+    if (tree) refreshNodeMaterial(material, tree);
   }
   // An ID's node tree inputs that Bylonder's RNA of it binds, from Main's node of the same name (else the first of the
   // same type), where they differ (when `values`); a warning names the node types it has no binding for.

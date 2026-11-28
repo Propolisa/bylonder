@@ -2107,7 +2107,43 @@ export const outputValues = (node) => Object.fromEntries((OUTPUT_VALUES[node.bl_
 // Material Output; given `volumeOutput`, a block class in its place, the tree's Volume is drawn with it instead
 // (draw/volumes.js), from the same tree (`material.blenderTree`).
 export function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
-  const material = new BlenderNodeMaterial(name, scene), blocks = new Map(), missing = new Set(), output = eeveeOutput(tree.nodes);
+  const material = new BlenderNodeMaterial(name, scene);
+  return { material, missing: fillNodeMaterial(material, tree, volumeOutput) };
+}
+
+// What of a tree its material's code is made of: its nodes, links and properties, and the values code holds (a menu's
+// item, a name, a repeat zone's, the Radius a profile takes, and those that decide a surface's kind). Other values are
+// uniforms (BlenderShaderBlock.bind).
+const KIND_VALUES = {
+  ShaderNodeBsdfPrincipled: { Alpha: (v) => v < 1, 'Transmission Weight': (v) => v > 0, 'Subsurface Weight': (v) => v > 0, 'Subsurface Radius': (v) => v },
+  ShaderNodeSubsurfaceScattering: { Radius: (v) => v },
+};
+const codedValue = (node, id, value) => {
+  const kind = KIND_VALUES[node.idname]?.[id];
+  if (kind) return kind(value);
+  const coded = typeof value === 'string' || node.idname.startsWith('GeometryNodeRepeat')
+    || declaration('shader', node.idname)?.inputs.find((s) => s.identifier === id)?.type === 'MENU';
+  return coded ? value : undefined;
+};
+const codeOf = ({ nodes, links }) => JSON.stringify([links, nodes.map((node) => [node.name, node.idname, node.properties ?? null, node.mute ?? false,
+  Object.entries(node.values ?? {}).map(([id, value]) => [id, codedValue(node, id, value)])])]);
+
+/**
+ * The material Main's tree draws, after the tree changed: a value change sets its uniform (no new shader, so a dragged
+ * slider stays smooth), a change of what its code is made of (codeOf) builds it again from the tree.
+ */
+export function refreshNodeMaterial(material, tree, volumeOutput = null) {
+  if (codeOf(tree) !== codeOf(material.blenderTree)) return fillNodeMaterial(material, tree, volumeOutput);
+  for (const node of tree.nodes) {
+    const block = material.getBlockByName(node.name);
+    if (block?.values) for (const [id, value] of Object.entries(node.values ?? {})) if (value !== null && id in block.values) block.values[id] = value;
+  }
+  material.blenderTree = tree;
+  return [];
+}
+
+function fillNodeMaterial(material, tree, volumeOutput) {
+  const blocks = new Map(), missing = new Set(), output = eeveeOutput(tree.nodes);
   material.clear();
   material.blenderTree = tree;
   material.blenderWorld = output?.idname === 'ShaderNodeOutputWorld';
@@ -2144,7 +2180,7 @@ export function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
     else if (toShader) implicitEmission(material, `${from} ${output} Emission`, source).connectTo(target);
   }
   buildMaterial(material);
-  return { material, missing: [...missing] };
+  return [...missing];
 }
 
 // A tree's links with its reroutes passed through (node_tree_reroute_link: a reroute links what links into it).
