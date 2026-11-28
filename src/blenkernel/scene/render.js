@@ -18,7 +18,7 @@ export const renderDefaults = {
     // Clamping > Surface Direct Light, and the scene's Direct and Indirect Light Strength (draw/light-contribution.js).
     clampSurfaceDirect: 0, directLightIntensity: 1, indirectLightIntensity: 1,
     // Render > Shadows (runtime/shadow-maps.js).
-    useShadows: true },
+    useShadows: true, shadowResolutionScale: 1 },
   viewSettings: { viewTransform: 'STANDARD', look: 'NONE', exposure: 0, gamma: 1 },
   displaySettings: { displayDevice: 'sRGB' },
 };
