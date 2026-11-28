@@ -9,7 +9,7 @@ import { skinningBones } from '../runtimes/armature.js';
 import { imageFile } from '../imbuf/image-textures.js';
 import { exportNodeMaterial } from './node-material-export.js';
 import { lightmapsOf, writeLightmaps } from './lightmaps.js';
-import { shadowFilter } from '../blenkernel/light/light-shadows.js';
+import { shadowFilter } from './runtime/shadow-maps.js';
 import { exactAnimation, fcurveKeys, stripKeys } from './exact-keys.js';
 import { actionClips, additive, clipGroup, ownedBy, withAction } from './clip-export.js';
 import { sampleContacts } from './contacts-export.js';

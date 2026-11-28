@@ -522,7 +522,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const tables = { materials: table('materials', data.materials), multiMaterials: table('multiMaterials', data.multiMaterials), skeletons: table('skeletons', data.skeletons),
     morphTargets: table('morphTargets', binaryMorphTargets(data.morphTargetManagers ?? [], world.scene.meshes, bin)),
     geometries: Object.fromEntries(geometryEntries.map(([user, entry]) => [keys.geometries(user), entry])), nodes, lights: table('lights', data.lights), cameras: table('cameras', data.cameras),
-    shadowGenerators: table('shadowGenerators', data.shadowGenerators), reflectionProbes: table('reflectionProbes', data.reflectionProbes), particleSystems: table('particleSystems', data.particleSystems),
+    shadowGenerators: table('shadowGenerators', data.shadowGenerators?.map(({ lightId, renderList, filteringQuality }) => ({ lightId, renderList, filteringQuality }))), reflectionProbes: table('reflectionProbes', data.reflectionProbes), particleSystems: table('particleSystems', data.particleSystems),
     ...animationTables(data.animationGroups, keys, (groups) => binaryClipKeys(groups, bin, CLIP_COMPRESSION.find(([id]) => id === clipCompression)?.[3] ?? 1)) };
   // Nodes name their morph targets by key: a manager's id is new at each export.
   const morphKeys = new Map(Object.entries(tables.morphTargets).map(([key, { id }]) => [id, key]));
@@ -566,8 +566,7 @@ import { pbrFromGLSL } from './bylonder/overrides/webgpu/pbr-from-glsl.js';
 ` : ''}${data.postProcesses.length ? `import { parsePostProcess } from './bylonder/overrides/babylon/god-rays-parse.js';
 ` : ''}${pipelineTypes.length ? `import { parsedPipeline } from './bylonder/overrides/babylon/pipeline-effects.js';
 import './bylonder/overrides/babylon/chromatic-aberration-size.js';
-` : ''}${data.shadowGenerators?.length ? `import './bylonder/overrides/babylon/lit-side-normal-bias.js';
-import { softSun } from './bylonder/overrides/babylon/soft-sun.js';
+` : ''}${data.shadowGenerators?.length ? `import { lightType, pageShadowMaps } from './bylonder/shadow-maps.js';
 ` : ''}import './bylonder/overrides/babylon/geometry-gamma-albedo.js';
 import './bylonder/overrides/babylon/environment-probe.js';
 import './bylonder/overrides/babylon/srgb-texture-parse.js';
@@ -578,7 +577,7 @@ import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued 
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
 import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
 // The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { filmEffect, nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { filmEffect, filmSample, nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -815,9 +814,6 @@ ${kernels ? `  // Blender's nodes of each material and world, made from the IR's
   const areaSpecular = unitFor('${AREA_SPECULAR_UNIT}')?.apply${blenderSpecular ? ' ?? blenderAreaSpecular' : ''};
 ` : ''}${data.animationGroups.some((g) => g.targetedAnimations.some((t) => t.animation.dataType === Animation.ANIMATIONTYPE_MATRIX)) ? `  // Bones' poses interpolated between their keys, as between frames and on a grid sparser than the frames.
   Animation.AllowMatricesInterpolation = true;
-` : ''}${data.shadowGenerators?.length ? `  // A shadow generator's light: the one its patch made, which the light it replaces still shares the id of.
-  const withLight = (light) => new Proxy(lookup, { get: (target, key) => (key === 'getLightById' ? (id) => light ?? target.getLightById(id)
-    : typeof target[key] === 'function' ? target[key].bind(target) : target[key]) });
 ` : ''}  const parsers = {${parser(data.materials, 'materials', `(entry) => {
       const material = Material.Parse(entry, scene, ROOT);${webgpu ? `
       // Node materials' samplers as WebGPU binds them.
@@ -834,9 +830,12 @@ ${kernels ? `  // Blender's nodes of each material and world, made from the IR's
       multi.subMaterials = (entry.materialsUniqueIds ?? []).map((key) => made.materials[key] ?? null);
       return multi;
     }`)}${parser(data.skeletons, 'skeletons', '(entry) => (entry.rig ? mirrored(Skeleton.Parse(entry, scene), entry.rig, lookup) : Skeleton.Parse(entry, scene))')}${parser(data.morphTargetManagers, 'morphTargets', '(entry) => Object.assign(MorphTargetManager.Parse(morphKeys(entry, buffers), scene), { optimizeInfluencers: false })')}${parser(data.meshes.filter((m) => m.type === 'LinesMesh'), 'linesMesh', '(entry) => new LinesMesh(entry.name, scene)')}${parser(data.lights, 'lights', `(entry) => ${areaLights ? 'parseLight(entry, scene, AreaLight)' : 'Light.Parse(entry, scene)'}`)}${parser(data.cameras, 'cameras', '(entry) => orthoScaled(parseCamera(entry, scene))')}${parser(data.reflectionProbes, 'reflectionProbes', '(entry) => ReflectionProbe.Parse(entry, scene, ROOT)')}${parser(data.shadowGenerators, 'shadowGenerators', `(entry, key, made) => {
-      const generator = Object.assign((entry.className === 'CascadedShadowGenerator' ? CascadedShadowGenerator : ShadowGenerator).Parse(entry, withLight(made.lights[key.slice(0, -'/shadows'.length)])), { customShaderOptions: entry.customShaderOptions });
-      // A sun's soft shadow, as wide as its disk wherever its map is drawn (soft-sun.js).
-      if (entry.useContactHardeningShadow) softSun(generator.getLight(), generator);
+      // The app's shadow map of the light (runtime/shadow-maps.js): the light its patch made, which the light it replaces
+      // still shares the id of, following the view's film samples as the app's do.
+      const light = made.lights[key.slice(0, -'/shadows'.length)] ?? lookup.getLightById(entry.lightId);
+      const generator = pageShadowMaps(scene${builtMaterials ? ', filmSample' : ''}).add(light, lightType(light));
+      generator.getShadowMap().renderList = entry.renderList.map((id) => lookup.getMeshById(id)).filter(Boolean);
+      generator.filteringQuality = entry.filteringQuality;
       return generator;
     }`)}
     // Every material takes as many lights as its shader holds, each mesh the package's lights that reach it, the strongest
