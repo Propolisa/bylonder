@@ -10,7 +10,7 @@ import { BlenderGroupOutputBlock, BlenderRenderLayersBlock } from '../nodes/blen
 import { nodeGraph } from '../nodes/blender/gpu-graph.js';
 import { fogGlowOnGPU, nodeRecording } from '../compositor/compositor-replay.js';
 import { specializeSamplers } from '../overrides/webgpu/samplers.js';
-import { socketType } from '../nodes/blender/sockets.js';
+import { socketType } from './runtime/sockets.js';
 import { idStruct } from '../python/bpy_rna.js';
 
 const key = (name) => `["${name.replace(/["\\]/g, (c) => '\\' + c)}"]`;

@@ -268,8 +268,8 @@ function declarations(code) {
       continue;
     }
     const fn = /^[\w\s]*?\b(\w+)\s*\(([^)]*)\)\s*\{/.exec(chunk);
-    const constant2 = /^const\s+\w+\s+(\w+)\s*(\[\d*\])?\s*=/.exec(chunk);
-    const name = struct?.[1] ?? (fn && !/^(if|for|while|switch|return)$/.test(fn[1]) ? fn[1] : null) ?? constant2?.[1];
+    const constant = /^const\s+\w+\s+(\w+)\s*(\[\d*\])?\s*=/.exec(chunk);
+    const name = struct?.[1] ?? (fn && !/^(if|for|while|switch|return)$/.test(fn[1]) ? fn[1] : null) ?? constant?.[1];
     if (name) found.push([name, fn ? glslFunctionText(chunk) : chunk]);
   }
   return found;
@@ -385,6 +385,7 @@ ${glsl2}
 `;
 }).join("");
 var glslName = (name) => (PREFIX + name).replace(/_{2,}/g, "_");
+var BLENDER_GLSL = { functions: (name) => glslFunction(name), name: glslName };
 function glslFunction(name) {
   const order = [], seen = /* @__PURE__ */ new Set();
   const visit = (symbol) => {
@@ -406,11 +407,10 @@ import * as library2 from "./gpu-library.js";
 if (library2.symbols) useLibrary(library2.symbols);
 
 // src/io_scene_babylon/polyfill/node-materials.js
-import { Texture as Texture6 } from "@babylonjs/core";
+import { Texture as Texture5 } from "@babylonjs/core";
 
 // src/nodes/blender/shader-blocks.js
 import {
-  BonesBlock,
   ClipPlanesBlock,
   Color4 as Color42,
   ColorMergerBlock,
@@ -420,108 +420,30 @@ import {
   FragmentOutputBlock,
   ImageProcessingBlock,
   InputBlock,
-  InstancesBlock,
-  Matrix,
-  MorphTargetsBlock,
-  NodeMaterial as NodeMaterial3,
   NodeMaterialBlock as NodeMaterialBlock4,
-  NodeMaterialBlockConnectionPointTypes as T8,
+  NodeMaterialBlockConnectionPointTypes as T7,
   NodeMaterialBlockTargets as Targets4,
-  NodeMaterialSystemValues as System,
-  Observable as Observable2,
-  RawTexture as RawTexture3,
-  RawTexture2DArray,
   ReflectionBlock,
   RefractionBlock,
   RegisterClass as RegisterClass5,
   ShaderStore as ShaderStore4,
   SubSurfaceBlock,
-  Texture as Texture3,
   TransformBlock,
   VertexOutputBlock
 } from "@babylonjs/core";
 
-// src/nodes/blender/attributes.js
-var TANGENT_KIND = "bl_tangent";
-function attributeKind(name) {
-  let hash = 5381;
-  for (const c of name) hash = (Math.imul(hash, 33) ^ c.codePointAt(0)) >>> 0;
-  return `bl_attribute_${name.replace(/\W+/g, "_")}_${hash.toString(36)}`.replace(/_{2,}/g, "_");
-}
-var READ = Symbol("read");
-function requestedAttributes(material) {
-  if (!material?.attachedBlocks) return [];
-  if (material[READ]?.build !== material.buildId) {
-    material[READ] = { build: material.buildId, requests: material.attachedBlocks.filter((b) => b.blenderAttribute).map((b) => b.blenderAttribute) };
-  }
-  return material[READ].requests;
-}
-
 // src/nodes/blender/repeat-zone.js
 import {
   NodeMaterialBlock,
-  NodeMaterialBlockConnectionPointTypes as T2,
+  NodeMaterialBlockConnectionPointTypes as T,
   NodeMaterialBlockTargets as Targets,
   NodeMaterialConnectionPointCustomObject,
   RegisterClass
 } from "@babylonjs/core";
-
-// src/nodes/blender/sockets.js
-import { NodeMaterialBlockConnectionPointTypes as T } from "@babylonjs/core";
-var LUMINANCE = [0.2126729, 0.7151522, 0.072175];
-var SOCKETS = {
-  VALUE: { glsl: "float", kind: "float", babylon: T.Float },
-  INT: { glsl: "float", kind: "float", babylon: T.Float },
-  BOOLEAN: { glsl: "float", kind: "float", babylon: T.Float },
-  MENU: { glsl: "float", kind: "float" },
-  VECTOR: { glsl: "vec3", kind: "vec3", babylon: T.Vector3 },
-  RGBA: { glsl: "vec4", kind: "color4", babylon: T.Color4 },
-  // A closure as the struct of what it reflects and emits (shader-nodes.js bl_closure), linked as a Color4.
-  SHADER: { glsl: "BlClosure", kind: "closure", babylon: T.Color4 }
-};
-var socketType = (type) => SOCKETS[type];
-var KINDS = {
-  [T.Float]: "float",
-  [T.Int]: "int",
-  [T.Vector2]: "vec2",
-  [T.Vector3]: "vec3",
-  [T.Vector4]: "vec4",
-  [T.Color3]: "color3",
-  [T.Color4]: "color4"
-};
-var kindOf = (type) => KINDS[type];
-var BABYLON_TYPES = Object.keys(KINDS).map(Number);
-var GLSL = { float: "float", int: "int", vec2: "vec2", vec3: "vec3", vec4: "vec4", color3: "vec3", color4: "vec4", closure: "BlClosure" };
-var glslType = (kind) => GLSL[kind];
-var size = (kind) => ({ float: 1, int: 1, vec2: 2, vec3: 3, color3: 3, vec4: 4, color4: 4, closure: 4 })[kind];
-var isColor = (kind) => kind === "color3" || kind === "color4";
-var literal = (v) => Number.isInteger(v) ? v.toFixed(1) : String(v);
-function convert(e, from, to) {
-  const n = size(from), m = size(to);
-  if (from === to || n === m && n > 1) return e;
-  if (from === "int") return convert(`float(${e})`, "float", to);
-  if (m === 1) {
-    if (to === "int") return `int(${convert(e, from, "float")})`;
-    if (isColor(from)) return `dot(${e}.rgb, vec3(${LUMINANCE.map(literal).join(", ")}))`;
-    return n === 2 ? `((${e}.x + ${e}.y) * 0.5)` : `((${e}.x + ${e}.y + ${e}.z) * (1.0 / 3.0))`;
-  }
-  if (n === 1) return m === 4 ? `vec4(vec3(${e}), 1.0)` : `${glslType(to)}(${e})`;
-  if (m === 4) return n === 3 ? `vec4(${e}, 1.0)` : `vec4(${e}.xy, 0.0, 1.0)`;
-  if (m === 3) return n === 4 ? `${e}.rgb` : `vec3(${e}.xy, 0.0)`;
-  return `${e}.xy`;
-}
-var converts = (from, to) => !!size(from) && !!size(to) && from === "closure" === (to === "closure");
-function glslValue(value, kind) {
-  if (kind === "closure") return "bl_closure_empty()";
-  const values = Array.isArray(value) ? value : [value];
-  if (size(kind) === 1) return literal(Number(values[0]));
-  return `${glslType(kind)}(${values.slice(0, size(kind)).map((v) => literal(Number(v))).join(", ")})`;
-}
-
-// src/nodes/blender/repeat-zone.js
+import { convert, glslType, glslValue, kindOf, socketType } from "../bylonder/sockets.js";
 var itemSocket = (type) => socketType(type === "FLOAT" ? "VALUE" : type);
 var RESULT = "Result ";
-var inputValue = (point, value, kind) => point.isConnected ? convert(point.associatedVariableName, kindOf(point.connectedPoint.type), kind) : glslValue(value ?? 0, kind);
+var inputValue = (point2, value, kind) => point2.isConnected ? convert(point2.associatedVariableName, kindOf(point2.connectedPoint.type), kind) : glslValue(value ?? 0, kind);
 var BlenderRepeatZoneBlock = class _BlenderRepeatZoneBlock extends NodeMaterialBlock {
   // `items`: the zone's repeat items, [{ identifier, type }] (NodeRepeatItem's socket_type).
   constructor(name, items = []) {
@@ -529,15 +451,15 @@ var BlenderRepeatZoneBlock = class _BlenderRepeatZoneBlock extends NodeMaterialB
     this._isLoop = true;
     this.items = items;
     this.values = {};
-    this.registerInput("Iterations", T2.Float, true, Targets.Fragment);
-    this.registerOutput("Iteration", T2.Float, Targets.Fragment);
+    this.registerInput("Iterations", T.Float, true, Targets.Fragment);
+    this.registerOutput("Iteration", T.Float, Targets.Fragment);
     for (const { identifier, type } of items) {
       this.registerInput(identifier, itemSocket(type).babylon, true, Targets.Fragment);
       this.registerOutput(identifier, itemSocket(type).babylon, Targets.Fragment);
       this.registerOutput(RESULT + identifier, itemSocket(type).babylon, Targets.Fragment);
       this.getOutputByName(RESULT + identifier)._forPostBuild = true;
     }
-    this.registerOutput("loopID", T2.Object, void 0, new NodeMaterialConnectionPointCustomObject("loopID", this, 1, _BlenderRepeatZoneBlock, "BlenderRepeatZoneBlock"));
+    this.registerOutput("loopID", T.Object, void 0, new NodeMaterialConnectionPointCustomObject("loopID", this, 1, _BlenderRepeatZoneBlock, "BlenderRepeatZoneBlock"));
   }
   getClassName() {
     return "BlenderRepeatZoneBlock";
@@ -607,7 +529,7 @@ var BlenderRepeatWriteBlock = class extends NodeMaterialBlock {
     super(name, Targets.Fragment);
     this.items = items;
     this.values = {};
-    this.registerInput("loopID", T2.Object, false, void 0, new NodeMaterialConnectionPointCustomObject("loopID", this, 0, BlenderRepeatZoneBlock, "BlenderRepeatZoneBlock"));
+    this.registerInput("loopID", T.Object, false, void 0, new NodeMaterialConnectionPointCustomObject("loopID", this, 0, BlenderRepeatZoneBlock, "BlenderRepeatZoneBlock"));
     for (const { identifier, type } of items) this.registerInput(identifier, itemSocket(type).babylon, true, Targets.Fragment);
   }
   getClassName() {
@@ -649,6 +571,7 @@ function repeatZoneBlocks(input, output) {
 
 // src/nodes/blender/shader-blocks.js
 import { functions } from "./gpu-library.js";
+import { LUMINANCE } from "../bylonder/sockets.js";
 
 // src/nodes/blender/declarations.js
 import types from "./node-types.js";
@@ -689,91 +612,17 @@ function availability(decl, properties, values = {}) {
   return { inputs, outputs: outputs2, labels, tag };
 }
 
-// src/nodes/blender/node-code.js
-var stack = (name, decl, extra = []) => [name, [...decl.inputs.map((s) => s.identifier), ...extra], decl.outputs.map((s) => "@" + s.identifier)];
-var glslIdentifier = (name) => ("bl_" + name.replace(/\W+/g, "_")).replace(/_{2,}/g, "_");
-var socketOf = (decl, id) => id[0] === "@" || id[0] === "=" ? decl.outputs.find((s) => id.slice(1) === s.identifier) : decl.inputs.find((s) => s.identifier === id);
-var kindOfSocket = (decl, id) => socketType(socketOf(decl, id).type)?.kind;
-var constant = (arg, sampler) => {
-  if (typeof arg === "number") return glslValue(arg, "float");
-  if (Array.isArray(arg)) return glslValue(arg, arg.length === 4 ? "vec4" : arg.length === 2 ? "vec2" : "vec3");
-  if (arg?.texture || arg?.image || arg?.sky || arg?.depth) return sampler(arg);
-  return arg?.glsl;
-};
-function compileSteps(decl, steps, links, { emit, free, sampler, functions: functions2 = {}, pointKind = () => void 0 }) {
-  let code = "";
-  const locals2 = /* @__PURE__ */ new Map();
-  const kindOfArg = (a) => typeof a !== "string" ? void 0 : a[0] === "#" ? locals2.get(a) : a[0] === "$" ? pointKind(a) : socketOf(decl, a) && kindOfSocket(decl, a);
-  for (const [name, args, outs] of steps.filter(Boolean)) {
-    let text = functions2[name];
-    if (text) emit(name, text);
-    else for (const [key, glsl2] of glslFunction(name)) {
-      for (const [standIn, standInGlsl] of Object.entries(functions2)) if (new RegExp(`\\b${standIn}\\(`).test(glsl2)) emit(standIn, standInGlsl);
-      emit(key, glsl2);
-      text = glsl2;
-    }
-    const params = parameterKinds(text, functions2[name] ? name : glslName(name), args.length + outs.length);
-    const results = outs.map((out) => {
-      const [id, kind] = Array.isArray(out) ? out : [out, kindOfSocket(decl, out)], v = free(glslIdentifier(id));
-      if (Array.isArray(out)) locals2.set(id, kind);
-      code += `${glslType(kind)} ${v} = ${glslValue(0, kind)};
-`;
-      return [id, v];
-    });
-    const values = args.map((a, i) => {
-      const e = constant(a, sampler) ?? links.get(a), from = kindOfArg(a);
-      return from && params[i] ? convert(e, from, params[i]) : e;
-    });
-    code += `${functions2[name] ? name : glslName(name)}(${[...values, ...results.map(([, v]) => v)].join(", ")});
-`;
-    for (const [id, v] of results) links.set(id, v);
-  }
-  return code;
-}
-var PARAMETER_KINDS = { float: "float", vec2: "vec2", vec3: "vec3", vec4: "vec4" };
-function parameterKinds(text, name, count) {
-  for (const [, list] of text.matchAll(new RegExp(`\\b${name}\\s*\\(([^)]*)\\)\\s*\\{`, "g"))) {
-    const params = list.split(",").map((p) => p.trim()).filter(Boolean);
-    if (params.length === count) return params.map((p) => PARAMETER_KINDS[/^(?:(?:inout|out|in|const)\s+)*(\w+)/.exec(p)?.[1]]);
-  }
-  return [];
-}
-function muteLinks(decl, available, links) {
-  const candidates = decl.inputs.filter((s) => available.has(s.identifier) && socketType(s.type) && s.type !== "MENU");
-  for (const out of decl.outputs) {
-    const kind = socketType(out.type)?.kind;
-    if (!kind) continue;
-    const from = candidates.find((s) => s.type === out.type) ?? candidates.find((s) => converts(socketType(s.type).kind, kind));
-    links.set("@" + out.identifier, from ? convert(links.get(from.identifier), socketType(from.type).kind, kind) : glslValue(0, kind));
-  }
-}
-var menuValue = (socket, value) => glslValue(Math.max(0, socket.items?.indexOf(value) ?? 0), "float");
-function setUniforms(effect, uniforms, values) {
-  for (const [name, id, kind] of uniforms) {
-    const v = values[id];
-    if (kind === "float") effect.setFloat(name, Number(v));
-    else if (kind === "vec3") effect.setFloat3(name, v[0], v[1], v[2]);
-    else effect.setFloat4(name, v[0], v[1], v[2], v[3]);
-  }
-}
+// src/nodes/blender/shader-blocks.js
+import { stack } from "../bylonder/node-code.js";
 
 // src/blenkernel/colorband-data.js
+import { halfFloats } from "../bylonder/texels.js";
 var defaultColorRamp = () => ({
   color_mode: "RGB",
   interpolation: "LINEAR",
   hue_interpolation: "NEAR",
   elements: [{ position: 0, color: [0, 0, 0, 1] }, { position: 1, color: [1, 1, 1, 1] }]
 });
-function halfFloats(values) {
-  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
-  return Uint16Array.from(values, (value) => {
-    f32[0] = value;
-    const x = u32[0], sign = x >>> 16 & 32768, exponent = (x >>> 23 & 255) - 127 + 15, mantissa = x & 8388607;
-    if (exponent >= 31) return sign | 31744;
-    if (exponent <= 0) return sign | (exponent < -10 ? 0 : Math.round((mantissa | 8388608) / 2 ** (14 - exponent)));
-    return (sign | exponent << 10) + Math.round(mantissa / 8192);
-  });
-}
 
 // src/blenkernel/curvemapping-data.js
 function defaultCurveMapping(count, [min, max]) {
@@ -794,7 +643,7 @@ import {
   Material,
   Mesh,
   NodeMaterialBlock as NodeMaterialBlock2,
-  NodeMaterialBlockConnectionPointTypes as T3,
+  NodeMaterialBlockConnectionPointTypes as T2,
   NodeMaterialBlockTargets as Targets2,
   RawTexture,
   RegisterClass as RegisterClass2,
@@ -828,24 +677,24 @@ function bindCurves(effect, mesh) {
   effect.setFloat("curves_persp", view.persp ? 1 : 0);
 }
 var CURVES_OUTPUTS = [
-  ["position", T3.Vector3],
-  ["normal", T3.Vector3],
-  ["curveN", T3.Vector3],
-  ["binormal", T3.Vector3],
-  ["radius", T3.Float],
-  ["timeWidth", T3.Float],
-  ["intercept", T3.Float],
-  ["length", T3.Float],
-  ["strandId", T3.Float],
-  ["isStrand", T3.Float]
+  ["position", T2.Vector3],
+  ["normal", T2.Vector3],
+  ["curveN", T2.Vector3],
+  ["binormal", T2.Vector3],
+  ["radius", T2.Float],
+  ["timeWidth", T2.Float],
+  ["intercept", T2.Float],
+  ["length", T2.Float],
+  ["strandId", T2.Float],
+  ["isStrand", T2.Float]
 ];
 var OF_CURVES = { curveN: "c.curve_N", binormal: "c.binormal", radius: "c.radius", timeWidth: "c.time_width", intercept: "c.intercept", length: "c.len", strandId: "c.strand_id", isStrand: "1.0" };
 var curvesFaces = (mesh) => mesh?.metadata?.curves?.faces ?? 0;
 var CurvesGeometryBlock = class extends NodeMaterialBlock2 {
   constructor(name) {
     super(name, Targets2.Vertex);
-    this.registerInput("meshPosition", T3.Vector3);
-    this.registerInput("meshNormal", T3.Vector3);
+    this.registerInput("meshPosition", T2.Vector3);
+    this.registerInput("meshNormal", T2.Vector3);
     for (const [output, type] of CURVES_OUTPUTS) this.registerOutput(output, type);
   }
   getClassName() {
@@ -884,9 +733,9 @@ RegisterClass2("BABYLON.CurvesGeometryBlock", CurvesGeometryBlock);
 var CurvesNormalBlock = class extends NodeMaterialBlock2 {
   constructor(name) {
     super(name, Targets2.Fragment);
-    for (const input of ["normal", "curveN", "binormal"]) this.registerInput(input, T3.Vector3);
-    for (const input of ["timeWidth", "radius"]) this.registerInput(input, T3.Float);
-    this.registerOutput("output", T3.Vector3);
+    for (const input of ["normal", "curveN", "binormal"]) this.registerInput(input, T2.Vector3);
+    for (const input of ["timeWidth", "radius"]) this.registerInput(input, T2.Float);
+    this.registerOutput("output", T2.Vector3);
   }
   getClassName() {
     return "CurvesNormalBlock";
@@ -1029,34 +878,7 @@ RegisterMaterialPlugin2("BlenderView", (material) => material instanceof PBRBase
 
 // src/draw/screen-refraction.js
 import { Constants as Constants3, Material as Material2, RenderTargetTexture, Texture as Texture2 } from "@babylonjs/core";
-
-// src/nodes/blender/shader-host.js
-var shaderHost = {
-  // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
-  // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
-  image: (name) => null,
-  imageTexture: (image, scene, sampling, block) => null,
-  tiledImageTextures: (image, scene, options) => null,
-  // The tables Blender's module makes (colorband.js, colortools.js, sky.js).
-  colorRampTable: (ramp) => null,
-  curveMappingGPU: (mapping) => null,
-  blackbodyTable: () => null,
-  wavelengthTable: () => null,
-  skyTexture: (sky) => null,
-  // The scene's light probes (draw/light-probes.js).
-  sphereProbeAt: (scene, P) => null,
-  probeCapture: (scene) => null,
-  volumeProbeTextures: (scene, capture) => null,
-  probeAmbient: (scene, texture2) => 1,
-  // A setting of the Blender ID a Babylon material or scene draws (controls-export.js SYNCED marks it `drawn`, which
-  // the IR's writer carries); undefined where none is known.
-  setting: (owner, path) => void 0
-};
-var setShaderHost = (host) => Object.assign(shaderHost, host);
-var valueAt = (data, path) => path.split(".").reduce((value, name) => value?.[name], data);
-var setting = (owner, path) => shaderHost.setting(owner?.blenderCopyOf ?? owner, path);
-
-// src/draw/screen-refraction.js
+import { setting } from "../bylonder/shader-host.js";
 var STATE = Symbol("screenRefraction");
 var refracts = (material) => !!(material && setting(material, "use_raytrace_refraction"));
 var opaque = (mesh) => mesh.renderingGroupId === 0 && !refracts(mesh.material) && !mesh.material?.needAlphaBlendingForMesh?.(mesh);
@@ -1089,36 +911,36 @@ import { SubSurfaceScatteringPostProcess } from "@babylonjs/core/PostProcesses/s
 
 // src/draw/view-targets.js
 import { Constants as Constants4, MaterialHelperGeometryRendering, MultiRenderTarget, NodeMaterial } from "@babylonjs/core";
-var T4 = Constants4;
+var T3 = Constants4;
 var OBJECT_ID_TEXTURE_TYPE = 1e3;
 var WORKBENCH_NORMAL_TEXTURE_TYPE = 1001;
 var TARGETS = [
-  T4.PREPASS_COLOR_TEXTURE_TYPE,
-  T4.PREPASS_DEPTH_TEXTURE_TYPE,
-  T4.PREPASS_IRRADIANCE_TEXTURE_TYPE,
-  T4.PREPASS_ALBEDO_TEXTURE_TYPE,
+  T3.PREPASS_COLOR_TEXTURE_TYPE,
+  T3.PREPASS_DEPTH_TEXTURE_TYPE,
+  T3.PREPASS_IRRADIANCE_TEXTURE_TYPE,
+  T3.PREPASS_ALBEDO_TEXTURE_TYPE,
   OBJECT_ID_TEXTURE_TYPE,
   WORKBENCH_NORMAL_TEXTURE_TYPE
 ];
 var DEFINES = {
-  [T4.PREPASS_COLOR_TEXTURE_TYPE]: "PREPASS_COLOR",
-  [T4.PREPASS_DEPTH_TEXTURE_TYPE]: "PREPASS_DEPTH",
-  [T4.PREPASS_IRRADIANCE_TEXTURE_TYPE]: "PREPASS_IRRADIANCE",
-  [T4.PREPASS_ALBEDO_TEXTURE_TYPE]: "PREPASS_ALBEDO",
+  [T3.PREPASS_COLOR_TEXTURE_TYPE]: "PREPASS_COLOR",
+  [T3.PREPASS_DEPTH_TEXTURE_TYPE]: "PREPASS_DEPTH",
+  [T3.PREPASS_IRRADIANCE_TEXTURE_TYPE]: "PREPASS_IRRADIANCE",
+  [T3.PREPASS_ALBEDO_TEXTURE_TYPE]: "PREPASS_ALBEDO",
   [OBJECT_ID_TEXTURE_TYPE]: "PREPASS_OBJECT_ID",
   [WORKBENCH_NORMAL_TEXTURE_TYPE]: "PREPASS_WORKBENCH_NORMAL"
 };
-var FORMATS = { [T4.PREPASS_DEPTH_TEXTURE_TYPE]: T4.TEXTUREFORMAT_R, [OBJECT_ID_TEXTURE_TYPE]: T4.TEXTUREFORMAT_R };
-var FLOAT_TARGETS = /* @__PURE__ */ new Set([T4.PREPASS_DEPTH_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE]);
+var FORMATS = { [T3.PREPASS_DEPTH_TEXTURE_TYPE]: T3.TEXTUREFORMAT_R, [OBJECT_ID_TEXTURE_TYPE]: T3.TEXTUREFORMAT_R };
+var FLOAT_TARGETS = /* @__PURE__ */ new Set([T3.PREPASS_DEPTH_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE]);
 var descriptions = MaterialHelperGeometryRendering.GeometryTextureDescriptions;
-if (!descriptions.some((d) => d.type === T4.PREPASS_COLOR_TEXTURE_TYPE)) {
-  descriptions.push({ type: T4.PREPASS_COLOR_TEXTURE_TYPE, name: "Color", clearType: 0, define: "PREPASS_COLOR", defineIndex: "PREPASS_COLOR_INDEX" });
+if (!descriptions.some((d) => d.type === T3.PREPASS_COLOR_TEXTURE_TYPE)) {
+  descriptions.push({ type: T3.PREPASS_COLOR_TEXTURE_TYPE, name: "Color", clearType: 0, define: "PREPASS_COLOR", defineIndex: "PREPASS_COLOR_INDEX" });
 }
 var STATE2 = Symbol("viewTargets");
 
 // src/draw/subsurface.js
-var T5 = Constants5;
-var TARGETS2 = [T5.PREPASS_IRRADIANCE_TEXTURE_TYPE, T5.PREPASS_ALBEDO_TEXTURE_TYPE, T5.PREPASS_DEPTH_TEXTURE_TYPE];
+var T4 = Constants5;
+var TARGETS2 = [T4.PREPASS_IRRADIANCE_TEXTURE_TYPE, T4.PREPASS_ALBEDO_TEXTURE_TYPE, T4.PREPASS_DEPTH_TEXTURE_TYPE];
 var MAX_PROFILES = 5;
 var PROFILES = Array.from({ length: MAX_PROFILES }, (_, i) => `blProfile${i}`);
 var FILTER_RADIUS = (() => {
@@ -1198,7 +1020,7 @@ var sceneDepth = (scene, camera = scene.activeCamera) => depthRenderer(scene, ca
 var FAR = new Color4(1e8, 0, 0, 1);
 
 // src/draw/volume-blocks.js
-import { Constants as Constants7, NodeMaterialBlock as NodeMaterialBlock3, NodeMaterialBlockConnectionPointTypes as T6, NodeMaterialBlockTargets as Targets3, RegisterClass as RegisterClass3 } from "@babylonjs/core";
+import { Constants as Constants7, NodeMaterialBlock as NodeMaterialBlock3, NodeMaterialBlockConnectionPointTypes as T5, NodeMaterialBlockTargets as Targets3, RegisterClass as RegisterClass3 } from "@babylonjs/core";
 
 // src/draw/volume-shaders.js
 var GRID = `uniform vec3 volumeSize;
@@ -1338,9 +1160,9 @@ var FROXEL_CORNER = "blFroxelCorner";
 var BlenderFroxelPositionBlock = class extends NodeMaterialBlock3 {
   constructor(name) {
     super(name, Targets3.Fragment);
-    this.registerInput("corner", T6.Vector2);
-    this.registerInput("slice", T6.Float);
-    this.registerOutput("output", T6.Vector3);
+    this.registerInput("corner", T5.Vector2);
+    this.registerInput("slice", T5.Float);
+    this.registerOutput("output", T5.Vector3);
   }
   getClassName() {
     return "BlenderFroxelPositionBlock";
@@ -1358,11 +1180,11 @@ var BlenderFroxelPositionBlock = class extends NodeMaterialBlock3 {
     super._buildBlock(state);
     if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.bindableBlocks.push(this);
     for (const [name, type] of [
-      ["bl_froxel_inverse_projection", T6.Matrix],
-      ["bl_froxel_to_local", T6.Matrix],
-      ["bl_froxel_depth", T6.Vector4],
-      ["bl_froxel_grid", T6.Vector4],
-      ["bl_froxel_scale", T6.Vector2]
+      ["bl_froxel_inverse_projection", T5.Matrix],
+      ["bl_froxel_to_local", T5.Matrix],
+      ["bl_froxel_depth", T5.Vector4],
+      ["bl_froxel_grid", T5.Vector4],
+      ["bl_froxel_scale", T5.Vector2]
     ]) state._emitUniformFromString(name, type);
     state._emitFunction("bl_froxel_jitter", FROXEL_JITTER, "");
     const [corner, slice] = this._inputs.map((input) => input.associatedVariableName), out = this._outputs[0];
@@ -1408,7 +1230,7 @@ function bindVolumeBounds(effect, mesh) {
 var BlenderVolumeOutputBlock = class extends NodeMaterialBlock3 {
   constructor(name) {
     super(name, Targets3.Fragment, true);
-    for (const [input, type] of [["local", T6.Vector3], ["scattering", T6.Vector3], ["absorption", T6.Vector3], ["emission", T6.Vector3], ["anisotropy", T6.Float]]) {
+    for (const [input, type] of [["local", T5.Vector3], ["scattering", T5.Vector3], ["absorption", T5.Vector3], ["emission", T5.Vector3], ["anisotropy", T5.Float]]) {
       this.registerInput(input, type);
     }
   }
@@ -1425,7 +1247,7 @@ var BlenderVolumeOutputBlock = class extends NodeMaterialBlock3 {
     super._buildBlock(state);
     if (!state.sharedData.bindableBlocks.includes(this) && !state.sharedData.forcedBindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     state._emitExtension("bl_volume_targets", VOLUME_TARGETS);
-    for (const name of VOLUME_BOUNDS) state._emitUniformFromString(name, T6.Vector3);
+    for (const name of VOLUME_BOUNDS) state._emitUniformFromString(name, T5.Vector3);
     state.compilationString += volumeWrite(...this._inputs.map((input) => input.associatedVariableName));
     return this;
   }
@@ -1644,15 +1466,15 @@ function lightLut(scene) {
 }
 
 // src/nodes/blender/debug-view.js
-import { NodeMaterialBlockConnectionPointTypes as T7 } from "@babylonjs/core";
+import { NodeMaterialBlockConnectionPointTypes as T6 } from "@babylonjs/core";
 var DEBUG_VIEW = "BL_DEBUG_VIEW";
 var AS_COLOR = {
-  [T7.Float]: (v) => `vec4(vec3(${v}), 1.0)`,
-  [T7.Vector2]: (v) => `vec4(${v}, 0.0, 1.0)`,
-  [T7.Vector3]: (v) => `vec4(${v}, 1.0)`,
-  [T7.Color3]: (v) => `vec4(${v}, 1.0)`,
-  [T7.Vector4]: (v) => `vec4(${v}.rgb, 1.0)`,
-  [T7.Color4]: (v) => `vec4(${v}.rgb, 1.0)`
+  [T6.Float]: (v) => `vec4(vec3(${v}), 1.0)`,
+  [T6.Vector2]: (v) => `vec4(${v}, 0.0, 1.0)`,
+  [T6.Vector3]: (v) => `vec4(${v}, 1.0)`,
+  [T6.Color3]: (v) => `vec4(${v}, 1.0)`,
+  [T6.Vector4]: (v) => `vec4(${v}.rgb, 1.0)`,
+  [T6.Color4]: (v) => `vec4(${v}.rgb, 1.0)`
 };
 var isClosure = (output) => output.ownerBlock.declaration?.outputs.find((s) => s.identifier === output.name)?.type === "SHADER";
 function viewedOutputs(state, material) {
@@ -1718,20 +1540,6 @@ var BlenderAreaLightUsedPlugin = class extends MaterialPluginBase6 {
 };
 RegisterMaterialPlugin3("BlenderAreaLightUsed", (material) => (material instanceof PBRBaseMaterial3 || material instanceof StandardMaterial) && isAppScene(material.getScene()) ? new BlenderAreaLightUsedPlugin(material) : null);
 
-// src/overrides/babylon/graph-roots.js
-import { NodeMaterial as NodeMaterial2, NodeRenderGraph } from "@babylonjs/core";
-for (const Graph of [NodeMaterial2, NodeRenderGraph]) {
-  const restore = Graph.prototype._restoreConnections, done = /* @__PURE__ */ new WeakSet();
-  Graph.prototype._restoreConnections = function(block, source, map) {
-    restore.call(this, block, source, map);
-    if (done.has(source) || !isAppScene(this.getScene())) return;
-    done.add(source);
-    for (const parsed of source.blocks) {
-      if (parsed.inputs?.length && parsed.inputs.every((input) => input.targetBlockId === void 0) && map[parsed.id]) restore.call(this, map[parsed.id], source, map);
-    }
-  };
-}
-
 // src/overrides/babylon/pbr-block-area-lights.js
 import { PBRMetallicRoughnessBlock, PrepareUniformsAndSamplersForLight, RegisterClass as RegisterClass4 } from "@babylonjs/core";
 var AREA_LIGHT_SAMPLERS = ["areaLightsLTC1Sampler", "areaLightsLTC2Sampler"];
@@ -1783,6 +1591,41 @@ var SharedShadowDepthWrapper = class extends ShadowDepthWrapper {
     return this.baseMaterial._buildWasSuccessful !== false && super.isReadyForSubMesh(...args);
   }
 };
+
+// src/overrides/babylon/graph-roots.js
+import { NodeMaterial as NodeMaterial2, NodeRenderGraph } from "@babylonjs/core";
+for (const Graph of [NodeMaterial2, NodeRenderGraph]) {
+  const restore = Graph.prototype._restoreConnections, done = /* @__PURE__ */ new WeakSet();
+  Graph.prototype._restoreConnections = function(block, source, map) {
+    restore.call(this, block, source, map);
+    if (done.has(source) || !isAppScene(this.getScene())) return;
+    done.add(source);
+    for (const parsed of source.blocks) {
+      if (parsed.inputs?.length && parsed.inputs.every((input) => input.targetBlockId === void 0) && map[parsed.id]) restore.call(this, map[parsed.id], source, map);
+    }
+  };
+}
+
+// src/nodes/blender/shader-blocks.js
+import { setting as setting2, shaderHost } from "../bylonder/shader-host.js";
+import {
+  ATTRIBUTE,
+  askForAttributes,
+  attributeBlock,
+  blenderShader,
+  BlenderShaderBlock,
+  buildMaterial,
+  geometryBlock,
+  helper,
+  meshValue,
+  OUTPUT_VALUES,
+  POINT,
+  RAY_TYPE,
+  setNodeLibrary,
+  transformed,
+  wire,
+  worldPosition
+} from "../bylonder/node-materials.js";
 
 // src/draw/volume-probe-atlas.js
 var BRICK = 4;
@@ -1888,61 +1731,8 @@ var volumeProbeSample = (P, N, V, offset) => `bl_probe_sample((${P}).xzy, (${V})
 var volumeProbeLambert = (sh, N) => `bl_probe_lambert(${sh}, (${N}).xzy)`;
 
 // src/nodes/blender/shader-blocks.js
-var BlenderNodeMaterial = class _BlenderNodeMaterial extends NodeMaterial3 {
-  #initialized = /* @__PURE__ */ new WeakMap();
-  #reset = /* @__PURE__ */ new WeakMap();
-  // Whether `node` is new to a pass (keyed by its compilation state) of a walk.
-  static #first(walk, pass, node) {
-    if (!walk.has(pass)) walk.set(pass, /* @__PURE__ */ new WeakSet());
-    const seen = walk.get(pass);
-    return !seen.has(node) && !!seen.add(node);
-  }
-  _initializeBlock(node, state, ...rest) {
-    if (_BlenderNodeMaterial.#first(this.#initialized, state, node)) super._initializeBlock(node, state, ...rest);
-  }
-  _resetDualBlocks(node, id) {
-    if (_BlenderNodeMaterial.#first(this.#reset, this._fragmentCompilationState, node)) super._resetDualBlocks(node, id);
-  }
-  // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
-  get blenderTransparentShadow() {
-    return setting(this, "use_transparent_shadow");
-  }
-  // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
-  constructor(...args) {
-    super(...args);
-    this.onBuildObservable.add(() => {
-      const fragment = this._fragmentCompilationState;
-      fragment._builtCompilationString = engineGLSL(this.getScene().getEngine(), fragment._builtCompilationString);
-      for (const mesh of this.getBindedMeshes()) for (const subMesh of mesh.subMeshes ?? []) for (const { defines } of subMesh._drawWrappers.filter(Boolean)) if (defines?.reset) {
-        defines.markAllAsDirty();
-        defines.reset();
-      }
-    });
-  }
-  // EEVEE's Dithered render method (the default): a surface that lets light through is hashed in the opaque pass,
-  // depth-tested and depth-writing, not sorted and blended (ShaderNodeOutputMaterial sets blenderDithered).
-  get #hashed() {
-    return !!this.blenderDithered && this.transparencyMode == null;
-  }
-  needAlphaBlending() {
-    return !this.#hashed && super.needAlphaBlending();
-  }
-  needAlphaTesting() {
-    return this.#hashed || super.needAlphaTesting();
-  }
-  // A copy (a game run's own) built from the same tree, with the same settings: Babylon's copy of the serialized blocks
-  // would lack the helper blocks a build links.
-  clone(name) {
-    if (!this.blenderTree) return super.clone(name);
-    const { material } = nodeMaterialFromTree(name, this.getScene(), this.blenderTree);
-    for (const key of NODE_MATERIAL_SETTINGS) if (this[key] !== void 0) material[key] = this[key];
-    material.blenderCopyOf = this.blenderCopyOf ?? this;
-    return material;
-  }
-};
-var NODE_MATERIAL_SETTINGS = ["alphaMode", "backFaceCulling", "separateCullingPass", "transparencyMode", "needDepthPrePass", "forceDepthWrite", "alpha"];
+import { setShaderHost, setting as setting3, shaderHost as shaderHost2 } from "../bylonder/shader-host.js";
 var DIMENSIONS = ["1D", "2D", "3D", "4D"];
-var OUTPUT_VALUES = { ShaderNodeValue: ["Value"], ShaderNodeRGB: ["Color"], ShaderNodeNormal: ["Normal"] };
 var sortedStops = (ramp) => [...ramp.elements].sort((a, b) => a.position - b.position);
 var randomWalkScale = (method) => method === "RANDOM_WALK" ? 4 * Math.PI : 1;
 var G_DATA = ["bl_g_data", ["$P", "$N", "$camera_position", "$is_strand", "$hair_radius", "$hair_curve_N", "$hair_strand_id"], []];
@@ -2587,495 +2377,73 @@ void bl_ambient_occlusion(sampler2D depth, mat4 viewmat, mat4 winmat, float offs
 `
 };
 var WORLD_NORMAL = { glsl: "g_data.N" };
-var GEOMETRY = {
-  __position: ["geometry", "position", T8.Vector3],
-  __normal: ["geometry", "normal", T8.Vector3],
-  __uv: ["attribute", "uv", T8.Vector2],
-  __hair_intercept: ["geometry", "intercept", T8.Float],
-  __hair_length: ["geometry", "length", T8.Float],
-  __hair_radius: ["geometry", "radius", T8.Float],
-  __hair_curve_N: ["geometry", "curveN", T8.Vector3],
-  __hair_strand_id: ["geometry", "strandId", T8.Float],
-  __is_strand: ["geometry", "isStrand", T8.Float],
-  __world: ["system", System.World, T8.Matrix],
-  __view: ["system", System.View, T8.Matrix],
-  __viewProjection: ["system", System.ViewProjection, T8.Matrix],
-  __cameraPosition: ["system", System.CameraPosition, T8.Vector3],
-  __tangent: ["attribute", TANGENT_KIND, T8.Vector4]
+var WORLD_POINT = {
+  $P: ({ declare, geometry }) => declare("bl_P", "vec3", `normalize(${geometry("__position")}.xzy)`),
+  $N: ({ declare, link }) => declare("bl_N", "vec3", `-${link("$P")}`),
+  $orco: ({ link }) => link("$P"),
+  $object: ({ link }) => link("$P"),
+  $object_normal: ({ link }) => link("$N"),
+  $reflection: ({ link }) => link("$N"),
+  $uv: () => "vec3(0.0)",
+  $camera: ({ declare, geometry, link }) => declare("bl_camera", "vec3", `normalize((${geometry("__view")} * vec4(${link("$P")}.xzy, 0.0)).xyz)`)
 };
-var ATTRIBUTE = "__attribute ";
-var geometrySpec = (name) => GEOMETRY[name] ?? ["attribute", attributeKind(name.slice(ATTRIBUTE.length)), T8.Vector4];
-var POINT = {
-  $P: ["__position", "__world"],
-  $N: ["__normal", "__world"],
-  $orco: ["__position"],
-  $object: ["__position"],
-  $object_normal: ["__normal"],
-  $uv: ["__uv"],
-  $camera: ["__position", "__world", "__view"],
-  $window: ["__position", "__world", "__viewProjection"],
-  $reflection: ["__position", "__normal", "__world", "__cameraPosition"],
-  $camera_position: ["__cameraPosition"],
-  $is_strand: ["__is_strand"],
-  $hair_radius: ["__hair_radius"],
-  $hair_curve_N: ["__hair_curve_N"],
-  $hair_strand_id: ["__hair_strand_id"],
-  $hair_intercept: ["__hair_intercept"],
-  $hair_length: ["__hair_length"]
-};
-var pointGeometry = (id) => {
-  const [kind, name] = id.split(":");
-  if (kind === "$attribute") return [ATTRIBUTE + id.slice(kind.length + 1)];
-  if (kind === "$tangent") return [...POINT.$P, ...POINT.$N, ...name ? [ATTRIBUTE + name] : [...POINT.$uv, "__tangent"]];
-  return POINT[id] ?? [];
-};
-var geometryOf = (steps) => [...new Set(steps.filter(Boolean).flatMap(([, args]) => args.filter((a) => typeof a === "string" && a[0] === "$").flatMap(pointGeometry)))];
-var attributesWanted = new Observable2();
-var asked = /* @__PURE__ */ new WeakMap();
-function askForAttributes(material, mesh) {
-  const requests = requestedAttributes(material);
-  if (!requests.length) return;
-  const kinds = requests.map((r) => r.kind), key = kinds.join();
-  if (asked.get(mesh) === key || kinds.every((kind) => mesh.isVerticesDataPresent(kind))) return;
-  asked.set(mesh, key);
-  attributesWanted.notifyObservers(mesh);
-}
-var objectInfo = () => ({ color: [1, 1, 1, 1], index: 0, random: 0, attribute: () => [0, 0, 0, 0] });
-var SWAP = [0, 2, 1, 3];
-var blenderAxes = (m, { rows = SWAP, flipRow = -1, flipColumn = -1 } = {}) => Matrix.FromArray(Array.from({ length: 16 }, (_, i) => {
-  const c = i >> 2, r = i & 3;
-  return m.m[SWAP[c] * 4 + rows[r]] * (r === flipRow ? -1 : 1) * (c === flipColumn ? -1 : 1);
-}));
-var IDENTITY_ROWS = [0, 1, 2, 3];
-var derived = /* @__PURE__ */ new WeakMap();
-var derive = (m, kind, make) => {
-  const entries = derived.get(m) ?? derived.set(m, {}).get(m), entry = entries[kind];
-  return entry?.flag === m.updateFlag ? entry.value : (entries[kind] = { flag: m.updateFlag, value: make(m) }).value;
-};
-var VIEW_AXES = { rows: IDENTITY_ROWS, flipRow: 2 };
-var model = (mesh) => derive(mesh.getWorldMatrix(), "model", (m) => blenderAxes(m));
-var modelInverse = (mesh) => derive(mesh.getWorldMatrix(), "modelInverse", (m) => blenderAxes(m).invert());
-var viewmat = (scene) => derive(scene.getViewMatrix(), "view", (m) => blenderAxes(m, VIEW_AXES));
-var viewinv = (scene) => derive(scene.getViewMatrix(), "viewInverse", (m) => blenderAxes(m, VIEW_AXES).invert());
-var winmat = (scene) => derive(scene.getProjectionMatrix(), "win", (m) => Matrix.FromArray(Array.from(m.m, (v, i) => i >> 2 === 2 ? -v : v)));
-var RAY_TYPE = { CAMERA: 0, DIFFUSE: 2, GLOSSY: 3 };
-var rayTypes = /* @__PURE__ */ new WeakMap();
-var setRayType = (scene, type) => rayTypes.set(scene, type);
-var MESH_VALUES = {
-  $model: [T8.Matrix, (mesh) => model(mesh)],
-  $model_inverse: [T8.Matrix, (mesh) => modelInverse(mesh)],
-  $viewmat: [T8.Matrix, (mesh, scene) => viewmat(scene)],
-  $viewinv: [T8.Matrix, (mesh, scene) => viewinv(scene)],
-  $winmat: [T8.Matrix, (mesh, scene) => winmat(scene)],
-  $object_color: [T8.Vector4, (mesh) => objectInfo(mesh).color],
-  // Pass index, random and flags (OBJECT_NEGATIVE_SCALE).
-  $object_info: [T8.Vector3, (mesh) => [objectInfo(mesh).index, objectInfo(mesh).random, mesh.getWorldMatrix().determinant() < 0 ? 16 : 0]],
-  $texspace_location: [T8.Vector3, (mesh) => texspace(mesh)[0]],
-  $texspace_size: [T8.Vector3, (mesh) => texspace(mesh)[1]],
-  $ray_type: [T8.Float, (mesh) => rayTypes.get(mesh.getScene()) ?? RAY_TYPE.CAMERA],
-  // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
-  $sample_offset: [T8.Float, (mesh) => ditherOffset(mesh.getScene())]
-};
-var meshValue = (id) => MESH_VALUES[id] ?? (id.startsWith("$uniform_attribute:") && [T8.Vector4, (mesh) => {
-  const [, type, ...name] = id.split(":");
-  return objectInfo(mesh).attribute(type, name.join(":"));
-}]);
-function helper(material, name, make) {
-  const full = "blender:" + name.replace(/^__/, "");
-  const found = material.attachedBlocks.find((b) => b.name === full);
-  if (found) return found;
-  const block = make(full);
-  material.attachedBlocks.push(block);
-  return block;
-}
-function attributeBlock(material, value, type) {
-  const found = material.attachedBlocks.find((b) => b.isAttribute && b.name === value);
-  if (found) return found;
-  const block = new InputBlock(value, void 0, type);
-  block.setAsAttribute(value);
-  material.attachedBlocks.push(block);
-  return block;
-}
-function morphTargets(material) {
-  const morph = helper(material, "__morphTargets", (name) => new MorphTargetsBlock(name));
-  wire(attributeBlock(material, "position", T8.Vector3).output, morph.position);
-  wire(attributeBlock(material, "normal", T8.Vector3).output, morph.normal);
-  morph.autoConfigure(material);
-  return morph;
-}
-function finalWorld(material) {
-  const world = helper(material, "__worldMatrix", (name) => Object.assign(new InputBlock(name, void 0, T8.Matrix), { systemValue: System.World }));
-  const instances = helper(material, "__instances", (name) => new InstancesBlock(name));
-  wire(world.output, instances.world);
-  instances.autoConfigure(material);
-  const bones = helper(material, "__bones", (name) => new BonesBlock(name));
-  wire(instances.output, bones.world);
-  for (const name of ["matricesIndicesExtra", "matricesWeightsExtra"]) wire(attributeBlock(material, name, T8.Vector4).output, bones[name]);
-  bones.autoConfigure(material);
-  return bones;
-}
-function curvesGeometry(material) {
-  const geometry = helper(material, "__geometry", (name) => new CurvesGeometryBlock(name)), morph = morphTargets(material);
-  wire(morph.positionOutput, geometry.getInputByName("meshPosition"));
-  wire(morph.normalOutput, geometry.getInputByName("meshNormal"));
-  return geometry;
-}
-function shadingNormal(material) {
-  const geometry = curvesGeometry(material), normal2 = helper(material, "__shadingNormal", (name) => new CurvesNormalBlock(name));
-  for (const name of ["normal", "curveN", "binormal", "timeWidth", "radius"]) wire(geometry.getOutputByName(name), normal2.getInputByName(name));
-  return normal2;
-}
-function geometryBlock(material, name) {
-  const [kind, value, type] = geometrySpec(name);
-  if (kind === "attribute" && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
-  if (name === "__tangent") return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
-  if (kind === "attribute") return attributeBlock(material, value, type);
-  if (name === "__normal") return shadingNormal(material);
-  if (kind === "geometry") return { output: material.blenderGeometry?.(value) ?? curvesGeometry(material).getOutputByName(value) };
-  if (name === "__world") return finalWorld(material);
-  return helper(material, name, (full) => Object.assign(new InputBlock(full, void 0, type), { systemValue: value }));
-}
-var wire = (from, to) => {
-  if (to.connectedPoint !== from) {
-    to.connectedPoint?.disconnectFrom(to);
-    from.connectTo(to, true);
-  }
-};
-var transformed = (material, name, w) => helper(material, name, (full) => {
-  const block = new TransformBlock(full);
-  block.complementW = w;
-  return block;
-});
-function worldPosition(material) {
-  const block = transformed(material, "__worldPosition", 1);
-  wire(geometryBlock(material, "__position").output, block.vector);
-  wire(geometryBlock(material, "__world").output, block.transform);
-  return block;
-}
-var texspaces = /* @__PURE__ */ new WeakMap();
-function texspace(mesh) {
-  const base = mesh?.metadata?.wbModifierBase ?? mesh;
-  if (!base) return [[0, 0, 0], [1, 1, 1]];
-  if (!texspaces.has(base)) {
-    const positions = base.positions ?? base.getVerticesData?.("position") ?? [];
-    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < positions.length; i += 3) for (let k = 0; k < 3; k++) {
-      min[k] = Math.min(min[k], positions[i + k]);
-      max[k] = Math.max(max[k], positions[i + k]);
+function point(id, context) {
+  const { world: inWorld, geometry, declare, link, emit, name: block } = context;
+  if (inWorld && WORLD_POINT[id]) return WORLD_POINT[id](context);
+  const position = () => geometry("__position"), world = () => geometry("__world");
+  const worldPosition2 = () => `(${world()} * vec4(${position()}, 1.0))`;
+  switch (id) {
+    case "$P":
+      return declare("bl_P", "vec3", `${worldPosition2()}.xzy`);
+    case "$N":
+      return declare("bl_N", "vec3", `normalize((${world()} * vec4(${geometry("__normal")}, 0.0)).xyz).xzy`);
+    case "$object":
+      return declare("bl_object", "vec3", `${position()}.xzy`);
+    case "$object_normal":
+      return declare("bl_object_normal", "vec3", `normalize(${geometry("__normal")}).xzy`);
+    case "$uv":
+      return declare("bl_uv", "vec3", `vec3(${geometry("__uv")}, 0.0)`);
+    case "$camera_position":
+      return `${geometry("__cameraPosition")}.xzy`;
+    case "$camera":
+      return declare("bl_camera", "vec3", `(${geometry("__view")} * ${worldPosition2()}).xyz`);
+    case "$window": {
+      const clip = declare("bl_clip", "vec4", `${geometry("__viewProjection")} * ${worldPosition2()}`);
+      return declare("bl_window", "vec3", `vec3(${clip}.xy / ${clip}.w * 0.5 + 0.5, 0.0)`);
     }
-    const axes = (v) => [v[0], v[2], v[1]];
-    const location = positions.length ? axes(min.map((v, k) => (v + max[k]) / 2)) : [0, 0, 0];
-    const size2 = positions.length ? axes(min.map((v, k) => (max[k] - v) / 2)).map((s) => s === 0 ? 1 : s > 0 && s < 1e-5 ? 1e-5 : s) : [1, 1, 1];
-    texspaces.set(base, [location, size2]);
-  }
-  return texspaces.get(base);
-}
-var rampTextures = /* @__PURE__ */ new Map();
-function rampTexture(table, scene) {
-  const key = table.join();
-  if (!rampTextures.get(key)?.getScene?.()?.isDisposed && rampTextures.get(key)?.getScene() === scene) return rampTextures.get(key);
-  const texture2 = new RawTexture3(halfFloats(table), table.length / 4, 1, Constants9.TEXTUREFORMAT_RGBA, scene, false, false, Texture3.BILINEAR_SAMPLINGMODE, Constants9.TEXTURETYPE_HALF_FLOAT);
-  texture2.wrapU = texture2.wrapV = Texture3.CLAMP_ADDRESSMODE;
-  texture2.metadata = { table };
-  rampTextures.set(key, texture2);
-  return texture2;
-}
-var skyTextures = /* @__PURE__ */ new Map();
-function skyArrayTexture(sky, scene) {
-  const key = `${scene.uid} ${sky.key}`;
-  if (!skyTextures.has(key) || skyTextures.get(key).getScene() !== scene) {
-    const texture2 = new RawTexture2DArray(sky.pixels, sky.width, sky.height, 1, Constants9.TEXTUREFORMAT_RGBA, scene, false, false, Texture3.BILINEAR_SAMPLINGMODE, Constants9.TEXTURETYPE_FLOAT);
-    Object.assign(texture2, { wrapU: Texture3.WRAP_ADDRESSMODE, wrapV: Texture3.CLAMP_ADDRESSMODE });
-    skyTextures.set(key, texture2);
-  }
-  return skyTextures.get(key);
-}
-var empties = /* @__PURE__ */ new WeakMap();
-function emptyTexture(scene) {
-  if (!empties.has(scene)) empties.set(scene, new RawTexture3(new Uint8Array([255, 0, 255, 255]), 1, 1, Constants9.TEXTUREFORMAT_RGBA, scene));
-  return empties.get(scene);
-}
-var BLENDER = Symbol("blender");
-var isBlenderShader = (block) => !!block?.[BLENDER];
-var blenderShader = (Base) => class extends Base {
-  constructor(name, idname, ...args) {
-    super(name, ...args);
-    this[BLENDER] = true;
-    this.idname = idname;
-    this.declaration = declaration("shader", idname);
-    Object.assign(this, defaults(this.declaration), { mute: false });
-    for (const s of this.declaration.inputs) {
-      const type = socketType(s.type)?.babylon;
-      if (type === void 0) continue;
-      this.registerInput(s.identifier, type, true, Targets4.Fragment);
-      Object.assign(this.getInputByName(s.identifier), { displayName: s.name, acceptedConnectionPointTypes: [...BABYLON_TYPES] });
+    case "$reflection": {
+      const P = link("$P"), N = link("$N"), incident = `normalize(${geometry("__cameraPosition")}.xzy - ${P})`;
+      return declare("bl_reflection", "vec3", `-reflect(${incident}, ${N})`);
     }
-    for (const id of OUTPUT_VALUES[idname] ?? []) this.values["=" + id] = structuredClone(socketOf(this.declaration, "=" + id).default);
-    for (const s of this.declaration.outputs) {
-      const type = socketType(s.type)?.babylon;
-      if (type === void 0) continue;
-      this.registerOutput(s.identifier, type, Targets4.Fragment);
-      adaptOutput(Object.assign(this.getOutputByName(s.identifier), { displayName: s.name }), type, s.type);
+    // Generated: the position in the mesh's texture space, from [-1, 1] to [0, 1] as the orco attribute is.
+    case "$orco":
+      return declare("bl_orco", "vec3", `(${position()}.xzy - ${link("$texspace_location")}) / ${link("$texspace_size")} * 0.5 + 0.5`);
+    // port-override: Blender evaluates the height again at offset positions (GPU_differentiate_float_function);
+    // the height's screen derivatives stand for that, as Blender's GPU_FAST_DERIVATIVE path takes them.
+    case "$height_xy": {
+      const height = link("Height");
+      return declare("bl_height_xy", "vec2", `vec2(${height}) + ${link("Filter Width")} * vec2(dFdx(${height}), dFdy(${height}))`);
     }
-  }
-  getClassName() {
-    return this.idname;
-  }
-  // Babylon names an output's variable after the output, which can be one of its defines (UV1, a second UV output's).
-  build(state, activeBlocks) {
-    if (this._buildId !== state.sharedData.buildId) for (const output of this._outputs) output.associatedVariableName ||= state._getFreeVariableName(`bl_out_${output.name}`);
-    return super.build(state, activeBlocks);
-  }
-  get availability() {
-    return availability(this.declaration, this.properties, this.values);
-  }
-  // Whether a socket is the node's own, not one Bylonder links its geometry or Babylon's code through.
-  declared(name) {
-    return this.declaration.inputs.some((s) => s.identifier === name) || this.declaration.outputs.some((s) => s.identifier === name);
-  }
-  // The geometry its steps read, as hidden inputs read in the fragment shader (Babylon carries an attribute there as a
-  // varying), linked to the material's geometry blocks.
-  initialize(state) {
-    super.initialize(state);
-    const material = state.sharedData.nodeMaterial;
-    this._world = !!material.blenderWorld;
-    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name).output, this._geometryInput(name));
-  }
-  _geometryInput(name) {
-    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets4.Fragment);
-    return this.getInputByName(name);
-  }
-  _steps() {
-    return SHADER_NODES[this.idname]?.(this.properties, this.declaration, {
-      connected: (id) => !!this.getInputByName(id)?.isConnected,
-      linked: (id) => !!this.getOutputByName(id)?.hasEndpoints,
-      image: () => this.properties.image ? shaderHost.image(this.properties.image) : null,
-      lobe: () => this.lobe ?? 0,
-      world: () => !!this._world,
-      value: (id) => this.values[id]
-    }) ?? [];
-  }
-  // The GLSL of each socket's link, made when first used: a linked input converted to the socket's type, a menu as
-  // its item, else the input's uniform; an output's once a step writes it; a value of the shaded point ('$name').
-  _links(state) {
-    if (this._built !== state.sharedData) Object.assign(this, { _built: state.sharedData, _uniforms: [], _textures: [], _meshUniforms: [] });
-    const links = /* @__PURE__ */ new Map();
-    const input = (id) => {
-      const s = socketOf(this.declaration, id), type = socketType(s.type), point2 = this.getInputByName(id);
-      if (point2?.isConnected) return convert(point2.associatedVariableName, kindOf(point2.connectedPoint.type), type.kind);
-      if (s.type === "MENU") return menuValue(s, this.values[id]);
-      if (s.type === "SHADER") return glslValue(0, "closure");
-      const name = state._getFreeVariableName(glslIdentifier(id));
-      state._emitUniformFromString(name, type.babylon);
-      this._uniforms.push([name, id, type.kind]);
-      return name;
-    };
-    const geometry = (name) => this._geometryInput(name).associatedVariableName;
-    const declare = (prefix, type, value) => {
-      const name = state._getFreeVariableName(prefix);
-      state.compilationString += `${type} ${name} = ${value};
-`;
-      return name;
-    };
-    const meshUniform = (id) => {
-      const name = state._getFreeVariableName(glslIdentifier(id.slice(1)));
-      state._emitUniformFromString(name, meshValue(id)[0]);
-      this._meshUniforms.push([name, id]);
-      return name;
-    };
-    const worldPoint = {
-      $P: () => declare("bl_P", "vec3", `normalize(${geometry("__position")}.xzy)`),
-      $N: () => declare("bl_N", "vec3", `-${link("$P")}`),
-      $orco: () => link("$P"),
-      $object: () => link("$P"),
-      $object_normal: () => link("$N"),
-      $reflection: () => link("$N"),
-      $uv: () => "vec3(0.0)",
-      $camera: () => declare("bl_camera", "vec3", `normalize((${geometry("__view")} * vec4(${link("$P")}.xzy, 0.0)).xyz)`)
-    };
-    const point = (id) => {
-      if (this._world && worldPoint[id]) return worldPoint[id]();
-      if (meshValue(id)) return meshUniform(id);
-      const position = () => geometry("__position"), world = () => geometry("__world");
-      const worldPosition2 = () => `(${world()} * vec4(${position()}, 1.0))`;
-      switch (id) {
-        case "$P":
-          return declare("bl_P", "vec3", `${worldPosition2()}.xzy`);
-        case "$N":
-          return declare("bl_N", "vec3", `normalize((${world()} * vec4(${geometry("__normal")}, 0.0)).xyz).xzy`);
-        case "$object":
-          return declare("bl_object", "vec3", `${position()}.xzy`);
-        case "$object_normal":
-          return declare("bl_object_normal", "vec3", `normalize(${geometry("__normal")}).xzy`);
-        case "$uv":
-          return declare("bl_uv", "vec3", `vec3(${geometry("__uv")}, 0.0)`);
-        case "$camera_position":
-          return `${geometry("__cameraPosition")}.xzy`;
-        case "$camera":
-          return declare("bl_camera", "vec3", `(${geometry("__view")} * ${worldPosition2()}).xyz`);
-        case "$window": {
-          const clip = declare("bl_clip", "vec4", `${geometry("__viewProjection")} * ${worldPosition2()}`);
-          return declare("bl_window", "vec3", `vec3(${clip}.xy / ${clip}.w * 0.5 + 0.5, 0.0)`);
-        }
-        case "$reflection": {
-          const P = link("$P"), N = link("$N"), incident = `normalize(${geometry("__cameraPosition")}.xzy - ${P})`;
-          return declare("bl_reflection", "vec3", `-reflect(${incident}, ${N})`);
-        }
-        // Generated: the position in the mesh's texture space, from [-1, 1] to [0, 1] as the orco attribute is.
-        case "$orco":
-          return declare("bl_orco", "vec3", `(${position()}.xzy - ${link("$texspace_location")}) / ${link("$texspace_size")} * 0.5 + 0.5`);
-        // port-override: Blender evaluates the height again at offset positions (GPU_differentiate_float_function);
-        // the height's screen derivatives stand for that, as Blender's GPU_FAST_DERIVATIVE path takes them.
-        case "$height_xy": {
-          const height = link("Height");
-          return declare("bl_height_xy", "vec2", `vec2(${height}) + ${link("Filter Width")} * vec2(dFdx(${height}), dFdy(${height}))`);
-        }
-        // A curve's values (none for a mesh), as the geometry block gives them.
-        case "$is_strand":
-        case "$hair_radius":
-        case "$hair_curve_N":
-        case "$hair_strand_id":
-        case "$hair_intercept":
-        case "$hair_length":
-          return geometry(POINT[id][0]);
-        default: {
-          const [kind, name] = id.split(":");
-          if (kind === "$attribute") return geometry(ATTRIBUTE + id.slice(kind.length + 1));
-          if (kind === "$tangent") {
-            state._emitFunction("bl_uv_tangent", STAND_INS.bl_uv_tangent, "");
-            const uv = name ? link(attribute(name)) : link("$uv"), extracted = name ? "vec4(0.0)" : geometry("__tangent");
-            return declare("bl_tangent", "vec4", `bl_uv_tangent(${extracted}, ${link("$model_inverse")}, ${link("$P")}, ${link("$N")}, ${uv}.xy)`);
-          }
-          throw Error(`${this.name}: no ${id}`);
-        }
+    // A curve's values (none for a mesh), as the geometry block gives them.
+    case "$is_strand":
+    case "$hair_radius":
+    case "$hair_curve_N":
+    case "$hair_strand_id":
+    case "$hair_intercept":
+    case "$hair_length":
+      return geometry(POINT[id][0]);
+    default: {
+      const [kind, name] = id.split(":");
+      if (kind === "$attribute") return geometry(ATTRIBUTE + id.slice(kind.length + 1));
+      if (kind === "$tangent") {
+        emit("bl_uv_tangent", STAND_INS.bl_uv_tangent);
+        const uv = name ? link(attribute(name)) : link("$uv"), extracted = name ? "vec4(0.0)" : geometry("__tangent");
+        return declare("bl_tangent", "vec4", `bl_uv_tangent(${extracted}, ${link("$model_inverse")}, ${link("$P")}, ${link("$N")}, ${uv}.xy)`);
       }
-    };
-    const link = (id) => links.has(id) || id.startsWith("@") ? links.get(id) : links.set(id, id.startsWith("$") ? point(id) : input(id)).get(id);
-    return { get: link, set: (id, v) => links.set(id, v) };
-  }
-  // The node's steps compiled into the fragment shader; its outputs' variables written.
-  _compile(state) {
-    const links = this._links(state);
-    if (this.mute) muteLinks(this.declaration, this.availability.inputs, links);
-    else {
-      const steps = this._steps();
-      state._emitFunction("bl_precision", "precision highp int;\n", "");
-      if ([...this.declaration.inputs, ...this.declaration.outputs].some((s) => s.type === "SHADER")) state._emitFunction("bl_closure", STAND_INS.bl_closure, "");
-      const code = compileSteps(this.declaration, steps, links, {
-        emit: (key, code2) => {
-          if (key === "bl_g_data") state._emitUniformFromString(REVERSED_FACES, T8.Float);
-          state._emitFunction(key, code2, "");
-        },
-        free: (prefix) => state._getFreeVariableName(prefix),
-        sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
-          if (depth) {
-            const name2 = state._getFreeVariableName("bl_depth"), scene2 = state.sharedData.scene;
-            state._emit2DSampler(name2, "", false, void 0, false, "highp");
-            readsSceneDepth(scene2);
-            this._textures.push([name2, () => sceneDepth(scene2)]);
-            return name2;
-          }
-          if (sky) {
-            const name2 = state._getFreeVariableName("bl_sky");
-            state._emit2DArraySampler(name2);
-            const scene2 = state.sharedData.scene;
-            this._textures.push([name2, () => skyArrayTexture(sky, scene2)]);
-            return name2;
-          }
-          if (tiled) {
-            const name2 = state._getFreeVariableName(tiled === "array" ? "bl_tiles" : "bl_tile_map"), scene2 = state.sharedData.scene;
-            if (tiled === "array") state._emit2DArraySampler(name2);
-            else state._emit2DSampler(name2, "", false, void 0, false, "highp");
-            const mode = this.properties.interpolation === "Closest" ? Texture3.NEAREST_NEAREST_MIPLINEAR : Texture3.TRILINEAR_SAMPLINGMODE;
-            this._textures.push([name2, Object.assign(() => shaderHost.tiledImageTextures(image, scene2, { sampling: mode })?.[tiled] ?? emptyTexture(scene2), { tiled, image })]);
-            return name2;
-          }
-          const name = state._getFreeVariableName(table ? "bl_table" : "bl_image");
-          state._emit2DSampler(name, "", false, void 0, false, "highp");
-          const scene = state.sharedData.scene;
-          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }, this) ?? emptyTexture(scene)]);
-          return name;
-        },
-        functions: STAND_INS,
-        pointKind: (id) => /^\$(attribute|tangent|uniform_attribute):/.test(id) ? "vec4" : id === "$uv" ? "vec3" : void 0
-      });
-      state.compilationString += code;
-    }
-    return links;
-  }
-  _writeOutputs(state, links) {
-    for (const output of this.outputs) {
-      if (!output.hasEndpoints || !this.declared(output.name)) continue;
-      const kind = kindOfSocket(this.declaration, "@" + output.name), value = links.get("@" + output.name) ?? glslValue(0, kind);
-      if (kind === "closure") state.compilationString += `${glslType(kind)} ${output.associatedVariableName} = ${value};
-`;
-      else state.compilationString += `${state._declareOutput(output)} = ${convert(value, kind, kindOf(output.type))};
-`;
+      throw Error(`${block}: no ${id}`);
     }
   }
-  _buildBlock(state) {
-    super._buildBlock(state);
-    if (state.shaderLanguage !== 0) throw Error(`${this.name}: Blender nodes build GLSL only`);
-    if (state.target !== Targets4.Fragment) return this;
-    recordBuild(state, this, () => this._writeOutputs(state, this._compile(state)));
-    if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
-    if (this._textures?.length && !state.sharedData.blockingBlocks.includes(this)) state.sharedData.blockingBlocks.push(this);
-    return this;
-  }
-  isReady() {
-    return (this._textures ?? []).every(([, texture2]) => typeof texture2 === "function" || texture2.isReady());
-  }
-  bind(effect, nodeMaterial, mesh) {
-    super.bind?.(effect, nodeMaterial, mesh);
-    setUniforms(effect, this._uniforms ?? [], this.values);
-    for (const [name, texture2] of this._textures ?? []) effect.setTexture(name, typeof texture2 === "function" ? texture2() : texture2);
-    if (!mesh) return;
-    for (const [name, id] of this._meshUniforms ?? []) {
-      const [type, value] = meshValue(id), v = value(mesh, nodeMaterial.getScene());
-      if (type === T8.Matrix) effect.setMatrix(name, v);
-      else if (type === T8.Vector3) effect.setFloat3(name, ...v);
-      else if (type === T8.Float) effect.setFloat(name, v);
-      else effect.setFloat4(name, ...v);
-    }
-  }
-  serialize() {
-    return { ...super.serialize(), blender: { properties: this.properties, values: this.values, mute: this.mute } };
-  }
-  _deserialize(serialized, scene, rootUrl) {
-    super._deserialize(serialized, scene, rootUrl);
-    const { properties, values, mute } = serialized.blender ?? {};
-    Object.assign(this.properties, structuredClone(properties ?? {}));
-    Object.assign(this.values, values);
-    this.mute = !!mute;
-  }
-};
-var builds = 0;
-function recordBuild(state, block, build) {
-  const emit = state._emitFunction, functions2 = [], start = state.compilationString.length;
-  state._emitFunction = (key, code, comments) => {
-    functions2.push([key, code]);
-    return emit.call(state, key, code, comments);
-  };
-  try {
-    build();
-  } finally {
-    delete state._emitFunction;
-  }
-  block.built = {
-    shared: state.sharedData,
-    order: builds++,
-    code: state.compilationString.slice(start),
-    functions: functions2,
-    inputs: block.inputs.filter((input) => input.isConnected).map((input) => [input, input.associatedVariableName])
-  };
 }
-var BlenderShaderBlock = class extends blenderShader(NodeMaterialBlock4) {
-  constructor(name, idname) {
-    super(name, idname, Targets4.Neutral);
-    if (idname === "ShaderNodeValToRGB") this.properties.color_ramp ??= defaultColorRamp();
-    if (CURVE_MAPPINGS[idname]) this.properties.mapping ??= defaultCurveMapping(...CURVE_MAPPINGS[idname]);
-  }
-};
 var ENVIRONMENT = Symbol("environment");
 function environmentOf(material) {
   const scene = material.getScene();
@@ -3150,9 +2518,9 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
     for (const [symbol, glsl2] of [...glslFunction("line_unit_sphere_intersect_dist"), ...glslFunction("line_unit_box_intersect_dist")]) {
       state._emitFunction(symbol, glsl2, "");
     }
-    state._emitUniformFromString(SPHERE_TO_PROBE, T8.Matrix);
-    state._emitUniformFromString(SPHERE_LOCATION, T8.Vector3);
-    state._emitUniformFromString(SPHERE_SHAPE, T8.Vector2);
+    state._emitUniformFromString(SPHERE_TO_PROBE, T7.Matrix);
+    state._emitUniformFromString(SPHERE_LOCATION, T7.Vector3);
+    state._emitUniformFromString(SPHERE_SHAPE, T7.Vector2);
     state._emitFunction("bl_sphere_parallax", `#ifdef ${SPHERE_PARALLAX}
 ${SPHERE_PARALLAX_GLSL}#endif
 `, "");
@@ -3172,10 +2540,10 @@ ${SAMPLERS}#endif
 `;
       state.samplers.push(ATLAS, GRIDS);
     }
-    state._emitUniformFromString(PROBE_OFFSET, T8.Float);
-    state._emitUniformFromString(PROBE_CLAMP, T8.Vector2);
-    state._emitUniformFromString(PROBE_EYE, T8.Vector3);
-    state._emitUniformFromString(PROBE_AMBIENT, T8.Float);
+    state._emitUniformFromString(PROBE_OFFSET, T7.Float);
+    state._emitUniformFromString(PROBE_CLAMP, T7.Vector2);
+    state._emitUniformFromString(PROBE_EYE, T7.Vector3);
+    state._emitUniformFromString(PROBE_AMBIENT, T7.Float);
     for (const [key, glsl2] of volumeProbeFunctions()) state._emitFunction(key, glsl2, "");
     state._emitFunction("blProbeCapture", CAPTURE_GLOBALS, "");
     const position = `${this.generateOnlyFragmentCode ? this._worldPositionNameInFragmentOnlyMode : "v_" + this.worldPosition.associatedVariableName}.xyz`;
@@ -3233,9 +2601,9 @@ var BlenderSurfaceBlock = class extends AreaLitPBRBlock {
   constructor(name, lobe = 0) {
     super(name);
     this.lobe = lobe;
-    this.registerInput("closure", T8.Color4, false, Targets4.Fragment);
-    this.registerInput("under", T8.Color4, true, Targets4.Fragment);
-    this.registerOutput("radiance", T8.Color4, Targets4.Fragment);
+    this.registerInput("closure", T7.Color4, false, Targets4.Fragment);
+    this.registerInput("under", T7.Color4, true, Targets4.Fragment);
+    this.registerOutput("radiance", T7.Color4, Targets4.Fragment);
     this.metallic.isOptional = this.roughness.isOptional = true;
     this.useRadianceOverAlpha = this.useSpecularOverAlpha = false;
     this.baseDiffuseModel = Constants9.MATERIAL_DIFFUSE_MODEL_LAMBERT;
@@ -3273,9 +2641,9 @@ var BlenderSurfaceBlock = class extends AreaLitPBRBlock {
   // A PBR input (or a helper block's, 'subsurface.tintColor') given from the closure: connected while it holds a value.
   _point(path) {
     const [owner, name] = path.includes(".") ? [this._helpers[path.split(".")[0]], path.split(".")[1]] : [this, path];
-    const point = owner[name];
-    if (!Object.hasOwn(point, "isConnected")) Object.defineProperty(point, "isConnected", { get: () => !!point._blenderValue || !!point.connectedPoint });
-    return point;
+    const point2 = owner[name];
+    if (!Object.hasOwn(point2, "isConnected")) Object.defineProperty(point2, "isConnected", { get: () => !!point2._blenderValue || !!point2.connectedPoint });
+    return point2;
   }
   get _values() {
     const refraction = this._helpers.refraction ? refracts2(this) ? REFRACTION : NO_REFRACTION : {};
@@ -3320,7 +2688,7 @@ var BlenderSurfaceBlock = class extends AreaLitPBRBlock {
     const environment = environmentOf(material);
     refraction._getTexture = refractionTexture(material, () => refraction._sphere?.texture ?? environment());
     refraction.intensity.isOptional = true;
-    const thickness = helper(material, "__thickness", (name) => Object.assign(new InputBlock(name, Targets4.Fragment, T8.Float), { value: 2, isConstant: true }));
+    const thickness = helper(material, "__thickness", (name) => Object.assign(new InputBlock(name, Targets4.Fragment, T7.Float), { value: 2, isConstant: true }));
     wire(thickness.output, subsurface.thickness);
     wire(refraction.refraction, subsurface.refraction);
     wire(subsurface.subsurface, this.subsurface);
@@ -3400,7 +2768,7 @@ if (bl_sss_radius > 0.0) {
   // alpha the visibility of distant light the bounce carries, over the albedo.
   _probeCaptureLit(state) {
     const lit = state._getFreeVariableName("surfaceLit");
-    const fragment = (point) => (this.generateOnlyFragmentCode ? "" : "v_") + point.associatedVariableName;
+    const fragment = (point2) => (this.generateOnlyFragmentCode ? "" : "v_") + point2.associatedVariableName;
     state._emitFunction("blProbeCapture", CAPTURE_GLOBALS, "");
     state._emitFunction("bl_probe_clamp", `vec3 bl_probe_clamp(vec3 radiance, float limit) {
   float luma = max(1e-8, max(radiance.r, max(radiance.g, radiance.b)));
@@ -3425,7 +2793,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     const key = "pbrBlockSubSurface", search = "vec3 refractionVector=refract(-viewDirectionW,normalW,ior);";
     this._thickness = !!this._helpers.refraction && eeveeParity(state.sharedData.scene) && !!state.functions[key]?.includes(search);
     if (!this._thickness) return;
-    state._emitUniformFromString(THICKNESS_SLAB, T8.Float);
+    state._emitUniformFromString(THICKNESS_SLAB, T7.Float);
     const parallax = `
 #ifdef ${SPHERE_PARALLAX}
 refractionVector=bl_sphere_parallax(vPositionW,refractionVector);
@@ -3443,7 +2811,7 @@ refractionVector=bl_sphere_parallax(vPositionW,refractionVector);
   }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
-    if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, "thickness_mode") === "SLAB" ? 1 : 0);
+    if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting2(nodeMaterial, "thickness_mode") === "SLAB" ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
   }
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -3495,9 +2863,9 @@ RegisterClass5("BABYLON.BlenderSurfaceBlock", BlenderSurfaceBlock);
 var BlenderViewEyeBlock = class extends NodeMaterialBlock4 {
   constructor(name) {
     super(name, Targets4.Fragment);
-    this.registerInput("position", T8.Vector4);
-    this.registerInput("eye", T8.Vector3);
-    this.registerOutput("output", T8.Vector3);
+    this.registerInput("position", T7.Vector4);
+    this.registerInput("eye", T7.Vector3);
+    this.registerOutput("output", T7.Vector3);
   }
   getClassName() {
     return "BlenderViewEyeBlock";
@@ -3517,7 +2885,7 @@ var BlenderViewEyeBlock = class extends NodeMaterialBlock4 {
   _buildBlock(state) {
     super._buildBlock(state);
     this._forward = state._getFreeVariableName(VIEW_FORWARD);
-    state._emitUniformFromString(this._forward, T8.Vector4);
+    state._emitUniformFromString(this._forward, T7.Vector4);
     state._emitFunction("blViewEye", "vec3 blViewEye;\n", "");
     state.sharedData.bindableBlocks.push(this);
     state.compilationString += `blViewEye = ${viewEye(`${this.position.associatedVariableName}.xyz`, this.eye.associatedVariableName, this._forward)};
@@ -3532,8 +2900,8 @@ var BlenderClosureNormalBlock = class extends NodeMaterialBlock4 {
     super(name, Targets4.Fragment);
     this.lobe = 0;
     this.merged = false;
-    this.registerInput("closure", T8.Color4);
-    this.registerOutput("output", T8.Vector4);
+    this.registerInput("closure", T7.Color4);
+    this.registerOutput("output", T7.Vector4);
   }
   getClassName() {
     return "BlenderClosureNormalBlock";
@@ -3583,7 +2951,7 @@ var transmits = (block) => ["ShaderNodeBsdfGlass", "ShaderNodeBsdfRefraction"].i
 var ShaderNodeShaderToRGB = class extends blenderShader(NodeMaterialBlock4) {
   constructor(name) {
     super(name || "Shader to RGB", "ShaderNodeShaderToRGB", Targets4.Neutral);
-    this.registerInput("__lit", T8.Color4, true, Targets4.Fragment);
+    this.registerInput("__lit", T7.Color4, true, Targets4.Fragment);
   }
   initialize(state) {
     super.initialize(state);
@@ -3605,8 +2973,8 @@ var ShaderNodeShaderToRGB = class extends blenderShader(NodeMaterialBlock4) {
 var BlenderUnlitSurfaceBlock = class extends NodeMaterialBlock4 {
   constructor(name) {
     super(name, Targets4.Fragment);
-    this.registerInput("closure", T8.Color4);
-    this.registerOutput("radiance", T8.Color4);
+    this.registerInput("closure", T7.Color4);
+    this.registerOutput("radiance", T7.Color4);
   }
   getClassName() {
     return "BlenderUnlitSurfaceBlock";
@@ -3630,8 +2998,8 @@ var BlenderDisplayBlock = class extends ImageProcessingBlock {
   constructor(name) {
     super(name);
     this.convertInputToLinearSpace = false;
-    this.registerOutput("displayRgba", T8.Color4);
-    this.registerOutput("displayRgb", T8.Color3);
+    this.registerOutput("displayRgba", T7.Color4);
+    this.registerOutput("displayRgb", T7.Color3);
   }
   getClassName() {
     return "BlenderDisplayBlock";
@@ -3691,9 +3059,9 @@ var frontPass = /* @__PURE__ */ new WeakSet();
 var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) {
   constructor(name, idname = "ShaderNodeOutputMaterial") {
     super(name || "Material Output", idname);
-    this.registerInput("blPosition", T8.Vector4, true, Targets4.Fragment);
-    this.registerInput("blTargetPosition", T8.Vector4, true, Targets4.Fragment);
-    this.registerInput("blView", T8.Matrix, true, Targets4.Fragment);
+    this.registerInput("blPosition", T7.Vector4, true, Targets4.Fragment);
+    this.registerInput("blTargetPosition", T7.Vector4, true, Targets4.Fragment);
+    this.registerInput("blView", T7.Matrix, true, Targets4.Fragment);
   }
   // Babylon draws a separate culling pass's back faces first, their winding reversed, then its front faces.
   bind(effect, nodeMaterial, mesh) {
@@ -3739,7 +3107,7 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
         wire(under.radiance, surface.under);
       }
       wire(fogged(material, surface.radiance), processing.color);
-    } else wire(helper(material, "__black", (name) => Object.assign(new InputBlock(name, void 0, T8.Color4), { value: new Color42(0, 0, 0, 1) })).output, processing.color);
+    } else wire(helper(material, "__black", (name) => Object.assign(new InputBlock(name, void 0, T7.Color4), { value: new Color42(0, 0, 0, 1) })).output, processing.color);
     material.blenderDithered = closureHas(closure?.ownerBlock, transparent);
     material.blenderViewTargets = true;
     material.blenderSubsurfaceRadius = subsurfaceRadius(closureBlocks(closure?.ownerBlock).find(scatters));
@@ -3749,7 +3117,7 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     if (material.blenderDithered) wire(worldPosition(material).output, position);
     else position.connectedPoint?.disconnectFrom(position);
     material.blenderNoSurface = this._noSurface = !closure && !!this.blenderVolume;
-    if (material.blenderDithered && (material.transparencyMode != null || setting(material, "use_transparent_shadow") === false)) material.shadowDepthWrapper = null;
+    if (material.blenderDithered && (material.transparencyMode != null || setting2(material, "use_transparent_shadow") === false)) material.shadowDepthWrapper = null;
     else if (material.blenderDithered && !material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => {
@@ -3769,7 +3137,7 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     super.prepareDefines(defines, nodeMaterial, ...rest);
     defines.setValue(DITHERED, nodeMaterial.transparencyMode == null, true);
     defines.setValue(CAPTURE, !!shaderHost.probeCapture(nodeMaterial.getScene()), true);
-    defines.setValue(PROBE_SINGLE_SIDED, setting(nodeMaterial, "use_backface_culling_lightprobe_volume") ?? true, true);
+    defines.setValue(PROBE_SINGLE_SIDED, setting2(nodeMaterial, "use_backface_culling_lightprobe_volume") ?? true, true);
   }
   // A volume probe's capture (draw/light-probes.js) reads the surface's scene linear radiance and, in alpha, the
   // visibility it carries. With the Material's Light Probe Volume backface culling (eevee_surf_capture.bsl.hh
@@ -3791,7 +3159,7 @@ if (!bl_probe_capture_front) gl_FragColor = vec4(0.0, 0.0, 0.0, -1.0);
   // as it ends, what the surface gave them and the view depth.
   _viewTargetsOutput(state) {
     state._emitFunction("blViewTargets", VIEW_TARGET_GLOBALS, "");
-    state._emitUniformFromString(SSS_PROFILE, T8.Float);
+    state._emitUniformFromString(SSS_PROFILE, T7.Float);
     const position = this.getInputByName("blTargetPosition").associatedVariableName, view = this.getInputByName("blView").associatedVariableName;
     state.compilationString += `#ifdef PREPASS
 gl_FragData[0] = gl_FragColor;
@@ -3811,7 +3179,7 @@ gl_FragData[PREPASS_DEPTH_INDEX] = vec4((${view} * ${position}).z, 0.0, 0.0, 1.0
     if (!state.sharedData.bindableBlocks.includes(this) && !state.sharedData.forcedBindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     FragmentOutputBlock.prototype._buildBlock.call(this, state);
     if (this.rgba.isConnected) {
-      state._emitUniformFromString(DITHER_OFFSET, T8.Float);
+      state._emitUniformFromString(DITHER_OFFSET, T7.Float);
       for (const [name, glsl2] of DITHER_FUNCTIONS) state._emitFunction(name, glsl2, "");
       const rgba = this.rgba.associatedVariableName;
       state.compilationString += `#ifdef ${DITHERED}
@@ -3826,12 +3194,12 @@ gl_FragColor = vec4(gl_FragColor.rgb / ${rgba}.a, 1.0);
     return this;
   }
 };
-var probeClamp = (material) => [setting(material, "sun_threshold"), setting(material.getScene(), "eevee.clamp_surface_indirect")];
+var probeClamp = (material) => [setting2(material, "sun_threshold"), setting2(material.getScene(), "eevee.clamp_surface_indirect")];
 var BlenderWorldProbeClampBlock = class extends NodeMaterialBlock4 {
   constructor(name) {
     super(name, Targets4.Fragment);
-    this.registerInput("radiance", T8.Color4);
-    this.registerOutput("output", T8.Color4);
+    this.registerInput("radiance", T7.Color4);
+    this.registerOutput("output", T7.Color4);
   }
   getClassName() {
     return "BlenderWorldProbeClampBlock";
@@ -3849,7 +3217,7 @@ var BlenderWorldProbeClampBlock = class extends NodeMaterialBlock4 {
   _buildBlock(state) {
     super._buildBlock(state);
     this._limits = state._getFreeVariableName("bl_probe_limits");
-    state._emitUniformFromString(this._limits, T8.Vector3);
+    state._emitUniformFromString(this._limits, T7.Vector3);
     state._emitFunction("bl_brightness_clamp_max", "vec3 bl_brightness_clamp_max(vec3 color, float limit) { return color * clamp(limit / max(1e-8, max(max(abs(color.r), abs(color.g)), abs(color.b))), 0.0, 1.0); }\n", "");
     const radiance = this.radiance.associatedVariableName, limits = this._limits;
     state.compilationString += `${state._declareOutput(this.output)} = ${limits}.x == ${RAY_TYPE.CAMERA}.0 ? ${radiance} : vec4(bl_brightness_clamp_max(bl_brightness_clamp_max(${radiance}.rgb, ${limits}.y), ${limits}.z), ${radiance}.a);
@@ -3862,8 +3230,8 @@ RegisterClass5("BABYLON.BlenderWorldProbeClampBlock", BlenderWorldProbeClampBloc
 var BlenderFarPlaneBlock = class extends NodeMaterialBlock4 {
   constructor(name) {
     super(name, Targets4.Vertex);
-    this.registerInput("vector", T8.Vector4);
-    this.registerOutput("output", T8.Vector4);
+    this.registerInput("vector", T7.Vector4);
+    this.registerOutput("output", T7.Vector4);
   }
   getClassName() {
     return "BlenderFarPlaneBlock";
@@ -3906,7 +3274,7 @@ var ShaderNodeOutputWorld = class extends ShaderNodeOutputMaterial {
     const radiance = closure ? helper(material, `__unlit ${this.uniqueId}`, (name) => new BlenderUnlitSurfaceBlock(name)) : null;
     if (radiance) wire(closure, radiance.closure);
     const probe = helper(material, `__probeClamp ${this.uniqueId}`, (name) => new BlenderWorldProbeClampBlock(name));
-    wire(radiance?.radiance ?? helper(material, "__black", (name) => Object.assign(new InputBlock(name, void 0, T8.Color4), { value: new Color42(0, 0, 0, 1) })).output, probe.radiance);
+    wire(radiance?.radiance ?? helper(material, "__black", (name) => Object.assign(new InputBlock(name, void 0, T7.Color4), { value: new Color42(0, 0, 0, 1) })).output, probe.radiance);
     wire(probe.output, processing.color);
     this.rgba.connectedPoint?.disconnectFrom(this.rgba);
     wire(processing.getOutputByName("displayRgb"), this.rgb);
@@ -3915,19 +3283,19 @@ var ShaderNodeOutputWorld = class extends ShaderNodeOutputMaterial {
 var ShaderNodeOutputVolume = class extends ShaderNodeOutputMaterial {
   constructor(name) {
     super(name);
-    this.registerInput("blLocal", T8.Vector3, true, Targets4.Fragment);
+    this.registerInput("blLocal", T7.Vector3, true, Targets4.Fragment);
   }
   attach(material) {
     material.addOutputNode(this);
     material.blenderGeometry = (value) => {
       if (value !== "position") return null;
       const froxel = helper(material, "__froxelPosition", (name) => new BlenderFroxelPositionBlock(name));
-      wire(attributeBlock(material, FROXEL_CORNER, T8.Vector2).output, froxel.getInputByName("corner"));
-      wire(attributeBlock(material, FROXEL_SLICE, T8.Float).output, froxel.getInputByName("slice"));
+      wire(attributeBlock(material, FROXEL_CORNER, T7.Vector2).output, froxel.getInputByName("corner"));
+      wire(attributeBlock(material, FROXEL_SLICE, T7.Float).output, froxel.getInputByName("slice"));
       return froxel.getOutputByName("output");
     };
     const output = helper(material, "__vertexOutput", (name) => new VertexOutputBlock(name));
-    wire(attributeBlock(material, FROXEL_CLIP, T8.Vector4).output, output.vector);
+    wire(attributeBlock(material, FROXEL_CLIP, T7.Vector4).output, output.vector);
     material.addOutputNode(output);
   }
   initialize(state) {
@@ -3947,7 +3315,7 @@ var ShaderNodeOutputVolume = class extends ShaderNodeOutputMaterial {
     if (state.target !== Targets4.Fragment) return this;
     state._emitExtension("bl_volume_targets", VOLUME_TARGETS);
     state._emitFunction("bl_closure", STAND_INS.bl_closure, "");
-    for (const name of VOLUME_BOUNDS) state._emitUniformFromString(name, T8.Vector3);
+    for (const name of VOLUME_BOUNDS) state._emitUniformFromString(name, T7.Vector3);
     const volume = this.getInputByName("Volume"), local = this.getInputByName("blLocal").associatedVariableName;
     state.compilationString += `BlClosure bl_volume = ${volume.isConnected ? volume.associatedVariableName : "bl_closure_empty()"};
 ${volumeWrite(local, "bl_volume.volume_scattering", "bl_volume.volume_absorption", "bl_volume.emission", "bl_volume.volume_anisotropy")}`;
@@ -3968,113 +3336,20 @@ function fogged(material, radiance) {
   wire(split.a, merge.a);
   return merge.rgba;
 }
-function adaptOutput(point, own, socket) {
-  const babylonTargets = () => point.endpoints.filter((e) => !isBlenderShader(e.ownerBlock) && e._type !== own && e._type !== T8.AutoDetect);
-  Object.defineProperty(point, "type", { get: () => babylonTargets()[0]?.type ?? own, set: () => {
-  }, configurable: true });
-  const check = point.checkCompatibilityState.bind(point);
-  point.checkCompatibilityState = (other) => {
-    if (isBlenderShader(other.ownerBlock)) {
-      const target3 = other.ownerBlock.declaration.inputs.find((s) => s.identifier === other.name);
-      return target3 && !converts(socketType(socket).kind, socketType(target3.type)?.kind) ? 1 : check(other);
-    }
-    if (other.type === own) return check(other);
-    const target2 = babylonTargets()[0]?.type;
-    if (!converts(kindOf(own), kindOf(other.type)) || target2 !== void 0 && target2 !== other.type) return 1;
-    const accepted = other.acceptedConnectionPointTypes;
-    other.acceptedConnectionPointTypes = [...accepted, point.type];
-    try {
-      return check(other);
-    } finally {
-      other.acceptedConnectionPointTypes = accepted;
-    }
-  };
-}
 var OWN_CLASSES = { ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeShaderToRGB };
 var shaderNodeClasses = Object.fromEntries([...Object.keys(SHADER_NODES), ...Object.keys(OWN_CLASSES)].map((idname) => {
   const label = declaration("shader", idname)?.name;
   const Block = OWN_CLASSES[idname] ?? { [idname]: class extends BlenderShaderBlock {
     constructor(name) {
       super(name || label, idname);
+      if (idname === "ShaderNodeValToRGB") this.properties.color_ramp ??= defaultColorRamp();
+      if (CURVE_MAPPINGS[idname]) this.properties.mapping ??= defaultCurveMapping(...CURVE_MAPPINGS[idname]);
     }
   } }[idname];
   RegisterClass5("BABYLON." + idname, Block);
   return [idname, Block];
 }));
 var { ShaderNodeBsdfPrincipled } = shaderNodeClasses;
-function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
-  const material = new BlenderNodeMaterial(name, scene);
-  return { material, missing: fillNodeMaterial(material, tree, volumeOutput) };
-}
-function treeFromGraph({ nodes, links }, properties = {}) {
-  const valueOf = (value) => Array.isArray(value) ? value.map(valueOf) : value?.property === void 0 ? value : properties[value.property]?.default ?? null;
-  return { links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
-    name,
-    idname: type.replace(/^node:/, ""),
-    properties: settings,
-    values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, valueOf(value)]))
-  })) };
-}
-BlenderNodeMaterial.Parse = function Parse(source, scene, rootUrl) {
-  if (!source.blenderTree) return NodeMaterial3.Parse(source, scene, rootUrl);
-  const { material } = nodeMaterialFromTree(source.name, scene, source.blenderTree, source.blenderVolumeOutput ? ShaderNodeOutputVolume : null);
-  return Object.assign(material, { id: source.id }, source.settings);
-};
-RegisterClass5("BABYLON.BlenderNodeMaterial", BlenderNodeMaterial);
-function fillNodeMaterial(material, tree, volumeOutput) {
-  const blocks = /* @__PURE__ */ new Map(), missing = /* @__PURE__ */ new Set(), output = eeveeOutput(tree.nodes);
-  material.clear();
-  material.blenderTree = tree;
-  material.blenderWorld = output?.idname === "ShaderNodeOutputWorld";
-  for (const node of tree.nodes) {
-    if (node.idname === "GeometryNodeRepeatInput") {
-      const paired = tree.nodes.find((n) => n.name === node.properties?.paired_output);
-      if (!paired) {
-        missing.add(node.idname);
-        continue;
-      }
-      const { zone, write } = repeatZoneBlocks(node, paired);
-      blocks.set(node.name, zone).set(paired.name, write);
-      material.attachedBlocks.push(zone, write);
-      continue;
-    }
-    if (node.idname === "GeometryNodeRepeatOutput") continue;
-    const Block = node === output && volumeOutput ? volumeOutput : shaderNodeClasses[node.idname];
-    if (!Block) {
-      if (!["NodeFrame", "NodeReroute"].includes(node.idname)) missing.add(node.idname);
-      continue;
-    }
-    const block = new Block(node.name);
-    Object.assign(block.properties, structuredClone(node.properties ?? {}));
-    for (const [id, value] of Object.entries(node.values ?? {})) if (value !== null && id in block.values) block.values[id] = value;
-    blocks.set(node.name, block);
-    if (node === output) block.attach(material);
-    else material.attachedBlocks.push(block);
-  }
-  const drawn = (to, input) => to !== output?.name || input === "Volume" === !!volumeOutput;
-  const links = rerouted(tree);
-  material.blenderVolume = links.some(([, , to, input]) => to === output?.name && input === "Volume");
-  if (blocks.get(output?.name)) blocks.get(output.name).blenderVolume = material.blenderVolume;
-  for (const [from, output2, to, input] of links.filter(([, , to2, input2]) => drawn(to2, input2))) {
-    const fromBlock = blocks.get(from), source = fromBlock instanceof BlenderRepeatWriteBlock ? fromBlock.zone.result(output2) : fromBlock?.getOutputByName(output2);
-    const target2 = blocks.get(to)?.getInputByName(input);
-    if (!source || !target2) continue;
-    const fromShader = isShaderSocket(blocks.get(from), output2, "outputs"), toShader = isShaderSocket(blocks.get(to), input, "inputs");
-    if (fromShader === toShader) source.connectTo(target2);
-    else if (toShader) implicitEmission(material, `${from} ${output2} Emission`, source).connectTo(target2);
-  }
-  buildMaterial(material);
-  return [...missing];
-}
-function rerouted({ nodes, links }) {
-  const reroutes = new Set(nodes.filter((n) => n.idname === "NodeReroute").map((n) => n.name));
-  const source = (node, output, seen = /* @__PURE__ */ new Set()) => {
-    if (!reroutes.has(node) || seen.has(node)) return [node, output];
-    const into = links.find(([, , to]) => to === node);
-    return into ? source(into[0], into[1], seen.add(node)) : [node, output];
-  };
-  return links.filter(([, , to]) => !reroutes.has(to)).map(([from, output, to, input]) => [...source(from, output), to, input]);
-}
 var OUTPUTS = ["ShaderNodeOutputMaterial", "ShaderNodeOutputWorld"];
 function eeveeOutput(nodes) {
   let output = null;
@@ -4086,27 +3361,38 @@ function eeveeOutput(nodes) {
   }
   return output;
 }
-var isShaderSocket = (block, id, side) => block.declaration?.[side].find((s) => s.identifier === id)?.type === "SHADER";
 function implicitEmission(material, name, source) {
   const emission = new shaderNodeClasses.ShaderNodeEmission(name);
   material.attachedBlocks.push(emission);
   source.connectTo(emission.getInputByName("Color"));
   return emission.getOutputByName("Emission");
 }
-var QUEUED = Symbol("queued");
-function buildMaterial(material) {
-  if (!material._buildIsInProgress) return material.build();
-  if (material[QUEUED]) return;
-  material[QUEUED] = true;
-  const again = () => queueMicrotask(() => {
-    if (material[QUEUED]) {
-      material[QUEUED] = false;
-      buildMaterial(material);
-    }
-  });
-  material.onBuildObservable.addOnce(again);
-  material.onBuildErrorObservable.addOnce(again);
-}
+setNodeLibrary({
+  declaration: (idname) => declaration("shader", idname),
+  defaults,
+  availability,
+  steps: (idname, properties, decl, context) => SHADER_NODES[idname]?.(properties, decl, context),
+  functions: STAND_INS,
+  glsl: BLENDER_GLSL,
+  engineGLSL,
+  emitted: (state, key) => {
+    if (key === "bl_g_data") state._emitUniformFromString(REVERSED_FACES, T7.Float);
+  },
+  point,
+  // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
+  meshValues: { $sample_offset: [T7.Float, (mesh) => ditherOffset(mesh.getScene())] },
+  readsSceneDepth,
+  sceneDepth,
+  classes: shaderNodeClasses,
+  output: eeveeOutput,
+  implicitCast: implicitEmission,
+  zone: repeatZoneBlocks,
+  curves: { Geometry: CurvesGeometryBlock, Normal: CurvesNormalBlock },
+  volumeOutput: ShaderNodeOutputVolume
+});
+
+// src/io_scene_babylon/polyfill/node-materials.js
+import { treeFromGraph } from "../bylonder/node-materials.js";
 
 // src/nodes/blender/shader-host-record.js
 var TABLES = ["colorRampTable", "curveMappingGPU", "blackbodyTable", "wavelengthTable", "skyTexture"];
@@ -4116,19 +3402,21 @@ var decoded = (value) => Array.isArray(value?.float32) ? Float32Array.from(value
 var recordedTables = (record) => Object.fromEntries(TABLES.map((name) => [name, (...args) => decoded(record[name]?.[argsKey(args)] ?? null)]));
 
 // src/imbuf/image-sampling.js
-import { Texture as Texture4 } from "@babylonjs/core";
-var ADDRESS = { REPEAT: Texture4.WRAP_ADDRESSMODE, EXTEND: Texture4.CLAMP_ADDRESSMODE, CLIP: Texture4.CLAMP_ADDRESSMODE, MIRROR: Texture4.MIRROR_ADDRESSMODE };
+import { Texture as Texture3 } from "@babylonjs/core";
+var ADDRESS = { REPEAT: Texture3.WRAP_ADDRESSMODE, EXTEND: Texture3.CLAMP_ADDRESSMODE, CLIP: Texture3.CLAMP_ADDRESSMODE, MIRROR: Texture3.MIRROR_ADDRESSMODE };
 var ADDRESS_UV = { EQUIRECTANGULAR: [ADDRESS.REPEAT, ADDRESS.EXTEND], MIRROR_BALL: [ADDRESS.EXTEND, ADDRESS.EXTEND] };
 var SAMPLING = {
-  Linear: Texture4.TRILINEAR_SAMPLINGMODE,
-  Closest: Texture4.NEAREST_NEAREST_MIPLINEAR,
-  Cubic: Texture4.TRILINEAR_SAMPLINGMODE,
-  Smart: Texture4.TRILINEAR_SAMPLINGMODE,
-  Environment: Texture4.LINEAR_LINEAR
+  Linear: Texture3.TRILINEAR_SAMPLINGMODE,
+  Closest: Texture3.NEAREST_NEAREST_MIPLINEAR,
+  Cubic: Texture3.TRILINEAR_SAMPLINGMODE,
+  Smart: Texture3.TRILINEAR_SAMPLINGMODE,
+  Environment: Texture3.LINEAR_LINEAR
 };
 
 // src/draw/world-nodes.js
-import { BaseTexture, HDRFiltering, MeshBuilder, Texture as Texture5 } from "@babylonjs/core";
+import { BaseTexture, HDRFiltering, MeshBuilder, Texture as Texture4 } from "@babylonjs/core";
+import { RAY_TYPE as RAY_TYPE2, setRayType } from "../bylonder/node-materials.js";
+import { setting as setting4 } from "../bylonder/shader-host.js";
 
 // src/overrides/babylon/world-sun.js
 import { Color3, Vector3 as Vector32 } from "@babylonjs/core";
@@ -4147,14 +3435,14 @@ function cubeFaces(texture2) {
   if (typeof WebGL2RenderingContext === "undefined" || !(gl instanceof WebGL2RenderingContext) || !internal || !resource) {
     return facesInOrder(texture2);
   }
-  const size2 = internal.width, bytes = size2 * size2 * 16, framebuffer = gl.createFramebuffer();
+  const size = internal.width, bytes = size * size * 16, framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   const buffers = [0, 1, 2, 3, 4, 5].map((face) => {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, resource, 0);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-    gl.readPixels(0, 0, size2, size2, gl.RGBA, gl.FLOAT, 0);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, 0);
     return buffer;
   });
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -4228,12 +3516,12 @@ var FACES = [
 ];
 async function cubeSun(texture2, threshold) {
   if (!(threshold > 0)) return null;
-  const read = cubeFaces(texture2), size2 = texture2.getSize().width, du = 2 / size2, sum = [0, 0, 0], mean = new Vector32(), taken = [0, 0, 0];
+  const read = cubeFaces(texture2), size = texture2.getSize().width, du = 2 / size, sum = [0, 0, 0], mean = new Vector32(), taken = [0, 0, 0];
   (await read)?.forEach((data, face) => {
     const [normal2, alongX, alongY] = FACES[face];
-    for (let y = 0; y < size2; y++) for (let x = 0; x < size2; x++) {
-      const u = -1 + du * (x + 0.5), v = -1 + du * (y + 0.5), solidAngle = 4 / size2 / size2 / (1 + u * u + v * v) ** 1.5;
-      brightnessClampMax(data, (y * size2 + x) * 4, threshold, taken);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const u = -1 + du * (x + 0.5), v = -1 + du * (y + 0.5), solidAngle = 4 / size / size / (1 + u * u + v * v) ** 1.5;
+      brightnessClampMax(data, (y * size + x) * 4, threshold, taken);
       const strength = Math.hypot(...taken) * solidAngle;
       if (!strength) continue;
       for (let c = 0; c < 3; c++) sum[c] += taken[c] * solidAngle;
@@ -4245,16 +3533,16 @@ async function cubeSun(texture2, threshold) {
 }
 
 // src/overrides/babylon/world-probe.js
-import { Matrix as Matrix2, ReflectionProbe, RenderTargetTexture as RenderTargetTexture2 } from "@babylonjs/core";
-var FLIP_Y = Matrix2.Scaling(1, -1, 1);
-function uprightProbe(name, size2, scene, { near, far, mipmaps = true } = {}) {
-  const probe = new ReflectionProbe(name, size2, scene, mipmaps, true, true);
+import { Matrix, ReflectionProbe, RenderTargetTexture as RenderTargetTexture2 } from "@babylonjs/core";
+var FLIP_Y = Matrix.Scaling(1, -1, 1);
+function uprightProbe(name, size, scene, { near, far, mipmaps = true } = {}) {
+  const probe = new ReflectionProbe(name, size, scene, mipmaps, true, true);
   probe._invertYAxis = true;
   const cube = probe.cubeTexture, engine = scene.getEngine();
   Object.assign(cube, { gammaSpace: false, refreshRate: RenderTargetTexture2.REFRESHRATE_RENDER_ONCE });
   cube.onBeforeRenderObservable.add(() => {
     const camera = scene.activeCamera;
-    const projection = Matrix2.PerspectiveFovLH(Math.PI / 2, 1, near ?? camera?.minZ ?? 0.1, far ?? camera?.maxZ ?? 1e3, engine.isNDCHalfZRange);
+    const projection = Matrix.PerspectiveFovLH(Math.PI / 2, 1, near ?? camera?.minZ ?? 0.1, far ?? camera?.maxZ ?? 1e3, engine.isNDCHalfZRange);
     scene.setTransformMatrix(scene.getViewMatrix(), projection.multiply(FLIP_Y));
     scene._mirroredCameraPosition = probe.position;
   });
@@ -4268,7 +3556,7 @@ function uprightProbe(name, size2, scene, { near, far, mipmaps = true } = {}) {
 var SHOWN = 268435455;
 function worldNodesView(scene, onTexture, onSun) {
   let box = null, baking = null, bakes = 0;
-  const texture2 = Object.assign(new BaseTexture(scene), { name: "__worldNodesProbe", isCube: true, gammaSpace: false, coordinatesMode: Texture5.CUBIC_MODE });
+  const texture2 = Object.assign(new BaseTexture(scene), { name: "__worldNodesProbe", isCube: true, gammaSpace: false, coordinatesMode: Texture4.CUBIC_MODE });
   const bake = async () => {
     baking = null;
     const { material } = box, id = ++bakes;
@@ -4287,18 +3575,18 @@ function worldNodesView(scene, onTexture, onSun) {
       try {
         drawn.render();
       } finally {
-        setRayType(scene, RAY_TYPE.CAMERA);
+        setRayType(scene, RAY_TYPE2.CAMERA);
       }
     };
     const lightPath = material.attachedBlocks.some((block) => block.idname === "ShaderNodeLightPath");
-    render(RAY_TYPE.CAMERA);
-    const sun = cubeSun(drawn, setting(material, "sun_threshold"));
-    render(lightPath ? RAY_TYPE.DIFFUSE : RAY_TYPE.GLOSSY);
+    render(RAY_TYPE2.CAMERA);
+    const sun = cubeSun(drawn, setting4(material, "sun_threshold"));
+    render(lightPath ? RAY_TYPE2.DIFFUSE : RAY_TYPE2.GLOSSY);
     const sh = cubeHarmonics(drawn);
-    if (lightPath) render(RAY_TYPE.GLOSSY);
+    if (lightPath) render(RAY_TYPE2.GLOSSY);
     box.metadata.baked = true;
     const polynomial = await sh;
-    if (id === bakes) onSun(await sun, { angle: setting(material, "sun_angle") ?? 0, shadow: setting(material, "use_sun_shadow") ?? true });
+    if (id === bakes) onSun(await sun, { angle: setting4(material, "sun_angle") ?? 0, shadow: setting4(material, "use_sun_shadow") ?? true });
     await new HDRFiltering(scene.getEngine()).prefilter(drawn);
     if (id === bakes) {
       const filtered = drawn.getInternalTexture();
@@ -4366,6 +3654,7 @@ function readyInPasses(target2, mesh) {
 var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 
 // src/io_scene_babylon/polyfill/node-materials.js
+import { setShaderHost as setShaderHost2, setting as setting5, valueAt } from "../bylonder/shader-host.js";
 import { loadedTileTextures, pageTileTextures } from "../bylonder/tiled-images.js";
 var tables = {};
 var images = {};
@@ -4381,13 +3670,13 @@ function imageTexture(image, scene, { interpolation = "Linear", extension = "REP
   if (!image.url && !block?.imageUrl) return null;
   const url = block?.imageUrl ?? root + image.url, key = `${scene.uid} ${url} ${interpolation} ${extension}`;
   if (textures2.has(key)) return textures2.get(key);
-  const texture2 = new Texture6(url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
+  const texture2 = new Texture5(url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
   [texture2.wrapU, texture2.wrapV] = ADDRESS_UV[extension] ?? [ADDRESS[extension] ?? ADDRESS.REPEAT, ADDRESS[extension] ?? ADDRESS.REPEAT];
   texture2.name = image.image;
   textures2.set(key, texture2);
   return texture2;
 }
-setShaderHost({
+setShaderHost2({
   ...recordedTables(tables),
   image: (name) => images[name] ?? null,
   imageTexture,

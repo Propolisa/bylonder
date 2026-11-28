@@ -2,7 +2,9 @@
 // material's setting is off, which draws them opaque (a material drawing its own shadow keeps every texel).
 import assert from 'node:assert/strict';
 import { castsTransparentShadow, OPAQUE_SHADOW, transparentShadows } from '../src/overrides/babylon/transparent-shadow.js';
-import { BlenderNodeMaterial, setShaderHost, shaderHost } from '../src/nodes/blender/shader-blocks.js';
+import '../src/nodes/blender/shader-blocks.js';
+import { BlenderNodeMaterial } from '../src/io_scene_babylon/runtime/node-materials.js';
+import { setShaderHost, shaderHost } from '../src/io_scene_babylon/runtime/shader-host.js';
 
 const generator = transparentShadows({ _isReadyCustomDefines(defines) { defines.push('#define CASCADED'); } });
 assert.ok(generator.transparencyShadow && generator.enableSoftTransparentShadow, 'transparent casters drawn, dithered by their alpha');

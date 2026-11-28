@@ -7,7 +7,7 @@ import {
   NodeMaterialBlock, NodeMaterialBlockConnectionPointTypes as T, NodeMaterialBlockTargets as Targets, NodeMaterialConnectionPointCustomObject,
   RegisterClass,
 } from '@babylonjs/core';
-import { convert, glslType, glslValue, kindOf, socketType } from './sockets.js';
+import { convert, glslType, glslValue, kindOf, socketType } from '../../io_scene_babylon/runtime/sockets.js';
 
 // A repeat item's socket type as its GPU stack passes it.
 const itemSocket = (type) => socketType(type === 'FLOAT' ? 'VALUE' : type);

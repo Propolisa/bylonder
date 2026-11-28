@@ -6,6 +6,7 @@
 // pose-kernels.js, each bone's Babylon local matrix by the skeleton's index. The meshes Babylon cannot skin for their
 // modifier stack (the description's `meshes`) it deforms after the pose: on WebGPU in compute, else on the CPU.
 import { Matrix, Quaternion, Vector3, VertexBuffer } from '@babylonjs/core';
+import { swapMatrixInto, swapMatrixToRef } from './axes.js';
 import { compileRig } from './native/rig/program.js';
 import { normalize } from './native/rig/schema.js';
 import { compileDeform } from './native/deform/mesh.js';
@@ -133,13 +134,6 @@ function place(entry, index, world) {
 
 /** Whether 16 numbers equal a stored matrix's. @param {ArrayLike<number>} m @param {Float64Array} store @param {number} i */
 const same = (m, store, i) => { for (let k = 0; k < 16; k++) if (m[k] !== store[i * 16 + k]) return false; return true; };
-// Blender's axes and Babylon's differ by swapping Y and Z: a matrix's rows and columns 1 and 2.
-const AXIS_ORDER = [0, 2, 1, 3], SWAPPED = new Array(16);
-/** 16 numbers (a matrix's, from `at`) in the other axes, into `out`. @param {ArrayLike<number>} a @param {Matrix} out @param {number} [at] */
-const swapAxes = (a, out, at = 0) => {
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) SWAPPED[r * 4 + c] = a[at + AXIS_ORDER[r] * 4 + AXIS_ORDER[c]];
-  Matrix.FromArrayToRef(SWAPPED, 0, out);
-};
 /** A bone's local matrix written as is (no decomposing), and kept as the one last written. @param {any} bone @param {Matrix} m @param {Float64Array} written @param {number} i */
 const writeLocal = (bone, m, written, i) => {
   bone._localMatrix.copyFrom(m);
@@ -349,7 +343,7 @@ export function nativeSolve(scene = null, controls = null) {
     const posed = rig.pose, locals = rig.localPoseView, { swap } = state;
     for (let i = 0; i < bones.length; i++) {
       if (!write[i]) continue;
-      swapAxes(locals[of[i]], swap);
+      swapMatrixToRef(locals[of[i]], swap);
       if (attached.shape[i].parent < 0) swap.multiplyToRef(attached.space, swap);
       if (write[i] === 2 || !same(swap.m, written, i)) writeLocal(bones[i], swap, written, i);
     }
@@ -358,7 +352,7 @@ export function nativeSolve(scene = null, controls = null) {
     for (const b of rig.changedBoneIndices()) changed[b] = 1;
     for (const { i, b, k, handles } of state.joints) {
       if (!handles.some((/** @type {number} */ h) => changed[h]) && !Number.isNaN(written[i * 16])) continue;
-      swapAxes(rig.bboneSegments(b), swap, k * 16);
+      swapMatrixToRef(rig.bboneSegments(b), swap, k * 16);
       if (!same(swap.m, written, i)) writeLocal(bones[i], swap, written, i);
     }
     // The page's layers on the solved pose (a foot lock, a look-at): what they write lasts this frame, for the skinned
@@ -401,7 +395,7 @@ export function nativeSolve(scene = null, controls = null) {
     return (/** @type {string} */ name) => {
       const b = index.get(name);
       if (b === undefined) return null;
-      swapAxes(posed, m, b * 16);
+      swapMatrixToRef(posed, m, b * 16);
       return m.multiply(root);
     };
   };
@@ -420,7 +414,7 @@ export function nativeSolve(scene = null, controls = null) {
       if (!own && !moved[shape[i].parent]) continue;
       if (own) layered.set(m, i * 16);
       // Blender's local of the bone: the written one, or the one it had below its parent before the layers.
-      if (own) for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) relative[r * 4 + c] = m[AXIS_ORDER[r] * 4 + AXIS_ORDER[c]];
+      if (own) swapMatrixInto(m, relative);
       else { invertAffine(inverse, 0, restore.get(p * 16) ?? posed, restore.has(p * 16) ? 0 : p * 16); mulAffine(relative, 0, inverse, 0, posed, b * 16); }
       if (!restore.has(b * 16)) restore.set(b * 16, posed.slice(b * 16, b * 16 + 16));
       mulAffine(posed, b * 16, posed, p * 16, relative, 0);

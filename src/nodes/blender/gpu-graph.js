@@ -10,7 +10,7 @@ import { blendData } from '../../python/bpy_rna.js';
 import '../../python/bpy_interface.js';
 import { glsl as libraries } from './gpu-library.js';
 import { glslFunction, glslName } from './glsl.js';
-import { convert, glslType, glslValue } from './sockets.js';
+import { convert, glslType, glslValue } from '../../io_scene_babylon/runtime/sockets.js';
 
 const { exports: x, withString, cString } = blenderModule;
 

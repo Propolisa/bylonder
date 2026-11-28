@@ -388,6 +388,8 @@ export const guardedDefinitions = (definitions) => definitions.map(([key, glsl])
 // GLSL ES reserves names with two underscores in a row.
 export const glslName = (name) => (PREFIX + name).replace(/_{2,}/g, '_');
 export const hasFunction = (name) => library().has(name);
+// Blender's GLSL as the steps' library (runtime/node-code.js compileSteps).
+export const BLENDER_GLSL = { functions: (name) => glslFunction(name), name: glslName };
 
 // The functions (with their overloads), structs and constants a function needs, itself last, as [name, GLSL ES].
 export function glslFunction(name) {

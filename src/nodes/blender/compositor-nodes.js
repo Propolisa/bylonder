@@ -4,8 +4,8 @@
 // texels of the images linked into its inputs. A muted node passes its image through, as Babylon's disabled task does.
 import { Constants, EffectWrapper, NodeRenderGraphBlock, NodeRenderGraphBlockConnectionPointTypes as T, RegisterClass } from '@babylonjs/core';
 import { availability, declaration, declarations, defaults } from './declarations.js';
-import { glslIdentifier, kindOfSocket, muteLinks } from './node-code.js';
-import { convert, glslType, glslValue, socketType } from './sockets.js';
+import { glslIdentifier, kindOfSocket, muteLinks } from '../../io_scene_babylon/runtime/node-code.js';
+import { convert, glslType, glslValue, socketType } from '../../io_scene_babylon/runtime/sockets.js';
 import { engineGLSL } from './glsl.js';
 import { graphCode, nodeGraph, nodeTypeHasGpu } from './gpu-graph.js';
 import { rampTexture } from './shader-nodes.js';

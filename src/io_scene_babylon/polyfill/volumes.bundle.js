@@ -466,17 +466,8 @@ function influenceRadius(record) {
   return { surface, volume, max: Math.max(surface, volume) };
 }
 
-// src/io_scene_babylon/runtime/halton.js
-function halton(index, base) {
-  let f = 1, r = 0;
-  for (let i = index; i > 0; i = Math.floor(i / base)) {
-    f /= base;
-    r += f * (i % base);
-  }
-  return r;
-}
-
 // src/render/sampling.js
+import { halton } from "../bylonder/halton.js";
 import { jitterProjection } from "../bylonder/film.js";
 
 // src/overrides/webgpu/samplers.js

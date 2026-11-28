@@ -39,7 +39,8 @@ import { createGreasePencilDraw, BLENDER_LOOK, layerLight } from '../draw/grease
 import { provideGreasePencilRender } from '../draw/grease-pencil-render.js';
 import * as runtimes from '../runtimes/runtimes.js';
 import { uploadImageTextures } from '../imbuf/image-textures.js';
-import { ID_OB, ID_GR, ID_MA, ID_WO, babylonMatrix, blenderMatrix, drawThinInstances } from './main-evaluated.js';
+import { ID_OB, ID_GR, ID_MA, ID_WO, drawThinInstances } from './main-evaluated.js';
+import { babylonMatrix, blenderMatrix } from '../io_scene_babylon/runtime/axes.js';
 import { fillWhatItReads } from '../overrides/webgpu/missing-attributes.js';
 
 export { ID_OB, ID_GR, ID_MA, ID_WO, babylonMatrix, blenderMatrix };

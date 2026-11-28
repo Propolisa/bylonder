@@ -12,7 +12,7 @@ import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo.js';
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh.js';
 import { mesh_batch_cache_vertex_buffers } from './mesh-batch-buffers.js';
 import { DRAW_LINES, DRAW_TANGENTS } from '../bmesh/bmesh-wasm.js';
-import { attributeKind, meshAttributes, TANGENT_KIND } from '../nodes/blender/attributes.js';
+import { attributeKind, meshAttributes, TANGENT_KIND } from '../io_scene_babylon/runtime/attributes.js';
 import { fillMissingAttributes } from '../overrides/webgpu/missing-attributes.js';
 
 // VertexData's field of each vertex buffer kind it can hold.

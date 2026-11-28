@@ -4,7 +4,7 @@
 // (light-probes.js) drawing the surface as a surfel sees it. Babylon's own extension point: a material plugin's code.
 import { MaterialPluginBase } from '@babylonjs/core';
 import { ditherOffset } from '../render/dither.js';
-import { setting } from '../nodes/blender/shader-host.js';
+import { setting } from '../io_scene_babylon/runtime/shader-host.js';
 import { guardedDefinitions } from '../nodes/blender/glsl.js';
 import { probeAmbient, probeCapture, volumeProbeTextures } from './light-probes.js';
 import { ATLAS, CAPTURE, DEFINE, GRIDS, SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from './volume-probe-shader.js';

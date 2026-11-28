@@ -21,7 +21,7 @@ import { declarations as nodeDeclarations, functions as nodeFunctions } from '..
 import nodeTypes from '../nodes/blender/node-types.json' with { type: 'json' };
 import { BlenderVolumeOutputBlock } from '../draw/volume-blocks.js';
 import { CurvesGeometryBlock, CurvesNormalBlock } from '../draw/curves.js';
-import { glslValue, LUMINANCE } from '../nodes/blender/sockets.js';
+import { glslValue, LUMINANCE } from './runtime/sockets.js';
 import { imageFile } from '../imbuf/image-textures.js';
 import { imageTiles } from '../imbuf/tiled-image-textures.js';
 import { MAX_TILE, packTiles, TileBlock } from './runtime/tiled-images.js';
@@ -118,7 +118,7 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
 // A surface, world or volume the page builds from its graph with the app's blocks.
 const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeOutputVolume].includes(blenderOutput(material).constructor);
 
-// The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
+// The material as the page builds it (runtime/node-materials.js BlenderNodeMaterial.Parse): its graph, its settings, and what
 // its nodes read of Blender (recordedHost).
 function builtMaterial(material, graph) {
   const settings = Object.fromEntries(NODE_MATERIAL_SETTINGS.filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
