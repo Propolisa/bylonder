@@ -106,7 +106,7 @@ export class BlenderNodeMaterial extends NodeMaterial {
 
 // What the app sets on a node material beyond its tree, from Blender's Material and World (main-view.js drawShading).
 export const NODE_MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha',
-  'blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction', 'blenderProbeClamp'];
+  'blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction', 'blenderProbeClamp', 'blenderTransparentShadow'];
 
 const DIMENSIONS = ['1D', '2D', '3D', '4D'];
 // The outputs whose socket holds the node's value ('=identifier' in its values), drawn on the node (custom_draw).
