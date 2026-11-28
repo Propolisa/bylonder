@@ -10,7 +10,7 @@ import { cameraVolumes } from '../../draw/volumes.js';
 import { traceMaxRoughness } from '../../overrides/babylon/ssr-max-roughness.js';
 import { setScreenRefraction } from '../../draw/screen-refraction.js';
 import { cameraSubsurface } from '../../draw/subsurface.js';
-import { eeveeParity } from '../../draw/eevee-parity.js';
+import { eeveeParity, eeveeTraceRoughness } from '../../draw/eevee-parity.js';
 import { createDisplayTransform, setDisplaySettings } from '../../render/display-transform.js';
 import { displayedViewSettings } from '../../render/view-settings.js';
 
@@ -141,15 +141,15 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
       const wanted = new Set([...cameras].filter(c => c && !c.isDisposed?.()));
       for (const camera of [...attached.keys()]) if (!wanted.has(camera)) drop(camera);
       eevee = e;
-      const key = [e.useRaytracing && e.rayTracingMethod === 'SCREEN', e.useRaytracing, !!fastGIOf(e, scene), eeveeParity(scene)].join();
+      const key = [e.useRaytracing && e.rayTracingMethod === 'SCREEN', e.useRaytracing, !!fastGIOf(e, scene), eeveeParity(scene), eeveeTraceRoughness(scene)].join();
       for (const camera of wanted) {
         if (attached.get(camera)?.key !== key) { drop(camera); attached.set(camera, { key, effects: build(camera, settings) }); }
         const effects = attached.get(camera).effects;
         effects.film.reset();
         if (effects.ssao) effects.ssao.radius = e.fastGiDistance;
         if (effects.ssr) Object.assign(effects.ssr, { thickness: e.screenTraceThickness, step: Math.max(1, Math.round(1 + (1 - e.screenTraceQuality) * 7)) });
-        // EEVEE Parity: no screen-traced reflection above Raytrace Max Roughness, as EEVEE.
-        if (effects.ssr && eeveeParity(scene)) traceMaxRoughness(effects.ssr, e.traceMaxRoughness);
+        // EEVEE Parity's Rough Reflections: no screen-traced reflection above Raytrace Max Roughness, as EEVEE.
+        if (effects.ssr && eeveeTraceRoughness(scene)) traceMaxRoughness(effects.ssr, e.traceMaxRoughness);
       }
     },
     // A rendered camera's film (film.js), and every film started again (Main evaluated something new).

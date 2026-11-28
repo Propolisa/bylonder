@@ -22,6 +22,11 @@ export function setEeveeParity(scene, value) {
 // Light Shapes, under EEVEE Parity: lights' specular integrated over their shapes as EEVEE's (blenkernel/light/light-ltc.js).
 const lightShapes = new WeakMap();
 export const eeveeLightShapes = (scene) => eeveeParity(scene) && (lightShapes.get(scene) ?? true);
+// Rough Reflections, under EEVEE Parity: no screen-traced reflection above Raytrace Max Roughness, as EEVEE
+// (overrides/babylon/ssr-max-roughness.js). Its views' effects are made again (render-babylon.js) when it changes.
+const traceRoughness = new WeakMap();
+export const eeveeTraceRoughness = (scene) => eeveeParity(scene) && (traceRoughness.get(scene) ?? true);
+export const setEeveeTraceRoughness = (scene, value) => traceRoughness.set(scene, value);
 export function setEeveeLightShapes(scene, value) {
   if ((lightShapes.get(scene) ?? true) === value) return;
   lightShapes.set(scene, value);
