@@ -212,6 +212,7 @@ export const SYNCED = {
     use_backface_culling_lightprobe_volume: drawn(REBUILD),
     thickness_mode: drawn(REBUILD),
     use_raytrace_refraction: drawn(REBUILD),
+    displacement_method: drawn(REBUILD),
   },
   // A world of nodes draws its probe and sun from these as the page loads.
   World: { sun_threshold: drawn(RELOAD), sun_angle: drawn(RELOAD), use_sun_shadow: drawn(RELOAD) },

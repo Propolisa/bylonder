@@ -49,6 +49,7 @@ handled, or that it is planned. On WebGPU every feature runs its WebGL 2 version
 | The Ambient Occlusion node | Bylonder's AO node | Same | Same | Same |
 | Transparent Shadows (Material > Settings; Blend Mode is the Render Method's older name, BLEND for Blended, HASHED for Dithered) | A Dithered caster's shadow hashed with its own shader; a Blended one's dithered by Babylon's soft transparent shadow (`src/overrides/babylon/transparent-shadow.js`); opaque with it off. Planned: a Blended node material's, which casts opaque | Same | Same | Same |
 | Soft shadows (a sun's Angle, a light's Radius) | Babylon's contact hardening filter and the film's samples | Same | Same | Same |
+| Displacement (Material Output Displacement; Material > Settings > Displacement) | Bump Only and Both bump the shading normal as EEVEE's displacement_bump, the nodes that make the displacement reading the mesh's normal (a bumped plane dE 0.8/4.9, flat 2.3/12.1); planned: vertex displacement for Displacement Only and Both | Same | Same | Same |
 | Shadowed creases (where two surfaces meet inside a sun's shadow) | A one-pixel bright line along the crease where EEVEE draws none (a corner scene with Fast GI off: 141 such pixels, EEVEE 1); planned: find the light leak | Same | Same | Same |
 | Volumes | Bylonder's froxel volumes | Same | Fragment passes | Same as WebGL 2 |
 | Light probes (sphere, volume) | Bylonder's probe bake and sampling | Same | Fragment passes | Same as WebGL 2 |

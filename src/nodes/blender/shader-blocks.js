@@ -883,12 +883,17 @@ function shadingNormal(material) {
   for (const name of ['normal', 'curveN', 'binormal', 'timeWidth', 'radius']) wire(geometry.getOutputByName(name), normal.getInputByName(name));
   return normal;
 }
-function geometryBlock(material, name) {
+// A geometry block for `name`; the shading normal is the bumped one (displacementBump) for any `reader` but the nodes that
+// make the displacement.
+function geometryBlock(material, name, reader) {
   const [kind, value, type] = geometrySpec(name);
   if (kind === 'attribute' && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
   if (name === '__tangent') return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
   if (kind === 'attribute') return attributeBlock(material, value, type);
-  if (name === '__normal') return shadingNormal(material);
+  if (name === '__normal') {
+    const bump = bumps.get(material);
+    return (bump && !bump.upstream.has(reader) ? bump.block : null) ?? shadingNormal(material);
+  }
   if (kind === 'geometry') return { output: material.blenderGeometry?.(value) ?? curvesGeometry(material).getOutputByName(value) };
   if (name === '__world') return finalWorld(material);
   return helper(material, name, (full) => Object.assign(new InputBlock(full, undefined, type), { systemValue: value }));
@@ -1000,7 +1005,7 @@ const blenderShader = (Base) => class extends Base {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
     this._world = !!material.blenderWorld;
-    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name).output, this._geometryInput(name));
+    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name, this).output, this._geometryInput(name));
   }
 
   _geometryInput(name) {
@@ -1433,7 +1438,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     wire(worldPosition(material).output, this.worldPosition);
     // In the fragment stage, where the normal is shaded (a strand's: curves.js CurvesNormalBlock).
     const normal = Object.assign(transformed(material, '__worldNormal', 0), { target: Targets.Fragment });
-    wire(geometryBlock(material, '__normal').output, normal.vector);
+    wire(shadingNormal(material).output, normal.vector);
     wire(world.output, normal.transform);
     wire(normal.output, this.worldNormal);
     wire(geometryBlock(material, '__view').output, this.view);
@@ -1856,6 +1861,71 @@ vec3 bl_thickness_refract(vec3 I, vec3 N, float eta) {
 const VIEW_TARGET_GLOBALS = 'vec3 bl_target_albedo = vec3(0.0);\nvec3 bl_sss_light = vec3(0.0);\nfloat bl_sss_radius = 0.0;\n';
 const SSS_PROFILE = 'bl_sss_profile';
 const REVERSED_FACES = 'bl_reversed_faces', DITHERED = 'BL_DITHERED', DITHER_OFFSET = 'bl_dither_offset', frontPass = new WeakSet();
+// blender-port: eevee_nodetree_lib.bsl.hh displacement_bump (MAT_DISPLACEMENT_BUMP): the Material Output's
+// Displacement as a bump of the shading normal, the filter width fixed as the Bump node's default. In Blender's axes,
+// the normal facing the eye as g_data.N; port-override: the height's screen derivatives stand for evaluating it again
+// at offset points, as for the Bump node ($height_xy). Out as the object normal the material's nodes read.
+const DISPLACEMENT_BUMP = `vec3 bl_displacement_bump(vec3 displacement, vec3 normal, mat4 world, vec3 position) {
+  const float bump_filter_width = 0.1;
+  float facing = FrontFacing ? 1.0 : -1.0;
+  vec3 N = facing * normalize((world * vec4(normal, 0.0)).xyz).xzy;
+  vec3 P = position.xzy;
+  float height = dot(displacement, N);
+  vec2 dHd = bump_filter_width * vec2(dFdx(height), dFdy(height));
+  vec3 dPdx = dFdx(P), dPdy = dFdy(P);
+  vec3 Rx = cross(dPdy, N), Ry = cross(N, dPdx);
+  float det = dot(dPdx, Rx);
+  vec3 surfgrad = dHd.x * Rx + dHd.y * Ry;
+  vec3 bumped = facing * normalize(bump_filter_width * abs(det) * N - facing * sign(det) * surfgrad);
+  // The world matrix's inverse times it, by its rows (cross products of its columns over its determinant): WGSL has no inverse().
+  vec3 x = world[0].xyz, y = world[1].xyz, z = world[2].xyz, n = bumped.xzy;
+  return normalize(vec3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)) / dot(x, cross(y, z)));
+}
+`;
+export class BlenderDisplacementBumpBlock extends NodeMaterialBlock {
+  constructor(name) {
+    super(name, Targets.Fragment);
+    this.registerInput('displacement', T.Vector3);
+    this.registerInput('normal', T.Vector3);
+    this.registerInput('world', T.Matrix);
+    this.registerInput('position', T.Vector4);
+    this.registerOutput('output', T.Vector3);
+  }
+  getClassName() { return 'BlenderDisplacementBumpBlock'; }
+  get output() { return this._outputs[0]; }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    state._emitUniformFromString(REVERSED_FACES, T.Float);
+    state._emitFunction('bl_g_data', STAND_INS.bl_g_data, '');
+    state._emitFunction('bl_displacement_bump', DISPLACEMENT_BUMP, '');
+    const [displacement, normal, world, position] = this._inputs.map((input) => input.associatedVariableName);
+    state.compilationString += `${state._declareOutput(this.output)} = bl_displacement_bump(${displacement}, ${normal}, ${world}, ${position}.xyz);\n`;
+    return this;
+  }
+}
+RegisterClass('BABYLON.BlenderDisplacementBumpBlock', BlenderDisplacementBumpBlock);
+
+// The Material Output's Displacement as EEVEE's Bump method (Material > Settings > Displacement: Bump Only, or Both):
+// what reads the shading normal reads the bumped one, but for the nodes that make the displacement, which read the
+// mesh's as EEVEE evaluates the displacement before it bumps.
+const bumps = new WeakMap();
+function displacementBump(material, displacement) {
+  const method = setting(material, 'displacement_method') ?? 'BUMP';
+  if (!displacement?.isConnected || !['BUMP', 'BOTH'].includes(method)) return bumps.delete(material);
+  const upstream = new Set(), visit = (block) => {
+    if (!block || upstream.has(block)) return;
+    upstream.add(block);
+    for (const input of block.inputs) visit(input.connectedPoint?.ownerBlock);
+  };
+  visit(displacement.connectedPoint.ownerBlock);
+  const block = helper(material, '__displacementBump', (name) => new BlenderDisplacementBumpBlock(name));
+  wire(displacement.connectedPoint, block.getInputByName('displacement'));
+  wire(shadingNormal(material).output, block.getInputByName('normal'));
+  wire(finalWorld(material).output, block.getInputByName('world'));
+  wire(worldPosition(material).output, block.getInputByName('position'));
+  bumps.set(material, { block, upstream });
+}
+
 // Material Output (node_shader_output_material.cc) as Babylon's fragment output: the Surface closure's radiance through
 // Babylon's image processing, as the material's color. A material it is added to gets the vertex output Babylon needs.
 export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock) {
@@ -1902,6 +1972,7 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     const closure = this.getInputByName('Surface').connectedPoint;
     // A blended surface's back faces drawn before its front ones, as EEVEE draws its transparency overlap.
     material.separateCullingPass = true;
+    displacementBump(material, this.getInputByName('Displacement'));
     const processing = helper(material, `__display ${this.uniqueId}`, (name) => new BlenderDisplayBlock(name));
     if (closure) {
       const lit = closureHas(closure.ownerBlock, reflects), Surface = lit ? BlenderSurfaceBlock : BlenderUnlitSurfaceBlock;

@@ -2927,12 +2927,15 @@ function shadingNormal(material) {
   for (const name of ["normal", "curveN", "binormal", "timeWidth", "radius"]) wire(geometry.getOutputByName(name), normal2.getInputByName(name));
   return normal2;
 }
-function geometryBlock(material, name) {
+function geometryBlock(material, name, reader) {
   const [kind, value, type] = geometrySpec(name);
   if (kind === "attribute" && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
   if (name === "__tangent") return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
   if (kind === "attribute") return attributeBlock(material, value, type);
-  if (name === "__normal") return shadingNormal(material);
+  if (name === "__normal") {
+    const bump = bumps.get(material);
+    return (bump && !bump.upstream.has(reader) ? bump.block : null) ?? shadingNormal(material);
+  }
   if (kind === "geometry") return { output: material.blenderGeometry?.(value) ?? curvesGeometry(material).getOutputByName(value) };
   if (name === "__world") return finalWorld(material);
   return helper(material, name, (full) => Object.assign(new InputBlock(full, void 0, type), { systemValue: value }));
@@ -3041,7 +3044,7 @@ var blenderShader = (Base) => class extends Base {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
     this._world = !!material.blenderWorld;
-    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name).output, this._geometryInput(name));
+    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name, this).output, this._geometryInput(name));
   }
   _geometryInput(name) {
     if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets4.Fragment);
@@ -3493,7 +3496,7 @@ var BlenderSurfaceBlock = class extends AreaLitPBRBlock {
     const position = geometryBlock(material, "__position"), world = geometryBlock(material, "__world");
     wire(worldPosition(material).output, this.worldPosition);
     const normal2 = Object.assign(transformed(material, "__worldNormal", 0), { target: Targets4.Fragment });
-    wire(geometryBlock(material, "__normal").output, normal2.vector);
+    wire(shadingNormal(material).output, normal2.vector);
     wire(world.output, normal2.transform);
     wire(normal2.output, this.worldNormal);
     wire(geometryBlock(material, "__view").output, this.view);
@@ -3899,6 +3902,67 @@ var REVERSED_FACES = "bl_reversed_faces";
 var DITHERED = "BL_DITHERED";
 var DITHER_OFFSET = "bl_dither_offset";
 var frontPass = /* @__PURE__ */ new WeakSet();
+var DISPLACEMENT_BUMP = `vec3 bl_displacement_bump(vec3 displacement, vec3 normal, mat4 world, vec3 position) {
+  const float bump_filter_width = 0.1;
+  float facing = FrontFacing ? 1.0 : -1.0;
+  vec3 N = facing * normalize((world * vec4(normal, 0.0)).xyz).xzy;
+  vec3 P = position.xzy;
+  float height = dot(displacement, N);
+  vec2 dHd = bump_filter_width * vec2(dFdx(height), dFdy(height));
+  vec3 dPdx = dFdx(P), dPdy = dFdy(P);
+  vec3 Rx = cross(dPdy, N), Ry = cross(N, dPdx);
+  float det = dot(dPdx, Rx);
+  vec3 surfgrad = dHd.x * Rx + dHd.y * Ry;
+  vec3 bumped = facing * normalize(bump_filter_width * abs(det) * N - facing * sign(det) * surfgrad);
+  // The world matrix's inverse times it, by its rows (cross products of its columns over its determinant): WGSL has no inverse().
+  vec3 x = world[0].xyz, y = world[1].xyz, z = world[2].xyz, n = bumped.xzy;
+  return normalize(vec3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)) / dot(x, cross(y, z)));
+}
+`;
+var BlenderDisplacementBumpBlock = class extends NodeMaterialBlock4 {
+  constructor(name) {
+    super(name, Targets4.Fragment);
+    this.registerInput("displacement", T8.Vector3);
+    this.registerInput("normal", T8.Vector3);
+    this.registerInput("world", T8.Matrix);
+    this.registerInput("position", T8.Vector4);
+    this.registerOutput("output", T8.Vector3);
+  }
+  getClassName() {
+    return "BlenderDisplacementBumpBlock";
+  }
+  get output() {
+    return this._outputs[0];
+  }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    state._emitUniformFromString(REVERSED_FACES, T8.Float);
+    state._emitFunction("bl_g_data", STAND_INS.bl_g_data, "");
+    state._emitFunction("bl_displacement_bump", DISPLACEMENT_BUMP, "");
+    const [displacement, normal2, world, position] = this._inputs.map((input) => input.associatedVariableName);
+    state.compilationString += `${state._declareOutput(this.output)} = bl_displacement_bump(${displacement}, ${normal2}, ${world}, ${position}.xyz);
+`;
+    return this;
+  }
+};
+RegisterClass5("BABYLON.BlenderDisplacementBumpBlock", BlenderDisplacementBumpBlock);
+var bumps = /* @__PURE__ */ new WeakMap();
+function displacementBump(material, displacement) {
+  const method = setting(material, "displacement_method") ?? "BUMP";
+  if (!displacement?.isConnected || !["BUMP", "BOTH"].includes(method)) return bumps.delete(material);
+  const upstream = /* @__PURE__ */ new Set(), visit = (block2) => {
+    if (!block2 || upstream.has(block2)) return;
+    upstream.add(block2);
+    for (const input of block2.inputs) visit(input.connectedPoint?.ownerBlock);
+  };
+  visit(displacement.connectedPoint.ownerBlock);
+  const block = helper(material, "__displacementBump", (name) => new BlenderDisplacementBumpBlock(name));
+  wire(displacement.connectedPoint, block.getInputByName("displacement"));
+  wire(shadingNormal(material).output, block.getInputByName("normal"));
+  wire(finalWorld(material).output, block.getInputByName("world"));
+  wire(worldPosition(material).output, block.getInputByName("position"));
+  bumps.set(material, { block, upstream });
+}
 var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) {
   constructor(name, idname = "ShaderNodeOutputMaterial") {
     super(name || "Material Output", idname);
@@ -3937,6 +4001,7 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     material.alphaMode = Constants12.ALPHA_PREMULTIPLIED_PORTERDUFF;
     const closure = this.getInputByName("Surface").connectedPoint;
     material.separateCullingPass = true;
+    displacementBump(material, this.getInputByName("Displacement"));
     const processing = helper(material, `__display ${this.uniqueId}`, (name) => new BlenderDisplayBlock(name));
     if (closure) {
       const lit = closureHas(closure.ownerBlock, reflects), Surface = lit ? BlenderSurfaceBlock : BlenderUnlitSurfaceBlock;
