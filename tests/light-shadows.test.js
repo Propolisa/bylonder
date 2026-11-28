@@ -45,7 +45,7 @@ const fitted = (mode) => {
   return generator.maxDistance;
 };
 assert.ok(fitted(Camera.ORTHOGRAPHIC_CAMERA) < 0.01, "an orthographic view's cascades span its depths where the objects are, not its whole clip range");
-assert.equal(fitted(Camera.PERSPECTIVE_CAMERA), 1, "a perspective view's span its clip range");
+assert.ok(fitted(Camera.PERSPECTIVE_CAMERA) < 0.05, "a perspective view's span its clip range to its farthest object");
 const map = generator.getShadowMap();
 const casters = () => map.renderList.map((mesh) => mesh.name);
 assert.deepEqual(casters(), ['Floor', 'Ball'], "objects cast but those whose Visibility > Shadow is off and Bylonder's helpers");

@@ -3,7 +3,9 @@
 // orthographic view's span the depths where the scene's objects are, not its whole clip range: their split by
 // distance, made for perspective, otherwise spreads the first over a top view's 25 m of depth, in centimeter texels
 // that swell a thin caster's shadow. EEVEE too lays its sun's maps out evenly along an orthographic view. A perspective
-// view's span its clip range, split as Babylon splits it.
+// view's span its clip range up to its farthest object, split as Babylon splits it: the whole range (a viewport's
+// 1000 m) put a room into a first cascade 64 m wide, whose texels a receiver's offset (shadow-receiver-offset.js)
+// scales with, widening a window frame's shadow.
 import { Vector3 } from '@babylonjs/core';
 
 const orthographic = (camera) => camera.getProjectionMatrix().m[15] === 1;
@@ -16,7 +18,7 @@ const orthographic = (camera) => camera.getProjectionMatrix().m[15] === 1;
  */
 export function fitCascadeDepths(camera, generator, shaded) {
   const range = camera.maxZ - camera.minZ;
-  if (!orthographic(camera) || !(range > 0)) return generator.setMinMaxDistance(0, 1);
+  if (!(range > 0)) return generator.setMinMaxDistance(0, 1);
   const view = camera.getViewMatrix(), center = new Vector3();
   let near = Infinity, far = -Infinity;
   for (const mesh of camera.getScene().meshes) {
@@ -26,5 +28,7 @@ export function fitCascadeDepths(camera, generator, shaded) {
     near = Math.min(near, depth - radiusWorld);
     far = Math.max(far, depth + radiusWorld);
   }
-  generator.setMinMaxDistance(...(near < far ? [(near - camera.minZ) / range, (far - camera.minZ) / range] : [0, 1]));
+  if (!(near < far)) return generator.setMinMaxDistance(0, 1);
+  const share = (depth) => (depth - camera.minZ) / range;
+  generator.setMinMaxDistance(...(orthographic(camera) ? [share(near), share(far)] : [0, Math.min(share(far), 1)]));
 }
