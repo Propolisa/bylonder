@@ -3,8 +3,10 @@
 // this does the same for the part its node functions use: Blender's own macros (float3 as vec3, constexpr as const,
 // float_array as float[]), references as inout parameters, swizzle calls (v.xyz()) as swizzles, and literals without
 // the f suffix GLSL ES lacks. Library symbols get a bl_ prefix so they cannot meet Babylon's (square, wrap).
-import { glsl as libraries } from './gpu-library.js';
+import * as gpuLibrary from './gpu-library.js';
 import { callArguments, specializeSamplers } from '../../overrides/webgpu/samplers.js';
+
+const libraries = gpuLibrary.glsl;
 
 // Where GLSL ES differs from the desktop GLSL Blender targets: (function, or null for any it is found in, text or
 // pattern, replacement, reason), applied to each of the function's overloads it is found in.
@@ -269,8 +271,12 @@ function parse() {
   return symbols;
 }
 
+// An exported page's library is the symbols its materials reach, already parsed (reachedLibrary).
 let symbols;
-const library = () => (symbols ??= parse());
+const library = () => (symbols ??= gpuLibrary.symbols ? new Map(Object.entries(gpuLibrary.symbols)) : parse());
+// The symbols this session's shaders reached, each with its overloads, which a package ships as its library.
+const reached = new Set();
+export const reachedLibrary = () => Object.fromEntries([...reached].map((symbol) => [symbol, library().get(symbol)]));
 // A function's own names (its parameters and locals), which may be a library symbol's (a parameter named invert).
 const locals = (text) => new Set([...text.matchAll(/\b(?:inout\s+|out\s+)?(?:float|int|uint|bool|[iu]?vec[234]|mat[234](?:x[234])?|sampler2D)\s+(\w+)\s*(?=[=;,)\[])/g)].map((m) => m[1]));
 // A library symbol at a name: always where it is called (or declared), else unless the function names a local so.
@@ -374,6 +380,7 @@ export function glslFunction(name) {
     seen.add(symbol);
     const texts = library().get(symbol);
     if (!texts) throw Error(`Blender GLSL has no ${symbol}`);
+    reached.add(symbol);
     for (const text of texts) used(text, symbol).forEach(visit);
     order.push([glslName(symbol), texts.map(prefixed).join('\n')]);
   };
