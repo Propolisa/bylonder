@@ -209,6 +209,8 @@ export function shadowMaps(scene, { sample, shaded, placement = POSITIONED, acti
   // After the film chose its sample (onBeforeCameraRender), before the camera draws its render targets. A sun takes no
   // sample's offset; its cascades follow the camera's view, not the film's jitter.
   const refresh = scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
+    // Render > Shadows: off, no light casts (Babylon's own switch, which leaves each light's Shadow as it is).
+    scene.shadowsEnabled = setting(scene, 'eevee.use_shadows') ?? true;
     if (!active()) return;
     for (const [light, entry] of maps) {
       const map = entry.generator.getShadowMap(), sun = entry.type === 'SUN';
