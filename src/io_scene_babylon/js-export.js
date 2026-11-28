@@ -578,7 +578,7 @@ import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued 
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
 import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
 // The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { nodeMaterials, nodeMaterialsLoaded, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -665,7 +665,8 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
       controller: (view, entries, dispose) => new BlendScene(view, ir, { root: ROOT, buffers, entries, dispose, source: target.instance, reload: (old) => { old.dispose(); return load(target); } }) };
     if (target.instance) return cloneAsset(target.instance.entries, options);
     const added = addAsset(target.scene, (into, lookup) => addObjects(into, { ir, buffers }, lookup), options);
-    await entitiesRun(target.scene, added);
+    await entitiesRun(target.scene, added);${builtMaterials ? `
+    await nodeMaterialsLoaded(target.scene);` : ''}
     await shadersCompiled(target.scene);
     return added;
   }
@@ -676,7 +677,8 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
     reload: (old) => { old.dispose(); return load(engine); } });
   // A control set starts the view's samples again, as Main evaluated does in the app.
   blend.onChanged.add(() => FILMS.get(scene)?.reset());
-  await entitiesRun(scene, blend);
+  await entitiesRun(scene, blend);${builtMaterials ? `
+  await nodeMaterialsLoaded(scene);` : ''}
   await shadersCompiled(scene);${game ? `
   if (game) await playGame(blend, seed);` : ''}${controlPanel ? `
   // The page's control panel, at the canvas's top right corner (none in Node).

@@ -110,22 +110,29 @@ export async function decodeTiles(files) {
 
 /** @type {WeakMap<import('@babylonjs/core').Scene, Map<string, Promise<ReturnType<typeof tileTextures> | null>>>} */
 const loaded = new WeakMap();
+/** @type {WeakMap<import('@babylonjs/core').Scene, Map<string, ReturnType<typeof tileTextures>>>} */
+const done = new WeakMap();
 /**
  * A UDIM image's textures in a page, from its tile files, made once per scene and image.
  * @param {import('@babylonjs/core').Scene} scene @param {string} image
  * @param {{ number: number, url: string, srgb: boolean }[]} files
  */
-function pageTextures(scene, image, files) {
+export function pageTileTextures(scene, image, files) {
   const byImage = loaded.get(scene) ?? new Map();
   loaded.set(scene, byImage);
   if (!byImage.has(image)) {
     byImage.set(image, typeof createImageBitmap === 'function' && files.length
-      ? decodeTiles(files).then((tiles) => { const packed = packTiles(tiles); return packed && tileTextures(scene, packed, image); },
-        (error) => { console.warn(`${image}: its UDIM tiles did not load (${error?.message ?? error})`); return null; })
+      ? decodeTiles(files).then((tiles) => {
+        const packed = packTiles(tiles), textures = packed && tileTextures(scene, packed, image);
+        if (textures) (done.get(scene) ?? done.set(scene, new Map()).get(scene))?.set(image, textures);
+        return textures;
+      }, (error) => { console.warn(`${image}: its UDIM tiles did not load (${error?.message ?? error})`); return null; })
       : Promise.resolve(null));
   }
   return /** @type {Promise<ReturnType<typeof tileTextures> | null>} */ (byImage.get(image));
 }
+/** A UDIM image's textures in a page once `pageTileTextures` has loaded them, else null. @param {import('@babylonjs/core').Scene} scene @param {string} image */
+export const loadedTileTextures = (scene, image) => done.get(scene)?.get(image) ?? null;
 
 /** @type {WeakMap<import('@babylonjs/core').Scene, ReturnType<typeof tileTextures>>} */
 const empties = new WeakMap();
@@ -188,7 +195,7 @@ export class TileBlock extends NodeMaterialBlock {
     Object.assign(this, { samplerName: serialized.samplerName, part: serialized.part, image: serialized.image, tiles: serialized.tiles ?? [] });
     const files = this.tiles.map((t) => ({ number: t.number, srgb: t.srgb, url: rootUrl + (t.url ?? t.name ?? '') }));
     this.loading = true;
-    pageTextures(scene, this.image, files).then((textures) => {
+    pageTileTextures(scene, this.image, files).then((textures) => {
       if (textures) this.texture = textures[this.part];
       this.loading = false;
     });
