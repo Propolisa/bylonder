@@ -1,6 +1,6 @@
 // Blender's shader nodes as Babylon node material blocks (shader-blocks.js), reading Blender's data: its images by
 // name, the tables its module makes and the scene's light probes. An exported page runs shader-blocks.js on its IR.
-import { blendData } from '../../python/bpy_rna.js';
+import { blendData, idStruct } from '../../python/bpy_rna.js';
 import { colorRampTable } from '../../blenkernel/colorband.js';
 import { blackbodyTable, curveMappingGPU, wavelengthTable } from '../../blenkernel/colortools.js';
 import { skyTexture } from '../../blenkernel/sky.js';
@@ -11,8 +11,18 @@ import { setShaderHost } from './shader-blocks.js';
 
 export * from './shader-blocks.js';
 
+// The Blender ID each Babylon material (its Material or World) or scene draws, whose settings the blocks read: its
+// pointer, or a function giving the current one (a scene's).
+const ids = new WeakMap();
+export const drawsId = (owner, pointer) => ids.set(owner, pointer);
+const rnaValue = (id, path) => {
+  const pointer = typeof id === 'function' ? id() : id;
+  return pointer ? path.split('.').reduce((value, name) => value?.[name], idStruct(pointer)) : undefined;
+};
+
 setShaderHost({
   image: (name) => blendData().images.get(name) ?? null,
   imageTexture, tiledImageTextures, colorRampTable, curveMappingGPU, blackbodyTable, wavelengthTable, skyTexture,
   sphereProbeAt, probeCapture, volumeProbeTextures, probeAmbient,
+  setting: (owner, path) => (ids.has(owner) ? rnaValue(ids.get(owner), path) : undefined),
 });

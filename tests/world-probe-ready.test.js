@@ -2,7 +2,7 @@
 // and a bake before they are ready holds only the probe's clear color (race_spaceship's environment baked as flat grey).
 import assert from 'node:assert/strict';
 import { MeshBuilder, NullEngine, RenderTargetTexture, Scene, StandardMaterial } from '@babylonjs/core';
-import { readyInPasses } from '../src/blenkernel/scene/world-babylon.js';
+import { readyInPasses } from '../src/draw/world-nodes.js';
 
 const engine = new NullEngine(), scene = new Scene(engine);
 const box = MeshBuilder.CreateBox('__worldNodes', { size: 2 }, scene);

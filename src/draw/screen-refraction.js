@@ -6,9 +6,12 @@
 // refracted ray meets the screen (Texture.PROJECTION_MODE). The ray is followed a millimetre, where EEVEE traces it to
 // what it hits: a surface shows what lies straight behind it.
 import { Constants, Material, RenderTargetTexture, Texture } from '@babylonjs/core';
+import { setting } from '../nodes/blender/shader-host.js';
 
 const STATE = Symbol('screenRefraction');
-const refracts = (material) => !!material?.blenderScreenRefraction;
+// The Material's Raytraced Transmission, and the value its shader was last marked for.
+const refracts = (material) => !!(material && setting(material, 'use_raytrace_refraction'));
+const traced = new WeakMap();
 // What a refracting surface sees: the opaque objects of the scene's main pass, not itself nor what blends over it.
 const opaque = (mesh) => mesh.renderingGroupId === 0 && !refracts(mesh.material) && !mesh.material?.needAlphaBlendingForMesh?.(mesh);
 
@@ -40,10 +43,11 @@ export function setScreenRefraction(scene, raytracing) {
   scene.markAllMaterialsAsDirty(Material.TextureDirtyFlag, refracts);
 }
 
-/** A Material's Raytraced Transmission. */
-export function useScreenRefraction(material, on) {
-  if (refracts(material) === on) return;
-  material.blenderScreenRefraction = on;
+/** A Material's Raytraced Transmission, which may have changed: its shader follows. */
+export function screenRefractionChanged(material) {
+  const on = refracts(material);
+  if (traced.get(material) === on) return;
+  traced.set(material, on);
   material.markAsDirty(Material.TextureDirtyFlag);
 }
 

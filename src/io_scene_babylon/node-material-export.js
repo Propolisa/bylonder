@@ -13,7 +13,7 @@ import {
 } from '@babylonjs/core';
 import {
   BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
-  NODE_MATERIAL_SETTINGS, setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
+  NODE_MATERIAL_SETTINGS, probeClamp as worldClamp, setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, ShaderNodeOutputWorld, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
 import { recordingTables } from '../nodes/blender/shader-host-record.js';
 import { reachedLibrary } from '../nodes/blender/glsl.js';
@@ -115,9 +115,9 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
   }
 }
 
-// A surface the page builds from its graph with the app's blocks: not a world's nor a volume's yet, nor one sampling a
+// A surface or world the page builds from its graph with the app's blocks: not a volume's yet, nor one sampling a
 // UDIM image, whose tiles the page's host does not give yet.
-const builtOnPage = (material) => blenderOutput(material).constructor === ShaderNodeOutputMaterial
+const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld].includes(blenderOutput(material).constructor)
   && !material.attachedBlocks.some((block) => block._textures?.some(([, texture]) => texture?.tiled));
 
 // The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
@@ -304,10 +304,10 @@ function exportGraph(material, out, { parity, textures, graph, kernel, mesh }) {
 
   // A world's light as its probe takes it, in Babylon's math blocks: as Blender's manual describes the Sun Threshold and
   // the indirect clamp (the most the world contributes to its light probe), its color scaled down until its brightest
-  // component is at most each (the material's blenderProbeClamp; 0 is none), while `world:probe` is 1 (runtime/world.js
+  // component is at most each (shader-blocks.js probeClamp; 0 is none), while `world:probe` is 1 (runtime/world.js
   // sets it as it bakes); the view sees it unclamped.
   function probeClamp(original) {
-    const radiance = source(original.radiance.connectedPoint), [sun = 0, indirect = 0] = material.blenderProbeClamp ?? [];
+    const radiance = source(original.radiance.connectedPoint), [sun = 0, indirect = 0] = worldClamp(material);
     const constant = (name, value) => Object.assign(new InputBlock(`blender:${name}`, undefined, T.Float), { value: value > 0 ? value : 1e20, isConstant: true }).output;
     const split = math(ColorSplitterBlock, { rgba: radiance }), floor = constant('epsilon', 1e-8);
     const brightest = math(MaxBlock, { left: math(MaxBlock, { left: split.r, right: split.g }).output, right: split.b }).output;
