@@ -11,6 +11,7 @@ import {
   TransformBlock, Vector3, Vector4, VertexOutputBlock,
 } from '@babylonjs/core';
 import { toBlender } from './axes.js';
+import { outputNode } from './node-materials.js';
 import { unitFor } from './units.js';
 import { TILE_BLOCK } from './tiled-images.js';
 import { webgpuSamplers } from '../../overrides/webgpu/samplers.js';
@@ -147,19 +148,12 @@ export function literal(value, type) {
   return `${type}(${Array.from({ length: size }, (_, i) => float(values[i] ?? (i === 3 ? 1 : 0))).join(', ')})`;
 }
 
-const OUTPUTS = ['ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld'];
 const idname = (/** @type {GraphNode} */ node) => node.type.replace(/^node:/, '');
-/**
- * The output node a graph draws: of its Material (or World) Outputs, one for EEVEE before one for all renderers, the
- * active one among equals, else the first.
- * @param {Graph} graph
- */
-export function outputNode(graph) {
-  const type = OUTPUTS.find((t) => graph.nodes.some((n) => idname(n) === t));
-  const rank = (/** @type {GraphNode} */ n) => /** @type {Record<string, number>} */ ({ EEVEE: 2, ALL: 1 })[n.settings?.target ?? 'ALL'] ?? 0;
-  const outputs = graph.nodes.filter((n) => idname(n) === type && rank(n));
-  return outputs.sort((a, b) => rank(b) - rank(a) || Number(!!b.settings?.is_active_output) - Number(!!a.settings?.is_active_output))[0] ?? null;
-}
+/** The output node a graph draws (node-materials.js outputNode). @param {Graph} graph */
+const graphOutput = (graph) => {
+  const output = outputNode(graph.nodes.map((n) => ({ name: n.name, idname: idname(n), properties: n.settings })));
+  return graph.nodes.find((n) => n.name === output?.name) ?? null;
+};
 
 /**
  * The piece that implements a node: a registered unit's, else the package's.
@@ -219,7 +213,7 @@ export function fuse(ir, key, { kernels, sources, outputs: wanted, kernel = key 
   if (graph?.type !== 'SHADER') throw Error(`${key} is not a shader graph`);
   const nodes = new Map(graph.nodes.map((n) => [n.name, n]));
   const into = new Map(graph.links.map(([from, output, to, input]) => [`${to}\0${input}`, [from, output]]));
-  const output = kernels?.graphs[kernel]?.output ? nodes.get(kernels.graphs[kernel].output) : outputNode(graph);
+  const output = kernels?.graphs[kernel]?.output ? nodes.get(kernels.graphs[kernel].output) : graphOutput(graph);
   if (!output) throw Error(`${key} has no output node`);
   const helpers = new Map(), calls = new Map(), lines = /** @type {string[]} */ ([]);
   /** @type {Map<string, Map<string, [string, string]>>} each node's outputs by socket: their variable and GLSL type */
