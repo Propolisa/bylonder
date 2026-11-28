@@ -1220,17 +1220,18 @@ export class BlenderShaderBlock extends blenderShader(NodeMaterialBlock) {
 
 // Babylon's reflection block writes its code only when the scene has an environment at build time, while its defines
 // follow the scene's: it keeps the environment it was built with, and the material builds again when the scene's
-// changes (Material Preview), so code and defines agree. Checked before each frame, not as the environment changes: a
-// probe that is the environment clears it while it draws (overrides/babylon/environment-probe.js).
+// changes (Material Preview), so code and defines agree. Checked as each render starts, not as the environment changes:
+// a probe that is the environment clears it while it draws (overrides/babylon/environment-probe.js). Before the
+// scene's animations, not its render: the views take a scene's render observers for a project's, drawing while they exist.
 const ENVIRONMENT = Symbol('environment');
 function environmentOf(material) {
   const scene = material.getScene();
   if (!material[ENVIRONMENT]) {
-    const observer = scene.onBeforeRenderObservable.add(() => {
+    const observer = scene.onBeforeAnimationsObservable.add(() => {
       if (scene.environmentTexture !== material[ENVIRONMENT].texture) buildMaterial(material);
     });
     material[ENVIRONMENT] = {};
-    material.onDisposeObservable.addOnce(() => scene.onBeforeRenderObservable.remove(observer));
+    material.onDisposeObservable.addOnce(() => scene.onBeforeAnimationsObservable.remove(observer));
   }
   material[ENVIRONMENT].texture = scene.environmentTexture;
   return () => material[ENVIRONMENT].texture;
