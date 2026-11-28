@@ -123,7 +123,7 @@ import { mountImageEditor } from "./editors/space_image/image-editor.js";
 import { mountConsole } from "./editors/space_console/console.js";
 import { setFileselectHost } from "./windowmanager/wm-fileselect.js";
 import { unkeptLibraries } from "./blenkernel/libraries.js";
-import { externalFiles } from "./blenkernel/bpath.js";
+import { missingFiles } from "./blenkernel/bpath.js";
 import "./editors/io/io-ops.js";
 import { whenPythonStarts } from "./python/python.js";
 import { createPreviewRenderer } from "./editors/render/render-preview.js";
@@ -153,7 +153,7 @@ removeEventListener("unhandledrejection", globalThis.startupError);
 const send = (type, payload) =>
   parent.postMessage({ channel, type, payload }, location.origin);
 // The external files Main's data reads that the file system does not hold (blenkernel/bpath.js), for the app to find.
-const reportMissingFiles = () => send("missing-files", externalFiles().filter((ref) => ref.missing));
+const reportMissingFiles = () => send("missing-files", missingFiles());
 for (const level of ["log", "warn", "error"]) {
   const original = console[level];
   console[level] = (...args) => {
