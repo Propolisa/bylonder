@@ -7,10 +7,10 @@ import { AreaLight } from './area-light.js';
 import { asObject } from '../../runtime/object-transform.js';
 import { rnaProperty } from '../../makesrna/rna.js';
 import { lightFields, lightStruct } from './light-fields.js';
-import { deriveLight } from './light-babylon.js';
+import { deriveLight } from '../../io_scene_babylon/runtime/light-babylon.js';
 
-export { influenceRadius } from './light-influence.js';
-export { areaOf, deriveLight, intensityOf, lightingMode, spotBlend, spotInnerAngle, wattsOf } from './light-babylon.js';
+export { influenceRadius } from '../../io_scene_babylon/runtime/light-influence.js';
+export { areaOf, deriveLight, intensityOf, lightingMode, spotBlend, spotInnerAngle, wattsOf } from '../../io_scene_babylon/runtime/light-babylon.js';
 
 export const BLENDER = 'BLENDER';
 // A camera Blender's code made has its home there too (main-view.js MAKERS).

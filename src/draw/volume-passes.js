@@ -8,7 +8,7 @@
 // page (bylonder-volumes/) run the same passes; each gives its own domains, their volume materials and lights.
 import { CascadedShadowGenerator, Color4, Constants, EffectRenderer, EffectWrapper, Matrix, Mesh, MultiRenderTarget, PostProcess, ShaderStore, Vector3, Vector4, VertexData } from '@babylonjs/core';
 import { FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE } from './volume-blocks.js';
-import { influenceRadius } from '../blenkernel/light/light-influence.js';
+import { influenceRadius } from '../io_scene_babylon/runtime/light-influence.js';
 import { halton, jitterProjection } from '../render/sampling.js';
 import { INTEGRATION, MAX_LIGHTS, RESOLVE, scatterShader, shadowSamplers, shadowUniforms } from './volume-shaders.js';
 import { specializeSamplers } from '../overrides/webgpu/samplers.js';

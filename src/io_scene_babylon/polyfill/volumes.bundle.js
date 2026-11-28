@@ -457,14 +457,8 @@ var BlenderVolumeOutputBlock = class extends NodeMaterialBlock {
 };
 RegisterClass("BABYLON.BlenderVolumeOutputBlock", BlenderVolumeOutputBlock);
 
-// src/blenkernel/light/light-influence.js
-var LIGHT_THRESHOLD = 0.01;
-function influenceRadius(record) {
-  const power = Math.max(...record.color) * Math.abs(record.energy * 2 ** (record.exposure ?? 0) / 100);
-  const radius = (factor) => record.use_custom_distance ? record.cutoff_distance : Math.sqrt(factor * power / LIGHT_THRESHOLD);
-  const surface = radius(Math.max(record.diffuse_factor ?? 1, record.specular_factor ?? 1)), volume = radius(record.volume_factor ?? 1);
-  return { surface, volume, max: Math.max(surface, volume) };
-}
+// src/draw/volume-passes.js
+import { influenceRadius } from "../bylonder/light-influence.js";
 
 // src/render/sampling.js
 import { halton } from "../bylonder/halton.js";

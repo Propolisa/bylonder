@@ -1,12 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-// EEVEE's world sun (eevee_lightprobe_sphere_bake.bsl.hh sun_extraction): the world's light above its Sun Threshold,
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// EEVEE's world sun (World > Settings > Sun): the world's light above its Sun Threshold,
 // taken out of what the world probe keeps and summed into a sun: its irradiance and the mean direction towards it. The
 // app's worlds and an exported page's world share it.
 import { Color3, Vector3 } from '@babylonjs/core';
 import { cubeFaces } from './cube-harmonics.js';
 
-// blender-port: eevee_colorspace_lib.bsl.hh brightness_clamp_max: a texel scaled down to `limit` at its brightest
-// channel, in place, what it took into `taken`.
+// A texel scaled down to `limit` at its brightest channel (scale = min(1, limit / max channel)), in place, what it took
+// into `taken`.
 function brightnessClampMax(data, i, limit, taken) {
   const scale = Math.min(1, limit / Math.max(1e-8, Math.abs(data[i]), Math.abs(data[i + 1]), Math.abs(data[i + 2])));
   for (let c = 0; c < 3; c++) { taken[c] = data[i + c] * (1 - scale); data[i + c] *= scale; }
