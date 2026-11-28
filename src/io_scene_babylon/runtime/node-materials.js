@@ -18,7 +18,7 @@ import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.j
 import { attributeKind, requestedAttributes, TANGENT_KIND } from './attributes.js';
 import { blenderMatrix, swapAxes, toBlenderProjection, toBlenderView } from './axes.js';
 import { compileSteps, glslIdentifier, kindOfSocket, menuValue, muteLinks, setUniforms, socketOf } from './node-code.js';
-import { readsSettings, setting, shaderHost } from './shader-host.js';
+import { setting, shaderHost } from './shader-host.js';
 import { BABYLON_TYPES, convert, converts, glslType, glslValue, kindOf, socketType } from './sockets.js';
 import { halfFloats } from './texels.js';
 import { unitFor } from './units.js';
@@ -109,8 +109,6 @@ export class BlenderNodeMaterial extends NodeMaterial {
     return material;
   }
 }
-// Material > Settings > Transparent Shadows and Shadow Backface Culling, as the shadow maps read them.
-readsSettings(BlenderNodeMaterial.prototype);
 
 // Babylon's own walks, private in its types, as the class's methods.
 const walked = /** @type {Any} */ (NodeMaterial.prototype), initialized = new WeakMap(), reset = new WeakMap();

@@ -14,7 +14,8 @@ export * from './shader-blocks.js';
 export * from '../../io_scene_babylon/runtime/node-materials.js';
 
 // The Blender ID each Babylon material (its Material or World) or scene draws, whose settings the blocks read: its
-// pointer, or a function giving the current one (a scene's).
+// pointer, or a function giving the current one (a scene's). A material of the material library, of no ID, keeps its
+// own (metadata.materialSettings).
 const ids = new WeakMap();
 export const drawsId = (owner, pointer) => ids.set(owner, pointer);
 const rnaValue = (id, path) => {
@@ -26,5 +27,5 @@ setShaderHost({
   image: (name) => blendData().images.get(name) ?? null,
   imageTexture, tiledImageTextures, colorRampTable, curveMappingGPU, blackbodyTable, wavelengthTable, skyTexture,
   sphereProbeAt, probeCapture, volumeProbeTextures, probeAmbient,
-  setting: (owner, path) => (ids.has(owner) ? rnaValue(ids.get(owner), path) : undefined),
+  setting: (owner, path) => (ids.has(owner) ? rnaValue(ids.get(owner), path) : valueAt(owner?.metadata?.materialSettings, path)),
 });

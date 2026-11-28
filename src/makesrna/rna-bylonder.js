@@ -27,7 +27,7 @@ import { textureSettings, textureStruct } from '../blenkernel/texture/texture.js
 import { isBlenderLight, lightRecord, deriveBabylonLight, lightingMode, intensityOf, wattsOf, spotBlend, spotInnerAngle } from '../blenkernel/light/light-home.js';
 import { lightFields } from '../blenkernel/light/light-fields.js';
 import { setTransparentShadow, setRenderMethod } from '../blenkernel/material/dithered-pbr.js';
-import { castsTransparentShadow } from '../overrides/babylon/transparent-shadow.js';
+import { castsTransparentShadow } from '../io_scene_babylon/runtime/shadow-maps.js';
 
 // Swapping two axes is its own inverse and flips handedness.
 const axes = ([x, y, z]) => [x, z, y];
@@ -437,7 +437,7 @@ const STRUCTS = {
     // A node material has no cutoff of its own: Blender's default.
     // A PBR material's transparency is its Principled BSDF's alpha, as glTF has it (principled-gltf.js).
     alpha_threshold: synced({ ...settable('alphaCutOff'), get: (material) => material.alphaCutOff ?? 0.5 }, notPBR),
-    // Material > Settings > Transparent Shadows (overrides/babylon/transparent-shadow.js).
+    // Material > Settings > Transparent Shadows (overrides/babylon/transparent-shadow.js), the shader host's setting.
     use_transparent_shadow: synced({ get: castsTransparentShadow, set: setTransparentShadow }),
     surface_render_method: synced({ get: (material) => (material.transparencyMode === 2 || material.transparencyMode === 3 ? 'BLENDED' : 'DITHERED'),
       set: setRenderMethod }, notPBR),

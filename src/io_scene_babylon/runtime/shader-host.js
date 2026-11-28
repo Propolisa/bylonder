@@ -52,13 +52,3 @@ export const valueAt = (data, path) => path.split('.').reduce((value, name) => v
 
 /** A setting of the ID `owner` draws (a material, its copy, or a scene): one SYNCED marks `drawn`. @param {any} owner @param {string} path */
 export const setting = (owner, path) => shaderHost.setting(owner?.blenderCopyOf ?? owner, path);
-
-// The settings Babylon's drawing reads off a material (overrides/babylon/transparent-shadow.js, shadow-backface-culling.js).
-const MATERIAL_SETTINGS = { blenderTransparentShadow: 'use_transparent_shadow', blenderShadowBackfaceCulling: 'use_backface_culling_shadow' };
-/** Gives a material, or a material class's prototype, the settings Babylon's drawing reads off it. @param {any} target */
-export function readsSettings(target) {
-  for (const [property, path] of Object.entries(MATERIAL_SETTINGS)) {
-    if (!(property in target)) Object.defineProperty(target, property, { get() { return setting(this, path); }, configurable: true });
-  }
-  return target;
-}

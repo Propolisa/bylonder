@@ -1,12 +1,13 @@
 // EEVEE's Transparent Shadows on Babylon's shadow maps: transparent casters are drawn, dithered by their alpha unless their
 // material's setting is off, which draws them opaque (a material drawing its own shadow keeps every texel).
 import assert from 'node:assert/strict';
-import { castsTransparentShadow, OPAQUE_SHADOW, transparentShadows } from '../src/overrides/babylon/transparent-shadow.js';
+import { OPAQUE_SHADOW, transparentShadows } from '../src/overrides/babylon/transparent-shadow.js';
 import '../src/nodes/blender/shader-blocks.js';
 import { BlenderNodeMaterial } from '../src/io_scene_babylon/runtime/node-materials.js';
+import { castsTransparentShadow } from '../src/io_scene_babylon/runtime/shadow-maps.js';
 import { setShaderHost, shaderHost } from '../src/io_scene_babylon/runtime/shader-host.js';
 
-const generator = transparentShadows({ _isReadyCustomDefines(defines) { defines.push('#define CASCADED'); } });
+const generator = transparentShadows({ _isReadyCustomDefines(defines) { defines.push('#define CASCADED'); } }, (material) => material?.casts !== false);
 assert.ok(generator.transparencyShadow && generator.enableSoftTransparentShadow, 'transparent casters drawn, dithered by their alpha');
 const definesFor = (material) => {
   const defines = ['#define SM_SOFTTRANSPARENTSHADOW 1'];
@@ -14,10 +15,10 @@ const definesFor = (material) => {
   return defines;
 };
 assert.deepEqual(definesFor({}), ['#define SM_SOFTTRANSPARENTSHADOW 1', '#define CASCADED'], "Blender's default: its shadow lets light through");
-assert.deepEqual(definesFor({ blenderTransparentShadow: false }), ['#define SM_SOFTTRANSPARENTSHADOW 0', '#define CASCADED', `#define ${OPAQUE_SHADOW}`],
+assert.deepEqual(definesFor({ casts: false }), ['#define SM_SOFTTRANSPARENTSHADOW 0', '#define CASCADED', `#define ${OPAQUE_SHADOW}`],
   'Transparent Shadows off: opaque, the generator\'s own defines kept');
 assert.equal(castsTransparentShadow(null), true, 'a caster without a material lets light through as Blender\'s default');
-// A Blender node material reads its own through the shader host: Blender's data in the app, the IR on a page.
+// A material's setting comes through the shader host: Blender's data in the app, the IR on a page.
 const settings = new Map();
 setShaderHost({ ...shaderHost, setting: (owner, path) => (path === 'use_transparent_shadow' ? settings.get(owner) : undefined) });
 const node = Object.create(BlenderNodeMaterial.prototype);

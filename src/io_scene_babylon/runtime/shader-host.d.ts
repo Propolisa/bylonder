@@ -1,5 +1,3 @@
-/** Gives a material, or a material class's prototype, the settings Babylon's drawing reads off it. @param {any} target */
-export function readsSettings(target: any): any;
 /** @typedef {any} Value */
 /**
  * @typedef {object} ShaderHost
