@@ -2,12 +2,13 @@
 // and is as it was after; others and materials culling anyway are left alone.
 import assert from 'node:assert/strict';
 import { Observable } from '@babylonjs/core';
-import { cullsShadowBackfaces, shadowBackfaceCulling } from '../src/overrides/babylon/shadow-backface-culling.js';
+import { shadowBackfaceCulling } from '../src/overrides/babylon/shadow-backface-culling.js';
+import { cullsShadowBackfaces } from '../src/io_scene_babylon/runtime/shadow-maps.js';
 
-const card = { _backFaceCulling: false, blenderShadowBackfaceCulling: true }, floor = { _backFaceCulling: false };
-const solid = { _backFaceCulling: true, blenderShadowBackfaceCulling: true };
+const card = { _backFaceCulling: false, culls: true }, floor = { _backFaceCulling: false };
+const solid = { _backFaceCulling: true, culls: true };
 const map = { onBeforeRenderObservable: new Observable(), onAfterRenderObservable: new Observable(), getScene: () => ({ materials: [card, floor, solid] }) };
-shadowBackfaceCulling({ getShadowMap: () => map });
+shadowBackfaceCulling({ getShadowMap: () => map }, (material) => !!material.culls);
 const culling = () => [card, floor, solid].map((material) => material._backFaceCulling);
 map.onBeforeRenderObservable.notifyObservers(0);
 assert.deepEqual(culling(), [true, false, true], 'while the map draws: back faces culled where the setting is on');

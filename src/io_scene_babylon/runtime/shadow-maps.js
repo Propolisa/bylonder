@@ -7,8 +7,9 @@ import { CascadedShadowGenerator, Constants, Light, Matrix, RenderTargetTexture,
 import { setRenderList } from '../../overrides/babylon/render-list.js';
 import { drawAgainUntilComplete } from '../../overrides/babylon/shadow-map-complete.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
-import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
+import { transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
 import { shadowBackfaceCulling } from '../../overrides/babylon/shadow-backface-culling.js';
+import { setting } from './shader-host.js';
 import { softSun } from '../../overrides/babylon/soft-sun.js';
 import { fitCascadeDepths } from '../../overrides/babylon/sun-cascades.js';
 import { halton } from './halton.js';
@@ -41,6 +42,10 @@ const FILTERS = new WeakMap();
 /** @param {ShadowGenerator} generator */
 export const shadowFilter = (generator) => ({ usePoissonSampling: false, usePercentageCloserFiltering: false, useContactHardeningShadow: false, ...FILTERS.get(generator),
   filteringQuality: generator.filteringQuality });
+/** Whether a material's shadow lets light through by its alpha (Transparent Shadows, on by default). @param {any} material */
+export const castsTransparentShadow = (material) => setting(material, 'use_transparent_shadow') !== false;
+/** Whether a material's faces turned away from a light cast no shadow (Shadow Backface Culling). @param {any} material */
+export const cullsShadowBackfaces = (material) => !!setting(material, 'use_backface_culling_shadow');
 /** Whether a generator softens by its light's size (a sun's). @param {ShadowGenerator} generator */
 export const softensBySize = (generator) => !!(/** @type {any} */ (FILTERS.get(generator))?.useContactHardeningShadow);
 
@@ -89,7 +94,7 @@ export function createShadowGenerator(light, type) {
   const map = generator.getShadowMap();
   if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   drawAgainUntilComplete(generator);
-  return shadowBackfaceCulling(transparentShadows(generator));
+  return shadowBackfaceCulling(transparentShadows(generator, castsTransparentShadow), cullsShadowBackfaces);
 }
 
 /**

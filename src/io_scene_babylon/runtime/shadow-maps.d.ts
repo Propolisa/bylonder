@@ -51,6 +51,8 @@ export function shadowFilter(generator: ShadowGenerator): {
     usePercentageCloserFiltering: boolean;
     useContactHardeningShadow: boolean;
 };
+export function castsTransparentShadow(material: any): boolean;
+export function cullsShadowBackfaces(material: any): boolean;
 export function softensBySize(generator: ShadowGenerator): boolean;
 export function fitShadowBias(light: Light, generator: ShadowGenerator): void;
 export function drawnOnPage(mesh: AbstractMesh): boolean;
