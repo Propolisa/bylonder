@@ -1,8 +1,9 @@
-// The overlay engine's pass in Rendered shading, in the order of Blender's draw manager: the render engine draws the
-// scene without overlays through its film and view transform, the overlays then draw into a target of their own that
-// shares the scene's depth (overlay_engine's framebuffers over the render engine's depth), and the viewport puts that
-// target over the color-managed result (GPU_viewport's display shader with its overlay texture). Other shadings draw
-// overlays in the scene's own pass, which is already in display space.
+// The overlay engine's pass over a view drawn through a film (Rendered, Material Preview, Solid's samples), in the
+// order of Blender's draw manager: the render engine draws the scene without overlays through its film, the overlays
+// then draw into a target of their own, multisampled as Blender anti-aliases its overlays, over the scene's depth
+// (overlay_engine's framebuffers over the render engine's depth, copied into the target's own), and the viewport puts
+// that target over the color-managed result (GPU_viewport's display shader with its overlay texture). A view without a
+// film draws its overlays in the scene's own pass.
 // Overlay meshes are the scene's meshes tagged metadata.overlay; they move to a camera layer of their own, which a view
 // includes in its camera's layers unless its overlays draw in this pass.
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
@@ -23,24 +24,42 @@ void main() {
   gl_FragColor = texelFetch(overlay_tx, clamp(ivec2(gl_FragCoord.xy), ivec2(region.xy), ivec2(region.zw)), 0);
 }`;
 
+// The scene's depth into the overlay target's own (multisampled, so it cannot share the scene's).
+const DEPTH_FRAGMENT = `precision highp float;
+uniform highp sampler2D scene_depth;
+uniform vec4 region;
+void main() {
+  gl_FragDepth = texelFetch(scene_depth, clamp(ivec2(gl_FragCoord.xy), ivec2(region.xy), ivec2(region.zw)), 0).r;
+  gl_FragColor = vec4(0.0);
+}`;
+const SAMPLES = 4;
+
 export function createOverlayPass(scene) {
   const engine = scene.getEngine(), pass = createFullscreenPass(engine);
   const target = new RenderTargetTexture('__overlays', pass.size, scene, {
     generateMipMaps: false, type: Constants.TEXTURETYPE_UNSIGNED_BYTE, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
-    generateDepthBuffer: false, doNotChangeAspectRatio: true,
+    generateDepthBuffer: true, doNotChangeAspectRatio: true, samples: Math.min(SAMPLES, engine.getCaps().maxMSAASamples ?? SAMPLES),
   });
   Object.assign(target, { renderParticles: false, renderSprites: false });
-  // The scene's depth stays: the overlays test against it.
-  target.onClearObservable.add(() => engine.clear(new Color4(0, 0, 0, 0), true, false, false));
   const merge = pass.effect('overlayMerge', MERGE_FRAGMENT, [], ['overlay_tx']);
-  let camera = null, film = null;
+  const copyDepth = pass.effect('overlayDepth', DEPTH_FRAGMENT, [], ['scene_depth']);
+  let camera = null, film = null, sceneDepth = null;
+  // Cleared, then the scene's depth, which the overlays test against.
+  target.onClearObservable.add(() => {
+    engine.clear(new Color4(0, 0, 0, 0), true, true, false);
+    if (!sceneDepth || !copyDepth.effect.isReady()) return;
+    engine.setDepthFunction(Constants.ALWAYS);
+    // An internal texture (the scene target's depth), which setTexture does not take.
+    pass.draw(copyDepth, camera, (effect) => effect._bindTexture('scene_depth', sceneDepth), true);
+    engine.setDepthFunction(Constants.LEQUAL);
+  });
 
   // Overlays draw in the film's display space, as they do in a view without a film.
   const drawOverlays = scene.onAfterDrawPhaseObservable.add(() => {
     if (!film || scene.activeCamera !== camera) return;
     const sceneTarget = film.target(), depth = sceneTarget?.depthStencilTexture;
     if (!depth || sceneTarget.width !== pass.size.width || sceneTarget.height !== pass.size.height) return;
-    if (target.renderTarget.depthStencilTexture !== depth) sceneTarget.shareDepth(target.renderTarget);
+    sceneDepth = depth;
     // The switch set as Babylon's ObjectRenderer sets it for a target of its own (disableImageProcessing), without its
     // setter: the setter marks every material's image processing dirty, twice a frame. The target's render pass keeps
     // defines of its own, which always see it off.
@@ -78,6 +97,7 @@ export function createOverlayPass(scene) {
       scene.onAfterDrawPhaseObservable.remove(drawOverlays);
       scene.onAfterCameraRenderObservable.remove(mergeOverlays);
       target.dispose();
+      for (const effect of [merge, copyDepth]) effect.dispose();
       pass.dispose();
     },
   };
