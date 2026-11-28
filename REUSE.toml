@@ -57,6 +57,8 @@ path = [
   "src/blenkernel/light/area-specular.js",
   "src/blenkernel/light/light-home.js",
   "src/blenkernel/light/light-influence.js",
+  "src/blenkernel/light/light-ltc.js",
+  "src/blenkernel/light/light-ltc-lut.js",
   "src/blenkernel/light/light-shadows.js",
   "src/blenkernel/main-sync.js",
   "src/blenkernel/scene/time.js",

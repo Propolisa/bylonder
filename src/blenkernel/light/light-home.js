@@ -76,6 +76,7 @@ export function deriveBabylonLight(light) {
   if (record.type === 'AREA') {
     light.width = record.size;
     light.height = ['RECTANGLE', 'ELLIPSE'].includes(record.shape) ? record.size_y : record.size;
+    light.ellipse = ['DISK', 'ELLIPSE'].includes(record.shape);
   }
 }
 

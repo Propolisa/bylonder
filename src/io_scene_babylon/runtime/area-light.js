@@ -21,6 +21,18 @@ export class AreaLight extends RectAreaLight {
     this.shadowMinZ = undefined;
     /** @type {number | undefined} */
     this.shadowMaxZ = undefined;
+    // A Disk or Ellipse shape, which the app's Light Shapes read in the fourth value of the light's data.
+    this.ellipse = false;
+  }
+
+  /** @param {import('@babylonjs/core').Effect} effect @param {string} lightIndex */
+  transferToEffect(effect, lightIndex) {
+    super.transferToEffect(effect, lightIndex);
+    if (!this.ellipse) return this;
+    const self = /** @type {any} */ (this), origin = this.getScene().floatingOriginOffset;
+    const center = self._computeTransformedInformation() ? self._pointTransformedPosition : this.position;
+    this._uniformBuffer.updateFloat4('vLightData', center.x - origin.x, center.y - origin.y, center.z - origin.z, 1, lightIndex);
+    return this;
   }
 
   // Babylon scales an area light's intensity by 1 until its intensity mode or radius is set (as a parsed light's are),

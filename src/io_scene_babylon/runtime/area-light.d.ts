@@ -7,6 +7,9 @@ export class AreaLight extends RectAreaLight {
     shadowMinZ: number | undefined;
     /** @type {number | undefined} */
     shadowMaxZ: number | undefined;
+    ellipse: boolean;
+    /** @param {import('@babylonjs/core').Effect} effect @param {string} lightIndex */
+    transferToEffect(effect: import("@babylonjs/core").Effect, lightIndex: string): this;
     needCube(): boolean;
     needProjectionMatrixCompute(): boolean;
     forceProjectionMatrixCompute(): void;

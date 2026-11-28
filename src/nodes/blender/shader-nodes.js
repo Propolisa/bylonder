@@ -29,13 +29,14 @@ import { tiledImageTextures } from '../../imbuf/tiled-image-textures.js';
 import { skyTexture } from '../../blenkernel/sky.js';
 import { blendData } from '../../python/bpy_rna.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
-import { eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
+import { eeveeLightShapes, eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
 import { readsSceneDepth, sceneDepth } from '../../render/scene-depth.js';
 import { BlenderFroxelPositionBlock, bindVolumeBounds, FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE, VOLUME_BOUNDS, VOLUME_MATERIAL, VOLUME_TARGETS, volumeWrite } from '../../draw/volume-blocks.js';
 import { AREA_SPECULAR, CLUSTERED_SPECULAR, LIGHT_SPECULAR } from '../../blenkernel/light/area-specular.js';
+import { LIGHT_LTC_FUNCTIONS, LIGHT_LUT, lightLut, shapeLights } from '../../blenkernel/light/light-ltc.js';
 import { usesAreaLights } from '../../overrides/babylon/area-light-used.js';
 import { AREA_PRE_LIGHTING } from '../../overrides/webgpu/samplers.js';
 import '../../overrides/babylon/graph-roots.js';
@@ -1545,6 +1546,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, nodeMaterial.blenderThicknessSlab ? 1 : 0);
+    if (this._lightShapes) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
   }
 
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -1558,9 +1560,18 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     // The clustered lights' specular color (CLUSTERED_SPECULAR), in the clustered lighting function the block emits.
     const clustered = 'pbrClusteredLightingFunctions';
     if (state.functions[clustered]?.includes(`#include<${clustered}>`)) state.functions[clustered] = store[clustered].replace(CLUSTERED_SPECULAR.search, CLUSTERED_SPECULAR.replace);
-    // The lights' specular color (LIGHT_SPECULAR), in code emitted inline and in an include of the lights of its own name.
+    // The lights' specular color (LIGHT_SPECULAR), in code emitted inline and in an include of the lights of its own name;
+    // with Light Shapes, integrated over each light's shape (light-ltc.js).
     store[LIGHT_FRAGMENT] ??= store.lightFragment.replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
-    state.compilationString = state.compilationString.replaceAll('#include<lightFragment>', `#include<${LIGHT_FRAGMENT}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    store[LIGHT_FRAGMENT_LTC] ??= shapeLights(store[LIGHT_FRAGMENT]);
+    this._lightShapes = eeveeLightShapes(state.sharedData.scene);
+    const fragment = this._lightShapes ? LIGHT_FRAGMENT_LTC : LIGHT_FRAGMENT;
+    state.compilationString = state.compilationString.replaceAll('#include<lightFragment>', `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
+    if (this._lightShapes) {
+      state._emit2DSampler(LIGHT_LUT);
+      state._emitFunction('bl_light_ltc_specular', LIGHT_LTC_FUNCTIONS, '');
+      state.compilationString = shapeLights(state.compilationString);
+    }
     return this;
   }
 
@@ -1757,7 +1768,7 @@ export class BlenderDisplayBlock extends ImageProcessingBlock {
 }
 RegisterClass('BABYLON.BlenderDisplayBlock', BlenderDisplayBlock);
 
-const LIGHT_FRAGMENT = 'blenderLightFragment';
+const LIGHT_FRAGMENT = 'blenderLightFragment', LIGHT_FRAGMENT_LTC = 'blenderLightFragmentLtc';
 const THICKNESS_SLAB = 'blThicknessSlab';
 // blender-port: eevee_thickness_lib.bsl.hh Thickness::sphere_intersect and plane_intersect, eevee_bxdf_microfacet.bsl.hh
 // bxdf_ggx_context_amend_transmission and bxdf_ggx_lightprobe_transmission: the ray refracted into the object leaves it
