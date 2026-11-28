@@ -15,6 +15,7 @@ import { limits } from './rig-description.js';
 import { syncNames } from '../makesrna/rna-bylonder.js';
 import { LIGHT_STRUCTS, lightFields } from '../blenkernel/light/light-fields.js';
 import { deriveBabylonLight, isBlenderLight, lightRecord } from '../blenkernel/light/light-home.js';
+import { valueAt } from '../nodes/blender/shader-host.js';
 
 // Blender's own (Bylonder's ID properties, add-ons' groups) stay out of an ID's custom properties.
 const OWN = /^(bylonder|_RNA_UI$|cycles)/;
@@ -90,7 +91,6 @@ const transformControls = (base, owner, bind) => ['location', rotationOf(owner),
 // What Bylonder draws of a Blender light's settings (light-home.js deriveBabylonLight), as Babylon's properties of a
 // light made from them; a Babylon light (none) is read from the light itself.
 const DRAWN = ['intensity', 'diffuse.r', 'diffuse.g', 'diffuse.b', 'specular.r', 'specular.g', 'specular.b', 'radius', 'range', 'width', 'height'];
-const valueAt = (owner, path) => path.split('.').reduce((o, k) => o?.[k], owner);
 function drawnOf(node, record) {
   const light = { diffuse: new Color3(), specular: new Color3(), getScene: () => node.getScene(), metadata: { wbLight: record } };
   deriveBabylonLight(light);
@@ -130,7 +130,12 @@ const LIGHT_SETTINGS = [...new Set(Object.keys(LIGHT_STRUCTS).flatMap(lightField
 // the runtime applies; KEPT: the run shows it as it is, with nothing to set; REBUILD: the export's patch remakes the
 // object; RELOAD: the run loads fresh; NONE: pages do not draw it yet (an export gap); APP: the editor's own, which a
 // run does not show.
+// A kind marked `drawn` is also read by the drawing the editor and an exported page share (shader-host.js setting):
+// the IR's writer carries it on its ID whatever its value (DRAWN_SETTINGS).
 export const KEPT = 'kept', REBUILD = 'rebuild', RELOAD = 'reload', NONE = 'none', APP = 'app';
+const drawn = (kind) => ({ kind, drawn: true });
+/** A property's kind in SYNCED, whether or not the shared drawing reads it. */
+export const kindOf = (entry) => entry?.kind ?? entry;
 const rotation = ({ base, ob, transform }) => vectorKnobs(base, ob, rotationOf(ob), transform());
 // A driven Disable in Viewports switches a viewport's proxies (driver-export.js leaves it out): the page shows renders.
 const drivenHide = (ob) => [...(ob.animation_data?.drivers ?? [])].some((fc) => fc.data_path === 'hide_viewport');
@@ -201,8 +206,13 @@ export const SYNCED = {
     use_backface_culling: ({ base, ma, entry }) => [knob(`${base}.use_backface_culling`, !!ma.use_backface_culling, {}, { material: entry.id, property: 'backFaceCulling' })],
     alpha_threshold: ({ base, ma, entry }) => [knob(`${base}.alpha_threshold`, ma.alpha_threshold, { type: 'FLOAT', subtype: 'FACTOR' }, { material: entry.id, property: 'alphaCutOff' })],
     surface_render_method: REBUILD,
-    use_transparent_shadow: REBUILD,
+    use_transparent_shadow: drawn(REBUILD),
+    use_backface_culling_lightprobe_volume: drawn(REBUILD),
+    thickness_mode: drawn(REBUILD),
+    use_raytrace_refraction: drawn(REBUILD),
   },
+  // A world of nodes draws its probe and sun from these as the page loads.
+  World: { sun_threshold: drawn(RELOAD), sun_angle: drawn(RELOAD), use_sun_shadow: drawn(RELOAD) },
   // The scene's settings: a page draws them from the scene's own table and clock, which a patch does not reach, so an
   // edit loads the run fresh; the playhead and preview range are the editor's (a run plays its own clock).
   Scene: {
@@ -216,8 +226,8 @@ export const SYNCED = {
     resolution_x: REBUILD, resolution_y: REBUILD, resolution_percentage: REBUILD,
     fps: RELOAD, fps_base: RELOAD, use_motion_blur: RELOAD, motion_blur_shutter: RELOAD, engine: RELOAD,
   },
-  SceneEEVEE: Object.fromEntries(['taa_samples', 'taa_render_samples', 'shadow_ray_count', 'use_raytracing', 'ray_tracing_method', 'fast_gi_method', 'fast_gi_distance']
-    .map((name) => [name, RELOAD])),
+  SceneEEVEE: { ...Object.fromEntries(['taa_render_samples', 'shadow_ray_count', 'use_raytracing', 'ray_tracing_method', 'fast_gi_method', 'fast_gi_distance']
+    .map((name) => [name, RELOAD])), taa_samples: drawn(RELOAD), clamp_surface_indirect: drawn(RELOAD) },
   RaytraceEEVEE: { screen_trace_quality: RELOAD, screen_trace_thickness: RELOAD },
   // Exposure and Gamma set the page's display transform (runtime/view-transform.js, a `display` bind).
   ColorManagedViewSettings: {
@@ -237,11 +247,24 @@ function sensorKnobs({ base, camera, node, fov }, name) {
     fitted ? { node: node.id, sensor: `${base}.lens`, factor: Math.tan(fov / 2) * camera.lens / camera[name] } : undefined)];
 }
 
+// The ID type each struct's drawn settings are read on, and their path there (a scene's EEVEE settings, `eevee.`).
+const DRAWN_ON = { Material: ['Material', ''], World: ['World', ''], SceneEEVEE: ['Scene', 'eevee.'] };
+/** The settings the shared drawing reads, as RNA paths on their ID by its type: those SYNCED marks `drawn`. */
+export const DRAWN_SETTINGS = Object.entries(SYNCED).reduce((settings, [struct, table]) => {
+  const [id, prefix] = DRAWN_ON[struct] ?? [];
+  for (const [name, entry] of Object.entries(table)) {
+    if (!entry?.drawn) continue;
+    if (!id) throw Error(`SYNCED.${struct}.${name} is drawn, but DRAWN_ON names no ID it is read on`);
+    (settings[id] ??= []).push(prefix + name);
+  }
+  return settings;
+}, {});
+
 // The controls of a struct's synced properties over `owner` (rna-bylonder.js syncNames), in the table's order, each
 // kind once; `context` is what the kinds read.
 function syncedControls(struct, owner, context) {
   const names = new Set(syncNames(struct, owner)), done = new Set();
-  return Object.entries(SYNCED[struct]).filter(([name, kind]) => names.has(name) && typeof kind === 'function' && !done.has(kind) && done.add(kind))
+  return Object.entries(SYNCED[struct]).map(([name, entry]) => [name, kindOf(entry)]).filter(([name, kind]) => names.has(name) && typeof kind === 'function' && !done.has(kind) && done.add(kind))
     .flatMap(([, kind]) => kind(context));
 }
 

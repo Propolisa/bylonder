@@ -3,10 +3,8 @@
 // this does the same for the part its node functions use: Blender's own macros (float3 as vec3, constexpr as const,
 // float_array as float[]), references as inout parameters, swizzle calls (v.xyz()) as swizzles, and literals without
 // the f suffix GLSL ES lacks. Library symbols get a bl_ prefix so they cannot meet Babylon's (square, wrap).
-import * as gpuLibrary from './gpu-library.js';
+import { glsl as libraries } from './gpu-library.js';
 import { callArguments, specializeSamplers } from '../../overrides/webgpu/samplers.js';
-
-const libraries = gpuLibrary.glsl;
 
 // Where GLSL ES differs from the desktop GLSL Blender targets: (function, or null for any it is found in, text or
 // pattern, replacement, reason), applied to each of the function's overloads it is found in.
@@ -283,9 +281,10 @@ function parse() {
   return symbols;
 }
 
-// An exported page's library is the symbols its materials reach, already parsed (reachedLibrary).
 let symbols;
-const library = () => (symbols ??= gpuLibrary.symbols ? new Map(Object.entries(gpuLibrary.symbols)) : parse());
+const library = () => (symbols ??= parse());
+/** The library as parsed symbols, for an exported page: those its materials reach (reachedLibrary). */
+export const useLibrary = (parsed) => { symbols = new Map(Object.entries(parsed)); };
 // The symbols this session's shaders reached, each with its overloads, which a package ships as its library.
 const reached = new Set();
 export const reachedLibrary = () => Object.fromEntries([...reached].map((symbol) => [symbol, library().get(symbol)]));
