@@ -1903,7 +1903,8 @@ var NODE_MATERIAL_SETTINGS = [
   "blenderThicknessSlab",
   "blenderProbeBackfaceCulling",
   "blenderScreenRefraction",
-  "blenderProbeClamp"
+  "blenderProbeClamp",
+  "blenderTransparentShadow"
 ];
 var DIMENSIONS = ["1D", "2D", "3D", "4D"];
 var OUTPUT_VALUES = { ShaderNodeValue: ["Value"], ShaderNodeRGB: ["Color"], ShaderNodeNormal: ["Normal"] };
