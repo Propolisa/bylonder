@@ -3114,11 +3114,11 @@ var ENVIRONMENT = Symbol("environment");
 function environmentOf(material) {
   const scene = material.getScene();
   if (!material[ENVIRONMENT]) {
-    const observer = scene.onBeforeRenderObservable.add(() => {
+    const observer = scene.onBeforeAnimationsObservable.add(() => {
       if (scene.environmentTexture !== material[ENVIRONMENT].texture) buildMaterial(material);
     });
     material[ENVIRONMENT] = {};
-    material.onDisposeObservable.addOnce(() => scene.onBeforeRenderObservable.remove(observer));
+    material.onDisposeObservable.addOnce(() => scene.onBeforeAnimationsObservable.remove(observer));
   }
   material[ENVIRONMENT].texture = scene.environmentTexture;
   return () => material[ENVIRONMENT].texture;
