@@ -92,8 +92,6 @@ export class BlenderNodeMaterial extends NodeMaterial {
     blenderWorld: boolean | undefined;
     /** @type {boolean | undefined} */
     blenderVolume: boolean | undefined;
-    get blenderTransparentShadow(): any;
-    get blenderShadowBackfaceCulling(): any;
     /** @param {string} name @returns {Any} */
     clone(name: string): Any;
     #private;

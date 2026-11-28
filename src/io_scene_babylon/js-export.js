@@ -29,7 +29,7 @@ import { loadVerdicts, saveVerdicts } from './rig-verdicts.js';
 import { digest, imageFiles } from './image-files.js';
 import { exportCompositor } from './compositor-export.js';
 import { fogGlowOnGPU } from '../compositor/compositor-replay.js';
-import { exportIR, idKey } from './ir-export.js';
+import { drawnIds, exportIR, idKey } from './ir-export.js';
 import { animationTables, irTables, keyed, tableKeys } from './scene-tables.js';
 import { packageState } from './scene-patch.js';
 import { channels, liveStack } from './modifiers-export.js';
@@ -281,9 +281,9 @@ async function worldMaterial(scene, parity, graphOf) {
 // The IR graph key of each material and world of Blender's nodes (ir-export.js idGraphs), which the page builds them
 // from (runtime/page-materials.js).
 function materialGraphs(world) {
-  const sync = world.mainSync, mainWorld = sync && idStruct(sync.blender.scene).world;
+  const drawn = drawnIds(world);
   return (material) => {
-    const ma = sync?.materialOf(material), id = ma ? idStruct(ma) : material === worldNodes.get(world.scene) ? mainWorld : null;
+    const id = drawn(material);
     return id?.node_tree ? `${idKey(id)}/node_tree` : null;
   };
 }
@@ -543,7 +543,8 @@ import './bylonder/overrides/babylon/srgb-texture-parse.js';
 import { lightBudget, reachLights } from './bylonder/overrides/babylon/light-reach.js';${clustered ? `
 import { clusterLights } from './bylonder/overrides/babylon/clustered-lights.js';` : ''}
 import { parseCamera } from './bylonder/overrides/babylon/camera-quaternion.js';
-import { orthoScaled } from './bylonder/ortho-scale.js';${meshValued || environmentLit ? `
+import { orthoScaled } from './bylonder/ortho-scale.js';
+import { irSettings } from './bylonder/ir-settings.js';${meshValued || environmentLit ? `
 import { ${[meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${builtMaterials ? `
 // The node materials, built from the IR's graphs as they are parsed.
 import { nodeMaterials, nodeMaterialsLoaded } from './bylonder/page-materials.js';` : ''}${blenderNodes ? `
@@ -781,6 +782,8 @@ function addObjects(scene, { buffers, ir }, lookup = scene) {
   const materials = structuredClone(MATERIALS);
   // A custom block's code is written once for every material that shares it.
   for (const entry of Object.values(materials)) for (const block of entry.blocks ?? []) if (typeof block.options?.code === 'number') block.options.code = CODE[block.options.code];
+  // Each material's settings, as its Blender ID has them, before the materials are parsed.
+  irSettings(ir, scene);
 ${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
 ` : ''}${areaSpecular ? `  // Lights' specular as a registered unit gives it${blenderSpecular ? `, else as EEVEE's, as the app's PBR materials have it` : ', else as Babylon lights them'}.
   const areaSpecular = unitFor('${AREA_SPECULAR_UNIT}')?.apply${blenderSpecular ? ' ?? blenderAreaSpecular' : ''};

@@ -17,8 +17,10 @@ export const IDSchema = z.object({
   type: Name, name: Name,
   /** from bpy.data, null for an ID outside its collections */
   path: z._default(z.nullable(Name), null),
-  /** the Babylon node or material it draws as */
+  /** the Babylon node it draws as */
   node: z.optional(Name),
+  /** the Babylon material it draws as (a Material's, or the World's node material) */
+  material: z.optional(Name),
   /** its RNA properties that differ from their defaults; an ID pointer as `{ id }` */
   data: z._default(z.nullable(Data), null),
   /** what Blender evaluated at export, for an object a Geometry Nodes graph reads: its world matrix (4x4 by columns) and IR geometry */

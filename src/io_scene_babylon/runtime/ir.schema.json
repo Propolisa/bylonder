@@ -369,6 +369,9 @@
           "node": {
             "type": "string"
           },
+          "material": {
+            "type": "string"
+          },
           "data": {
             "default": null,
             "anyOf": [
