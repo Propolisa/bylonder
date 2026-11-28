@@ -19,6 +19,7 @@ import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRM
 import { particleShapeMesh, particleShapeMaterial, hairOverlay, particleEditOverlay } from '../draw/overlay-particle.js';
 import { drawPointClouds } from '../draw/pointcloud.js';
 import { screenRefractionChanged } from '../draw/screen-refraction.js';
+import { transparencyOverlapChanged } from '../draw/transparency-overlap.js';
 import { paintWeightOverlay } from '../draw/overlay-paint-weight.js';
 import { boundsLines } from '../draw/overlay-bounds.js';
 import { curvesData, curvesMesh, disposeCurvesData, CurvesPlugin } from '../draw/curves.js';
@@ -826,9 +827,11 @@ function redrawProbesDrawnOnce(scene) {
 function materialSettings(owner, ma) {
   owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(ma) };
   // Its settings the blocks read (controls-export.js SYNCED, `drawn`): Light Probe Volume backface culling, Raytraced
-  // Transmission (blended surfaces too, as Cycles shows it), Thickness Mode, Transparent Shadows.
+  // Transmission (blended surfaces too, as Cycles shows it), Thickness Mode, Render Method with Transparency Overlap,
+  // Transparent Shadows.
   drawsId(owner, ma);
   screenRefractionChanged(owner);
+  transparencyOverlapChanged(owner);
   // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
   if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
   else owner.blenderTransparentShadow = idStruct(ma).use_transparent_shadow;
