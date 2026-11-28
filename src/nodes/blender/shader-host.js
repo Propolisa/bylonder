@@ -3,17 +3,6 @@
 // IR (io_scene_babylon/polyfill/node-materials.js). Without a host, a node samples no image, the scene has no light
 // probes and every setting is Blender's default.
 
-/**
- * The settings of Blender's IDs the shared modules read with `setting`, by the ID type that holds them (a material's own
- * ID is its Material or World), as RNA paths. The IR's writer carries each (ir-export.js), and scripts/shared-settings.mjs
- * fails when a shared module reads one not listed here.
- */
-export const SETTINGS = {
-  Material: ['use_transparent_shadow', 'use_backface_culling_lightprobe_volume', 'thickness_mode', 'use_raytrace_refraction'],
-  World: ['sun_threshold', 'sun_angle', 'use_sun_shadow'],
-  Scene: ['eevee.clamp_surface_indirect', 'eevee.taa_samples'],
-};
-
 export const shaderHost = {
   // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
   // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
@@ -31,10 +20,14 @@ export const shaderHost = {
   probeCapture: (scene) => null,
   volumeProbeTextures: (scene, capture) => null,
   probeAmbient: (scene, texture) => 1,
-  // A setting (SETTINGS) of the Blender ID a Babylon material or scene draws; undefined where none is known.
+  // A setting of the Blender ID a Babylon material or scene draws (controls-export.js SYNCED marks it `drawn`, which
+  // the IR's writer carries); undefined where none is known.
   setting: (owner, path) => undefined,
 };
 export const setShaderHost = (host) => Object.assign(shaderHost, host);
 
-/** A setting of the ID `owner` draws (a material, its copy, or a scene): one of SETTINGS. */
+/** The value at an RNA path (`eevee.taa_samples`) in an ID's data: its RNA struct, or its data in the IR. */
+export const valueAt = (data, path) => path.split('.').reduce((value, name) => value?.[name], data);
+
+/** A setting of the ID `owner` draws (a material, its copy, or a scene): one SYNCED marks `drawn`. */
 export const setting = (owner, path) => shaderHost.setting(owner?.blenderCopyOf ?? owner, path);

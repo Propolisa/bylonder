@@ -8,6 +8,7 @@ import { imageTexture } from '../../imbuf/image-textures.js';
 import { tiledImageTextures } from '../../imbuf/tiled-image-textures.js';
 import { probeAmbient, probeCapture, sphereProbeAt, volumeProbeTextures } from '../../draw/light-probes.js';
 import { setShaderHost } from './shader-blocks.js';
+import { valueAt } from './shader-host.js';
 
 export * from './shader-blocks.js';
 
@@ -17,7 +18,7 @@ const ids = new WeakMap();
 export const drawsId = (owner, pointer) => ids.set(owner, pointer);
 const rnaValue = (id, path) => {
   const pointer = typeof id === 'function' ? id() : id;
-  return pointer ? path.split('.').reduce((value, name) => value?.[name], idStruct(pointer)) : undefined;
+  return pointer ? valueAt(idStruct(pointer), path) : undefined;
 };
 
 setShaderHost({

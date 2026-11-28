@@ -10,7 +10,7 @@ import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { openExample } from './open-example.js';
 import { writePackage, sceneTable } from './export-package.js';
 import { nodeWorld } from './node-world.js';
-import { SETTINGS } from '../src/nodes/blender/shader-host.js';
+import { DRAWN_SETTINGS } from '../src/io_scene_babylon/controls-export.js';
 
 async function load(id) {
   const { world, sync } = openExample(id);
@@ -34,8 +34,8 @@ const SCENARIOS = {
       return component === undefined ? value : value[+component];
     };
     assert.ok(inputs.length > 5, `${inputs.length} node inputs are controls`);
-    const ids = Object.values(blend.ir.ids), carried = (type) => ids.filter((id) => id.type === type.toUpperCase()).every((id) => SETTINGS[type].every((path) => path.split('.').reduce((v, n) => v?.[n], id.data) !== undefined));
-    assert.ok(['Material', 'World', 'Scene'].every(carried), "the IR carries every setting the shared blocks read (shader-host.js SETTINGS)");
+    const ids = Object.values(blend.ir.ids), carried = (type) => ids.filter((id) => id.type === type.toUpperCase()).every((id) => DRAWN_SETTINGS[type].every((path) => path.split('.').reduce((v, n) => v?.[n], id.data) !== undefined));
+    assert.ok(['Material', 'World', 'Scene'].every(carried), "the IR carries every setting the shared blocks read (controls-export.js DRAWN_SETTINGS)");
     for (const control of inputs) assert.ok(Math.abs(mainValue(control.path) - control.default) < 1e-6, `${control.path}: ${control.default}, Main ${mainValue(control.path)}`);
     // A value its range takes, as Blender's RNA clamps one.
     const control = inputs.find((c) => !/\[\d\]$/.test(c.path) && !(c.hard_max < 7.5)), material = nodeMaterial(blend, control.path), block = nodeBlock(blend, control.path);
