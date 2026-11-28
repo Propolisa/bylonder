@@ -29,7 +29,7 @@ import { principledPBR, applyPBR } from './material/principled-gltf.js';
 import { materialType } from './material/schema.js';
 import { drawnSlots } from './material/library.js';
 import { setTransparentShadow } from './material/dithered-pbr.js';
-import { attributesWanted, drawsId, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial } from '../nodes/blender/shader-nodes.js';
+import { BlenderNodeMaterial, attributesWanted, drawsId, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial, transparentShadowChanged } from '../nodes/blender/shader-nodes.js';
 import { pullEeveeParity } from '../draw/eevee-parity-settings.js';
 import { pullRenderExtensions } from '../draw/render-extension-settings.js';
 import { syncVolumeProbes } from '../draw/light-probes.js';
@@ -832,9 +832,10 @@ function materialSettings(owner, ma) {
   drawsId(owner, ma);
   screenRefractionChanged(owner);
   transparencyOverlapChanged(owner);
-  // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
-  if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
-  else owner.blenderTransparentShadow = idStruct(ma).use_transparent_shadow;
+  // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows): a node material
+  // reads it itself.
+  if (owner instanceof BlenderNodeMaterial) transparentShadowChanged(owner);
+  else setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
 }
 const viewportDisplay = (ma) => ({ color: dnaGet('Material', ma, 'diffuse_color').slice(0, 3), metallic: dnaGet('Material', ma, 'metallic'),
   roughness: dnaGet('Material', ma, 'roughness') });
