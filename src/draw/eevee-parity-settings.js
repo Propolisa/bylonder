@@ -2,7 +2,7 @@
 // Properties > Render, and the values pulled into the Babylon scene drawing it.
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { defineAssignedProperties, idStruct, registerClass } from '../python/bpy_rna.js';
-import { setEeveeLightShapes, setEeveeParity } from './eevee-parity.js';
+import { setEeveeLightShapes, setEeveeParity, setEeveeTraceRoughness } from './eevee-parity.js';
 import { BABYLON_ENGINES } from './render-extension.js';
 
 // The settings of Blender's scene (an ID pointer) for the Babylon scene drawing it.
@@ -10,10 +10,13 @@ export function pullEeveeParity(scene, sce) {
   const settings = idStruct(sce).bylonder_render;
   setEeveeParity(scene, settings?.use_eevee_parity ?? true);
   setEeveeLightShapes(scene, settings?.use_eevee_light_shapes ?? true);
+  setEeveeTraceRoughness(scene, settings?.use_eevee_trace_roughness ?? true);
 }
 
 const LIGHT_SHAPES_DESCRIPTION = 'Light glossy surfaces by the shape of each sun, point and spot light, as EEVEE does, so a rough '
   + 'surface seen at a grazing angle darkens as in EEVEE. Off lights them toward the center of the light, as Babylon does';
+const TRACE_ROUGHNESS_DESCRIPTION = 'Give surfaces rougher than the Raytracing Max Roughness their reflection from the world, as EEVEE does, '
+  + 'so a rough surface does not mirror what is on screen. Off traces every reflective surface on screen, as Babylon does';
 export const EEVEE_PARITY_DESCRIPTION = 'Draw as EEVEE does with Bylonder\'s extensions of Babylon: each glossy lobe lit on its own, an orthographic '
   + 'view\'s direction, and subsurface scattering over targets each view writes. Off draws only what Babylon does out of the box, as an export does';
 
@@ -27,6 +30,7 @@ export function registerEeveeParityTypes(icon) {
     __annotations__: {
       use_eevee_parity: props().BoolProperty(kw({ name: 'EEVEE Parity', description: EEVEE_PARITY_DESCRIPTION, default: true, options: new Set() })),
       use_eevee_light_shapes: props().BoolProperty(kw({ name: 'Light Shapes', description: LIGHT_SHAPES_DESCRIPTION, default: true, options: new Set() })),
+      use_eevee_trace_roughness: props().BoolProperty(kw({ name: 'Rough Reflections', description: TRACE_ROUGHNESS_DESCRIPTION, default: true, options: new Set() })),
     },
   });
   registerClass(Group);
@@ -45,6 +49,7 @@ export function registerEeveeParityTypes(icon) {
       const shapes = layout.row();
       shapes.active = context.scene.bylonder_render.use_eevee_parity;
       shapes.prop(context.scene.bylonder_render, 'use_eevee_light_shapes', kw({ text: 'Light Shapes' }));
+      shapes.prop(context.scene.bylonder_render, 'use_eevee_trace_roughness', kw({ text: 'Rough Reflections' }));
       layout.label(kw({ text: context.scene.bylonder_render.use_eevee_parity ? 'Lobes, view direction and subsurface scattering as EEVEE' : 'Plain Babylon PBR', icon: 'INFO' }));
     },
   }));
