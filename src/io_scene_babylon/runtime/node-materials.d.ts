@@ -19,9 +19,9 @@ export function askForAttributes(material: Any, mesh: Any): void;
 export function helper(material: Any, name: string, make: (name: string) => Any): Any;
 /** @param {Any} material @param {string} value @param {number} type @returns {Any} */
 export function attributeBlock(material: Any, value: string, type: number): Any;
-/** @param {Any} material @param {string} name @returns {Any} */
-export function geometryBlock(material: Any, name: string): Any;
-/** Position times World, the world position Babylon's blocks take. @param {Any} material */
+/** A geometry block for `name`, as the node `reader` reads it. @param {Any} material @param {string} name @param {Any} [reader] @returns {Any} */
+export function geometryBlock(material: Any, name: string, reader?: Any): Any;
+/** Position times World, displaced by the Material Output's Displacement (DisplacedBlock): the world position Babylon's blocks take. @param {Any} material */
 export function worldPosition(material: Any): any;
 /** @param {number[]} table @param {Any} scene @returns {Any} */
 export function rampTexture(table: number[], scene: Any): Any;
@@ -115,6 +115,7 @@ export namespace RAY_TYPE {
 }
 export function setRayType(scene: Any, type: number): WeakMap<object, any>;
 export function meshValue(id: string): [number, (mesh: Any, scene?: Any) => Any] | false | undefined;
+export function setShadingNormal(material: Any, normalFor: ((reader: Any) => Any) | null): boolean | WeakMap<object, any>;
 export function wire(from: Any, to: Any): void;
 export function transformed(material: Any, name: string, w: number): Any;
 export function isBlenderShader(block: Any): boolean;
@@ -124,6 +125,7 @@ export function blenderShader(Base: Any): {
         idname: string;
         declaration: any;
         getClassName(): string;
+        readonly _stage: Targets.Vertex | Targets.Fragment;
         /** @param {Any} state @param {Any} activeBlocks */
         build(state: Any, activeBlocks: Any): any;
         readonly availability: any;
@@ -161,12 +163,25 @@ export function blenderShader(Base: Any): {
     };
     [x: string]: any;
 };
+export function displacesMesh(material: Any): boolean;
+export class DisplacedBlock extends NodeMaterialBlock {
+    /** @param {string} name */
+    constructor(name: string);
+    get world(): import("@babylonjs/core").NodeMaterialConnectionPoint;
+    get displacement(): import("@babylonjs/core").NodeMaterialConnectionPoint;
+    get output(): import("@babylonjs/core").NodeMaterialConnectionPoint;
+    /** @param {Any} state */
+    initialize(state: Any): void;
+    /** @param {Any} state */
+    _buildBlock(state: Any): this;
+}
 declare const BlenderShaderBlock_base: {
     new (name: string, idname: string, ...args: Any[]): {
         [x: string]: any;
         idname: string;
         declaration: any;
         getClassName(): string;
+        readonly _stage: Targets.Vertex | Targets.Fragment;
         /** @param {Any} state @param {Any} activeBlocks */
         build(state: Any, activeBlocks: Any): any;
         readonly availability: any;
@@ -330,6 +345,10 @@ export type NodeLibrary = {
      * the output block class a tree's volume is drawn with
      */
     volumeOutput: Any;
+    /**
+     * a function's code as the vertex stage takes it (a displacement's)
+     */
+    vertexCode: (code: string) => string;
 };
 /**
  * A parameter of a piece's function, in order: a node input by socket identifier (linked, else its value as a uniform),
@@ -377,6 +396,7 @@ declare let objectInfo: (mesh: Any) => {
     random: number;
     attribute(type: string, name: string): number[];
 };
+import { NodeMaterialBlockTargets as Targets } from '@babylonjs/core';
 declare const BLENDER: unique symbol;
 import { NodeMaterialBlock } from '@babylonjs/core';
 export {};

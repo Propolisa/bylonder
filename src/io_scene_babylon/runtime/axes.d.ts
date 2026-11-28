@@ -5,6 +5,8 @@ export function toBlender(v: {
 }): number[];
 export function toBabylon([x, y, z]: number[]): Vector3;
 export function swapAxes([x, y, z]: number[]): number[];
+/** The swizzle that gives a GLSL vec3 in the other side's axes (`v.xzy`). */
+export const GLSL_SWAP: "xzy";
 export function swapPositions(p: ArrayLike<number>): Float32Array<ArrayBuffer>;
 export function swapMatrixInto<T extends {
     [i: number]: number;
