@@ -10,7 +10,7 @@ import { BLENDER, createLight, deriveBabylonLight, isBlenderLight, lightRecord }
 import { createWorld } from './scene/world.js';
 import { createMesh, mesh_serialize } from './mesh/mesh.js';
 import { nodeId, deleted, setHidden } from '../editors/object/identity.js';
-import { hideMesh, meshHidden } from './scene/mesh-hiding.js';
+import { hideFromCamera, hideMesh, meshHidden } from './scene/mesh-hiding.js';
 import { CurveObject } from './curve/curve.js';
 import { mesh_batch_cache_apply } from '../draw/mesh-batch-cache.js';
 import { asObject, setEvaluatedMatrix } from '../runtime/object-transform.js';
@@ -82,6 +82,7 @@ const MAKERS = {
 function showEnabled(node, ob, blender, rendering) {
   if (!('isVisible' in node)) return;
   hideMesh(node, 'disabled', !!idStruct(ob).hide_viewport);
+  hideFromCamera(node, idStruct(ob).visible_camera === false);
   hideMesh(node, 'instancing', blender.instancingHides(ob, rendering));
 }
 

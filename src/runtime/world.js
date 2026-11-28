@@ -2,6 +2,7 @@ import * as BABYLON from "@babylonjs/core";
 import { asObject } from "./object-transform.js";
 import "../draw/draw-view.js";
 import { createLightShadows } from "../blenkernel/light/light-shadows.js";
+import { setCameraRays } from "../blenkernel/scene/mesh-hiding.js";
 import { report } from "../windowmanager/wm-reports.js";
 import { createModifierSystem, registerModifier } from "../modifiers/stack.js";
 import { geometryNodesDefinition } from "../nodes/geometry-nodes.js";
@@ -177,6 +178,7 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   // color) where nothing is drawn, as EEVEE's film with the world's opacity 0.
   world.beforeViewRender = ({ rendered, preview = false, background = null, compositor, frame = null, studio = { viewRotation: false, rotateZ: 0 } }) => {
     world.shadows.setActive(rendered || preview, world.renderSettings.state.eevee.shadowRayCount);
+    setCameraRays(rendered || preview);
     world.compositor?.setViewportActive(compositor, frame);
     // A rendered view draws in scene linear and displays through its camera's final post-process (the compositor works
     // before it); a compositor graph of Babylon's own displays what its blocks draw.
