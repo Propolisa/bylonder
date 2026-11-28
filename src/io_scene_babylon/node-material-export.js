@@ -5,11 +5,11 @@
 // option), the view's direction is EEVEE's and a material's reflection lobes light as Babylon's clearcoat; without
 // it, the lobes merge into the base, as Bylonder draws with EEVEE Parity off.
 import {
-  AddBlock, ClampBlock, ClearCoatBlock, ColorMergerBlock, ColorSplitterBlock, CustomBlock, DivideBlock, LerpBlock, MaxBlock, MultiplyBlock, FragmentOutputBlock, ImageProcessingBlock, ImageSourceBlock, InputBlock, NodeMaterial, ReflectionBlock, ScaleBlock, SubtractBlock,
+  AddBlock, ClampBlock, ClearCoatBlock, ColorMergerBlock, ColorSplitterBlock, CustomBlock, DivideBlock, LerpBlock, MaxBlock, MultiplyBlock, FragmentOutputBlock, ImageProcessingBlock, ImageSourceBlock, InputBlock, NodeMaterial, ReflectionBlock, RefractionBlock, ScaleBlock, SubtractBlock,
   NodeMaterialBlockConnectionPointTypes as T, NodeMaterialSystemValues as System, Vector3, Vector4,
 } from '@babylonjs/core';
 import {
-  BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
+  BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
   ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
 import { BlenderVolumeOutputBlock } from '../draw/volume-blocks.js';
@@ -167,7 +167,8 @@ function exportGraph(material, out, { parity, textures, graph, kernel, mesh }) {
       : original instanceof BlenderDisplayBlock ? Object.assign(new ImageProcessingBlock(original.name), { convertInputToLinearSpace: false })
         : original instanceof BlenderSurfaceBlock ? pbr(original)
           // Babylon's own reflection: a Babylon file has no light probes' bake.
-          : original instanceof BlenderReflectionBlock ? new ReflectionBlock(original.name) : original.clone(scene);
+          : original instanceof BlenderReflectionBlock ? new ReflectionBlock(original.name)
+            : original instanceof BlenderRefractionBlock ? new RefractionBlock(original.name) : original.clone(scene);
     blocks.set(original, copy);
     for (const input of original.inputs) {
       const target = copy.getInputByName(input.name);

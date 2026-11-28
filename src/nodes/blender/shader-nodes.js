@@ -1311,6 +1311,21 @@ bl_probe_capture_visibility = ${probe}.a;
 }
 RegisterClass('BABYLON.BlenderReflectionBlock', BlenderReflectionBlock);
 
+// Babylon's refraction block seeing what the surface's reflection sees where nothing traced lies behind it: the Sphere
+// probe whose influence holds the drawn mesh, else the environment, as EEVEE's refraction falls back to its probes.
+export class BlenderRefractionBlock extends RefractionBlock {
+  getClassName() { return 'BlenderRefractionBlock'; }
+  prepareDefines(defines, nodeMaterial, mesh) {
+    this._sphere = BlenderReflectionBlock.prototype._sphereFor.call(this, mesh);
+    super.prepareDefines(defines, nodeMaterial, mesh);
+  }
+  bind(effect, nodeMaterial, mesh, subMesh) {
+    this._sphere = BlenderReflectionBlock.prototype._sphereFor.call(this, mesh);
+    super.bind(effect, nodeMaterial, mesh, subMesh);
+  }
+}
+RegisterClass('BABYLON.BlenderRefractionBlock', BlenderRefractionBlock);
+
 // A material's surface closure lit once by Babylon's PBR block, as EEVEE lights the closures a material gathers: the
 // block's inputs are the closure's colors and parameters in proportion to their weights, its reflection Babylon's
 // environment, and a transmission Babylon's refraction of that environment. Its radiance is what the lit part reflects
@@ -1417,8 +1432,9 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
   _refraction(material) {
     const own = refracts(this) ? '' : ` ${this.uniqueId}`;
     const subsurface = this._helpers.subsurface = helper(material, `__subsurface${own}`, (name) => new SubSurfaceBlock(name));
-    const refraction = this._helpers.refraction = helper(material, `__refraction${own}`, (name) => new RefractionBlock(name));
-    refraction._getTexture = refractionTexture(material, environmentOf(material));
+    const refraction = this._helpers.refraction = helper(material, `__refraction${own}`, (name) => new BlenderRefractionBlock(name));
+    const environment = environmentOf(material);
+    refraction._getTexture = refractionTexture(material, () => refraction._sphere?.texture ?? environment());
     // Given at this block's build, after theirs.
     refraction.intensity.isOptional = true;
     // blender-port: eevee_deferred_eval.bsl.hh: light through a surface of some thickness is tinted by the color squared,
