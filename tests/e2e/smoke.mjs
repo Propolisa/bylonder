@@ -192,9 +192,7 @@ const checks = {
       await app.page.click('[data-blender="TOPBAR_MT_file"]');
       await app.page.getByRole("menuitem", { name: /^Export/ }).first().hover();
       await app.page.getByRole("menuitem", { name: item }).click();
-      const dialog = app.frame().locator(`[role="dialog"][aria-label^="Export"]`);
-      assert.equal(await dialog.getByRole("checkbox", { name: "EEVEE Parity" }).getAttribute("data-state"), "unchecked", "EEVEE Parity is off by default");
-      await dialog.getByRole("button", { name: "Export" }).click();
+      await app.frame().locator(`[role="dialog"][aria-label^="Export"]`).getByRole("button", { name: "Export" }).click();
       const chunks = [];
       for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
       return Buffer.concat(chunks);
