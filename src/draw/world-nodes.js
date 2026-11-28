@@ -2,8 +2,8 @@
 // probe. The editor's worlds (world-babylon.js) and an exported page's (io_scene_babylon/polyfill/node-materials.js)
 // share it.
 import { BaseTexture, HDRFiltering, MeshBuilder, Texture } from '@babylonjs/core';
-import { RAY_TYPE, setRayType } from '../nodes/blender/shader-blocks.js';
-import { setting } from '../nodes/blender/shader-host.js';
+import { RAY_TYPE, setRayType } from '../io_scene_babylon/runtime/node-materials.js';
+import { setting } from '../io_scene_babylon/runtime/shader-host.js';
 import { cubeSun } from '../overrides/babylon/world-sun.js';
 import { uprightProbe } from '../overrides/babylon/world-probe.js';
 import { cubeHarmonics } from '../overrides/babylon/cube-harmonics.js';

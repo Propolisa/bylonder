@@ -6,6 +6,7 @@
 // their object's node. Where no kernel draws a mesh, each face is a fan of triangles, a smooth face with its vertices' normals (its
 // faces' normals weighted by their corner angles), a sharp one (`sharp_face`) with its own.
 import { Matrix, Mesh, SubMesh } from '@babylonjs/core';
+import { babylonMatrix, swapPositions } from './axes.js';
 
 /**
  * Draw buffers; `groups` are the triangles of each material index as [index, first index, index count].
@@ -116,8 +117,6 @@ const pointCloudOf = ({ positions, attributes, materials }) => {
   return { points: data, matrix: Matrix.Identity().asArray(), material: id ? id.slice(id.indexOf(':') + 1) : null, name: 'points' };
 };
 
-// Blender's axes to Babylon's: swaps Y and Z.
-const SWAP = Matrix.FromArray([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
 
 /**
  * Draws a value an entity gives on the node's mesh: draw buffers, an IR mesh, or geometry.
@@ -144,7 +143,7 @@ export async function drawGeometry(scene, node, value, { meshBuffers = triangula
   if (points && pointcloud) await pointcloud(node, pointCloudOf(points));
   else if (points) {
     const cloud = part(target, 'points'), p = points.positions;
-    cloud.setVerticesData('position', Float32Array.from(p, (_, i) => p[i - (i % 3) + [0, 2, 1][i % 3]]), false);
+    cloud.setVerticesData('position', swapPositions(p), false);
     // A copy of the mesh's material, which its controls set too (blend-scene.js materialsOf).
     const copy = cloud.material?.clone(`${cloud.id}/material`);
     if (copy) copy.metadata = { ...copy.metadata, bylonderCopyOf: cloud.material?.id };
@@ -159,7 +158,7 @@ export async function drawGeometry(scene, node, value, { meshBuffers = triangula
     } else if (reference.geometry?.mesh) setBuffers(instanced, await meshBuffers(reference.geometry.mesh), slotOf(instanced, reference.geometry.mesh.materials));
     const matrices = [];
     for (let i = 0; i < instances.reference_indices.length; i++) {
-      if (instances.reference_indices[i] === r) matrices.push(...SWAP.multiply(Matrix.FromArray(instances.transforms, i * 16)).multiply(SWAP).asArray());
+      if (instances.reference_indices[i] === r) matrices.push(...babylonMatrix(instances.transforms.slice(i * 16, i * 16 + 16)).asArray());
     }
     instanced.thinInstanceSetBuffer('matrix', Float32Array.from(matrices), 16, true);
   }

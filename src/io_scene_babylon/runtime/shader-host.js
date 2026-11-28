@@ -1,8 +1,28 @@
-// What the shader node blocks (shader-blocks.js) and the drawing they share read of Blender beyond a material's tree,
+// @ts-check
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// What the shader node blocks (node-materials.js) and the drawing they share read of Blender beyond a material's tree,
 // given by whoever builds them: the editor from Blender's data and module (shader-nodes.js), an exported page from its
 // IR (io_scene_babylon/polyfill/node-materials.js). Without a host, a node samples no image, the scene has no light
 // probes and every setting is Blender's default.
 
+/** @typedef {any} Value */
+/**
+ * @typedef {object} ShaderHost
+ * @property {(name: string) => Value} image
+ * @property {(image: Value, scene: Value, sampling?: Value, block?: Value) => Value} imageTexture
+ * @property {(image: Value, scene: Value, options?: Value) => Value} tiledImageTextures
+ * @property {(ramp: Value) => Value} colorRampTable
+ * @property {(mapping: Value) => Value} curveMappingGPU
+ * @property {() => Value} blackbodyTable
+ * @property {() => Value} wavelengthTable
+ * @property {(sky: Value) => Value} skyTexture
+ * @property {(scene: Value, P: Value) => Value} sphereProbeAt
+ * @property {(scene: Value) => Value} probeCapture
+ * @property {(scene: Value, capture: Value) => Value} volumeProbeTextures
+ * @property {(scene: Value, texture: Value) => number} probeAmbient
+ * @property {(owner: Value, path: string) => Value} setting
+ */
+/** @type {ShaderHost} */
 export const shaderHost = {
   // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
   // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
@@ -24,10 +44,11 @@ export const shaderHost = {
   // the IR's writer carries); undefined where none is known.
   setting: (owner, path) => undefined,
 };
+/** @param {Partial<ShaderHost>} host */
 export const setShaderHost = (host) => Object.assign(shaderHost, host);
 
-/** The value at an RNA path (`eevee.taa_samples`) in an ID's data: its RNA struct, or its data in the IR. */
+/** The value at an RNA path (`eevee.taa_samples`) in an ID's data: its RNA struct, or its data in the IR. @param {any} data @param {string} path */
 export const valueAt = (data, path) => path.split('.').reduce((value, name) => value?.[name], data);
 
-/** A setting of the ID `owner` draws (a material, its copy, or a scene): one SYNCED marks `drawn`. */
+/** A setting of the ID `owner` draws (a material, its copy, or a scene): one SYNCED marks `drawn`. @param {any} owner @param {string} path */
 export const setting = (owner, path) => shaderHost.setting(owner?.blenderCopyOf ?? owner, path);

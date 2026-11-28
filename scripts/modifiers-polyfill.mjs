@@ -8,6 +8,7 @@
 // usage: node scripts/modifiers-polyfill.mjs [--check]
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, resolve, sep } from 'node:path';
 import { build } from 'esbuild-wasm';
 
 const dir = new URL('../src/io_scene_babylon/polyfill/', import.meta.url);
@@ -18,8 +19,12 @@ export const BUNDLES = { 'modifiers-worker.bundle.js': 'worker.js', 'constraints
 const PACKAGE_DATA = { name: 'package-data', setup: (build) => build.onResolve({ filter: /(^\.|\/nodes\/blender)\/(gpu-library\.js|node-types\.json)$/ },
   ({ path }) => ({ path: `./${path.split('/').pop().replace(/\.json$/, '.js')}`, external: true })) };
 
-// The page runtime's film and UDIM tiles are the ones in bylonder/ beside the bundle's folder: one state for all.
-const RUNTIME = { name: 'runtime', setup: (build) => build.onResolve({ filter: /\/runtime\/(film|tiled-images)\.js$/ }, ({ path }) => ({ path: `../bylonder/${path.split('/').pop()}`, external: true })) };
+// The page runtime's modules are the ones in bylonder/ beside the bundle's folder: one copy, one state for all.
+const runtimeDir = fileURLToPath(new URL('../src/io_scene_babylon/runtime/', import.meta.url));
+const RUNTIME = { name: 'runtime', setup: (build) => build.onResolve({ filter: /\/runtime\/[\w-]+\.js$/ }, ({ path, importer }) => {
+  const file = resolve(dirname(importer), path);
+  return dirname(file) + sep === runtimeDir ? { path: `../bylonder/${basename(file)}`, external: true } : undefined;
+}) };
 
 export async function bundle(name) {
   const entry = BUNDLES[name];

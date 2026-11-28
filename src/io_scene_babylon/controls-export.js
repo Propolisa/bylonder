@@ -15,7 +15,7 @@ import { limits } from './rig-description.js';
 import { syncNames } from '../makesrna/rna-bylonder.js';
 import { LIGHT_STRUCTS, lightFields } from '../blenkernel/light/light-fields.js';
 import { deriveBabylonLight, isBlenderLight, lightRecord } from '../blenkernel/light/light-home.js';
-import { valueAt } from '../nodes/blender/shader-host.js';
+import { valueAt } from './runtime/shader-host.js';
 
 // Blender's own (Bylonder's ID properties, add-ons' groups) stay out of an ID's custom properties.
 const OWN = /^(bylonder|_RNA_UI$|cycles)/;

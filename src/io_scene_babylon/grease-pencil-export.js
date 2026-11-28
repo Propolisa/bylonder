@@ -4,7 +4,7 @@
 // the frame (runtime/grease-pencil.js), under the object's node.
 import { Matrix } from '@babylonjs/core';
 import { idStruct } from '../python/bpy_rna.js';
-import { babylonMatrix } from '../blenkernel/main-evaluated.js';
+import { babylonMatrix } from './runtime/axes.js';
 import { meanScale } from './runtime/grease-pencil.js';
 import { idKey } from './ir-export.js';
 import { layerLight } from '../draw/grease-pencil.js';

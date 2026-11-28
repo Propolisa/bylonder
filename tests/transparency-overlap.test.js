@@ -2,7 +2,7 @@
 // only its nearest layer shows; on, or a Dithered surface, draws as it is.
 import assert from 'node:assert/strict';
 import { NullEngine, PBRMaterial, Scene } from '@babylonjs/core';
-import { setShaderHost } from '../src/nodes/blender/shader-host.js';
+import { setShaderHost } from '../src/io_scene_babylon/runtime/shader-host.js';
 import { transparencyOverlapChanged } from '../src/draw/transparency-overlap.js';
 
 const material = new PBRMaterial('Glassy', new Scene(new NullEngine()));

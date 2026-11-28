@@ -7,7 +7,8 @@
 import { BaseTexture, Color4, FreeCamera, HDRFiltering, Mesh, Scene, Texture, Vector3 } from '@babylonjs/core';
 import { previewMain } from '../../bmesh/bmesh-wasm.js';
 import { PREVIEW_BLEND } from '../../bmesh/datafiles.js';
-import { ID_GR, ID_OB, babylonMatrix } from '../../blenkernel/main-evaluated.js';
+import { ID_GR, ID_OB } from '../../blenkernel/main-evaluated.js';
+import { babylonMatrix } from '../../io_scene_babylon/runtime/axes.js';
 import { mesh_batch_cache_vertex_data } from '../../draw/mesh-batch-cache.js';
 import { nodeMaterialFromTree } from '../../nodes/blender/shader-nodes.js';
 import { createLight } from '../../blenkernel/light/light-home.js';
