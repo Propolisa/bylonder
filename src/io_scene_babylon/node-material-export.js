@@ -124,7 +124,8 @@ const builtOnPage = (material) => blenderOutput(material).constructor === Shader
 // its nodes read of Blender (recordedHost).
 function builtMaterial(material, graph) {
   const settings = Object.fromEntries(NODE_MATERIAL_SETTINGS.filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
-  return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, blenderGraph: graph, settings,
+  // Its blend mode also as Babylon's own field, which Material.Parse sets after the class's Parse.
+  return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, alphaMode: material.alphaMode, blenderGraph: graph, settings,
     blenderHost: recordedHost(material), blenderControls: nodeControls(material) };
 }
 
