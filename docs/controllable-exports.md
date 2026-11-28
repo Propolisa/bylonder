@@ -471,7 +471,7 @@ the law requires it: code derived from Blender (owner, 2026-11-09). The reposito
 say GPL-3.0-or-later and need to follow that intent (Doc fixes found).
 
 A page carries the GPL when it ships Blender-derived code: Blender's GLSL (node CustomBlocks, the compositor's pass
-block), ported units, the module, or a Bylonder file marked `blender-port` (22 in `src`, among them `render/film.js`,
+block), ported units, the module, or a Bylonder file marked `blender-port` (among them
 `draw/volumes.js`, `draw/volume-shaders.js`, `blenkernel/light/light-shadows.js`, `blenkernel/light/area-specular.js`,
 `draw/curves.js`, `draw/grease-pencil.js` and the view eye block of `node-material-export.js`). The dialog and the docs
 say so (decided). The page runtime (controller, scheduler, loader, the `createScene` template the JavaScript export

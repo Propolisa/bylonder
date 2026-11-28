@@ -4,6 +4,8 @@
 
 import { halton } from '../io_scene_babylon/runtime/halton.js';
 
+export { jitterProjection } from '../io_scene_babylon/runtime/film.js';
+
 export { halton };
 // Jitter offsets (Halton base 2 and 3), centered on the pixel.
 export const jitter = (sample, samples) => (samples <= 1 ? [0, 0] : [halton(sample + 1, 2) - 0.5, halton(sample + 1, 3) - 0.5]);
@@ -13,15 +15,6 @@ export const jitter = (sample, samples) => (samples <= 1 ? [0, 0] : [halton(samp
 export function sampleTimes(frame, samples, { motionBlur = false, shutter = 0.5 } = {}) {
   const s = Math.min(1, Math.max(0, shutter));
   return Array.from({ length: samples }, (_, i) => (motionBlur && samples > 1 ? frame + s * ((i + 0.5) / samples - 0.5) : frame));
-}
-
-// Adds a pixel offset to a Babylon projection matrix (row-major m[]), in place. Perspective projections
-// carry the offset in the z row, scaled by m[11] (+1 left-handed, -1 right-handed), so it survives the
-// perspective divide; orthographic ones carry it in translation.
-export function jitterProjection(m, [dx, dy], width, height, orthographic = false) {
-  const x = (2 * dx) / width, y = (2 * dy) / height;
-  if (orthographic) { m[12] += x; m[13] += y; } else { m[8] += x * m[11]; m[9] += y * m[11]; }
-  return m;
 }
 
 // Averages RGBA8 frames in floating point, so many samples do not band.

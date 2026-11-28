@@ -1,10 +1,12 @@
 import { glslFunction, guardedDefinitions } from '../nodes/blender/glsl.js';
+import { filmOffset } from '../io_scene_babylon/runtime/film.js';
 
 // The noise offset of hashed transparency (EEVEE's Dithered render method) for the sample a scene's view is drawing:
-// one of a low-discrepancy sequence for each sample a film accumulates, so the samples average the coverage as EEVEE's
-// do (sampling_rng_1D_get(SAMPLING_TRANSPARENCY)), and 0 where nothing accumulates, so a still view does not shimmer.
+// the film's offset of the sample it is adding, so the samples average the coverage as EEVEE's do
+// (sampling_rng_1D_get(SAMPLING_TRANSPARENCY)), and 0 where nothing accumulates, so a still view does not shimmer. A
+// scene sampled without a film (a material preview) sets its own.
 const offsets = new WeakMap();
-export const ditherOffset = (scene) => offsets.get(scene) ?? 0;
+export const ditherOffset = (scene) => offsets.get(scene) ?? filmOffset(scene);
 export const setDitherOffset = (scene, offset) => offsets.set(scene, offset);
 // EEVEE's Dithered thresholds, Blender's own GLSL (eevee_transparency.bsl.hh alpha_threshold, eevee_sampling_lib
 // pcg4d) and its calls: eevee_surf_depth hashes a surface point's threshold (hash scale 1), eevee_surf_shadow takes a

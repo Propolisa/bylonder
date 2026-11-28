@@ -547,6 +547,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
 import { readBuffers, readBytes } from './bylonder/buffers.js';
 import { worldColor, worldNodes } from './bylonder/world.js';
 import { cameraEffects, pipelineEffect, postProcessEffect } from './bylonder/camera-effects.js';
+import { filmEffect${data.shadowGenerators?.length ? ', filmSample' : ''} } from './bylonder/film.js';
 import { BlendScene, readSceneIR } from './bylonder/blend-scene.js';
 import { whenDrawable } from './bylonder/ready.js';
 import { loadTables } from './bylonder/scene-tables.js';
@@ -577,7 +578,7 @@ import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued 
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
 import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
 // The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { filmEffect, filmSample, nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -765,9 +766,10 @@ ${settings.environment ? `  const env = SCENE.environment;
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
   if (world && !WORLDS.has(scene)) WORLDS.set(scene, ${worldOf}(scene, materials[world.material]));
 ${parse('EFFECT_LAYERS', data.effectLayers, "EffectLayer.Parse(entry, scene, ROOT)")}  if (SCENE.environmentProbe) scene.environmentTexture = scene.reflectionProbes.find((p) => p.name === SCENE.environmentProbe)?.cubeTexture ?? scene.environmentTexture;
-  scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;${builtMaterials ? `
-  // Its samples accumulated as the app's viewport accumulates them.
-  FILMS.set(scene, cameraEffects(scene).add(filmEffect(scene)));` : ''}
+  scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;
+  // Its samples accumulated as the app's views accumulate them, as many as the scene's Viewport Samples.
+  const eevee = data.ir.ids[data.ir.scene.id]?.data.eevee;
+  FILMS.set(scene, cameraEffects(scene).add(filmEffect(scene, () => Math.max(1, eevee?.taa_samples ?? 16))));
 ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
     const make = SCREEN_SPACE[entry.customType];
     if (make) SerializationHelper.Parse(() => make(entry, scene), entry, scene, ROOT);
@@ -787,7 +789,7 @@ ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
     // Its exposure and gamma, which the scene's controls set (blend-scene.js, a \`display\` bind).
     const settings = { ...DISPLAY, lattice: DISPLAY.lattice && { ...DISPLAY.lattice, texels: buffers[DISPLAY.lattice.texels] } };
     DISPLAYS.set(scene, settings);
-    const display = cameraEffects(scene).add(postProcessEffect(viewTransform(camera, settings${builtMaterials ? ', { film: true }' : ''})), true).post;${composited ? `${fogGlow ? `
+    const display = cameraEffects(scene).add(postProcessEffect(viewTransform(camera, settings)), true).post;${composited ? `${fogGlow ? `
     // Glare's Fog Glow: its kernel a registered unit gives, else Blender's, convolved by an FFT on the GPU.
     const fogGlowKernel = unitFor('${FOG_GLOW_UNIT}')?.value${blenderFogGlow ? ' ?? fogGlowKernelValue' : ''};
     if (fogGlowKernel) ReplayTask.operations.fogGlow = (task, step, read) => fftConvolution(task, step, read, fogGlowKernel);` : ''}
@@ -833,7 +835,7 @@ ${kernels ? `  // Blender's nodes of each material and world, made from the IR's
       // The app's shadow map of the light (runtime/shadow-maps.js): the light its patch made, which the light it replaces
       // still shares the id of, following the view's film samples as the app's do.
       const light = made.lights[key.slice(0, -'/shadows'.length)] ?? lookup.getLightById(entry.lightId);
-      const generator = pageShadowMaps(scene${builtMaterials ? ', filmSample' : ''}).add(light, lightType(light));
+      const generator = pageShadowMaps(scene, filmSample).add(light, lightType(light));
       generator.getShadowMap().renderList = entry.renderList.map((id) => lookup.getMeshById(id)).filter(Boolean);
       generator.filteringQuality = entry.filteringQuality;
       return generator;
