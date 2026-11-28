@@ -973,6 +973,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // The Babylon material drawing a Main Material, and a Material's or World's node tree as plain data (main-view.js).
     materialFor: (ma) => [...materials].find(([, record]) => record.ma === ma)?.[0] ?? null,
     shadingTree: (id) => mainView.nodeTreeOf(id),
+    shadeCopy: (copy, ma) => mainView.shadeCopy(copy, ma),
     entryOf,
     // A change Babylon makes that no hook sees (a slice's state): the next flush writes everything.
     changed: () => changed(null),

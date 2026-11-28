@@ -160,7 +160,7 @@ export function createPreviewRenderer({ engine, world }) {
   function copyFor(record) {
     if (!copies.has(record.key)) {
       const address = record.pointer[1];
-      copies.set(record.key, copyOf(sync().materialFor(address), preview.scene, sync().shadingTree(address)));
+      copies.set(record.key, copyOf(sync(), address, preview.scene));
       while (copies.size > COPIES) { const [key, oldest] = copies.entries().next().value; copies.delete(key); oldest?.dispose(false, false); }
     }
     return copies.get(record.key);
@@ -250,15 +250,20 @@ export function createPreviewRenderer({ engine, world }) {
   };
 }
 
-// A material of the views copied into the preview scene: one of Blender's nodes built as the views' was, from its
-// tree in Main as it is now (`tree`), another node material through its serialized blocks, others through Babylon's
-// parser.
-function copyOf(material, scene, tree) {
+// The views' material of a Main Material (`ma`) copied into the preview scene: one of Blender's nodes built as the
+// views' was, from its tree in Main as it is now, another node material through its serialized blocks, others through
+// Babylon's parser, shaded from Main as the views' own.
+function copyOf(sync, ma, scene) {
+  const material = sync.materialFor(ma);
   if (!material) return null;
   const name = `__preview ${material.name}`;
-  if (material.blenderTree && !material.metadata?.wbGraphEdited) return nodeMaterialFromTree(name, scene, tree ?? material.blenderTree).material;
+  if (material.blenderTree && !material.metadata?.wbGraphEdited) return nodeMaterialFromTree(name, scene, sync.shadingTree(ma) ?? material.blenderTree).material;
   const serialized = material.serialize();
-  if (!(material instanceof NodeMaterial)) return Material.Parse(serialized, scene, '');
+  if (!(material instanceof NodeMaterial)) {
+    const copy = Material.Parse(serialized, scene, '');
+    sync.shadeCopy(copy, ma);
+    return copy;
+  }
   const copy = new NodeMaterial(name, scene);
   copy.parseSerializedObject(serialized);
   buildMaterial(copy);
