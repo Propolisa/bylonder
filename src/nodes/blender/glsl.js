@@ -294,6 +294,12 @@ const NAMES = /(?<![.\w])[A-Za-z_]\w*/g;
 const used = (text, self) => { const isSymbol = symbolAt(text); return [...new Set([...text.matchAll(NAMES)].filter((m) => m[0] !== self && isSymbol(m[0], m.index)).map((m) => m[0]))]; };
 const prefixed = (text) => { const isSymbol = symbolAt(text); return text.replace(NAMES, (n, at) => (isSymbol(n, at) ? glslName(n) : n)); };
 
+// What every shader Blender's shader tool lowered (tools/blender-nodes/gpu.py PREPROCESSED) needs of glslShader's
+// macros: its resource tables' accesses as the global resources, references as inout parameters, constexpr as const.
+// Each shader adds its own: its create info (CREATE_INFO_*), entry point (ENTRY_POINT_*, the entry as bl_main) and
+// compilation constants (SRT_CONSTANT_*).
+export const SHADER_TOOL_MACROS = { SHADER_LIBRARY_CREATE_INFO: [['x'], ''], srt_access: [['T', 'member'], 'member'], _ref: [['T', 'name'], 'inout T name'], constexpr: 'const' };
+
 // A whole shader of Blender's (a draw engine's, gpu-library.js `draw`) as GLSL ES for its stage: its includes and
 // create info left to `macros`, which stand in for what they declare (as name to body, or to [params, body]), after
 // Blender's compatibility macros.
