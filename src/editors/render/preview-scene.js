@@ -16,7 +16,7 @@ import { lightFields } from '../../blenkernel/light/light-fields.js';
 import { setEvaluatedMatrix } from '../../runtime/object-transform.js';
 import { readyInPasses } from '../../draw/world-nodes.js';
 import { uprightProbe } from '../../overrides/babylon/world-probe.js';
-import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
+import { uniformHarmonics } from '../../overrides/babylon/cube-harmonics.js';
 import { idStruct } from '../../python/bpy_rna.js';
 
 // ED_preview_collection_name: the collection each Preview Render Type (Material.preview_render_type) shows.
@@ -118,8 +118,9 @@ function createLightSettings(entry, light, scene) {
 
 // The preview's sphere light probe (preview.blend's "Light Probe"), as EEVEE's preview bakes it: the world and the
 // floor it sees drawn into a cube, filtered for the roughness of the surfaces that reflect it (Babylon's GGX
-// filtering, as world-babylon.js bakes a world's nodes), with its spherical harmonics lighting them diffusely. Baked
-// again when what it sees changes; the scene's own world (`environment`) in its place where a preview is lit by it.
+// filtering, as world-babylon.js bakes a world's nodes). It lights them specularly only: their diffuse light is the
+// world's (eevee_lightprobe.bsl.hh LightprobeRenderData::eval takes it from the volume probes, here the world alone).
+// Baked again when what it sees changes; the scene's own world (`environment`) in its place where a preview is lit by it.
 function previewProbe(scene, position) {
   let key = '', state = null;
   const texture = Object.assign(new BaseTexture(scene), { name: '__previewProbe', isCube: true, gammaSpace: false, coordinatesMode: Texture.CUBIC_MODE });
@@ -138,7 +139,7 @@ function previewProbe(scene, position) {
       probe.position.copyFrom(position);
       probe.renderList.push(...meshes);
       probe.cubeTexture.clearColor = new Color4(...world, 1);
-      state = { probe, meshes, baked: false, baking: false };
+      state = { probe, meshes, world, baked: false, baking: false };
     },
     ready() {
       if (!state || state.baked) return true;
@@ -153,14 +154,13 @@ function previewProbe(scene, position) {
     const drawn = baking.probe.cubeTexture, camera = scene.activeCamera;
     drawn.render();
     scene.activeCamera = camera;
-    const harmonics = await cubeHarmonics(drawn);
     await new HDRFiltering(scene.getEngine()).prefilter(drawn);
     if (state !== baking) return;
     const filtered = drawn.getInternalTexture();
     filtered.incrementReferences();
     texture._texture?.dispose();
     Object.assign(texture, { _texture: filtered, lodGenerationScale: drawn.lodGenerationScale, lodGenerationOffset: drawn.lodGenerationOffset, _prefiltered: true });
-    texture.sphericalPolynomial = harmonics;
+    texture.sphericalPolynomial = uniformHarmonics(baking.world);
     scene.environmentTexture = texture;
     baking.baked = true;
   }
