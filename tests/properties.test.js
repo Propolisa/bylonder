@@ -73,7 +73,7 @@ assert.equal(lampData.exposure, 1);
 assert.ok(Math.abs(lamp.intensity - 2000 / (4 * Math.PI)) < 1e-9, 'exposure doubles it');
 lampData.energy = 400;
 assert.ok(Math.abs(lamp.intensity - 800 / (4 * Math.PI)) < 1e-9);
-assert.deepEqual(lightLosses(lamp), ['"' + lamp.name + '": its color temperature has no Babylon equivalent']);
+assert.deepEqual(lightLosses(lamp), [], 'its color temperature colors it');
 lampData.shadow_soft_size = 0.2;
 assert.equal(lamp.radius, 0.2, "a point light's radius is its soft size, as EEVEE's shape radius");
 lampData.shadow_soft_size = 0;

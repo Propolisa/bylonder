@@ -82,11 +82,12 @@ function receiverOffset(code, stage, { position, normal, eye }, lights) {
 // no hook after that): it includes copies of them taking the offset point, under names of its own.
 const INCLUDES = { vertex: ['shadowsVertex', 'worldPos', 'blShadowNormal'], fragment: ['lightFragment', 'vPositionW', 'normalW'] };
 /**
- * Node material code whose shadow includes take the offset point; the vertex stage's world normal is `normal`.
- * @param {string} code @param {'vertex' | 'fragment'} stage @param {string} normal @param {string} eye
+ * Node material code whose shadow includes take the offset point; the vertex stage's world normal is `normal`. `name`
+ * is the include of Babylon's lookups, or a copy of it (a node material's lights with their specular color).
+ * @param {string} code @param {'vertex' | 'fragment'} stage @param {string} normal @param {string} eye @param {string} [name]
  */
-export function receiverOffsetIncludes(code, stage, normal, eye) {
-  const [name, position, offsetNormal] = INCLUDES[stage], store = ShaderStore.IncludesShadersStore, own = `bl${name}`;
+export function receiverOffsetIncludes(code, stage, normal, eye, name = INCLUDES[stage][0]) {
+  const [, position, offsetNormal] = INCLUDES[stage], store = ShaderStore.IncludesShadersStore, own = `bl${name}`;
   store[own] ??= receiverOffset(store[name], stage, { position, normal: offsetNormal, eye }, ['{X}']);
   const assign = stage === 'vertex' ? `${offsetNormal}=${normal};
 ` : '';

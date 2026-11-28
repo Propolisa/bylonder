@@ -181,7 +181,8 @@ assert.deepEqual((await lobes(['ShaderNodeBsdfDiffuse', 'ShaderNodeBsdfDiffuse']
   assert.match(lit._fragmentCompilationState._builtCompilationString, /fresnel=reflectance0[*]info[.]areaLightFresnel[.]x/);
   // and its lights' specular is their specular color (a light's Specular factor), as a Principled material's, integrated
   // over each light's shape (EEVEE Parity's Light Shapes, on by default).
-  assert.match(lit._fragmentCompilationState._builtCompilationString, /#include<blenderLightFragmentLtc>/);
+  // Through its copy whose shadows are looked up from the offset point (Shadow Offset, on by default).
+  assert.match(lit._fragmentCompilationState._builtCompilationString, /#include<blblenderLightFragmentLtc>/);
   assert.match(lit._fragmentCompilationState._builtCompilationString, /vec3 bl_light_ltc_specular\(/);
 }
 
