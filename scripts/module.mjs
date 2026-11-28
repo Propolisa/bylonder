@@ -21,8 +21,13 @@ const key = () => `module-${execFileSync('git', ['rev-parse', 'HEAD:tools/blende
 
 /** The installed module's key when it is a fetched one that this tree no longer wants, else null (a local build has none). */
 export function staleModule(mark = MARK) {
-  const installed = existsSync(mark) && readFileSync(mark, 'utf8').trim();
-  return installed && installed !== key() ? installed : null;
+  const installed = existsSync(mark) && readFileSync(mark, 'utf8').trim(), wanted = installed && wantedKey();
+  return wanted && installed !== wanted ? installed : null;
+}
+
+// The tree's key, or null while git cannot answer (a rebase in progress): asked again on the next page load.
+function wantedKey() {
+  try { return key(); } catch { return null; }
 }
 
 // GitHub's release downloads answer 5xx at times: retried, a missing release (404) is not.
