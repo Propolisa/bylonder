@@ -18,7 +18,7 @@ import { ID_RECALC_GEOMETRY, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECAL
 import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRMaterial, RenderTargetTexture, StandardMaterial, SubMesh, TransformNode, Vector3 } from '@babylonjs/core';
 import { particleShapeMesh, particleShapeMaterial, hairOverlay, particleEditOverlay } from '../draw/overlay-particle.js';
 import { drawPointClouds } from '../draw/pointcloud.js';
-import { useScreenRefraction } from '../draw/screen-refraction.js';
+import { screenRefractionChanged } from '../draw/screen-refraction.js';
 import { paintWeightOverlay } from '../draw/overlay-paint-weight.js';
 import { boundsLines } from '../draw/overlay-bounds.js';
 import { curvesData, curvesMesh, disposeCurvesData, CurvesPlugin } from '../draw/curves.js';
@@ -28,7 +28,7 @@ import { principledPBR, applyPBR } from './material/principled-gltf.js';
 import { materialType } from './material/schema.js';
 import { drawnSlots } from './material/library.js';
 import { setTransparentShadow } from './material/dithered-pbr.js';
-import { attributesWanted, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial } from '../nodes/blender/shader-nodes.js';
+import { attributesWanted, drawsId, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial } from '../nodes/blender/shader-nodes.js';
 import { pullEeveeParity } from '../draw/eevee-parity-settings.js';
 import { pullRenderExtensions } from '../draw/render-extension-settings.js';
 import { syncVolumeProbes } from '../draw/light-probes.js';
@@ -390,9 +390,9 @@ export function createMainView(state) {
     const nodes = tree && !(tree.nodes.every((node) => BACKGROUND_TREE.includes(node.idname)) && tree.links.length <= 1)
       ? nodeMaterialFromTree(`__world ${name}`, scene, tree) : null;
     if (nodes?.missing.length) warnings.push(`World "${name}": its ${nodes.missing.join(', ')} nodes are not opened`);
-    if (nodes) nodes.material.blenderProbeClamp = [idStruct(wo).sun_threshold, idStruct(blender.scene).eevee.clamp_surface_indirect];
-    // Its sun's size and shadows (World > Settings > Sun: Angle, Shadow), for the sun EEVEE makes above the threshold.
-    if (nodes) nodes.material.blenderWorldSun = { angle: idStruct(wo).sun_angle, shadow: idStruct(wo).use_sun_shadow };
+    // Its Sun Threshold, Angle and Shadow and the scene's indirect clamp, which its probe and sun follow.
+    if (nodes) drawsId(nodes.material, wo);
+    drawsId(scene, () => blender.scene);
     createWorld(scene, color && { color: [...color].slice(0, 3), strength: background?.values.Strength, node: background?.name, nodes: nodes?.material });
     ids.adopted.set('world', wo);
   }
@@ -403,12 +403,10 @@ export function createMainView(state) {
     pull(record, owner);
     if (struct === 'Material') {
       owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(record.ptr) };
-      // What EEVEE's volume probes see of its back faces (draw/light-probes.js).
-      owner.blenderProbeBackfaceCulling = dnaGet('Material', record.ptr, 'use_backface_culling_lightprobe_volume');
-      // Blended surfaces too, where EEVEE falls back to the world: what the setting means, as Cycles shows it.
-      useScreenRefraction(owner, !!dnaGet('Material', record.ptr, 'use_raytrace_refraction'));
-      // How refracted light leaves it (Material > Settings > Thickness Mode: Sphere, or Slab).
-      owner.blenderThicknessSlab = idStruct(record.ptr).thickness_mode === 'SLAB';
+      // Its settings the blocks read (shader-host.js SETTINGS): Light Probe Volume backface culling, Raytraced
+      // Transmission (blended surfaces too, as Cycles shows it), Thickness Mode, Transparent Shadows.
+      drawsId(owner, record.ptr);
+      screenRefractionChanged(owner);
       // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
       if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(record.ptr).use_transparent_shadow);
       else owner.blenderTransparentShadow = idStruct(record.ptr).use_transparent_shadow;

@@ -4,6 +4,7 @@
 // (light-probes.js) drawing the surface as a surfel sees it. Babylon's own extension point: a material plugin's code.
 import { MaterialPluginBase } from '@babylonjs/core';
 import { ditherOffset } from '../render/dither.js';
+import { setting } from '../nodes/blender/shader-host.js';
 import { guardedDefinitions } from '../nodes/blender/glsl.js';
 import { probeAmbient, probeCapture, volumeProbeTextures } from './light-probes.js';
 import { ATLAS, CAPTURE, DEFINE, GRIDS, SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from './volume-probe-shader.js';
@@ -67,7 +68,7 @@ class BlenderLightProbesPlugin extends MaterialPluginBase {
     defines[CAPTURE] = !!capture;
     defines[DEFINE] = !!volumeProbeTextures(scene, capture);
     // Material > Settings > Backface Culling > Light Probe Volume (main-view.js drawShading).
-    defines[SINGLE_SIDED] = this._material.blenderProbeBackfaceCulling ?? true;
+    defines[SINGLE_SIDED] = setting(this._material, 'use_backface_culling_lightprobe_volume') ?? true;
   }
   getSamplers(samplers) { samplers.push(ATLAS, GRIDS); }
   // In the material's uniform block (no uniform buffer of their own, of the 12 a WebGPU stage may have).

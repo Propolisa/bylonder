@@ -16,7 +16,7 @@ import { pointCloudEntities } from './pointclouds-export.js';
 import { chosenState } from './export-options.js';
 import { entityOrder, IR_SCHEMA, IR_VERSION, referencesIn } from './runtime/ir.js';
 import { eeveeLightShapes, eeveeParity } from '../draw/eevee-parity.js';
-import { nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
+import { nodeProperties, outputValues, SETTINGS } from '../nodes/blender/shader-nodes.js';
 
 // Blender's two-letter ID codes, by the bpy.data collection of each ID type.
 const CODES = { objects: 'OB', meshes: 'ME', materials: 'MA', node_groups: 'NT', scenes: 'SC', actions: 'AC', collections: 'GR', worlds: 'WO',
@@ -153,9 +153,20 @@ function walker(onReference) {
 // The custom property group of an object's behaviours (Object properties > Behaviors), which the IR carries.
 export const BEHAVIORS = 'behaviors';
 
+// The settings of an ID the shared drawing reads (shader-host.js SETTINGS), carried whatever their value: the writer
+// leaves out what RNA holds at its default.
+function withSettings(id, entry) {
+  for (const path of SETTINGS[id.rna_type.identifier] ?? []) {
+    const names = path.split('.'), last = names.pop(), value = safe(() => names.reduce((v, name) => v?.[name], id)?.[last]);
+    let at = (entry.data ??= {});
+    for (const name of names) at = at[name] && typeof at[name] === 'object' ? at[name] : (at[name] = {});
+    at[last] = value;
+  }
+}
+
 // The IDs reachable from `roots` (RNA ID structs), each with its data, and the references between them.
 export function exportIDs(roots, depth = 6) {
-  const ids = {}, references = [], queue = [...roots];
+  const ids = {}, references = [], queue = [...roots], seen = new Map();
   const struct = walker((owner, path, to) => {
     references.push({ from: idKey(owner), path, to: idKey(to) });
     queue.push(to);
@@ -163,6 +174,7 @@ export function exportIDs(roots, depth = 6) {
   while (queue.length) {
     const id = queue.shift(), k = idKey(id);
     if (ids[k]) continue;
+    seen.set(k, id);
     const code = codeOf(id), collection = COLLECTION_OF.get(code);
     ids[k] = { type: id.rna_type.identifier.toUpperCase(), name: id.name, path: collection ? `${collection}${key(id.name)}` : null, data: null };
     ids[k].data = struct(id, '', id, depth);
@@ -170,6 +182,7 @@ export function exportIDs(roots, depth = 6) {
     if (behaviors && pointerOf(behaviors)) ids[k].data = { ...ids[k].data, [key(BEHAVIORS)]: struct.members(id, key(BEHAVIORS), behaviors, depth) };
   }
   for (const entry of Object.values(ids)) entry.data = struct.resolve(entry.data);
+  for (const id of seen.values()) withSettings(id, ids[idKey(id)]);
   return { ids, references };
 }
 

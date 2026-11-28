@@ -479,6 +479,8 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const curves = Object.values(ir.entities).some((e) => e.implementation === 'curves');
   // Materials the page builds with the app's blocks from their graphs (node-material-export.js builtMaterial).
   const builtMaterials = data.materials.filter((m) => m.blenderGraph).length;
+  // A world of nodes the page builds with the app's blocks is drawn as the app draws it (draw/world-nodes.js).
+  const worldOf = worldEntry?.blenderGraph ? 'nodeWorld' : 'worldNodes';
   const materialData = builtMaterials ? Object.fromEntries(Object.entries(materialLibrary(data.materials.filter((m) => m.blenderGraph).map((m) => ir.graphs[m.blenderGraph])))
     .map(([name, text]) => [`${NODE_MATERIALS_FILE.split('/')[0]}/${name}`, text])) : {};
   const meshValued = data.materials.some((m) => m.blocks?.some((b) => b.name.startsWith(MESH_VALUE)));
@@ -576,7 +578,7 @@ import { orthoScaled } from './bylonder/ortho-scale.js';${kernels || meshValued 
 import { ${[kernels && 'fillMaterials', meshValued && 'meshValues', environmentLit && 'followsEnvironment'].filter(Boolean).join(', ')} } from './bylonder/materials.js';` : ''}${kernels ? `
 import kernels from './${NODE_KERNELS}';` : ''}${builtMaterials ? `
 // The app's node material blocks, which build the materials from the IR's graphs as they are parsed.
-import { nodeMaterials } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
+import { nodeMaterials, nodeWorld } from './${NODE_MATERIALS_FILE}';` : ''}${curves ? `
 // The curves blocks the materials drawing curves use, before they are parsed.
 import './${CURVES_GLSL_FILE}';` : ''}${volumes ? `
 // The volume passes, whose blocks the volume materials use, before they are parsed.
@@ -760,7 +762,7 @@ ${settings.environment ? `  const env = SCENE.environment;
   TABLES.set(scene, made.state);
   if (SCENE.defaultMaterial !== null) scene.defaultMaterial = materials[SCENE.defaultMaterial];
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
-  if (world && !WORLDS.has(scene)) WORLDS.set(scene, worldNodes(scene, materials[world.material]));
+  if (world && !WORLDS.has(scene)) WORLDS.set(scene, ${worldOf}(scene, materials[world.material]));
 ${parse('EFFECT_LAYERS', data.effectLayers, "EffectLayer.Parse(entry, scene, ROOT)")}  if (SCENE.environmentProbe) scene.environmentTexture = scene.reflectionProbes.find((p) => p.name === SCENE.environmentProbe)?.cubeTexture ?? scene.environmentTexture;
   scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;
 ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
@@ -835,7 +837,7 @@ ${kernels ? `  // Blender's nodes of each material and world, made from the IR's
     }`)}
     // Every material takes as many lights as its shader holds, each mesh the package's lights that reach it, the strongest
     // first (EEVEE has no cap); lights the page adds come first where they light.
-    worldMade: (material) => { if (SCENE.world?.material !== null) WORLDS.set(scene, worldNodes(scene, material)); },
+    worldMade: (material) => { if (SCENE.world?.material !== null) WORLDS.set(scene, ${worldOf}(scene, material)); },
     lightsMade: (lights, key, made) => {${clustered ? `
       // Its point and spot lights in clusters where it has more lights than a material takes, as EEVEE has no cap; a light
       // with a Custom Distance out of them while there is room, as a cluster cuts it only per screen tile.
