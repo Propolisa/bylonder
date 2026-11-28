@@ -5,7 +5,7 @@
 // by scripts/modifiers-polyfill.mjs, a package's bylonder-materials/materials.js; importing it registers the blocks.
 // Blender's library and node types are the package's files beside it, the part its materials use
 // (node-material-export.js materialLibrary).
-import { Texture } from '@babylonjs/core';
+import { NullEngine, Texture } from '@babylonjs/core';
 import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.js';
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
 import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js';
@@ -69,7 +69,8 @@ export function filmEffect(scene) {
   const animating = () => scene.animatables.length > 0 || scene.animationGroups.some((group) => group.isPlaying);
   scene.onBeforeRenderObservable.add(() => { if (animating()) film?.reset(); });
   return {
-    attach(camera) { film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, sceneSetting(scene, 'eevee.taa_samples') ?? 16) }); },
+    // None without a GPU (a NullEngine, in Node), which draws no samples.
+    attach(camera) { if (!(scene.getEngine() instanceof NullEngine)) film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, sceneSetting(scene, 'eevee.taa_samples') ?? 16) }); },
     detach() { film?.dispose(); film = null; },
     reset() { film?.reset(); },
   };
