@@ -274,6 +274,7 @@ function materialControls(entry, scene, sync) {
 }
 
 function nodeMaterialControls(entry) {
+  if (entry.blenderControls) return builtMaterialControls(entry);
   if (entry.customType !== 'BABYLON.NodeMaterial') return [];
   const world = /^__world (.*)$/.exec(entry.name), base = world ? `worlds${key(world[1])}` : `materials${key(entry.name)}`, named = entry.blocks.filter((b) => b.name.startsWith('node_tree.'));
   const images = named.filter((b) => b.customType === 'BABYLON.ImageSourceBlock' && b.texture?.name)
@@ -281,6 +282,18 @@ function nodeMaterialControls(entry) {
   return images.concat(named.filter((b) => b.customType === 'BABYLON.InputBlock').flatMap((b) => (Array.isArray(b.value)
     ? b.value.map((v, i) => knob(`${base}.${b.name}[${i}]`, v, { type: 'FLOAT' }, { material: entry.id, block: b.name, component: i }))
     : [knob(`${base}.${b.name}`, b.value, { type: 'FLOAT' }, { material: entry.id, block: b.name })])));
+}
+
+// A node material the page builds with the app's blocks (node-material-export.js nodeControls): an input's value, set
+// on its node's block, and an image's URL in the package.
+function builtMaterialControls(entry) {
+  const base = `materials${key(entry.name)}`, url = (name) => entry.blenderHost.images.find((image) => image.image === name)?.url;
+  return entry.blenderControls.flatMap(({ path, node, input, value, image }) => {
+    const bind = { material: entry.id, block: node, input };
+    if (image) return url(image) ? [knob(`${base}.${path}`, url(image), { type: 'STRING', suggested: true }, { ...bind, image: true })] : [];
+    return Array.isArray(value) ? value.map((v, i) => knob(`${base}.${path}[${i}]`, v, { type: 'FLOAT' }, { ...bind, component: i }))
+      : typeof value === 'number' ? [knob(`${base}.${path}`, value, { type: 'FLOAT' }, bind)] : [];
+  });
 }
 
 // A material of one Principled BSDF, exported as Babylon's PBRMaterial: the inputs it maps to the material's own

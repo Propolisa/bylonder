@@ -14,11 +14,13 @@ import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 const tables = {}, images = {}, textures = new Map();
 let root = '';
 
-// An image's file as a texture of a scene, sampled as a node asks; its rows top first, its bytes sRGB unless data.
-function imageTexture(image, scene, { interpolation = 'Linear', extension = 'REPEAT' } = {}) {
-  const key = `${scene.uid} ${image.image} ${interpolation} ${extension}`;
+// An image's file as a texture of a scene, sampled as a node asks; its rows top first, its bytes sRGB unless data. A
+// node whose image a control swapped (blend-scene.js) samples the file at its `imageUrl`.
+function imageTexture(image, scene, { interpolation = 'Linear', extension = 'REPEAT' } = {}, block = null) {
+  if (!image.url && !block?.imageUrl) return null;
+  const url = block?.imageUrl ?? root + image.url, key = `${scene.uid} ${url} ${interpolation} ${extension}`;
   if (textures.has(key)) return textures.get(key);
-  const texture = new Texture(root + image.url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
+  const texture = new Texture(url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
   [texture.wrapU, texture.wrapV] = ADDRESS_UV[extension] ?? [ADDRESS[extension] ?? ADDRESS.REPEAT, ADDRESS[extension] ?? ADDRESS.REPEAT];
   texture.name = image.image;
   textures.set(key, texture);
@@ -45,4 +47,6 @@ export function nodeMaterials(entries, ir, scene, base) {
     for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
     for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
   }
+  // Loaded with the scene, not as the nodes' shaders first compile.
+  for (const image of Object.values(images)) imageTexture(image, scene);
 }

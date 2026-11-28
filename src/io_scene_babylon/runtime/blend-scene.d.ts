@@ -424,7 +424,8 @@ export type Transform = {
 /**
  * Where a control's value lands: a property of a node (by id) or of the scene, scaled by `factor`; the node's place
  * (`transform`); visibility (`hide`); a focal length as a field of view (`lens`: half the sensor's fitted size); or a
- * node material's InputBlock (`material` and `block`, and the `component` of a vector) or ImageSourceBlock (`image`: the
+ * node material's InputBlock (`material` and `block`, and the `component` of a vector), a node's socket (`input`), or
+ * ImageSourceBlock (`image`: the
  * value is the image's URL, relative to the package) or a material's own `property`; the scene's animation at a frame
  * (`frame`); or a compositor pass (`compositor`, the block's name): one of its
  * uniforms (`uniform`, `component`) or a float its plan uploads (`upload`, its offset in the plan's data).
@@ -433,6 +434,10 @@ export type Binding = {
     node?: string | undefined;
     material?: string | undefined;
     block?: string | undefined;
+    /**
+     * a socket of a block of the app's shader nodes, whose value the control sets
+     */
+    input?: string | undefined;
     component?: number | undefined;
     image?: boolean | undefined;
     /**

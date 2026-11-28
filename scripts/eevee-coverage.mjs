@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const STRUCTS = { SceneEEVEE: 'Scene EEVEE (render settings)', Material: 'Material', World: 'World', Light: 'Light', LightProbe: 'Light Probe' };
 // Not about drawing: ID bookkeeping, library state, paint slots, Line Art.
 const IGNORED = /^(rna_type|name|use_extra_user|is_linked_packed|is_library_indirect|texture_paint_slots|paint_clone_slot|line_color|line_priority|lineart|preview_render_type|use_preview_world|pass_index)$/;
-const SHADER_CODE = ['src/nodes/blender/shader-nodes.js', 'src/blenkernel/main-view.js'];
+const SHADER_CODE = ['src/nodes/blender/shader-blocks.js', 'src/blenkernel/main-view.js'];
 
 const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 const list = (names) => (names.length ? names.map((n) => `\`${n}\``).join(', ') : 'none');
