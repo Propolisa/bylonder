@@ -37,6 +37,7 @@ import { readsSceneDepth, sceneDepth } from '../../render/scene-depth.js';
 import { BlenderFroxelPositionBlock, bindVolumeBounds, FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE, VOLUME_BOUNDS, VOLUME_MATERIAL, VOLUME_TARGETS, volumeWrite } from '../../draw/volume-blocks.js';
 import { AREA_SPECULAR, CLUSTERED_SPECULAR, LIGHT_SPECULAR } from '../../blenkernel/light/area-specular.js';
 import { LIGHT_LTC_FUNCTIONS, LIGHT_LUT, lightLut, shapeLights } from '../../blenkernel/light/light-ltc.js';
+import { debugTermCode, debugTermDefines, debugViewCode, debugViewDefines } from './debug-view.js';
 import { usesAreaLights } from '../../overrides/babylon/area-light-used.js';
 import { AREA_PRE_LIGHTING } from '../../overrides/webgpu/samplers.js';
 import '../../overrides/babylon/graph-roots.js';
@@ -1369,6 +1370,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
   // own defines come back: their code then calls area light functions its includes left out. So does a light turned into
   // an area light without AREALIGHTUSED (overrides/babylon/area-light-used.js).
   prepareDefines(defines, nodeMaterial, mesh) {
+    debugTermDefines(this, defines, nodeMaterial);
     super.prepareDefines(defines, nodeMaterial, mesh);
     defines.setValue('AREALIGHTSUPPORTED', true, true);
     defines.setValue('AREALIGHTNOROUGHTNESS', true, true);
@@ -1572,6 +1574,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
       state._emitFunction('bl_light_ltc_specular', LIGHT_LTC_FUNCTIONS, '');
       state.compilationString = shapeLights(state.compilationString);
     }
+    state.compilationString += debugTermCode(state);
     return this;
   }
 
@@ -1754,13 +1757,14 @@ export class BlenderDisplayBlock extends ImageProcessingBlock {
     const ip = nodeMaterial.imageProcessingConfiguration;
     defines.setValue(this._displayDefine, !!ip?.isEnabled && !ip.applyByPostProcess, true);
     defines.setValue('IMAGEPROCESSINGPOSTPROCESS', true, true);
+    debugViewDefines(defines, nodeMaterial);
   }
 
   _buildBlock(state) {
     super._buildBlock(state);
     this._displayDefine = state._getFreeDefineName('BL_DISPLAY');
     const [rgba, rgb] = [this.getOutputByName('displayRgba'), this.getOutputByName('displayRgb')];
-    state.compilationString += `${state._declareOutput(rgba)} = ${this.output.associatedVariableName};\n#ifdef ${this._displayDefine}\n`
+    state.compilationString += `${state._declareOutput(rgba)} = ${this.output.associatedVariableName};\n${debugViewCode(state, rgba.associatedVariableName)}#ifdef ${this._displayDefine}\n`
       + `${rgba.associatedVariableName} = applyImageProcessing(${rgba.associatedVariableName});\n#endif\n`
       + `${state._declareOutput(rgb)} = ${rgba.associatedVariableName}.rgb;\n`;
     return this;
