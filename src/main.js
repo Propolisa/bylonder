@@ -6,6 +6,7 @@ import { report } from "./windowmanager/wm-reports.js";
 import { loadCycles, sceneEngine } from "./render/cycles.js";
 import { registerCyclesPreferences } from "./render/cycles-panels.js";
 import { syncLightDirections } from "./runtime/object-transform.js";
+import { appObserver, projectObserving } from "./runtime/app-observers.js";
 import { createCompositorBackdrop } from './editors/space_node/compositor-backdrop.js';
 import { createNodeContexts } from './editors/space_node/contexts.js';
 import { registerObjects } from './blenkernel/animation/bindings.js';
@@ -294,19 +295,16 @@ const paintTexture = (mesh) => {
 const objectColor = (mesh, random) => { const ob = world.mainSync?.objectOf(mesh); return ob ? workbenchObjectColor(ob, random) : null; };
 world.workbench = createWorkbench(scene, { wireColor: (mesh) => wireColor(mesh.metadata?.drawOwner ?? mesh.metadata?.instancers?.find((node) => editor?.selection.has(node)) ?? mesh), paintTexture, objectColor });
 // Views keep rendering while anything moves: playback, modal edits, a rendered view's film until it holds all its
-// samples, the project's render loops and observers (those its code added as it built the scene; Bylonder's and
-// Babylon's own, such as a cascaded shadow's, draw on change), animations, particles, video; otherwise they stop until
-// the next input or change.
-const renderObservers = () => [...scene.onBeforeRenderObservable.observers, ...scene.onAfterRenderObservable.observers];
-const userObservers = new Set(renderObservers());
+// samples, the project's render loops and observers (any not the app's, app-observers.js), animations, particles,
+// video; otherwise they stop until the next input or change.
 const live = () =>
   animation.playing || !!editor?.modal || !world.renderSettings.converged() ||
-  renderObservers().some((o) => userObservers.has(o)) || engine._activeRenderLoops.length > 1 ||
+  projectObserving(scene) || engine._activeRenderLoops.length > 1 ||
   scene.animatables.length > 0 || scene.particleSystems.some((p) => p.isStarted?.() && p.isAlive?.()) ||
   scene.textures.some((t) => t.video && !t.video.paused);
 views = createViews({ engine, scene, live, settle: createPipelineWarmup(scene, () => bylonderPreferences()?.prepare_shaders !== false) });
 onImageTexturesChanged(() => views.wake());
-syncLightDirections(scene);
+appObserver(syncLightDirections(scene));
 world.views = views;
 // Previews of materials, lights and worlds (the Preview panels, ID icons), drawn on the views' engine after their frame.
 world.previews = createPreviewRenderer({ engine, world });
