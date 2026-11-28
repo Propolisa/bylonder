@@ -4,13 +4,20 @@ import { markImageProcessingDirty } from '../../overrides/babylon/image-processi
 import { SceneLinearPipeline } from '../../overrides/babylon/scene-linear-pipeline.js';
 import '../../overrides/babylon/chromatic-aberration-size.js';
 import '../../overrides/babylon/environment-probe.js';
-import { createFilm } from '../../render/film.js';
+import { createFilm, filmSample } from '../../render/film.js';
+import { createFastGI } from '../../draw/fast-gi.js';
 import { cameraVolumes } from '../../draw/volumes.js';
 import { setScreenRefraction } from '../../draw/screen-refraction.js';
 import { cameraSubsurface } from '../../draw/subsurface.js';
 import { eeveeParity } from '../../draw/eevee-parity.js';
 import { createDisplayTransform, setDisplaySettings } from '../../render/display-transform.js';
 import { displayedViewSettings } from '../../render/view-settings.js';
+
+// EEVEE's Fast GI as draw/fast-gi.js takes it, where the view draws it (Raytracing on, its Ambient Occlusion method, EEVEE
+// Parity on), else null. Its Global Illumination method draws none yet.
+const fastGIOf = (e, scene) => (e.useRaytracing && e.useFastGi && e.fastGiMethod === 'AMBIENT_OCCLUSION_ONLY' && eeveeParity(scene)
+  ? { distance: e.fastGiDistance, quality: e.fastGiQuality, bias: e.fastGiBias, thicknessNear: e.fastGiThicknessNear, stepCount: e.fastGiStepCount,
+    rayCount: e.fastGiRayCount, resolution: Number(e.fastGiResolution) } : null);
 
 // Babylon adapter for render settings. The only code that writes scene.imageProcessingConfiguration
 // tone mapping/exposure/contrast or creates render-engine effects. Effects are attached per camera, only to the
@@ -52,7 +59,7 @@ const HALF_FLOAT = Constants.TEXTURETYPE_HALF_FLOAT;
 // while there is none: the view transform and look are then Babylon's nearest tone map and contrast.
 export function createRenderEngine(scene, { dof = () => null, displayTransform = () => null } = {}) {
   const attached = new Map(); // camera -> { key, effects }
-  const usesGeometry = effects => !!(effects.ssao || effects.ssr);
+  const usesGeometry = effects => !!(effects.ssao || effects.ssr || effects.fastGI);
   const ownGeometryBuffer = !scene.geometryBufferRenderer;
   // The geometry buffer renders per camera; only cameras with effects that read it need it filled. A camera observer
   // leaves the scene's render observers to user code, which keeps the views rendering (main.js).
@@ -83,11 +90,11 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
   };
   const drop = camera => {
     const entry = attached.get(camera); if (!entry) return;
-    const e = entry.effects; e.pipeline?.dispose(); e.ssr?.dispose(); e.ssao?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose(); e.subsurface.dispose();
+    const e = entry.effects; e.pipeline?.dispose(); e.ssr?.dispose(); e.ssao?.dispose(); e.fastGI?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose(); e.subsurface.dispose();
     attached.delete(camera);
     if (ownGeometryBuffer && ![...attached.values()].some(a => usesGeometry(a.effects))) scene.disableGeometryBufferRenderer();
   };
-  let viewportSamples = 1, view = {}, shown = { rendered: true, background: null };
+  let viewportSamples = 1, view = {}, shown = { rendered: true, background: null }, eevee = {};
   setDisplaySettings(scene, () => {
     const { exposure = 0, gamma = 1 } = displayedViewSettings(view, shown.rendered);
     return { exposure, gamma, lut: displayTransform()?.log ?? null, background: shown.background };
@@ -107,7 +114,9 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
     effects.pipeline.depthOfFieldBlurLevel = DepthOfFieldEffectBlurLevel.High;
     // Post processes draw a view drawn into part of the canvas (views.js regions) on whole textures, so the geometry
     // buffer must fill whole textures too and Fast GI must not crop its result to the camera viewport.
-    if (e.useRaytracing) effects.ssao = Object.assign(withSeededRandom(() => new SSAO2RenderingPipeline(name('fastGI'), scene, 0.5, [camera], true, HALF_FLOAT)), { useViewportInCombineStage: false });
+    // EEVEE Parity: EEVEE's own Fast GI, occluding indirect light only (draw/fast-gi.js); without, Babylon's SSAO2.
+    if (fastGIOf(e, scene)) effects.fastGI = createFastGI(camera, () => fastGIOf(eevee, scene), () => filmSample(scene));
+    else if (e.useRaytracing && !eeveeParity(scene)) effects.ssao = Object.assign(withSeededRandom(() => new SSAO2RenderingPipeline(name('fastGI'), scene, 0.5, [camera], true, HALF_FLOAT)), { useViewportInCombineStage: false });
     // EEVEE screen-traces every glossy surface; Babylon skips reflectivities up to its threshold, by default 0.04, the F0
     // its geometry buffer writes for every dielectric (Blender's IOR 1.5), so wet ground and glass would reflect
     // nothing. Below it, near-black metals and unlit pixels still skip the trace.
@@ -131,7 +140,8 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
       viewportSamples = Math.max(1, Math.round(e.taaSamples));
       const wanted = new Set([...cameras].filter(c => c && !c.isDisposed?.()));
       for (const camera of [...attached.keys()]) if (!wanted.has(camera)) drop(camera);
-      const key = [e.useRaytracing && e.rayTracingMethod === 'SCREEN', e.useRaytracing].join();
+      eevee = e;
+      const key = [e.useRaytracing && e.rayTracingMethod === 'SCREEN', e.useRaytracing, !!fastGIOf(e, scene), eeveeParity(scene)].join();
       for (const camera of wanted) {
         if (attached.get(camera)?.key !== key) { drop(camera); attached.set(camera, { key, effects: build(camera, settings) }); }
         const effects = attached.get(camera).effects;
