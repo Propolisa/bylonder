@@ -469,9 +469,8 @@ function shadowsOf(world, content) {
   const generators = world.shadows?.generators;
   if (!generators?.length) return null;
   const lights = new Map([...content.nodes].filter((n) => n.getClassName().endsWith('Light')).map((l) => [l.name, l]));
-  // With Bylonder's shadow map shader (lit-side-normal-bias.js), which the page carries, and a sun's cascades over the
-  // camera's whole range: their fit to the editor's view (light-shadows.js) is not the page's.
-  return generators.filter((g) => lights.has(g.getLight().name)).map((g) => ({ ...g.serialize(), minDistance: 0, maxDistance: 1, ...shadowFilter(g), lightId: lights.get(g.getLight().name).id, customShaderOptions: g.customShaderOptions }));
+  // A sun's cascades over the camera's whole range: their fit to the editor's view (light-shadows.js) is not the page's.
+  return generators.filter((g) => lights.has(g.getLight().name)).map((g) => ({ ...g.serialize(), minDistance: 0, maxDistance: 1, ...shadowFilter(g), lightId: lights.get(g.getLight().name).id }));
 }
 
 async function serializeMapped(world, { geometry, live, mapped, parity, graphOf, bake, sampling, only, animations, onBones, simulated }) {
