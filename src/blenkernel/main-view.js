@@ -401,24 +401,24 @@ export function createMainView(state) {
   // stand-in of it).
   function drawShading(record, owner, struct, warnings = []) {
     pull(record, owner);
-    if (struct === 'Material') {
-      owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(record.ptr) };
-      // What EEVEE's volume probes see of its back faces (draw/light-probes.js).
-      owner.blenderProbeBackfaceCulling = dnaGet('Material', record.ptr, 'use_backface_culling_lightprobe_volume');
-      // Blended surfaces too, where EEVEE falls back to the world: what the setting means, as Cycles shows it.
-      useScreenRefraction(owner, !!dnaGet('Material', record.ptr, 'use_raytrace_refraction'));
-      // How refracted light leaves it (Material > Settings > Thickness Mode: Sphere, or Slab).
-      owner.blenderThicknessSlab = idStruct(record.ptr).thickness_mode === 'SLAB';
-      // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
-      if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(record.ptr).use_transparent_shadow);
-      else owner.blenderTransparentShadow = idStruct(record.ptr).use_transparent_shadow;
-    }
+    if (struct === 'Material') materialSettings(owner, record.ptr);
     // By the material's class: a saved project opens its .blend before the world has its material library.
     const type = struct === 'Material' ? materialType(owner) : null;
     if (type === 'node') return refreshTree(record, owner, struct, warnings);
-    const pbr = type === 'pbr' && mainPBR(blender, record.ptr);
-    if (pbr) applyPBR(owner, pbr);
+    const pbr = type === 'pbr' && shadePBR(owner, record.ptr);
     pullTree(record.ptr, rna.pointer(struct, owner), owner.name, warnings, !pbr);
+  }
+  // A PBR material's Principled BSDF and EEVEE's light plugins from Main; its values, or none for another material.
+  function shadePBR(owner, ma) {
+    const pbr = mainPBR(blender, ma);
+    if (pbr) applyPBR(owner, pbr);
+    return pbr;
+  }
+  // A copy of a Material's Babylon material in another scene (a preview's) shaded as the views' own, from Main: what
+  // its serialized form leaves out.
+  function shadeCopy(copy, ma) {
+    materialSettings(copy, ma);
+    if (materialType(copy) === 'pbr') shadePBR(copy, ma);
   }
   // A node material drawn from Main's tree (nodeMaterialFromTree) takes the tree's values, or is built again when what
   // its code is made of changed.
@@ -815,13 +815,26 @@ function redrawProbesDrawnOnce(scene) {
   }
 
   return {
-    pull, view, adopt, adoptScene, compositingTree, nodeTreeOf, drawData, drawShading, drawEvaluated, redrawAll, cameraInstances,
+    pull, view, adopt, adoptScene, compositingTree, nodeTreeOf, drawData, drawShading, shadeCopy, drawEvaluated, redrawAll, cameraInstances,
     keepMesh: (entry) => { keepMesh(entry, blender); return true; },
     dispose: () => world.scene.onBeforeRenderObservable.remove(displayed),
   };
 }
 
 // A Material's Viewport Display settings, which Solid shading draws it with.
+// A Material's settings beside its values: Viewport Display and Material > Settings.
+function materialSettings(owner, ma) {
+  owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(ma) };
+  // What EEVEE's volume probes see of its back faces (draw/light-probes.js).
+  owner.blenderProbeBackfaceCulling = dnaGet('Material', ma, 'use_backface_culling_lightprobe_volume');
+  // Blended surfaces too, where EEVEE falls back to the world: what the setting means, as Cycles shows it.
+  useScreenRefraction(owner, !!dnaGet('Material', ma, 'use_raytrace_refraction'));
+  // How refracted light leaves it (Material > Settings > Thickness Mode: Sphere, or Slab).
+  owner.blenderThicknessSlab = idStruct(ma).thickness_mode === 'SLAB';
+  // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
+  if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(ma).use_transparent_shadow);
+  else owner.blenderTransparentShadow = idStruct(ma).use_transparent_shadow;
+}
 const viewportDisplay = (ma) => ({ color: dnaGet('Material', ma, 'diffuse_color').slice(0, 3), metallic: dnaGet('Material', ma, 'metallic'),
   roughness: dnaGet('Material', ma, 'roughness') });
 
