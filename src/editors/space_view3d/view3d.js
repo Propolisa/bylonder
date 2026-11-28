@@ -1,4 +1,4 @@
-import { ArcRotateCamera, Color4, Vector3 } from '@babylonjs/core';
+import { ArcRotateCamera, Color3, Color4, Vector3 } from '@babylonjs/core';
 import { iconEl, iconButton } from '../interface/icon.js';
 import { UILayout } from '../interface/layout.js';
 import { createNavigation, LENS_HALF_TAN } from './navigation.js';
@@ -219,11 +219,16 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     const text = state.cameraView ? (view.camera.mode === 1 ? 'Camera Orthographic' : 'Camera Perspective') : nav.viewName + (editorCamera.mode === 0 ? ' Perspective' : ' Orthographic');
     if (name.textContent !== text) name.textContent = text;
   };
-  // Solid's Lighting as Blender's space has it (Studio, MatCap or Flat), the MatCap's images read when it changes.
-  let matcapShown = null;
-  const solidLighting = () => {
-    const value = world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => workbenchWorld(C));
-    if (!value) return;
+  // Solid and Wireframe as Blender's space has them: Solid's Lighting (Studio, MatCap or Flat; the MatCap's images read
+  // when it changes), its Single color and Backface Culling, and the background (its Theme, World or Viewport color,
+  // display linear as overlay_background.hh draws it).
+  let matcapShown = null, viewBackground = background;
+  const workbenchShading = () => {
+    const type = view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading;
+    const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => workbenchWorld(C));
+    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling });
+    viewBackground = value?.background.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
+    if (!value || type === 'wire') return;
     const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;
     if (name !== matcapShown?.name) matcapShown = name && { name, diffuse: studioLights.image(name, 'MATCAP'), specular: studioLights.image(name, 'MATCAP', true) };
     world.workbench.setLighting(view.camera, { ...value, worldSpace: state.use_world_space_lighting, rotateZ: state.studiolight_rotate_z }, matcapShown);
@@ -234,8 +239,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     section.classList.toggle('gizmos-off', !state.show_gizmo);
     section.classList.toggle('camera-view', state.cameraView);
     if (shadedCamera !== view.camera) { world.workbench.setShading(shadedCamera, null); shadedCamera = view.camera; }
-    world.workbench.setShading(shadedCamera, view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading, state.color_type);
-    if (state.shading === 'solid') solidLighting();
+    workbenchShading();
     toolbar.el.hidden = !state.show_region_toolbar;
     if (state.show_region_toolbar) toolbar.draw();
     section.classList.toggle('toolbar-shown', state.show_region_toolbar);
@@ -256,7 +260,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     // which the display transform puts under what the film covers.
     const film = (rendered || view.preview) && !scene.frameGraph ? world.renderSettings.film(view.camera) : null;
     authored = null;
-    if (!rendered) { authored = scene.clearColor; scene.clearColor = film ? CLEAR : background; }
+    if (!rendered) { authored = scene.clearColor; scene.clearColor = film ? CLEAR : viewBackground; }
     // Camera view shows the scene's output framed in the region, the passepartout darkening around it.
     const area = state.cameraView && world.renderSettings && world.view3dArea?.(view);
     const frame = area ? world.mainSync?.viewCamera(view.camera, outputSize(world.renderSettings.state.render), area.camera(), { width, height }) : null;

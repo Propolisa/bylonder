@@ -17,12 +17,16 @@
 #include "BKE_icons.hh"
 #include "BKE_studiolight.h"
 #include "IMB_imbuf_types.hh"
+#include "IMB_colormanagement.hh"
 #include "BKE_idprop.hh"
 #include "BKE_modifier.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
 #include "BKE_screen.hh"
 #include "BLI_listbase.h"
+#include "BLI_math_color.h"
+#include "BLI_hash.h"
+#include "BLI_ghash.h"
 #include "BLI_math_vector.h"
 #include "BLI_rect.h"
 #include "BLI_string.h"
@@ -31,6 +35,8 @@
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_view3d_types.h"
+#include "DNA_world_types.h"
+#include "DNA_scene_types.h"
 #include "ED_screen.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_enum_types.hh"
@@ -302,10 +308,13 @@ const float *studiolight_image(const char *name, const int type, const bool spec
   return ibuf->float_buffer.data;
 }
 
-/* Solid shading's lighting in the 3D View of the context, as workbench_resources.cc SceneResources::init fills its
+/* blender-port: workbench_resources.cc SceneResources::init and overlay_background.hh's background choice, in the
+ * draw engines (not in the module). Solid shading's lighting in the 3D View of the context, as SceneResources::init fills its
  * world data: its lighting (V3D_LIGHTING_*), whether specular highlights show, whether the MatCap is flipped, then each
  * of 4 lights' direction (view space, before World Space Lighting's rotation), diffuse color and wrap, and specular
- * color (4 floats each), then the ambient color (3). */
+ * color (4 floats each), then the ambient color (3); then its Single color (3), whether it culls back faces, and its
+ * background as overlay_background.hh draws it: its type (V3D_SHADING_BACKGROUND_*) and color (the world's horizon or
+ * the Viewport color, 3). */
 EXPORT(workbench_world) bool workbench_world(bContext *C, float *out)
 {
   const View3D *v3d = CTX_wm_view3d(C);
@@ -334,7 +343,32 @@ EXPORT(workbench_world) bool workbench_world(bContext *C, float *out)
   }
   const float white[3] = {1.0f, 1.0f, 1.0f};
   copy_v3_v3(out + 51, sl ? sl->light_ambient : white);
+  copy_v3_v3(out + 54, shading.single_color);
+  out[57] = (shading.flag & V3D_SHADING_BACKFACE_CULLING) != 0;
+  const World *world = CTX_data_scene(C)->world;
+  const bool world_background = shading.background_type == V3D_SHADING_BACKGROUND_WORLD && world;
+  out[58] = world_background || shading.background_type == V3D_SHADING_BACKGROUND_VIEWPORT ? shading.background_type :
+                                                                                               V3D_SHADING_BACKGROUND_THEME;
+  copy_v3_v3(out + 59, world_background ? &world->horr : shading.background_color);
   return true;
+}
+
+/* blender-port: workbench_materials.cc Material::Material(Object &, bool), which the draw engine (not in the module)
+ * holds: Solid shading's Object or Random color of an object, its Object Color, or a hue hashed from its name (and its
+ * library's path), in the scene linear space. */
+EXPORT(workbench_object_color) void workbench_object_color(const Object *ob, const bool random, float *out)
+{
+  if (!random) {
+    copy_v3_v3(out, ob->color);
+    return;
+  }
+  uint hash = BLI_ghashutil_strhash_p_murmur(ob->id.name);
+  if (ob->id.lib) {
+    hash = (hash * 13) ^ BLI_ghashutil_strhash_p_murmur(ob->id.lib->filepath);
+  }
+  const float hsv[3] = {BLI_hash_int_01(hash), 0.5f, 0.8f};
+  hsv_to_rgb_v(hsv, out);
+  IMB_colormanagement_rec709_to_scene_linear(out, out);
 }
 
 static void button_json(std::ostringstream &out, Button *but)
