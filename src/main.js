@@ -552,8 +552,9 @@ world.blenderContext = (view, region) => createContext(blenderRNA, { space: view
 const contextMode = () => ({ MESH: "EDIT_MESH", CURVE: "EDIT_CURVE", FONT: "EDIT_TEXT" }[world.editMode.kind] ?? world.mainModes?.contextMode ?? "OBJECT");
 // Blender's tool system: the active tool's gizmo shows in Object Mode, and the views redraw their toolbars.
 const TOOL_GIZMOS = { "builtin.move": "move", "builtin.rotate": "rotate", "builtin.scale": "scale", "builtin.transform": "transform" };
+// Without a 3D View (the scene still loading, or one closing) there is no tool to apply.
 const applyTool = () => {
-  if (!world.wm?.modal && !world.editMode.active) editor.setMode(TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ?? "select");
+  if (!world.wm?.modal && !world.editMode.active && contextView()) editor.setMode(TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ?? "select");
 };
 // The 3D View operators act on: the context area's (wm-operators.js; other editors name their space), else the one under the pointer.
 const contextView = () => (typeof contextArea()?.space === "object" ? contextArea().space : activeView());
