@@ -2,20 +2,25 @@
 examples/shader-gallery against EEVEE's (tests/fixtures/shader-gallery-eevee.png), as the mean and 99th percentile of
 CIE76 dE in display space (sRGB as shown) and of the absolute difference of linear values (x255), inside each sphere and
 over each floor tile; with the Perspective camera's renders too, over the band of its frame the floor fills.
+--subsurface measures the Subsurface Gallery (tools/blender-reference/subsurface-fixtures.py) the same way, per shape.
 
-usage: python3 tools/blender-reference/shader-gallery-diff.py EEVEE.png BYLONDER.png [EEVEE_PERSPECTIVE.png BYLONDER_PERSPECTIVE.png]
+usage: python3 tools/blender-reference/shader-gallery-diff.py [--subsurface] EEVEE.png BYLONDER.png [EEVEE_PERSPECTIVE.png BYLONDER_PERSPECTIVE.png]
 """
 import sys
 import numpy as np
 from PIL import Image
 
-NAMES = ['Checker', 'Voronoi', 'Wave', 'Brick', 'Magic', 'Gradient', 'Normals', 'Fresnel', 'Facing', 'Noise Math',
+SUBSURFACE = '--subsurface' in sys.argv
+args = [a for a in sys.argv[1:] if a != '--subsurface']
+# Each gallery's size, its cell and the radius measured around each cell's center.
+SIZE, CELL, RADIUS = ((512, 256), 128, 52) if SUBSURFACE else ((256, 384), 64, 24)
+NAMES = ['No Scatter', 'Burley 0.05', 'Burley 0.2', 'Random Walk', 'Scatter Node', 'Half Weight', 'Grey', 'Ring'] if SUBSURFACE else ['Checker', 'Voronoi', 'Wave', 'Brick', 'Magic', 'Gradient', 'Normals', 'Fresnel', 'Facing', 'Noise Math',
          'Principled', 'Glossy', 'Mixed', 'Glow', 'Sheen', 'Bumped', 'Two Lobes', 'Glass', 'Half Transparent', 'Metal',
          'Cube Shadow', 'Ball Shadow', 'Pole Shadow', 'Ring Shadow']
 
 
 def load(path):
-    return np.asarray(Image.open(path).convert('RGB').resize((256, 384)), dtype=np.float64) / 255
+    return np.asarray(Image.open(path).convert('RGB').resize(SIZE), dtype=np.float64) / 255
 
 
 def linear(c):
@@ -38,16 +43,17 @@ def row(number, name, d, l):
     print(f'| {number} | {name} | {d.mean():.1f} | {np.percentile(d, 99):.1f} | {l.mean():.1f} | {np.percentile(l, 99):.1f} |')
 
 
-de, dl = differences(sys.argv[1], sys.argv[2])
-yy, xx = np.mgrid[-24:25, -24:25]
-disk, square = xx * xx + yy * yy <= 24 * 24, np.ones_like(xx, dtype=bool)
+de, dl = differences(args[0], args[1])
+yy, xx = np.mgrid[-RADIUS:RADIUS + 1, -RADIUS:RADIUS + 1]
+disk, square = xx * xx + yy * yy <= RADIUS * RADIUS, np.ones_like(xx, dtype=bool)
 print('| # | sphere | dE mean | dE max | linear mean | linear max |')
 print('|---|---|---|---|---|---|')
 for i, name in enumerate(NAMES):
-    cy, cx = 32 + (i // 4) * 64, 32 + (i % 4) * 64
+    cy, cx = CELL // 2 + (i // 4) * CELL, CELL // 2 + (i % 4) * CELL
     area = disk if i < 20 else square
-    row(i + 1, name, de[cy - 24:cy + 25, cx - 24:cx + 25][area], dl[cy - 24:cy + 25, cx - 24:cx + 25][area])
-if len(sys.argv) > 4:
-    de, dl = differences(sys.argv[3], sys.argv[4])
+    window = np.s_[cy - RADIUS:cy + RADIUS + 1, cx - RADIUS:cx + RADIUS + 1]
+    row(i + 1, name, de[window][area], dl[window][area])
+if len(args) > 3:
+    de, dl = differences(args[2], args[3])
     # Rows 160 to 215 of the Perspective camera's frame: the floor, the casters and their shadows.
     row('P', 'Perspective Floor', de[160:216], dl[160:216])

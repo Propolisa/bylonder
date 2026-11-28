@@ -1,7 +1,10 @@
-// EEVEE Parity, a Bylonder render setting of the Scene (Properties > Render, its panel marked with the Bylonder icon):
-// Bylonder's extensions of Babylon's materials that draw as EEVEE does. On (the default), a material lights each
-// reflection lobe on its own and takes an orthographic view's direction; off, materials draw as plain Babylon PBR, as
-// an export without the option loads anywhere. Saved in the .blend as `scene.bylonder_render.use_eevee_parity`, a
+// EEVEE Parity, a Bylonder render setting of the Scene (Properties > Render, its panel marked with the Bylonder icon),
+// docs/eevee-parity.md. On (the default): Bylonder's extensions of Babylon that draw as EEVEE does: a material lights
+// each reflection lobe on its own and takes an orthographic view's direction, and a view's pass writes EEVEE's surface
+// data to targets of its own (view-targets.js) for the screen passes that read them (subsurface.js). Off: only what
+// Babylon does out of the box, the look and cost of an export loaded anywhere: lobes merged as Babylon's PBR, Babylon's
+// eye direction, no targets and no extra shader outputs, a scattering surface diffuse of its color. Switching rebuilds
+// the materials and makes or drops the targets. Saved in the .blend as `scene.bylonder_render.use_eevee_parity`, a
 // custom property desktop Blender keeps.
 import { Constants, Observable } from '@babylonjs/core';
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
@@ -21,8 +24,8 @@ export function setEeveeParity(scene, value) {
 // The setting of Blender's scene (an ID pointer) for the Babylon scene drawing it.
 export const pullEeveeParity = (scene, sce) => setEeveeParity(scene, idStruct(sce).bylonder_render?.use_eevee_parity ?? true);
 
-export const EEVEE_PARITY_DESCRIPTION = 'Draw materials as EEVEE does with Bylonder\'s extensions of Babylon\'s materials: each glossy lobe lit on its own '
-  + 'and an orthographic view\'s direction. Off draws them as plain Babylon PBR';
+export const EEVEE_PARITY_DESCRIPTION = 'Draw as EEVEE does with Bylonder\'s extensions of Babylon: each glossy lobe lit on its own, an orthographic '
+  + 'view\'s direction, and subsurface scattering over targets each view writes. Off draws only what Babylon does out of the box, as an export does';
 
 const kw = (keywords) => __kwargtrans__(keywords);
 const types = () => globalThis.__py_modules['_bpy.types'];
@@ -46,7 +49,7 @@ export function registerEeveeParityTypes(icon) {
       layout.use_property_split = true;
       layout.use_property_decorate = false;
       layout.prop(context.scene.bylonder_render, 'use_eevee_parity', kw({ text: 'Materials as EEVEE' }));
-      layout.label(kw({ text: context.scene.bylonder_render.use_eevee_parity ? 'Lobes and orthographic view as EEVEE' : 'Plain Babylon PBR', icon: 'INFO' }));
+      layout.label(kw({ text: context.scene.bylonder_render.use_eevee_parity ? 'Lobes, view direction and subsurface scattering as EEVEE' : 'Plain Babylon PBR', icon: 'INFO' }));
     },
   }));
 }

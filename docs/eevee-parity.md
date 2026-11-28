@@ -35,8 +35,10 @@ handled, or that it is planned. On WebGPU every feature runs its WebGL 2 version
 |---|---|---|---|---|
 | Reflection lobes (Glossy, Metallic, Anisotropic over the base) | Each lit on its own, as EEVEE's closure bins | Merged into the base, as Babylon's PBR | Same | Same |
 | View direction | EEVEE's (an orthographic view's direction) | Babylon's eye position | Same | Same |
-| Per-view surface targets | Written in each view's pass | None, no extra shader outputs | Up to the device's draw buffers; fewer drop the least needed targets first | Same as WebGL 2 |
-| Subsurface Scattering (Principled Subsurface, Subsurface Scattering node) | Planned: Babylon's SSS pass over the targets, EEVEE's Burley profile per material | Diffuse of its color | Fragment pass | Same as WebGL 2 |
+| Per-view surface targets (`src/draw/view-targets.js`: color, view depth, subsurface light and profile, albedo and radius) | Written in each view's pass where a screen pass reads them (a scene with a scattering material) | None, no extra shader outputs | Up to the device's draw buffers (at least 4); fewer drop the least needed targets first | Same as WebGL 2 |
+| Subsurface Scattering (Principled Subsurface Weight, Radius, Scale and method; Subsurface Scattering node) | Babylon's SSS pass over the targets, EEVEE's Burley profile per pixel from the radius and the color (`src/draw/subsurface.js`); up to five Radius shapes a scene | Diffuse of its color | Fragment pass | Same as WebGL 2 |
+| Principled Subsurface IOR and Anisotropy, the Subsurface Scattering node's IOR, Roughness and Anisotropy | Not read: EEVEE reads only a thin-walled Principled's Anisotropy | Not read | Same | Same |
+| Subsurface translucency (light through thin parts: the Material's `use_sss_translucency`, `thickness_mode`, `use_thickness_from_shadow`) | Not drawn yet | Not drawn | Same | Same |
 | Translucent BSDF | Planned: Babylon's SubSurfaceBlock translucency | Same as on (plain Babylon) | Same | Same |
 | Raytraced Transmission (refraction of what lies behind) | Opaque scene drawn per view and sampled on screen, straight through, Blended surfaces too (better than EEVEE, which shows the world there; as Cycles); planned: traced along the ray over the targets | Same as on today (Babylon's glTF transmission technique); the traced version is parity only | Same | Same |
 | Screen-Trace reflections (Raytracing) | Babylon's SSR pipeline; planned: every closure over the targets | Babylon's SSR pipeline | Same | Same |

@@ -43,11 +43,14 @@ code:
   - src/blenkernel/scene/world-babylon.js
   - src/blenkernel/scene/render-babylon.js
   - src/draw/screen-refraction.js
+  - src/draw/view-targets.js
+  - src/draw/subsurface.js
   - src/render/live.js
   - src/editors/render/host.js
 tests:
   - tests/light-shadows.test.js
   - tests/render.test.js
+  - tests/subsurface.test.js
   - tests/view-transform.test.js
   - tests/world-nodes-wasm.test.js
 limits:
@@ -56,6 +59,7 @@ limits:
   - Screen-traced reflections (Raytracing with the Screen-Trace method) ignore a Principled BSDF's Specular IOR Level: a surface at Specular 0 still reflects as a plain dielectric does.
   - A world's node tree draws as the background and lights the scene through one world probe baked when the world changes, clamped at the world's Sun Threshold as EEVEE's, without the sun light EEVEE makes of what it clamps; a Sky Texture's Preetham and Hosek / Wilkie models, the world's Volume and its Background's blur are not drawn yet, and the tree's values are not followed while it is edited.
   - A material with Raytraced Transmission (and the scene's Raytracing on) shows the objects straight behind it, not bent by its IOR as EEVEE's traced rays bend them; a Blended one does too, where EEVEE shows the world and Cycles what lies behind (Rain's corneas); other glass refracts the world only.
+  - Subsurface scattering (EEVEE Parity on) is drawn in screen space over each view's own targets: a Babylon object whose material draws its color only (a ShaderMaterial) keeps its pixels unscattered.
   - Khronos PBR Neutral's darkest tones (its toe) can differ from Blender's by up to three 8-bit steps; other view transforms and looks are within one in Rendered shading and Render Image, and within two or three in Solid and Material Preview.
   - The 3D Viewport's camera view frames tighter than the camera when the viewport's aspect differs from the render's; Render Image frames as Blender does.
   - On WebGPU (Preferences > System > Bylonder > GPU Backend), a file's first open takes longer to settle than on WebGL 2 while its shaders convert (docs/webgpu.md lists what differs).

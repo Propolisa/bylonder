@@ -2160,12 +2160,15 @@
    "src/blenkernel/scene/world-babylon.js",
    "src/blenkernel/scene/render-babylon.js",
    "src/draw/screen-refraction.js",
+   "src/draw/view-targets.js",
+   "src/draw/subsurface.js",
    "src/render/live.js",
    "src/editors/render/host.js"
   ],
   "tests": [
    "tests/light-shadows.test.js",
    "tests/render.test.js",
+   "tests/subsurface.test.js",
    "tests/view-transform.test.js",
    "tests/world-nodes-wasm.test.js"
   ],
@@ -2175,6 +2178,7 @@
    "Screen-traced reflections (Raytracing with the Screen-Trace method) ignore a Principled BSDF's Specular IOR Level: a surface at Specular 0 still reflects as a plain dielectric does.",
    "A world's node tree draws as the background and lights the scene through one world probe baked when the world changes, clamped at the world's Sun Threshold as EEVEE's, without the sun light EEVEE makes of what it clamps; a Sky Texture's Preetham and Hosek / Wilkie models, the world's Volume and its Background's blur are not drawn yet, and the tree's values are not followed while it is edited.",
    "A material with Raytraced Transmission (and the scene's Raytracing on) shows the objects straight behind it, not bent by its IOR as EEVEE's traced rays bend them; a Blended one does too, where EEVEE shows the world and Cycles what lies behind (Rain's corneas); other glass refracts the world only.",
+   "Subsurface scattering (EEVEE Parity on) is drawn in screen space over each view's own targets: a Babylon object whose material draws its color only (a ShaderMaterial) keeps its pixels unscattered.",
    "Khronos PBR Neutral's darkest tones (its toe) can differ from Blender's by up to three 8-bit steps; other view transforms and looks are within one in Rendered shading and Render Image, and within two or three in Solid and Material Preview.",
    "The 3D Viewport's camera view frames tighter than the camera when the viewport's aspect differs from the render's; Render Image frames as Blender does.",
    "On WebGPU (Preferences > System > Bylonder > GPU Backend), a file's first open takes longer to settle than on WebGL 2 while its shaders convert (docs/webgpu.md lists what differs)."
@@ -2465,7 +2469,8 @@
    "The Texture tab's preview is empty.",
    "A material's closures are lit as EEVEE's closure bins: the base (diffuse, Principled, refraction) once and up to two Glossy, Metallic or Anisotropic BSDFs each on its own; closures that share a bin are merged into one set of parameters (their colors, roughness, IOR and normals as they weigh), where EEVEE picks one of them per sample.",
    "Glossy, Metallic and Anisotropic BSDF draw without their distribution choice, anisotropy, F82 tint or thin film.",
-   "Sheen draws as a diffuse closure of its color, as EEVEE does; Subsurface Scattering and Translucent draw as diffuse, without scattering or light from behind.",
+   "Sheen draws as a diffuse closure of its color, as EEVEE does; Translucent draws as diffuse, without light from behind.",
+   "With EEVEE Parity on, Subsurface Scattering and Principled BSDF's Subsurface scatter light under the surface as EEVEE does in Material Preview and Rendered (Burley's profile over the Radius times the Scale, Random Walk's radius scaled as EEVEE scales it), through Babylon's screen-space pass. A material's profile takes the Radius's unlinked value, up to five profiles a scene; Subsurface IOR and Anisotropy are not read, light does not pass through thin parts (EEVEE's subsurface translucency), and scattering is not kept from crossing between objects that touch. With EEVEE Parity off a scattering surface draws as diffuse of its color.",
    "A sun's angle and a light's soft size widen its highlights as Babylon widens them (the surface's roughness plus the radius over the distance), not by EEVEE's integration over the light's disk; a point or spot light's soft shadows add up over a still view's samples, a sun's are filtered at once.",
    "A world color lights as EEVEE's world probe; an environment image lights as Babylon's environment, filtered as Babylon filters it, not as EEVEE's sphere probe.",
    "Glass and Refraction BSDF refract the world only, unless the Material's Raytraced Transmission is on with the scene's Raytracing: then they show the objects straight behind them, without EEVEE's bending, Blended ones too (EEVEE shows the world there, Cycles what lies behind) (Glass, sphere 18, mean dE 2.1, max 3).",

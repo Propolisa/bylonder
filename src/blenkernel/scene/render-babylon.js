@@ -7,6 +7,8 @@ import '../../overrides/babylon/environment-probe.js';
 import { createFilm } from '../../render/film.js';
 import { cameraVolumes } from '../../draw/volumes.js';
 import { setScreenRefraction } from '../../draw/screen-refraction.js';
+import { cameraSubsurface } from '../../draw/subsurface.js';
+import { eeveeParity } from '../../draw/eevee-parity.js';
 import { createDisplayTransform, setDisplaySettings } from '../../render/display-transform.js';
 import { displayedViewSettings } from '../../render/view-settings.js';
 
@@ -81,7 +83,7 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
   };
   const drop = camera => {
     const entry = attached.get(camera); if (!entry) return;
-    const e = entry.effects; e.pipeline?.dispose(); e.ssr?.dispose(); e.ssao?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose();
+    const e = entry.effects; e.pipeline?.dispose(); e.ssr?.dispose(); e.ssao?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose(); e.subsurface.dispose();
     attached.delete(camera);
     if (ownGeometryBuffer && ![...attached.values()].some(a => usesGeometry(a.effects))) scene.disableGeometryBufferRenderer();
   };
@@ -96,6 +98,8 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
     effects.film = Object.assign(createFilm(scene, camera), { samples: () => viewportSamples });
     // EEVEE's volumes, resolved over the render before the film (draw/volumes.js).
     effects.volumes = cameraVolumes(scene, camera, effects.film);
+    // EEVEE's subsurface scattering, first, with EEVEE Parity where a material scatters (draw/subsurface.js).
+    effects.subsurface = cameraSubsurface(camera, () => eeveeParity(scene) && scene.materials.some((m) => m.blenderSubsurfaceRadius), () => effects.film.reset());
     // Babylon's pipeline manager keys pipelines by name, so each camera's pipelines need their own.
     const name = id => `__${id}:${camera.uniqueId}`;
     // Drawn in half float, displayed by its own display transform (display-transform.js), after blending, as Blender's.

@@ -325,7 +325,7 @@ export function createMainView(state) {
       return;
     }
     const tree = !graph && !kind ? nodeTreeOf(ma, warnings) : null;
-    const nodes = tree && !tree.nodes.every((node) => PRINCIPLED_TREE.includes(node.idname)) ? nodeMaterialFromTree(name, scene, tree) : null;
+    const nodes = tree && (!tree.nodes.every((node) => PRINCIPLED_TREE.includes(node.idname)) || tree.nodes.some(scatters)) ? nodeMaterialFromTree(name, scene, tree) : null;
     if (nodes?.missing.length) warnings.push(`Material "${name}": its ${nodes.missing.join(', ')} nodes are not opened`);
     const material = graph ? Material.Parse(JSON.parse(graph), scene, '') : nodes ? nodes.material : kind === 'standard' ? new StandardMaterial(name, scene, true)
       : Object.assign(new PBRMaterial(name, scene), { metallic: 0, roughness: 0.5, albedoColor: new Color3(0.8, 0.8, 0.8) });
@@ -338,7 +338,9 @@ export function createMainView(state) {
   }
   // A material's node tree in Main as plain data (nodeMaterialFromTree), its nodes' properties as RNA reads them. One with
   // node groups or zones is the tree EEVEE compiles, inlined.
+  // A tree of a Principled BSDF alone is Babylon's PBRMaterial, unless it scatters (draw/subsurface.js).
   const PRINCIPLED_TREE = ['ShaderNodeBsdfPrincipled', 'ShaderNodeOutputMaterial'];
+  const scatters = (node) => node.idname === 'ShaderNodeBsdfPrincipled' && node.values?.['Subsurface Weight'] > 0;
   // The integer and boolean inputs Main's description leaves out (a repeat zone's iterations), as RNA reads them.
   // A compositor's menus too, by item name.
   const wholeValues = (inputs, rnaNode, menus = false) => Object.fromEntries(Object.entries(inputs).filter(([, value]) => value === null)

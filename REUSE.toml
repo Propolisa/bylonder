@@ -77,6 +77,7 @@ path = [
   "src/draw/overlay-shape.js",
   "src/draw/pointcloud.js",
   "src/draw/spherical-harmonics.js",
+  "src/draw/subsurface.js",
   "src/draw/volume-blocks.js",
   "src/draw/volume-passes.js",
   "src/draw/volume-probe-atlas.js",
