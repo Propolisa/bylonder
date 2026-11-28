@@ -27,6 +27,7 @@ import { treeMenu, treeSearch, propSearchItems, press, runOperator } from './tre
 import { parse as parseUnit, editText as unitText } from '../../blenkernel/unit.js';
 import { hoverButton, leaveButton } from '../animation/keyframing-button.js';
 import { operatorTip } from '../../windowmanager/wm-operators.js';
+import { PreviewImage } from './preview-image.js';
 
 const W = 'bl-widget';
 const struct = ({ pointer }) => pointerStruct(...pointer);
@@ -143,7 +144,7 @@ function buttonNode(b, env) {
 
 
 function widgetNode(b, env) {
-  const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = b.icon;
+  const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = b.icon_id ? { preview: b.icon_id } : b.icon;
   // A scaled layout's buttons (scale_y), and a tree view's spacer labels, keep the height Blender gave them.
   const style = { ...corners(b.aligned), ...((b.h > 1 || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
   const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active, title: (b.operator && operatorTip(b.operator, b.properties)) || b.tip };
@@ -177,6 +178,9 @@ function widgetNode(b, env) {
       return h('button', { type: 'button', class: 'bl-decorator flex h-unit w-unit shrink-0 items-center justify-center', 'aria-label': b.tip || 'Decorator', title: b.tip,
         disabled: common.disabled, onClick: () => press(b, ui) }, icon(iconName));
     case 'LISTBOX': return null;
+    // template_preview's preview of its ID (ED_preview_draw).
+    case 'EXTRA': return b.preview ? h('div', { class: 'bl-preview min-w-0 overflow-hidden rounded-md', style: { ...style, height: `calc(var(--bl-row) * ${b.h})` }, 'data-blender': 'template_preview' },
+      h(PreviewImage, { pointer: b.preview })) : null;
     // A preview the module cannot render (no GPU) shows its item's name in its place.
     case 'PREVIEW_TILE': return previewTile(b, shown || (b.icon === 'NONE' ? env.tileLabel : ''), style);
     case 'TAB': {

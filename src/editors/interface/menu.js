@@ -68,6 +68,7 @@ function rowEl(menu, item, key, level) {
   b.append(
     checked !== undefined ? iconEl(checked ? 'checkbox_hlt' : 'checkbox_dehlt')
       : item.image ? Object.assign(make('img', 'bl-icon bl-icon-image'), { src: item.image, alt: '' })
+      : item.imageEl ? item.imageEl()
       : item.icon ? iconEl(item.icon) : make('span', 'bl-icon blank'),
     labelEl(item.label, key),
   );

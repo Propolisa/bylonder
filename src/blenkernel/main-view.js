@@ -801,7 +801,7 @@ function redrawProbesDrawnOnce(scene) {
   }
 
   return {
-    pull, view, adopt, adoptScene, compositingTree, drawData, drawShading, drawEvaluated, redrawAll, cameraInstances,
+    pull, view, adopt, adoptScene, compositingTree, nodeTreeOf, drawData, drawShading, drawEvaluated, redrawAll, cameraInstances,
     keepMesh: (entry) => { keepMesh(entry, blender); return true; },
     dispose: () => world.scene.onBeforeRenderObservable.remove(displayed),
   };

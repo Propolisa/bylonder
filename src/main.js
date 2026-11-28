@@ -126,6 +126,8 @@ import { unkeptLibraries } from "./blenkernel/libraries.js";
 import { externalFiles } from "./blenkernel/bpath.js";
 import "./editors/io/io-ops.js";
 import { whenPythonStarts } from "./python/python.js";
+import { createPreviewRenderer } from "./editors/render/render-preview.js";
+import { setPreviewRenderer } from "./editors/interface/preview-image.js";
 import { mountInfo } from "./editors/space_info/info.js";
 import { mountSpreadsheet } from "./editors/space_spreadsheet/spreadsheet.js";
 // Boot phases, as performance marks (the workspace marks its own).
@@ -304,6 +306,9 @@ views = createViews({ engine, scene, live, settle: createPipelineWarmup(scene, (
 onImageTexturesChanged(() => views.wake());
 syncLightDirections(scene);
 world.views = views;
+// Previews of materials, lights and worlds (the Preview panels, ID icons), drawn on the views' engine after their frame.
+world.previews = createPreviewRenderer({ engine, world });
+setPreviewRenderer(world.previews);
 let creator;
 const systems = sdk.systems;
 // Main's scene as Blender's RNA reads it.
@@ -1089,6 +1094,7 @@ function dispose() {
   engine.onBeginFrameObservable.remove(perFrame);
   for (const view of viewports()) view.dispose();
   views.dispose();
+  world.previews.dispose();
   overlays.dispose();
   renderHost.dispose();
   sequencerEditor.dispose();

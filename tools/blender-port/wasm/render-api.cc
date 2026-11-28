@@ -1,8 +1,21 @@
 /* F12 with an engine Blender renders in the module (Cycles, src/editors/render/cycles-source.js): Blender's own render
  * job, its progress, and its result's size and pixels through the scene's view transform, as Blender's render window
- * shows them. */
+ * shows them. And Blender's preview scene, which the page draws material, world and light previews from. */
 
 #include "BKE_context.hh"
+#include "BKE_global.hh"
+#include "BKE_layer.hh"
+#include "BKE_main.hh"
+#include "BKE_object.hh"
+#include "BKE_scene.hh"
+#include "BLI_listbase_iterator.hh"
+#include "BLO_readfile.hh"
+#include "DEG_depsgraph.hh"
+#include "DEG_depsgraph_build.hh"
+#include "DEG_depsgraph_query.hh"
+#include "DNA_object_types.h"
+#include "MEM_guardedalloc.h"
+#include "extraction.hh"
 #include "DNA_scene_types.h"
 #include "RE_pipeline.h"
 #include "WM_api.hh"
@@ -57,4 +70,71 @@ EXPORT(render_result_size) bool render_result_size(const Scene *scene, int *r_si
 EXPORT(render_result_pixels) void render_result_pixels(const Scene *scene, uint8_t *dst)
 {
   RE_ResultGet32(RE_GetSceneRender(scene), dst);
+}
+
+/* Blender's preview scene (preview.blend, which a headless build does not embed) from the datafile's bytes the page
+ * gives, read into G.pr_main as render_preview.cc's load_main_from_memory reads it; editors/render/preview-scene.js
+ * draws previews from it. */
+EXPORT(preview_main_read) Main *preview_main_read(const void *blend, int size)
+{
+  if (!G.pr_main) {
+    const int fileflags = G.fileflags;
+    G.fileflags |= G_FILE_NO_UI;
+    if (BlendFileData *bfd = BLO_read_from_memory(blend, size, BLO_READ_SKIP_NONE, nullptr)) {
+      G.pr_main = bfd->main;
+      MEM_delete(bfd);
+    }
+    G.fileflags = fileflags;
+  }
+  return G.pr_main;
+}
+
+/* The preview scene's IDs of a type (ID_Type), written to r_ids when given, as main_ids lists Main's. */
+EXPORT(preview_main_ids) int preview_main_ids(int type, ID **r_ids)
+{
+  int count = 0;
+  if (G.pr_main) {
+    for (ID &id : *which_libbase(G.pr_main, short(type))) {
+      if (r_ids) {
+        r_ids[count] = &id;
+      }
+      count++;
+    }
+  }
+  return count;
+}
+
+/* The preview scene evaluated for rendering, as its render evaluates it (every collection, its render settings: the
+ * sphere's and cube's subdivision), once; a preview scene object's evaluated copy, or null where it has none. */
+static const Object *preview_evaluated(Object *ob)
+{
+  static Depsgraph *depsgraph = nullptr;
+  if (!depsgraph) {
+    Scene *scene = static_cast<Scene *>(G.pr_main->scenes.first);
+    depsgraph = DEG_graph_new(G.pr_main, scene, BKE_view_layer_default_view(scene), DAG_EVAL_RENDER);
+    DEG_graph_build_from_view_layer(depsgraph);
+    BKE_scene_graph_update_tagged(depsgraph, G.pr_main);
+  }
+  const Object *evaluated = DEG_get_evaluated(depsgraph, ob);
+  return evaluated != ob ? evaluated : nullptr;
+}
+
+/* A preview scene object's mesh with its modifiers, read through the header until the next call; null without one. */
+EXPORT(preview_object_mesh) const ExtractionHeader *preview_object_mesh(Object *ob)
+{
+  static ExtractionHeader header;
+  const Object *evaluated = preview_evaluated(ob);
+  const Mesh *mesh = evaluated && evaluated->type == OB_MESH ? BKE_object_get_evaluated_mesh(evaluated) : nullptr;
+  if (!mesh) {
+    return nullptr;
+  }
+  mesh_extraction(*mesh, header);
+  return &header;
+}
+
+/* A preview scene object's world matrix as evaluated (4x4, column-major); null where it is not evaluated. */
+EXPORT(preview_object_matrix) const float *preview_object_matrix(Object *ob)
+{
+  const Object *evaluated = preview_evaluated(ob);
+  return evaluated ? &evaluated->object_to_world().ptr()[0][0] : nullptr;
 }

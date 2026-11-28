@@ -35,6 +35,7 @@ ui:
   - NODE_MT_shader_node_add_all
   - NODE_PT_material_slots
   - EEVEE_MATERIAL_PT_*
+  - MATERIAL_PT_preview
 operators:
   - node.add_node
   - node.link
@@ -54,6 +55,11 @@ code:
   - tools/blender-nodes/gpu.py
   - tools/blender-port/wasm/shader-node-api.cc
   - src/editors/space_node/node-editor.js
+  - src/editors/render/render-preview.js
+  - src/editors/render/preview-cache.js
+  - src/editors/render/preview-scene.js
+  - src/editors/interface/preview-image.js
+  - tools/blender-port/wasm/render-api.cc
 tests:
   - tests/nodes-gpu.test.js
   - tests/nodes.test.js
@@ -64,13 +70,15 @@ tests:
   - tests/light-shadows.test.js
   - tests/node-material-base.test.js
   - tests/textures-wasm.test.js
+  - tests/preview-cache.test.js
   - tests/e2e/lava.mjs
   - tests/e2e/smoke.mjs
   - tools/blender-reference/node-fixtures.py
   - examples/shader-gallery/shader_gallery.py
   - tools/blender-reference/shader-gallery-diff.py
 limits:
-  - Material Preview lights the scene with Babylon's studio environment, not Blender's forest.exr.
+  - Material Preview's background is the view's own color, not the studio light's image behind the scene.
+  - Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as rectangles, so a highlight is wider and brighter than EEVEE's; a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.
   - Bump takes the height's screen derivatives (Blender's fast path), not the height again at offset points.
   - Principled BSDF's sockets are one list, without Blender's collapsible panels.
   - The Texture tab's preview is empty.
@@ -103,6 +111,11 @@ A material's surface is a tree of Blender's shader nodes in the Shader Editor. E
 GLSL in Babylon's material, so a node computes what it computes in Blender; an input value changes without a rebuild,
 a property such as a Noise Texture's dimensions rebuilds the material as Blender recompiles its shader
 (`docs/node-editors.md`).
+
+Properties > Material shows the material as Blender previews it: the Preview panel draws it on the shape its Preview
+Render Type picks (sphere, cube, hair, shader ball, cloth, fluid, flat) in Blender's own preview scene (preview.blend's
+floor, area lights, camera and light probe), and the slot list and the material browser show it as icons. Previews
+draw on the views' engine after their frame, one at a time, at the size they show, and draw again once after an edit.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=blue-planet)
 

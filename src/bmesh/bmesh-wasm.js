@@ -699,5 +699,14 @@ export const blenderMain = () => (shared ??= new BlenderMain());
 let scratch;
 export const inScratchMain = (fn) => (scratch ??= blenderMain().current(() => new BlenderMain())).current(fn);
 
+// Blender's preview scene (render-api.cc): read once from preview.blend's bytes, its IDs of a type, and an object's
+// evaluated mesh, valid until the next call, and world matrix (column-major), null where it has none.
+export const previewMain = {
+  read: (blend) => withArrays([blend], ([p]) => x.preview_main_read(p, blend.length) >>> 0),
+  ids: (type) => addresses((p) => x.preview_main_ids(type, p)),
+  mesh: (ob) => { const header = x.preview_object_mesh(ob) >>> 0; return header ? extractedMesh(header) : null; },
+  matrix: (ob) => { const p = x.preview_object_matrix(ob) >>> 0; return p ? Array.from(new Float32Array(x.memory.buffer, p >>> 0, 16)) : null; },
+};
+
 // What subsystems with exports of their own (blenkernel/curve) reach the module through.
 export const moduleAccess = { x, withArrays, withString, cString, extractedMesh, ownedMesh, runOperator, pollOperator, operatorEnumItems, operatorMenuProperty };

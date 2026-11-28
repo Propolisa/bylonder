@@ -14,6 +14,7 @@
 #include <string>
 
 #include "BKE_context.hh"
+#include "BKE_icons.hh"
 #include "BKE_idprop.hh"
 #include "BKE_modifier.hh"
 #include "BKE_node.hh"
@@ -242,6 +243,17 @@ static void rect_json(std::ostringstream &out, const rctf &rect)
 /* A number JSON can hold: an infinite range (a property without bounds) as the largest double, NaN as 0. */
 static double json_number(const double value) { return std::isnan(value) ? 0.0 : std::clamp(value, -DBL_MAX, DBL_MAX); }
 
+/* The ID an icon previews (id_icon_get: a material's, world's, light's, texture's or image's), which the page renders
+ * (editors/render/preview-icons.js) where Blender renders it on the GPU. */
+static void icon_id_json(std::ostringstream &out, const int icon)
+{
+  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  if (data && data->obj_type == ICON_DATA_ID) {
+    key(out, "icon_id");
+    pointer_json(out, RNA_id_pointer_create(static_cast<ID *>(data->obj)));
+  }
+}
+
 static void button_json(std::ostringstream &out, Button *but)
 {
   if (!but->block->endblock) {
@@ -259,6 +271,7 @@ static void button_json(std::ostringstream &out, Button *but)
   if (const int icon = button_icon(but)) {
     key(out, "icon");
     quote(out, ui_icon_name(icon));
+    icon_id_json(out, icon);
   }
   if (!but->tip.is_empty()) {
     key(out, "tip");
@@ -303,6 +316,11 @@ static void button_json(std::ostringstream &out, Button *but)
     if (ELEM(but->type, ButtonType::Row, ButtonType::ListRow, ButtonType::Tab)) {
       out << ",\"value\":" << but->hardmax;
     }
+  }
+  /* template_preview's preview, its only Extra button: the ID it shows. */
+  else if (but->type == ButtonType::Extra && but->poin) {
+    key(out, "preview");
+    pointer_json(out, RNA_id_pointer_create(reinterpret_cast<ID *>(but->poin)));
   }
   else if (ELEM(but->type, ButtonType::Text, ButtonType::SearchMenu) && but->poin) {
     key(out, "value");
@@ -1183,6 +1201,7 @@ EXPORT(ui_button_search) const char *ui_button_search(bContext *C, Button *but, 
     if (item.icon) {
       key(out, "icon");
       quote(out, ui_icon_name(item.icon));
+      icon_id_json(out, item.icon);
     }
     if (item.flag & BUT_DISABLED) {
       out << ",\"disabled\":true";

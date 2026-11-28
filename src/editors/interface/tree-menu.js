@@ -7,6 +7,7 @@ import { pointerStruct } from '../../python/bpy_rna.js';
 import { takeOperatorPopup, newOperator, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { runsOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { toolIconName } from './icon.js';
+import { previewIconElement } from './preview-image.js';
 import { BYLONDER_ICON } from '../../python/bpy_icons.js';
 
 export const press = (b, ui, value = -1) => {
@@ -110,6 +111,7 @@ export function treeSearch(tree, ui) {
   if (!search) return null;
   return (query) => ui.inContext((C) => buttonSearch(C, search, query)).map((item, index) => ({
     label: item.name.split('|')[0], icon: item.icon && item.icon !== 'NONE' ? item.icon : undefined, active: item.active,
+    imageEl: item.icon_id && (() => previewIconElement(item.icon_id)),
     enabled: () => !item.disabled,
     run: () => {
       ui.inContext((C) => buttonSearchApply(C, search, query, index));

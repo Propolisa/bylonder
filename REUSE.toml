@@ -46,6 +46,8 @@ path = [
   "public/icons/blender/**",
   # config.ocio names an ocio-license.txt Blender does not have; AgX and Filmic upstream carry no license.
   "src/bmesh/datafiles/colormanagement/**",
+  # Blender's preview scene (release/datafiles/preview.blend).
+  "src/bmesh/datafiles/preview.blend",
   "tools/blender-port/include/RNA_prototypes.hh",
   "tools/blender-port/wasm/patches/*.patch",
   "tools/blender-port/python/startup/bylonder_cpython.py",
@@ -58,6 +60,7 @@ path = [
   "src/blenkernel/light/light-shadows.js",
   "src/blenkernel/main-sync.js",
   "src/blenkernel/scene/time.js",
+  "src/editors/render/preview-scene.js",
   "src/blenkernel/scene/world-babylon.js",
   "src/blenkernel/scene/world-sun.js",
   "src/draw/curves.js",

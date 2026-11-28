@@ -41,3 +41,5 @@ export const COLOR_MANAGEMENT = [
 ];
 // Material Preview's studio light.
 export const STUDIO_LIGHT = new URL('./datafiles/studiolights/world/forest.exr', import.meta.url);
+// Blender's preview scene, read when a preview is first drawn.
+export const PREVIEW_BLEND = new URL('./datafiles/preview.blend', import.meta.url);
