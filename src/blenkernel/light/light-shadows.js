@@ -14,6 +14,7 @@ import { BLENDER_FORWARD, evaluatedMatrix, setEvaluatedMatrix } from '../../runt
 import { setRenderList } from '../../overrides/babylon/render-list.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
 import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
+import { softSun } from '../../overrides/babylon/soft-sun.js';
 
 const MAP_SIZE = 2048;
 // A soft sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
@@ -99,26 +100,6 @@ function createGenerator(light, type) {
   Object.assign(generator, { bias: 0.002, normalBias, customShaderOptions: { shaderName: SHADOW_MAP, defines } });
   drawAgainUntilComplete(generator);
   return transparentShadows(generator);
-}
-
-// EEVEE's sun casts the soft shadow of its disk (Angle): Babylon's contact hardening filter (PCSS), whose penumbra widens
-// by the sun's radius (light.radius, at unit distance) per meter from the caster. Babylon measures it in the first
-// cascade's (or the map's) texels per depth: refitted each time the map is drawn. Its samples follow the scene's shadow
-// Rays (setActive).
-function softSun(light, generator) {
-  Object.assign(generator, { useContactHardeningShadow: true, penumbraDarkness: 0 });
-  const halfZ = light.getScene().getEngine().isNDCHalfZRange ? 1 : 2;
-  const extent = () => {
-    if (generator instanceof CascadedShadowGenerator) {
-      const m = generator.getCascadeProjectionMatrix(0).m;
-      return { width: 2 / Math.abs(m[0]), depth: halfZ / Math.abs(m[10]) };
-    }
-    return { width: (light.orthoRight - light.orthoLeft) * (1 + 2 * light.shadowOrthoScale), depth: light.shadowMaxZ - light.shadowMinZ };
-  };
-  generator.getShadowMap().onAfterRenderObservable.add(() => {
-    const { width, depth } = extent();
-    if (width > 0 && depth > 0) generator.contactHardeningLightSizeUVRatio = (light.radius * depth) / width;
-  });
 }
 
 // Babylon's depth of a local light's shadow spans the camera's clip range unless the light has its own, and its bias is
