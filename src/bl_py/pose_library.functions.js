@@ -258,12 +258,12 @@ export var has_assets = function (filepath) {
 	}
 	else {
 	}
-	var _with_manager7_0 = (function () {
+	var _with_manager5_0 = (function () {
 		var __accu0__ = bpy.data.libraries;
 		return __call__ (__accu0__.load, __accu0__, __call__ (str, null, filepath), __kwargtrans__ ({assets_only: true}));
 	}) ();
 	var _with0 = (function () {
-		var __accu0__ = _with_manager7_0;
+		var __accu0__ = _with_manager5_0;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
 	try {
@@ -282,7 +282,7 @@ export var has_assets = function (filepath) {
 	}
 	finally {
 		(function () {
-			var __accu0__ = _with_manager7_0;
+			var __accu0__ = _with_manager5_0;
 			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 		}) ();
 	}

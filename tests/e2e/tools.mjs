@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../.tools/', import.meta.url));
-export const TOOLS = { root, playwright: join(root, 'playwright'), blender: join(root, 'blender') };
+export const TOOLS = { root, playwright: join(root, 'playwright'), blender: join(root, 'blender'), transcrypt: join(root, 'transcrypt') };
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= TOOLS.playwright;
 // Chromium's GL: on Linux Mesa's llvmpipe through ANGLE (Chromium's default SwiftShader takes seconds a frame over
 // Blender's 4D noise); on Windows D3D11 on the discrete GPU (headless Chromium otherwise takes SwiftShader, or the

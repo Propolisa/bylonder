@@ -629,12 +629,12 @@ export var PoseAssetUser =  __class__ ('PoseAssetUser', [object], {
 			}) ();
 			return new set (['CANCELLED']);
 		}
-		var _with_manager8_0 = (function () {
+		var _with_manager6_0 = (function () {
 			var __accu0__ = bpy.types.BlendData;
 			return __call__ (__accu0__.temp_data, __accu0__);
 		}) ();
 		var temp_data = (function () {
-			var __accu0__ = _with_manager8_0;
+			var __accu0__ = _with_manager6_0;
 			return __call__ (__accu0__.__enter__, __accu0__);
 		}) ();
 		try {
@@ -663,7 +663,7 @@ export var PoseAssetUser =  __class__ ('PoseAssetUser', [object], {
 		}
 		finally {
 			(function () {
-				var __accu0__ = _with_manager8_0;
+				var __accu0__ = _with_manager6_0;
 				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 			}) ();
 		}

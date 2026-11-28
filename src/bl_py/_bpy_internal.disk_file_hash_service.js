@@ -200,9 +200,9 @@ export var get_service = function (storage_path) {
 	else {
 	}
 	var map_key = __call__ (_map_key, null, storage_path);
-	var _with_manager4_0 = _services_mutex;
+	var _with_manager7_0 = _services_mutex;
 	(function () {
-		var __accu0__ = _with_manager4_0;
+		var __accu0__ = _with_manager7_0;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
 	try {
@@ -242,7 +242,7 @@ export var get_service = function (storage_path) {
 	}
 	finally {
 		(function () {
-			var __accu0__ = _with_manager4_0;
+			var __accu0__ = _with_manager7_0;
 			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 		}) ();
 	}
@@ -262,9 +262,9 @@ export var release_service = function (storage_path) {
 	else {
 	}
 	var map_key = __call__ (_map_key, null, storage_path);
-	var _with_manager5_0 = _services_mutex;
+	var _with_manager8_0 = _services_mutex;
 	(function () {
-		var __accu0__ = _with_manager5_0;
+		var __accu0__ = _with_manager8_0;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
 	try {
@@ -289,7 +289,7 @@ export var release_service = function (storage_path) {
 	}
 	finally {
 		(function () {
-			var __accu0__ = _with_manager5_0;
+			var __accu0__ = _with_manager8_0;
 			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 		}) ();
 	}

@@ -4247,9 +4247,9 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 		else {
 		}
 		var write = __call__ (_member, null, '_bpy_internal.system_info.text_generate_runtime', 'write');
-		var _with_manager6_0 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+		var _with_manager4_0 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
 		var output = (function () {
-			var __accu0__ = _with_manager6_0;
+			var __accu0__ = _with_manager4_0;
 			return __call__ (__accu0__.__enter__, __accu0__);
 		}) ();
 		try {
@@ -4279,7 +4279,7 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 		}
 		finally {
 			(function () {
-				var __accu0__ = _with_manager6_0;
+				var __accu0__ = _with_manager4_0;
 				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 			}) ();
 		}
