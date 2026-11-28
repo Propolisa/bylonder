@@ -139,6 +139,10 @@ export class BlendScene<Controls extends Record<string, Value> = Record<string, 
                     delay: number;
                 }>;
             };
+            render: {
+                use_eevee_parity: boolean;
+                use_eevee_light_shapes: boolean;
+            };
         };
         ids: Record<string, {
             type: string;
