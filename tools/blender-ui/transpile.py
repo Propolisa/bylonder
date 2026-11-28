@@ -593,8 +593,9 @@ class TranscryptFixes(ast.NodeTransformer):
                      if isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name) and aliased(s.value) else s
                      for s in node.body]
         hints = [s for s in node.body if isinstance(s, ast.AnnAssign)]
-        node.body = [s for s in node.body if s not in hints]
-        own = {d for s in node.body for d in defined_names(s)}
+        # A class of annotations only (as add-on preferences declare) keeps a body.
+        node.body = [s for s in node.body if s not in hints] or [ast.copy_location(ast.Pass(), node)]
+        own ={d for s in node.body for d in defined_names(s)}
         attribute = lambda name, ctx: ast.Attribute(ast.Name(node.name, ast.Load()), name, ctx)
 
         class Qualify(ast.NodeTransformer):
@@ -704,6 +705,13 @@ class TranscryptFixes(ast.NodeTransformer):
         self.generic_visit(node)
         if node.arg in self.JS_RESERVED:
             node.arg += '_'
+        return node
+
+    def visit_alias(self, node):
+        """An imported name (import node_wrangler.interface as interface) renamed alike."""
+        bound = node.asname or (node.name if '.' not in node.name else None)
+        if bound in self.JS_RESERVED:
+            node.asname = bound + '_'
         return node
 
     # Tests whose value is already a bool, or a call that gives one.

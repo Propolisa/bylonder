@@ -36,10 +36,10 @@ PRESETS = 'scripts/presets'
 # Blender's bundled add-ons (scripts/addons_core).
 ADDONS = 'scripts/addons_core'
 # Modules that reach the operating system or the network (downloads, extensions, translations' tooling, the
-# interactive console's completion), which the browser has no use for.
+# interactive console's completion) and add-ons' unit tests, which the browser has no use for.
 EXCLUDED = ['_bpy_internal.http*', '_bpy_internal.extensions*', '_bpy_internal.assets.remote_library*', '_bl_i18n_utils*',
             'bl_i18n_utils*', '_bpy_internal.platform*', 'rlcompleter', 'blend_render_info', '_blendfile_header',
-            'bl_app_templates_system*', 'console*', 'bl_console_utils*']
+            'bl_app_templates_system*', 'console*', 'bl_console_utils*', '*_test']
 # bpy's C modules, which bpy's __init__ imports from _bpy.
 C_NAMES = {'app', 'context', 'data', 'msgbus', 'props', 'types'}
 # Bylonder's modules at the boundary, used by the tree in place of Blender's C modules and Python's library modules.
@@ -163,7 +163,7 @@ def bpy_types(build):
 
 class Imports(ast.NodeTransformer):
     """Imports of bpy's C modules as _bpy's, relative imports as absolute ones, imports in functions as registry
-    lookups, and __file__ as the module's path in Blender's layout."""
+    lookups, __file__ as the module's path in Blender's layout and __package__ as its package."""
 
     def __init__(self, build, name, package, path):
         self.build, self.name, self.package, self.depth, self.path, self.locals = build, name, package, 0, path, []
@@ -186,7 +186,8 @@ class Imports(ast.NodeTransformer):
         return node
 
     def visit_Name(self, node):
-        return ast.Constant(self.path) if node.id == '__file__' else node
+        constants = {'__file__': self.path, '__package__': self.package}
+        return ast.Constant(constants[node.id]) if node.id in constants and isinstance(node.ctx, ast.Load) else node
 
     def visit_Call(self, node):
         """__import__ and globals(), which Transcrypt lacks, from the module registry; eval and exec of a snippet by
@@ -242,6 +243,13 @@ class Imports(ast.NodeTransformer):
         if node.module == '__future__':
             return None
         module = self.absolute(node)
+        # A package's name (from .. import __package__ as base_package, as add-ons take it), which
+        # a module of Transcrypt's does not export: the name itself.
+        packages = [a for a in node.names if a.name == '__package__']
+        if packages:
+            node.names = [a for a in node.names if a not in packages]
+            named = [ast.parse(f'{a.asname or a.name} = {module!r}').body[0] for a in packages]
+            return named + (self.visit_ImportFrom(node) or [] if node.names else [])
         if self.depth:
             return [ast.parse(f'{a.asname or a.name} = _member({module!r}, {a.name!r})').body[0] for a in node.names]
         submodules = [a for a in node.names if is_module(self.build, f'{module}.{a.name}')]
