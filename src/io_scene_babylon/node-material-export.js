@@ -13,7 +13,7 @@ import {
 } from '@babylonjs/core';
 import {
   BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
-  setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
+  NODE_MATERIAL_SETTINGS, setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
 import { recordingTables } from '../nodes/blender/shader-host-record.js';
 import { reachedLibrary } from '../nodes/blender/glsl.js';
@@ -57,8 +57,6 @@ const PBR_SETTINGS = ['lightFalloff', 'useAlphaTest', 'alphaTestCutoff', 'useAlp
   'realTimeFiltering', 'realTimeFilteringQuality', 'useEnergyConservation', 'useRadianceOcclusion', 'useHorizonOcclusion', 'unlit', 'forceNormalForward',
   'directIntensity', 'environmentIntensity', 'specularIntensity', 'generateOnlyFragmentCode'];
 const MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha'];
-// What the app sets on a node material from Blender's Material beyond its tree (main-view.js drawShading).
-const BLENDER_SETTINGS = ['blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction'];
 
 // Blender's matrices of the drawn object and view from Babylon's (shader-nodes.js MESH_VALUES): Blender's axes swap y
 // and z (S), and its view looks down -z (F). Both are their own inverses, so an inverse inverts Babylon's matrix alone
@@ -93,10 +91,10 @@ const literal = (value) => (Array.isArray(value) ? `vec${value.length}(${value.m
 // (runtime/materials.js fillMaterials) and ships no code, which the page makes from the IR, by the kernels' graph
 // `kernel` (a volume's, `<graph>/volume`). `mesh`: the mesh whose values (its texture space) the nodes read, by default
 // the first the material draws.
-export async function exportNodeMaterial(material, { parity = false, graph = null, kernel = graph, mesh = null } = {}) {
+export async function exportNodeMaterial(material, { parity = false, graph = null, kernel = graph, mesh = null, page = true } = {}) {
   if (!blenderOutput(material)) return null;
   await built(material);
-  if (graph && builtOnPage(material)) return builtMaterial(material, graph);
+  if (graph && page && builtOnPage(material)) return builtMaterial(material, graph);
   const scene = material.getScene();
   const out = new NodeMaterial(material.name, scene);
   try {
@@ -117,15 +115,27 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
   }
 }
 
-// A surface the page builds from its graph with the app's blocks: not a world's nor a volume's yet.
-const builtOnPage = (material) => blenderOutput(material).constructor === ShaderNodeOutputMaterial;
+// A surface the page builds from its graph with the app's blocks: not a world's nor a volume's yet, nor one sampling a
+// UDIM image, whose tiles the page's host does not give yet.
+const builtOnPage = (material) => blenderOutput(material).constructor === ShaderNodeOutputMaterial
+  && !material.attachedBlocks.some((block) => block._textures?.some(([, texture]) => texture?.tiled));
 
 // The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
 // its nodes read of Blender (recordedHost).
 function builtMaterial(material, graph) {
-  const settings = Object.fromEntries([...MATERIAL_SETTINGS, ...BLENDER_SETTINGS].filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
+  const settings = Object.fromEntries(NODE_MATERIAL_SETTINGS.filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
   return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, blenderGraph: graph, settings,
-    blenderHost: recordedHost(material) };
+    blenderHost: recordedHost(material), blenderControls: nodeControls(material) };
+}
+
+// What the package's controls set on the material (controls-export.js): each unlinked input its nodes read as a uniform,
+// and each Image Texture's image, by RNA path from the material.
+function nodeControls(material) {
+  const nodes = material.attachedBlocks.filter((block) => isBlenderShader(block) && block.declaration);
+  const inputs = nodes.flatMap((node) => (node._uniforms ?? []).map(([, id]) => ({ path: socketPath(node, id), node: node.name, input: id, value: node.values[id] })));
+  const images = nodes.filter((node) => IMAGE_NODES.has(node.idname) && node.properties.image).map((node) => ({ path: imagePath(node), node: node.name, image: node.properties.image }));
+  return [...new Map([...inputs, ...images].map((control) => [control.path, control])).values()]
+    .map((control) => (control.value?.length ? { ...control, value: Array.from(control.value) } : control));
 }
 
 // The tables Blender's module made for the material's nodes, and its images as the page loads them: each one's file

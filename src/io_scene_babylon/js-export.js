@@ -278,12 +278,17 @@ async function worldMaterial(scene, parity, graphOf) {
   return material ? exportNodeMaterial(material, { parity, graph: graphOf(material) }) : null;
 }
 
-// The per-node kernels of the materials built from the IR's graphs (runtime-files.js NODE_KERNELS), or null. A material
-// whose nodes the page cannot build from its graph ships its own code instead, its name added to `ownCode`.
+// The per-node kernels of the materials made from the IR's graphs (runtime-files.js NODE_KERNELS), or null, and those of
+// the materials the page builds with the app's blocks, which name their nodes' units. A material whose nodes the page
+// cannot make from its graph ships its own code instead, its name added to `ownCode`.
+const kernelsOf = async (graphs, parity) => {
+  const source = await materialKernels(graphs, { parity });
+  return source && JSON.parse(source.slice(source.indexOf('export default ') + 'export default '.length).trim().replace(/;$/, ''));
+};
 async function irMaterials(materials, graphs, ir, parity, ownCode) {
   const kernelBlock = (key) => materials.some((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key));
-  const source = await materialKernels(graphs.filter(([, key]) => kernelBlock(key)), { parity });
-  const kernels = source && JSON.parse(source.slice(source.indexOf('export default ') + 'export default '.length).trim().replace(/;$/, ''));
+  const built = await kernelsOf(graphs.filter(([, key]) => materials.some((entry) => entry.blenderGraph === key)), parity);
+  const kernels = await kernelsOf(graphs.filter(([, key]) => kernelBlock(key)), parity);
   for (const [material, key] of graphs) {
     const at = materials.findIndex((entry) => entry.blocks?.some((block) => block.options?.blender?.graph === key) && entry.name === material.name);
     if (at < 0) continue;
@@ -295,7 +300,7 @@ async function irMaterials(materials, graphs, ir, parity, ownCode) {
       ownCode.push(material.name);
     }
   }
-  return materials.some((entry) => entry.blocks?.some((block) => block.options?.blender)) ? kernels : null;
+  return { kernels: materials.some((entry) => entry.blocks?.some((block) => block.options?.blender)) ? kernels : null, built };
 }
 
 // The IR graph key of each material and world of Blender's nodes (ir-export.js idGraphs), which the page builds them
@@ -417,7 +422,9 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
 
 async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, devTools, navigation, navigationModes, states, sampling, simulated }) {
   const graphs = [], graphOf = materialGraphs(world, graphs), asset = !!world.only;
-  const data = await serializeScene(world, { geometry: false, live, mapped, parity, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
+  // The page builds its node materials with the app's blocks, unless units take over nodes, which they do in the IR's kernels.
+  const page = !replace.some((key) => key.startsWith('node:'));
+  const data = await serializeScene(world, { geometry: false, live, mapped, parity, page, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
   if (chosenState(states, 'postProcessing') === 'OFF') Object.assign(data, { renderingPipelines: [], postProcesses: [] });
   // Selected objects bring none of the scene's settings: its world, environment, effect layers or volumes.
   if (asset) Object.assign(data, { environmentTexture: undefined, effectLayers: [] });
@@ -465,7 +472,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const irJson = json(ir);
   sampledGaps(data, ir);
   greasePencilClock(world, ir, data.animationGroups, timelineGroups.length > 0);
-  const ownCode = [], shipped = await irMaterials(data.materials, graphs, ir, parity, ownCode), code = sharedCode(data.materials);
+  const ownCode = [], { kernels: shipped, built } = await irMaterials(data.materials, graphs, ir, parity, ownCode), code = sharedCode(data.materials);
   // Materials made again from their own code carry their images inline: moved to files as the others' were.
   imageFiles({ materials: data.materials.filter((m) => ownCode.includes(m.name)) }, images);
   const pieces = stripPieces(ir, shipped, replace), kernels = pieces && kernelsFile(pieces);
@@ -484,7 +491,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   // Blender's icons unless a unit replaces them.
   const timeline = ir.scene.time.frame_end > ir.scene.time.frame_start && controls.some((c) => c.bind?.frame);
   const panelIcons = controlPanel && (Object.keys(collected?.collections ?? {}).length > 1 || timeline), blenderIcons = panelIcons && !replaces(replace, PANEL_ICONS_UNIT);
-  const units = json(unitManifest(computed, { kernels: shipped, replace, blocks: {
+  const units = json(unitManifest(computed, { kernels: shipped, built: built && { kernels: built, files: [NODE_MATERIALS_FILE, ...Object.keys(materialData)] }, replace, blocks: {
     ...(areaSpecular && { [AREA_SPECULAR_UNIT]: { files: [AREA_SPECULAR], interface: { apply: '(material: PBRMaterial) => void' }, use: { materials: pbr } } }),
     ...(panelIcons && { [PANEL_ICONS_UNIT]: { files: [PANEL_ICONS], interface: { icons: 'Record<string, [svg: string, width: number, height: number]>' }, use: { what: "the control panel's Collections view and timeline" } } }),
     ...(volumes && { 'block:volumes': { files: [VOLUMES_FILE], swappable: false, use: { materials: volumes.materials.length } } }),

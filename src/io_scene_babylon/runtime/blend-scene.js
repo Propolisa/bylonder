@@ -57,7 +57,8 @@ const FLOAT_EPSILON = 1.1920928955078125e-7;
 /**
  * Where a control's value lands: a property of a node (by id) or of the scene, scaled by `factor`; the node's place
  * (`transform`); visibility (`hide`); a focal length as a field of view (`lens`: half the sensor's fitted size); or a
- * node material's InputBlock (`material` and `block`, and the `component` of a vector) or ImageSourceBlock (`image`: the
+ * node material's InputBlock (`material` and `block`, and the `component` of a vector), a node's socket (`input`), or
+ * ImageSourceBlock (`image`: the
  * value is the image's URL, relative to the package) or a material's own `property`; the scene's animation at a frame
  * (`frame`); or a compositor pass (`compositor`, the block's name): one of its
  * uniforms (`uniform`, `component`) or a float its plan uploads (`upload`, its offset in the plan's data).
@@ -65,6 +66,7 @@ const FLOAT_EPSILON = 1.1920928955078125e-7;
  * @property {string} [node]
  * @property {string} [material]
  * @property {string} [block]
+ * @property {string} [input] a socket of a block of the app's shader nodes, whose value the control sets
  * @property {number} [component]
  * @property {boolean} [image]
  * @property {boolean} [world] the world's Background color or strength (world.js)
@@ -784,6 +786,21 @@ export class BlendScene {
   }
 
   /**
+   * A value set on a block of the app's shader nodes (a package's built node material): an input's uniform, or the
+   * textures of its image.
+   * @param {any} block @param {Binding} bind @param {unknown} value
+   */
+  #setNodeInput(block, bind, value) {
+    if (bind.image) {
+      // Kept for the node's next builds (node-materials.js imageTexture), and swapped in its current one.
+      block.imageUrl = new URL(/** @type {string} */ (value), this.#root || globalThis.location?.href).href;
+      block._textures = block._textures?.map((/** @type {[string, any]} */ [name, texture]) => [name, typeof texture === 'function' ? texture : this.#image(texture, /** @type {string} */ (value))]);
+    }
+    else if (bind.component === undefined) block.values[bind.input ?? ''] = value;
+    else block.values[bind.input ?? ''][bind.component] = value;
+  }
+
+  /**
    * A texture of the image at `url`, sampled as the one it replaces.
    * @param {import('@babylonjs/core').Texture} old
    * @param {string} url
@@ -895,7 +912,8 @@ export class BlendScene {
     if (bind.material !== undefined) {
       for (const material of materialsOf(this.scene, bind.material)) {
         const block = material.getBlockByName(bind.block);
-        if (block && bind.image) block.texture = this.#image(block.texture, /** @type {string} */ (value));
+        if (/** @type {any} */ (block)?.declaration) this.#setNodeInput(block, bind, value);
+        else if (block && bind.image) block.texture = this.#image(block.texture, /** @type {string} */ (value));
         else if (block && bind.component === undefined) block.value = value;
         else if (block) block.value['xyzw'[bind.component ?? 0]] = value;
       }

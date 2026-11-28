@@ -14,12 +14,14 @@ sync.view();
 const written = writePackage(await exportModule(world));
 const { scene } = await (await import(written.url)).load(new NullEngine());
 scene.environmentTexture = null;
-const cornea = scene.getMaterialByName('Cornea'), refraction = cornea.getBlockByPredicate((b) => b.getClassName() === 'RefractionBlock');
+const cornea = scene.getMaterialByName('Cornea'), refraction = cornea.getBlockByPredicate((b) => b.getClassName().endsWith('RefractionBlock'));
 assert.ok(refraction, 'the cornea refracts through a refraction block');
 const built = async () => {
   for (let i = 0; i < 200 && !cornea._buildWasSuccessful; i++) await new Promise((r) => setTimeout(r, 10));
   return cornea._fragmentCompilationState._builtCompilationString;
 };
+// Built again once the page's own first build ends (a build asked for during one is dropped).
+for (let i = 0; i < 200 && cornea._buildIsInProgress; i++) await new Promise((r) => setTimeout(r, 10));
 cornea.build();
 assert.doesNotMatch(await built(), new RegExp(`samplerCube ${refraction._cubeSamplerName}`), 'built without an environment, no refraction sampler');
 const environment = Object.assign(new BaseTexture(scene), { isCube: true });
