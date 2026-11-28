@@ -565,6 +565,7 @@ import { pbrFromGLSL } from './bylonder/overrides/webgpu/pbr-from-glsl.js';
 ` : ''}${pipelineTypes.length ? `import { parsedPipeline } from './bylonder/overrides/babylon/pipeline-effects.js';
 import './bylonder/overrides/babylon/chromatic-aberration-size.js';
 ` : ''}${data.shadowGenerators?.length ? `import './bylonder/overrides/babylon/lit-side-normal-bias.js';
+import { softSun } from './bylonder/overrides/babylon/soft-sun.js';
 ` : ''}import './bylonder/overrides/babylon/geometry-gamma-albedo.js';
 import './bylonder/overrides/babylon/environment-probe.js';
 import './bylonder/overrides/babylon/srgb-texture-parse.js';
@@ -826,7 +827,12 @@ ${kernels ? `  // Blender's nodes of each material and world, made from the IR's
       const multi = MultiMaterial.ParseMultiMaterial(entry, scene);
       multi.subMaterials = (entry.materialsUniqueIds ?? []).map((key) => made.materials[key] ?? null);
       return multi;
-    }`)}${parser(data.skeletons, 'skeletons', '(entry) => (entry.rig ? mirrored(Skeleton.Parse(entry, scene), entry.rig, lookup) : Skeleton.Parse(entry, scene))')}${parser(data.morphTargetManagers, 'morphTargets', '(entry) => Object.assign(MorphTargetManager.Parse(morphKeys(entry, buffers), scene), { optimizeInfluencers: false })')}${parser(data.meshes.filter((m) => m.type === 'LinesMesh'), 'linesMesh', '(entry) => new LinesMesh(entry.name, scene)')}${parser(data.lights, 'lights', `(entry) => ${areaLights ? 'parseLight(entry, scene, AreaLight)' : 'Light.Parse(entry, scene)'}`)}${parser(data.cameras, 'cameras', '(entry) => orthoScaled(parseCamera(entry, scene))')}${parser(data.reflectionProbes, 'reflectionProbes', '(entry) => ReflectionProbe.Parse(entry, scene, ROOT)')}${parser(data.shadowGenerators, 'shadowGenerators', "(entry, key, made) => Object.assign((entry.className === 'CascadedShadowGenerator' ? CascadedShadowGenerator : ShadowGenerator).Parse(entry, withLight(made.lights[key.slice(0, -'/shadows'.length)])), { customShaderOptions: entry.customShaderOptions })")}
+    }`)}${parser(data.skeletons, 'skeletons', '(entry) => (entry.rig ? mirrored(Skeleton.Parse(entry, scene), entry.rig, lookup) : Skeleton.Parse(entry, scene))')}${parser(data.morphTargetManagers, 'morphTargets', '(entry) => Object.assign(MorphTargetManager.Parse(morphKeys(entry, buffers), scene), { optimizeInfluencers: false })')}${parser(data.meshes.filter((m) => m.type === 'LinesMesh'), 'linesMesh', '(entry) => new LinesMesh(entry.name, scene)')}${parser(data.lights, 'lights', `(entry) => ${areaLights ? 'parseLight(entry, scene, AreaLight)' : 'Light.Parse(entry, scene)'}`)}${parser(data.cameras, 'cameras', '(entry) => orthoScaled(parseCamera(entry, scene))')}${parser(data.reflectionProbes, 'reflectionProbes', '(entry) => ReflectionProbe.Parse(entry, scene, ROOT)')}${parser(data.shadowGenerators, 'shadowGenerators', `(entry, key, made) => {
+      const generator = Object.assign((entry.className === 'CascadedShadowGenerator' ? CascadedShadowGenerator : ShadowGenerator).Parse(entry, withLight(made.lights[key.slice(0, -'/shadows'.length)])), { customShaderOptions: entry.customShaderOptions });
+      // A sun's soft shadow, as wide as its disk wherever its map is drawn (soft-sun.js).
+      if (entry.useContactHardeningShadow) softSun(generator.getLight(), generator);
+      return generator;
+    }`)}
     // Every material takes as many lights as its shader holds, each mesh the package's lights that reach it, the strongest
     // first (EEVEE has no cap); lights the page adds come first where they light.
     worldMade: (material) => { if (SCENE.world?.material !== null) WORLDS.set(scene, worldNodes(scene, material)); },
