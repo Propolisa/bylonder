@@ -1298,15 +1298,16 @@ const checks = {
     assert.ok(mean < 3, `the composite differs from the render by ${mean.toFixed(1)} on average`);
   } },
   // The Volumes example's light shafts draw in Rendered: its volume passes compile and fill the film (on WebGPU too).
-  // Light Probe > Bake Light Cache: the Irradiance Volume bakes the sun's bounce, which lights the ceiling no sun
-  // reaches (EEVEE's volume probes, draw/light-probes.js).
-  "a baked Irradiance Volume brightens a ceiling in shadow": { open: { link: "light-probes", node: "Room Volume" }, async run() {
+  // Light Probe > Bake Light Cache: the Irradiance Volume bakes what each point sees, so the sky no longer lights the pot
+  // in the room's corner (EEVEE's volume probes, draw/light-probes.js). Blender 5.2.3's EEVEE renders the pot 0.224 before
+  // the bake and 0.150 after; the walls and ceiling, just outside the volume, keep the world's light there too.
+  "a baked Irradiance Volume shades the corner the sky does not reach": { open: { link: "light-probes", node: "Room Volume" }, async run() {
     await app.bylonder((b) => b.views.input.setShading("rendered"));
     await app.hover();
     await app.page.keyboard.press("Numpad0");
     await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 90000);
-    const ceiling = async () => {
-      const [x, y] = await screenOf([0.3, 0.6, 2.98]);
+    const pot = async () => {
+      const [x, y] = await screenOf([1.8, 1.42, 0.3]);
       const shot = await app.page.screenshot({ clip: { x: x - 8, y: y - 8, width: 16, height: 16 } });
       return app.page.evaluate(async (png) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
@@ -1316,12 +1317,12 @@ const checks = {
         return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
       }, shot.toString("base64"));
     };
-    const before = await ceiling();
+    const before = await pot();
     await app.bylonder((b) => b.runOperator("object.lightprobe_cache_bake", { subset: "ALL" }));
     await app.settled();
     await app.until((b) => b.world.renderSettings.converged(), null, 90000);
-    const after = await ceiling();
-    assert.ok(after > before + 8, `the ceiling's mean value before the bake ${before}, after ${after}`);
+    const after = await pot();
+    assert.ok(after < before * 0.8, `the pot's mean value before the bake ${before}, after ${after}`);
   } },
 
   // The bake's capture sees what is around each sample: inside a closed box (tests/fixtures/lightprobe-box.blend) no
