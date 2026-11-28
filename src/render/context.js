@@ -2,6 +2,7 @@
 // on a virtual clock. The Video Sequencer's scene strips render other scenes in one (sequencer/scene-frames.js), and a
 // scene's sound mixes in one (sequencer/scene-audio.js), on an offline audio context its audio engines play into.
 // Render Image and Render Animation render the live scene instead (live.js).
+import { Engine } from '@babylonjs/core';
 import { createEngine } from './gpu-engine.js';
 import { sceneReady } from './ready.js';
 import { installVirtualClock } from './clock.js';
@@ -24,9 +25,16 @@ const { useCamera, renderFrame } = createFrameRenderer({ world: () => built, eng
 // Opens the scene for rendering; with `audio` ({ frameStart, frameEnd, fps, sampleRate }), for mixing its sound over
 // those frames (renderAudio).
 let sound = null;
+// The engine of a context that mixes sound: the scene's logic runs, but nothing draws, so what it moves uploads nothing
+// (an upload waits on a busy GPU, on the page's thread).
+class SoundEngine extends Engine {
+  updateDynamicVertexBuffer() {}
+  updateDynamicIndexBuffer() {}
+  updateDynamicTexture() {}
+}
 async function open(input, { width, height }, { camera: cameraName, audio } = {}) {
   resize(width, height);
-  engine = await createEngine(canvas, { stencil: true, preserveDrawingBuffer: false });
+  engine = audio ? new SoundEngine(canvas, true, { preserveDrawingBuffer: false }) : await createEngine(canvas, { stencil: true, preserveDrawingBuffer: false });
   engine.setHardwareScalingLevel(1);
   if (audio) sound = { ...audio, context: new OfflineAudioContext(2, Math.ceil(((audio.frameEnd - audio.frameStart + 1) / audio.fps) * audio.sampleRate), audio.sampleRate) };
   built = await createWorld({ input, engine, canvas, audioContext: sound?.context, hooks: { notify: text => warnings.push(String(text)) } });
@@ -37,7 +45,7 @@ async function open(input, { width, height }, { camera: cameraName, audio } = {}
   // A file's compositor composites final frames on the CPU (frames.js), its views on the GPU.
   world.beforeViewRender({ rendered: true, compositor: world.compositor.finalOnGPU });
   if (input.overrides?.compositor) await world.compositor.apply(input.overrides.compositor);
-  await sceneReady(scene);
+  if (!audio) await sceneReady(scene);
   return { camera: camera.name, warnings };
 }
 
