@@ -146,7 +146,8 @@ PREPROCESSED = ['source/blender/draw/engines/workbench/shaders/workbench_shadow.
                 'source/blender/draw/engines/eevee/shaders/eevee_fast_gi.bsl.hh', 'source/blender/draw/intern/draw_shader_shared.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_ray_types_lib.bsl.hh', 'source/blender/draw/engines/eevee/eevee_raytrace_shared.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_sampling_lib.bsl.hh',
-                'source/blender/draw/engines/eevee/shaders/eevee_spherical_harmonics.bsl.hh']
+                'source/blender/draw/engines/eevee/shaders/eevee_spherical_harmonics.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_filter.bsl.hh']
 SHADER_TOOL_INCLUDES = ['gpu', 'gpu/intern', 'gpu/shaders', 'gpu/shaders/common', 'gpu/shaders/infos'] + [
     f'draw/engines/{engine}{sub}' for engine in ['gpencil', 'workbench', 'eevee', 'overlay', 'select', 'image'] for sub in ['', '/shaders', '/shaders/infos']] + [
     'draw/intern', 'draw/intern/shaders']

@@ -29,6 +29,11 @@ export function createFilm(scene: Scene, camera: Camera): {
     unjitter(): () => void;
     /** The jitter, in pixels, of the sample rendering now (none once the film is complete). @returns {Jitter} */
     readonly jitter: Jitter;
+    /** The samples it holds: their weighted sum and its weight (0 before the first), the light the view drew last. */
+    history: () => {
+        texture: import("@babylonjs/core").InternalTexture | null;
+        weights: number;
+    };
     /** Whether the view holds all its samples. */
     readonly converged: boolean;
     /**

@@ -13,10 +13,9 @@ import { eeveeParity } from '../../draw/eevee-parity.js';
 import { createDisplayTransform, setDisplaySettings } from '../../render/display-transform.js';
 import { displayedViewSettings } from '../../render/view-settings.js';
 
-// EEVEE's Fast GI as draw/fast-gi.js takes it, where the view draws it (Raytracing on, its Ambient Occlusion method, EEVEE
-// Parity on), else null. Its Global Illumination method draws none yet.
-const fastGIOf = (e, scene) => (e.useRaytracing && e.useFastGi && e.fastGiMethod === 'AMBIENT_OCCLUSION_ONLY' && eeveeParity(scene)
-  ? { distance: e.fastGiDistance, quality: e.fastGiQuality, bias: e.fastGiBias, thicknessNear: e.fastGiThicknessNear, stepCount: e.fastGiStepCount,
+// EEVEE's Fast GI as draw/fast-gi.js takes it, where the view draws it (Raytracing on, EEVEE Parity on), else null.
+const fastGIOf = (e, scene) => (e.useRaytracing && e.useFastGi && ['AMBIENT_OCCLUSION_ONLY', 'GLOBAL_ILLUMINATION'].includes(e.fastGiMethod) && eeveeParity(scene)
+  ? { method: e.fastGiMethod, distance: e.fastGiDistance, quality: e.fastGiQuality, bias: e.fastGiBias, thicknessNear: e.fastGiThicknessNear, stepCount: e.fastGiStepCount,
     rayCount: e.fastGiRayCount, resolution: Number(e.fastGiResolution) } : null);
 
 // Babylon adapter for render settings. The only code that writes scene.imageProcessingConfiguration
@@ -115,7 +114,7 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
     // Post processes draw a view drawn into part of the canvas (views.js regions) on whole textures, so the geometry
     // buffer must fill whole textures too and Fast GI must not crop its result to the camera viewport.
     // EEVEE Parity: EEVEE's own Fast GI, occluding indirect light only (draw/fast-gi.js); without, Babylon's SSAO2.
-    if (fastGIOf(e, scene)) effects.fastGI = createFastGI(camera, () => fastGIOf(eevee, scene), () => filmSample(scene));
+    if (fastGIOf(e, scene)) effects.fastGI = createFastGI(camera, () => fastGIOf(eevee, scene), () => filmSample(scene), () => effects.film.history());
     else if (e.useRaytracing && !eeveeParity(scene)) effects.ssao = Object.assign(withSeededRandom(() => new SSAO2RenderingPipeline(name('fastGI'), scene, 0.5, [camera], true, HALF_FLOAT)), { useViewportInCombineStage: false });
     // EEVEE screen-traces every glossy surface; Babylon skips reflectivities up to its threshold, by default 0.04, the F0
     // its geometry buffer writes for every dielectric (Blender's IOR 1.5), so wet ground and glass would reflect
