@@ -177,10 +177,10 @@ export const SYNCED = {
   },
   // A light's settings Bylonder draws in proportion are set by their measured factors, its power and its cone by named
   // kinds, its shadows switched; its type, shape and influence radius remake it; what Bylonder's lights and shadows do
-  // not draw (fixed shadow bias, map size and filter; no temperature or cascades of Blender's) changes nothing.
+  // not draw (fixed shadow bias, map size and filter; no cascades of Blender's) changes nothing.
   Light: {
     ...Object.fromEntries(LIGHT_SETTINGS.map((name) => [name, REBUILD])),
-    ...Object.fromEntries(['use_temperature', 'temperature', 'transmission_factor', 'normalize', 'use_nodes', 'shadow_buffer_clip_start', 'shadow_filter_radius',
+    ...Object.fromEntries(['transmission_factor', 'normalize', 'use_nodes', 'shadow_buffer_clip_start', 'shadow_filter_radius',
       'shadow_maximum_resolution', 'use_shadow_jitter', 'shadow_jitter_overblur', 'use_absolute_resolution', 'use_square', 'use_soft_falloff', 'spread',
       'shadow_cascade_max_distance', 'shadow_cascade_count', 'shadow_cascade_exponent', 'shadow_cascade_fade'].map((name) => [name, NONE])),
     type: REBUILD,

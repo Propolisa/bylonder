@@ -21,5 +21,6 @@ export function influenceRadius(record) {
  * A Blender Light's settings in RNA's terms, as far as its Babylon light reads them.
  * @typedef {{ type: string, color: number[], energy: number, exposure?: number, diffuse_factor?: number, specular_factor?: number,
  *   volume_factor?: number, use_custom_distance?: boolean, cutoff_distance?: number, use_shadow?: boolean, angle?: number,
- *   shadow_soft_size?: number, spot_size?: number, spot_blend?: number, shape?: string, size?: number, size_y?: number }} LightRecord
+ *   shadow_soft_size?: number, spot_size?: number, spot_blend?: number, shape?: string, size?: number, size_y?: number,
+ *   use_temperature?: boolean, temperature?: number }} LightRecord
  */

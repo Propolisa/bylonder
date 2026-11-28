@@ -30,4 +30,6 @@ export type LightRecord = {
     shape?: string;
     size?: number;
     size_y?: number;
+    use_temperature?: boolean;
+    temperature?: number;
 };
