@@ -16,7 +16,7 @@ import { halton } from './halton.js';
 
 /** @typedef {import('@babylonjs/core').AbstractMesh} AbstractMesh */
 /** @typedef {'POINT' | 'SUN' | 'SPOT' | 'AREA'} LightType */
-/** @typedef {{ generator: ShadowGenerator, type: LightType, state?: string }} ShadowMap */
+/** @typedef {{ generator: ShadowGenerator, type: LightType, scale: number, state?: string }} ShadowMap */
 
 const MAP_SIZE = 2048;
 // A sun whose map spans its casters, not the view (light.metadata.shadowFitsCasters: Material Preview's studio sun), so
@@ -24,6 +24,10 @@ const MAP_SIZE = 2048;
 const FITTED_MAP_SIZE = 4096;
 // How far, in meters, a caster's depth is pushed back from the light: below a brick's bump, past a cube map texel.
 const DEPTH_BIAS = 0.005;
+
+// Render > Shadows > Resolution: the maps' size scale (EEVEE's shadow_resolution_scale).
+const resolutionScale = (/** @type {import('@babylonjs/core').Scene} */ scene) => setting(scene, 'eevee.shadow_resolution_scale') ?? 1;
+const mapSize = (/** @type {number} */ size, /** @type {number} */ scale) => Math.max(16, Math.round(size * scale));
 
 /** A light's type as Blender names it, from its Babylon class. @param {Light} light @returns {LightType | null} */
 export const lightType = (light) => /** @type {(LightType | null)[]} */ (['POINT', 'SUN', 'SPOT', null, 'AREA'])[light.getTypeID()] ?? null;
@@ -66,8 +70,9 @@ export function createShadowGenerator(light, type) {
   const cascaded = type === 'SUN' && !light.metadata?.shadowFitsCasters && CascadedShadowGenerator.IsSupported;
   const shadowLight = /** @type {import('@babylonjs/core').IShadowLight} */ (/** @type {unknown} */ (light));
   if (type === 'SUN' && !cascaded) Object.assign(light, { autoUpdateExtends: true, autoCalcShadowZBounds: true });
-  const generator = cascaded ? Object.assign(new CascadedShadowGenerator(MAP_SIZE, /** @type {any} */ (light)), { numCascades: 4, lambda: 0.9, cascadeBlendPercentage: 0.05 })
-    : new ShadowGenerator(type === 'SUN' ? FITTED_MAP_SIZE : MAP_SIZE, shadowLight);
+  const scale = resolutionScale(light.getScene());
+  const generator = cascaded ? Object.assign(new CascadedShadowGenerator(mapSize(MAP_SIZE, scale), /** @type {any} */ (light)), { numCascades: 4, lambda: 0.9, cascadeBlendPercentage: 0.05 })
+    : new ShadowGenerator(mapSize(type === 'SUN' ? FITTED_MAP_SIZE : MAP_SIZE, scale), shadowLight);
   const cube = shadowLight.needCube();
   // EEVEE filters its shadows by a pixel or two (shadow_filter_radius); a cube map (a point or area light's) takes
   // Poisson sampling.
@@ -208,9 +213,29 @@ export function shadowMaps(scene, { sample, shaded, placement = POSITIONED, acti
   const jitter = jitterPerSample(scene, sample, placement);
   // After the film chose its sample (onBeforeCameraRender), before the camera draws its render targets. A sun takes no
   // sample's offset; its cascades follow the camera's view, not the film's jitter.
+  const remove = (/** @type {Light} */ light) => {
+    maps.get(light)?.generator.dispose();
+    maps.delete(light);
+  };
+  /** A light's shadow map, made again. @param {Light} light @param {LightType} type */
+  const add = (light, type) => {
+    remove(light);
+    const generator = createShadowGenerator(light, type);
+    maps.set(light, { generator, type, scale: resolutionScale(scene) });
+    if (type === 'POINT' || type === 'SPOT') jitter.add(light, generator);
+    if (type !== 'SUN') fitShadowBias(light, generator);
+    return generator;
+  };
   const refresh = scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
     // Render > Shadows: off, no light casts (Babylon's own switch, which leaves each light's Shadow as it is).
     scene.shadowsEnabled = setting(scene, 'eevee.use_shadows') ?? true;
+    // A new resolution remakes each map at its size, with the casters it had.
+    const scale = resolutionScale(scene);
+    for (const [light, entry] of [...maps]) {
+      if (entry.scale === scale) continue;
+      const casters = [...(entry.generator.getShadowMap()?.renderList ?? [])];
+      setCasters(add(light, entry.type), casters);
+    }
     if (!active()) return;
     for (const [light, entry] of maps) {
       const map = entry.generator.getShadowMap(), sun = entry.type === 'SUN';
@@ -226,21 +251,9 @@ export function shadowMaps(scene, { sample, shaded, placement = POSITIONED, acti
       if (entry.generator instanceof CascadedShadowGenerator) entry.generator.splitFrustum();
     }
   });
-  const remove = (/** @type {Light} */ light) => {
-    maps.get(light)?.generator.dispose();
-    maps.delete(light);
-  };
   return {
     maps,
-    /** A light's shadow map, made again. @param {Light} light @param {LightType} type */
-    add(light, type) {
-      remove(light);
-      const generator = createShadowGenerator(light, type);
-      maps.set(light, { generator, type });
-      if (type === 'POINT' || type === 'SPOT') jitter.add(light, generator);
-      if (type !== 'SUN') fitShadowBias(light, generator);
-      return generator;
-    },
+    add,
     remove,
     dispose() {
       scene.onBeforeActiveMeshesEvaluationObservable.remove(refresh);

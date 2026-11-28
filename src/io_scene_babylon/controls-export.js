@@ -235,7 +235,7 @@ export const SYNCED = {
     'fast_gi_distance', 'fast_gi_resolution', 'fast_gi_step_count', 'fast_gi_ray_count', 'fast_gi_quality', 'fast_gi_thickness_near', 'fast_gi_bias']
     .map((name) => [name, RELOAD])), taa_samples: drawn(RELOAD), clamp_surface_indirect: drawn(RELOAD),
     clamp_surface_direct: drawn(RELOAD), direct_light_intensity: drawn(RELOAD), indirect_light_intensity: drawn(RELOAD),
-    use_shadows: drawn(RELOAD) },
+    use_shadows: drawn(RELOAD), shadow_resolution_scale: drawn(RELOAD) },
   RaytraceEEVEE: { screen_trace_quality: RELOAD, screen_trace_thickness: RELOAD, trace_max_roughness: RELOAD },
   // Exposure and Gamma set the page's display transform (runtime/view-transform.js, a `display` bind).
   ColorManagedViewSettings: {
