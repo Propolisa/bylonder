@@ -190,7 +190,23 @@ const SETUP = {
   },
   "outline-occluded": (app) => duplicate(app, ["y", "3"], ["x", "-", "2"]),
   xray: (app) => keys(app, "Alt+z"),
+  "solid-object-color": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="color_type"][data-value="OBJECT"]`)),
+  "solid-random-color": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="color_type"][data-value="RANDOM"]`)),
+  "solid-single-color": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="color_type"][data-value="SINGLE"]`)),
+  "solid-world-background": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="background_type"][data-value="WORLD"]`)),
+  "solid-viewport-background": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="background_type"][data-value="VIEWPORT"]`)),
+  "solid-backface-culling": (app) => shadingOption(app, (p) => p.getByText("Backface Culling", { exact: true })),
 };
+// As ui-shots.py sets it: an option picked in the Viewport Shading popover, which a press outside closes.
+async function shadingOption(app, pick) {
+  await app.locator('[data-blender="VIEW3D_PT_shading"]').first().click();
+  await pick(app.locator(".bl-popover-block").last()).first().click();
+  // An empty place in the 3D View's header, whose press does nothing else.
+  const header = await app.locator(".bl-view3d-header").first().boundingBox();
+  await app.page.mouse.click(header.x + header.width * 0.55, header.y + header.height / 2);
+  await app.until(() => !document.querySelector(".bl-popover-block"));
+  await app.hover(...REST);
+}
 // As ui-shots.py: Edit Mode with everything selected and a tool, the mouse over a scene point (Blender's axes) or resting.
 async function editTool(app, tool, anchor) {
   await app.hover(...REST);
@@ -225,7 +241,8 @@ async function propertiesTab(app, name, tab) {
 }
 
 async function captureBylonder(browser, url, state) {
-  const app = await openApp(browser, url, { size });
+  // Full resolution, as Blender draws: pixels are compared.
+  const app = await openApp(browser, url, { size, fullResolution: true });
   try {
     await app.click();
     await app.hover(...REST);

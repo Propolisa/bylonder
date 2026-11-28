@@ -293,8 +293,9 @@ export function solidSurface(material, out) {
 }
 
 //   wireColor(mesh) -> RGBA theme color of a mesh's wire (selected, active or not); paintTexture(mesh) -> the Babylon
-//   texture of the image its active material's paint slot paints (Texture Paint, and Solid's Texture color), or null
-export function createWorkbench(scene, { wireColor = () => theme.wire, paintTexture: textureOf = () => null } = {}) {
+//   texture of the image its active material's paint slot paints (Texture Paint, and Solid's Texture color), or null;
+//   objectColor(mesh, random) -> its object's Object (or Random) color, scene linear RGB, or null
+export function createWorkbench(scene, { wireColor = () => theme.wire, paintTexture: textureOf = () => null, objectColor = () => null } = {}) {
   // Looked up once per frame for each mesh, whichever views draw it.
   const textures = new WeakMap();
   const paintTexture = (mesh) => {
@@ -307,6 +308,16 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   const shaded = new Map(); // camera -> 'solid' | 'xray' | 'wire'
   const colorTypes = new Map(); // camera -> View3DShading.color_type
   const current = { color: [0, 0, 0], roughness: 0, metallic: 0 };
+  // Each view's Single color (View3DShading.single_color, scene linear), and the views with Backface Culling.
+  const singleColors = new Map(), culled = new Set();
+  // workbench_engine.cc get_material: Solid's Object, Random and Single colors at Material(color)'s roughness (0.4).
+  const surfaceOf = (mesh, material, camera) => {
+    const colorType = colorTypes.get(camera);
+    const flat = colorType === 'SINGLE' ? singleColors.get(camera) : colorType === 'OBJECT' || colorType === 'RANDOM' ? objectColor(mesh, colorType === 'RANDOM') : null;
+    if (!flat) return solidSurface(material, current);
+    for (let i = 0; i < 3; i++) current.color[i] = flat[i];
+    return Object.assign(current, { roughness: Math.sqrt(0.4), metallic: 0 });
+  };
   // Each view's Solid lighting (workbench_world, with its MatCap's images), set on every lit material before it renders.
   const lightings = new Map(), lightMaterials = new Set();
   let black = null;
@@ -323,6 +334,7 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     material.setTexture('matcapSpecular', value.matcap?.specular ?? matcapTexture(null));
   };
   const lightViews = scene.onBeforeCameraRenderObservable.add((camera) => {
+    for (const material of lightMaterials) material.backFaceCulling = culled.has(camera);
     let value = lightings.get(camera) ?? DEFAULT_LIGHTING;
     if (value.worldSpace) value = { ...value, lights: worldSpaceLights(value.lights, toBlenderView(camera.getViewMatrix()), value.rotateZ) };
     for (const material of lightMaterials) light(material, value);
@@ -345,7 +357,7 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     material.bindForSubMesh = (world, mesh, subMesh) => { part = subMesh; bindForSubMesh(world, mesh, subMesh); };
     material.onBindObservable.add((mesh) => {
       const own = mesh.material instanceof MultiMaterial ? mesh.material.subMaterials[part?.materialIndex ?? 0] : mesh.material;
-      const { color, roughness, metallic } = solidSurface(own, current);
+      const { color, roughness, metallic } = surfaceOf(mesh, own, scene.activeCamera);
       const effect = material.getEffect();
       effect.setFloat3('baseColor', color[0], color[1], color[2]);
       effect.setFloat('roughness', roughness);
@@ -504,8 +516,10 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     // What `camera` renders: 'solid', 'xray', 'wire', or undefined for the scene's materials.
     shading: (camera) => shaded.get(camera),
     // Solid ('solid'), Solid with X-ray ('xray'), Wireframe ('wire') or the scene's materials (null) for what `camera`
-    // renders, with Solid's color type (View3DShading.color_type). Not per frame.
-    setShading(camera, type, colorType = 'MATERIAL') {
+    // renders, with Solid's color type (View3DShading.color_type), its Single color and Backface Culling. Not per frame.
+    setShading(camera, type, colorType = 'MATERIAL', { singleColor = null, backfaceCulling = false } = {}) {
+      if (singleColor) singleColors.set(camera, singleColor); else singleColors.delete(camera);
+      if (backfaceCulling) culled.add(camera); else culled.delete(camera);
       if ((shaded.get(camera) ?? null) === type && colorTypes.get(camera) === colorType) return;
       if (type) shaded.set(camera, type); else shaded.delete(camera);
       colorTypes.set(camera, colorType);

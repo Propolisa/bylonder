@@ -113,6 +113,7 @@ path = [
   "tools/blender-port/wasm/pose-depsgraph.cc",
   "tools/blender-port/wasm/relations-draw.cc",
   "tools/blender-port/wasm/shader-node-api.cc",
+  "tools/blender-port/wasm/ui-tree.cc",
   "tools/blender-port/wasm/wm-api.cc",
 ]
 precedence = "override"

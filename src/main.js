@@ -113,7 +113,7 @@ const { setContextPointer, pointerStruct, structFind } = bpyRna;
 import * as shaderNodes from "./nodes/blender/shader-nodes.js";
 import { variantRuns } from "./coverage/variants.js";
 import { preferencesOperators } from "./editors/space_userpref/support.js";
-import { blenderMain, blenderModule } from "./bmesh/bmesh-wasm.js";
+import { blenderMain, blenderModule, workbenchObjectColor } from "./bmesh/bmesh-wasm.js";
 import { createTopbarArea } from "./editors/space_topbar/topbar-area.js";
 import * as blenderAreas from "./windowmanager/wm-areas.js";
 import { mountTextEditor } from "./editors/space_text/text-editor.js";
@@ -290,7 +290,8 @@ const paintTexture = (mesh) => {
   return image ? imageTexture(image, scene) : null;
 };
 // Instances take their selected instancer's wire color, as duplis take their instancer's base flags.
-world.workbench = createWorkbench(scene, { wireColor: (mesh) => wireColor(mesh.metadata?.drawOwner ?? mesh.metadata?.instancers?.find((node) => editor?.selection.has(node)) ?? mesh), paintTexture });
+const objectColor = (mesh, random) => { const ob = world.mainSync?.objectOf(mesh); return ob ? workbenchObjectColor(ob, random) : null; };
+world.workbench = createWorkbench(scene, { wireColor: (mesh) => wireColor(mesh.metadata?.drawOwner ?? mesh.metadata?.instancers?.find((node) => editor?.selection.has(node)) ?? mesh), paintTexture, objectColor });
 // Views keep rendering while anything moves: playback, modal edits, a rendered view's film until it holds all its
 // samples, the project's render loops and observers (those its code added as it built the scene; Bylonder's and
 // Babylon's own, such as a cascaded shadow's, draw on change), animations, particles, video; otherwise they stop until
