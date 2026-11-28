@@ -128,6 +128,33 @@ const step = async (name, fn) => {
   console.log(`ok    ${name} (${Date.now() - at} ms)`);
 };
 
+// Where two images (data URLs) differ: a summary, with both and their difference (differing pixels red) saved to
+// test-results/<name>-{before,after,diff}.png, which CI keeps when a check fails.
+async function pixelDifference(page, before, after, name) {
+  const { differing, of, max, box, diff } = await page.evaluate(async ([a, b]) => {
+    const load = async (url) => createImageBitmap(await (await fetch(url)).blob());
+    const [x, y] = await Promise.all([load(a), load(b)]), { width, height } = x;
+    const read = (image) => { const c = new OffscreenCanvas(width, height).getContext("2d"); c.drawImage(image, 0, 0); return c.getImageData(0, 0, width, height).data; };
+    const p = read(x), q = read(y), image = new ImageData(width, height), box = [width, height, -1, -1];
+    let differing = 0, max = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      const d = Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2]));
+      image.data.set(d ? [255, 0, 0, 255] : [p[i] / 3, p[i + 1] / 3, p[i + 2] / 3, 255], i);
+      if (!d) continue;
+      const px = (i / 4) % width, py = Math.floor(i / 4 / width);
+      differing++; max = Math.max(max, d);
+      [box[0], box[1], box[2], box[3]] = [Math.min(box[0], px), Math.min(box[1], py), Math.max(box[2], px), Math.max(box[3], py)];
+    }
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d").putImageData(image, 0, 0);
+    const blob = await canvas.convertToBlob(), reader = new FileReader();
+    return { differing, of: width * height, max, box, diff: await new Promise((done) => { reader.onload = () => done(reader.result); reader.readAsDataURL(blob); }) };
+  }, [before, after]);
+  mkdirSync("test-results", { recursive: true });
+  for (const [kind, url] of [["before", before], ["after", after], ["diff", diff]]) writeFileSync(`test-results/${name}-${kind}.png`, Buffer.from(url.split(",")[1], "base64"));
+  return `${differing} of ${of} pixels differ (by up to ${max}) in x ${box[0]}..${box[2]}, y ${box[1]}..${box[3]}; test-results/${name}-*.png`;
+}
+
 // How many items the menu a button opens shows.
 async function menuItems(where, button) {
   await where.locator(button).first().click();
@@ -288,10 +315,12 @@ try {
     await app.bylonder((b) => {
       for (const [name, float] of [["Byte", false], ["Float", true]]) b.modules.bpyRna.blendData().images.new(name, 16, 16, true, float).generated_type = "UV_GRID";
     });
-    const canvas = frame.locator(".viewport-canvas").first(), pixels = await texturePixels();
+    // The view canvas's own pixels: the harness draws views at reduced resolution, and the browser's CSS upscale of a
+    // restored canvas varies where its pixels do not.
+    const canvas = frame.locator(".viewport-canvas").first(), pixels = await texturePixels(), viewPixels = () => canvas.evaluate((c) => c.toDataURL());
     await app.bylonder((b) => { b.runOperator("mesh.primitive_grid_add", { x_subdivisions: 500, y_subdivisions: 500 }); b.runOperator("object.delete", {}); });
     await app.settled();
-    const shot = await canvas.screenshot();
+    const drawn = await viewPixels();
     await app.bylonder((b) => new Promise((restored) => {
       const engine = b.world.scene.getEngine(), lose = engine._gl.getExtension("WEBGL_lose_context");
       engine.onContextRestoredObservable.addOnce(() => restored());
@@ -300,7 +329,8 @@ try {
     }));
     await app.settled();
     assert.deepEqual(await texturePixels(), pixels, "the images' textures hold Blender's pixels");
-    assert.ok((await canvas.screenshot()).equals(shot), "the 3D View draws as before");
+    const after = await viewPixels();
+    if (after !== drawn) assert.fail(`the 3D View draws as before: ${await pixelDifference(page, drawn, after, "context-loss")}`);
     noErrors("restoring the WebGL context");
   });
 

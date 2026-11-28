@@ -156,6 +156,8 @@ export function createFilm(scene, camera) {
   });
   // A frame a frame graph draws fires no camera observables: its sample ends with the frame.
   const afterFrame = scene.onAfterRenderObservable.add(() => sampling.delete(scene));
+  // A lost context loses the samples the film holds: it starts again.
+  const restored = engine.onContextRestoredObservable.add(() => controls.reset());
   const controls = {
     manual: false,
     // The render target the scene draws into (the first post-process's input: the film's, or the volumes' resolve's
@@ -192,6 +194,7 @@ export function createFilm(scene, camera) {
       scene.onBeforeCameraRenderObservable.remove(before);
       scene.onAfterCameraRenderObservable.remove(after);
       scene.onAfterRenderObservable.remove(afterFrame);
+      engine.onContextRestoredObservable.remove(restored);
       if (jittered) camera.unfreezeProjectionMatrix();
       film.dispose(camera);
       resolve.dispose(camera);

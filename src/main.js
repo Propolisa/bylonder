@@ -327,12 +327,16 @@ const renderHost = createRenderHost({
 // Handle for debugging and the browser tests, which run against the production build.
 let topbarArea = null;
 // Resolves once what the last input started is done (Blender's code and the views it changed, modifier evaluations,
-// a drawn frame), so a test acts next without polling or waiting. Nothing runs unless something awaits it.
+// the views drawn to rest: a film holds all its samples), so a test acts next without polling or waiting. Nothing runs
+// unless something awaits it.
+const nextFrame = () => new Promise((done) => requestAnimationFrame(() => done()));
 const settled = async () => {
   await world.modifiers.settled();
   await lightProbesSettled();
   await nextTick();
-  await new Promise((done) => requestAnimationFrame(() => done()));
+  await nextFrame();
+  // Views kept busy (playback, a live render) settle after a while all the same.
+  for (let frames = 0; !views.idle && frames < 600; frames++) await nextFrame();
   await world.modifiers.settled();
 };
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock,

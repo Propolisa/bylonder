@@ -102,3 +102,11 @@ jobs:
         run: |
           set -- ${{ matrix.run }}
           if [ "$1" = prod ]; then node tests/e2e/prod.mjs; else SHARD=$2 node tests/e2e/$1.mjs; fi
+      # A failing check's pictures (tests/e2e/prod.mjs pixelDifference).
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ strategy.job-index }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

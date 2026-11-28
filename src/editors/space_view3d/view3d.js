@@ -18,6 +18,8 @@ import { outputSize } from '../../blenkernel/scene/render.js';
 import { studioLightURL } from '../../blenkernel/scene/world.js';
 import { studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
 import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
+import { contextStruct } from '../../python/bpy_rna.js';
+import { createFilm } from '../../render/film.js';
 // Blender's axes as Babylon directions (Babylon's (x, y, z) is Blender's (x, z, y)) and the view each axis's ball
 // aligns to (the opposite view for its negative ball).
 const axes = [
@@ -223,12 +225,31 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   // when it changes), its Single color and Backface Culling, and the background (its Theme, World or Viewport color,
   // display linear as overlay_background.hh draws it).
   let matcapShown = null, viewBackground = background;
+  // Solid and Wireframe anti-alias as Blender's Workbench does (workbench_effect_antialiasing.cc): the view's samples,
+  // jittered, added up by a film of the view's camera (render/film.js), as many as Preferences > Viewport >
+  // Anti-Aliasing asks (U.viewport_aa; Off and FXAA draw one).
+  let solidFilm = null, solidFilmCamera = null, stopEvaluated = null;
+  // Blender's default (DNA_userdef_default.h) where Bylonder's preferences do not hold it yet (space_userpref/support.js).
+  const solidSamples = (setting) => Number(setting ?? 8) || 1;
+  const solidFilmFor = (samples) => {
+    const camera = samples > 1 ? view.camera : null;
+    if (solidFilmCamera !== camera) {
+      solidFilm?.dispose();
+      solidFilm = camera && createFilm(scene, camera);
+      solidFilmCamera = camera;
+    }
+    if (solidFilm) solidFilm.samples = () => samples;
+    // Its samples start again after an update of Main, as EEVEE's films do (main-view.js), and with its settings.
+    stopEvaluated ??= world.mainSync?.onEvaluated(() => solidFilm?.reset());
+    solidFilm?.reset();
+  };
   const workbenchShading = () => {
     const type = view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading;
-    const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => workbenchWorld(C));
+    const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => ({ ...workbenchWorld(C), samples: solidSamples(contextStruct().preferences.view.viewport_aa) }));
+    solidFilmFor(value?.samples ?? 1);
     world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling });
     viewBackground = value?.background.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
-    if (!value || type === 'wire') return;
+    if (!value?.lights || type === 'wire') return;
     const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;
     if (name !== matcapShown?.name) matcapShown = name && { name, diffuse: studioLights.image(name, 'MATCAP'), specular: studioLights.image(name, 'MATCAP', true) };
     world.workbench.setLighting(view.camera, { ...value, worldSpace: state.use_world_space_lighting, rotateZ: state.studiolight_rotate_z }, matcapShown);
@@ -256,11 +277,12 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     editorCamera.fov = 2 * Math.atan(LENS_HALF_TAN / Math.max(1, aspect));
     if (editorCamera.mode) nav.updateBounds();
     const rendered = view.rendered;
-    // Rendered and Material Preview draw through the camera's film; Material Preview's background is the view's own,
-    // which the display transform puts under what the film covers.
-    const film = (rendered || view.preview) && !scene.frameGraph ? world.renderSettings.film(view.camera) : null;
+    // Rendered and Material Preview draw through the camera's film, Material Preview's background the view's own, which
+    // the display transform puts under what the film covers; Solid and Wireframe through their own, over their background.
+    const eevee = rendered || view.preview;
+    const film = eevee ? (!scene.frameGraph ? world.renderSettings.film(view.camera) : null) : solidFilm;
     authored = null;
-    if (!rendered) { authored = scene.clearColor; scene.clearColor = film ? CLEAR : viewBackground; }
+    if (!rendered) { authored = scene.clearColor; scene.clearColor = eevee && film ? CLEAR : viewBackground; }
     // Camera view shows the scene's output framed in the region, the passepartout darkening around it.
     const area = state.cameraView && world.renderSettings && world.view3dArea?.(view);
     const frame = area ? world.mainSync?.viewCamera(view.camera, outputSize(world.renderSettings.state.render), area.camera(), { width, height }) : null;
@@ -300,8 +322,8 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     toolOverlay.tick();
     if (!state.cameraView && state.overlays) drawGizmo();
     const queued = view.rendered || view.preview ? ctx.shaderCompile.queued : 0, text = queued ? `Compiling shaders (${queued} remaining)` : '';
-    // The view draws until what it waits on has compiled.
-    if (queued) views.wake();
+    // The view draws until what it waits on has compiled, and until Solid's film holds all its samples.
+    if (queued || (solidFilm && !solidFilm.converged)) views.wake();
     if (info.textContent !== text) Object.assign(info, { textContent: text, hidden: !text });
   };
   view.setDetail = text => { if (detail.textContent !== text) detail.textContent = text; };
@@ -310,6 +332,8 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     views.remove(view);
     if (state.cameraView) ctx.sceneCamera()?.detachControl();
     world.workbench.setShading(editorCamera, null);
+    solidFilm?.dispose();
+    stopEvaluated?.();
     editorCamera.dispose();
     toolbar.dispose();
     regions.dispose();

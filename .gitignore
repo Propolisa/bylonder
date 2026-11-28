@@ -57,3 +57,4 @@ src/bmesh/cycles.zip
 docs/demos/*/world/
 # A copy of docs/demos/run.js for a server whose root is one demo folder (the playtest servers)
 docs/demos/*/run.js
+/test-results/
