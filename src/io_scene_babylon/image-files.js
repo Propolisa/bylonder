@@ -33,7 +33,7 @@ export function imageFiles(data, files = {}) {
     byUrl.set(dataUrl, path);
     return path;
   };
-  const versioned = (path) => path && `${path}?v=${digest(files[path]).replace(':', '.')}`;
+  const versioned = (path) => path && `${path}?v=${digest(files[path]).replace(':', '-')}`;
   const visit = (value) => {
     if (!value || typeof value !== 'object') return;
     if (typeof value.base64String === 'string' && value.base64String.startsWith('data:')) {
