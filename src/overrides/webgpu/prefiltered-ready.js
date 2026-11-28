@@ -8,5 +8,6 @@ export class PrefilteredEXRCubeTexture extends EXRCubeTexture {
     super(url, scene, size, false, true, false, true);
     this.onLoadObservable.addOnce(() => { this.#filtered = true; });
   }
-  isReady() { return this.#filtered && super.isReady(); }
+  // On WebGPU only: WebGL binds an empty cube for a texture not ready, the prefiltering's own input among them.
+  isReady() { return (this.#filtered || !this._getEngine()?.isWebGPU) && super.isReady(); }
 }
