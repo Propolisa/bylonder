@@ -11,6 +11,8 @@ import { recordedTables } from '../../nodes/blender/shader-host-record.js';
 import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js';
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
+import { createFilm } from '../../render/film.js';
+import { setting as sceneSetting } from '../../nodes/blender/shader-host.js';
 
 const tables = {}, images = {}, textures = new Map();
 // Each built material's Blender ID in the IR (by the material's id), and each scene's IR.
@@ -55,6 +57,22 @@ export function nodeWorld(scene, material) {
   // Asked again before each frame until baked: a bake waits for the material's shader.
   const observer = scene.onBeforeRenderObservable.add(() => (view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true)));
   return { box: view.box };
+}
+
+/**
+ * The view's film as the app's viewport has it (render/film.js): jittered samples, up to the scene's Viewport Samples,
+ * accumulated while the view stays the same, started again as it moves, animates or `reset()` says. A camera effect
+ * (runtime/camera-effects.js).
+ */
+export function filmEffect(scene) {
+  let film = null;
+  const animating = () => scene.animatables.length > 0 || scene.animationGroups.some((group) => group.isPlaying);
+  scene.onBeforeRenderObservable.add(() => { if (animating()) film?.reset(); });
+  return {
+    attach(camera) { film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, sceneSetting(scene, 'eevee.taa_samples') ?? 16) }); },
+    detach() { film?.dispose(); film = null; },
+    reset() { film?.reset(); },
+  };
 }
 
 /**

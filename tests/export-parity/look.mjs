@@ -134,14 +134,16 @@ window.check = {
 export async function appPicture(browser, url, { id, engine, path, exportTo }) {
   const app = await openApp(browser, `${url}?gpu=${engine}`, { link: id, node: null });
   try {
-    const { width, height, frame } = await app.bylonder((b, width) => {
+    const { width, height, frame, samples } = await app.bylonder((b, width) => {
       const scene = b.modules.bpyRna.idStruct(b.world.mainSync.blender.scene);
       scene.render.resolution_percentage = Math.max(1, Math.round((100 * width) / scene.render.resolution_x));
       b.world.renderSettings.state.render.resolutionPercentage = scene.render.resolution_percentage;
-      // One sample, as the page draws.
-      b.world.renderSettings.state.eevee.taaRenderSamples = 1;
+      // The samples the page accumulates: the scene's Viewport Samples where its node materials bring the app's film
+      // (render/film.js), else one.
+      const samples = b.world.scene.materials.some((m) => m.blenderTree) ? Math.max(1, scene.eevee.taa_samples) : 1;
+      b.world.renderSettings.state.eevee.taaRenderSamples = samples;
       const { resolution_x: x, resolution_y: y, resolution_percentage: p } = scene.render;
-      return { width: Math.max(4, Math.round((x * p) / 100)), height: Math.max(4, Math.round((y * p) / 100)), frame: scene.frame_current };
+      return { width: Math.max(4, Math.round((x * p) / 100)), height: Math.max(4, Math.round((y * p) / 100)), frame: scene.frame_current, samples };
     }, WIDTH);
     await app.settled();
     // The scene's own objects as the render shows them (render visibility), and its curves meshes (not their overlay's),
@@ -168,7 +170,7 @@ export async function appPicture(browser, url, { id, engine, path, exportTo }) {
     if (exportTo) await exportPackage(app, exportTo);
     // The engine the app drew with, which a fallback from WebGPU would hide.
     const drew = await app.bylonder((b) => (b.world.scene.getEngine().isWebGPU ? 'webgpu' : 'webgl2'));
-    return { width, height, frame, stats, drew, errors: [...app.errors.filter((e) => !/^\[vite\]/.test(e)), ...(drew !== engine ? [`asked for ${engine}, drew with ${drew}`] : [])] };
+    return { width, height, frame, samples, stats, drew, errors: [...app.errors.filter((e) => !/^\[vite\]/.test(e)), ...(drew !== engine ? [`asked for ${engine}, drew with ${drew}`] : [])] };
   } finally {
     await app.close();
   }
@@ -198,7 +200,7 @@ async function exportPackage(app, dir) {
 }
 
 // The page's side: the package in `served` at `folder`, drawn at the app's size and frame.
-export async function pagePicture(browser, served, { folder, engine, width, height, frame, path, idPath }) {
+export async function pagePicture(browser, served, { folder, engine, width, height, frame, samples = 1, path, idPath }) {
   writeFileSync(join(served.root, folder, 'parity.html'), pageHtml(existsSync(join(served.root, folder, 'bundle'))));
   const page = await browser.newPage({ viewport: { width, height } }), logs = [];
   served.missing();
@@ -211,7 +213,8 @@ export async function pagePicture(browser, served, { folder, engine, width, heig
       const state = await page.evaluate(() => (window.check ? { errors: window.check.errors, notReady: window.check.notReady() } : 'the package did not load')).catch(() => 'no answer');
       throw Error(`not ready: ${JSON.stringify(state)} ${logs.slice(0, 3).join(' | ')}`);
     });
-    await page.evaluate(() => window.check.frames(20));
+    // All its film's samples (render/film.js), and frames to spare.
+    await page.evaluate((n) => window.check.frames(n), Math.max(20, samples + 4));
     await page.locator('canvas').screenshot({ path });
     // The engine the page drew with: a WebGPU page that fell back to WebGL 2 fails, as it did not check WebGPU.
     const drew = await page.evaluate(() => window.check.engine());

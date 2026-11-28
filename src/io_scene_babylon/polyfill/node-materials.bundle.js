@@ -1017,7 +1017,7 @@ var shaderHost = {
   // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
   // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
   image: (name) => null,
-  imageTexture: (image, scene, sampling, block) => null,
+  imageTexture: (image, scene, sampling2, block) => null,
   tiledImageTextures: (image, scene, options) => null,
   // The tables Blender's module makes (colorband.js, colortools.js, sky.js).
   colorRampTable: (ramp) => null,
@@ -1141,6 +1141,7 @@ function subsurfaceProfile(scene, radius) {
 // src/render/dither.js
 var offsets = /* @__PURE__ */ new WeakMap();
 var ditherOffset = (scene) => offsets.get(scene) ?? 0;
+var setDitherOffset = (scene, offset) => offsets.set(scene, offset);
 var DITHER_FUNCTIONS = [...glslFunction("alpha_threshold"), ...glslFunction("pcg4d"), ["bl_dither", `float bl_dither(vec3 P, float offset) {
 #ifdef SM_FLOAT
   return bl_pcg4d(vec4(P, offset)).x;
@@ -2927,7 +2928,7 @@ var blenderShader = (Base) => class extends Base {
           state._emitFunction(key, code2, "");
         },
         free: (prefix) => state._getFreeVariableName(prefix),
-        sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
+        sampler: ({ texture: table, image, sky, depth, tiled, ...sampling2 }) => {
           if (depth) {
             const name2 = state._getFreeVariableName("bl_depth"), scene2 = state.sharedData.scene;
             state._emit2DSampler(name2, "", false, void 0, false, "highp");
@@ -2953,7 +2954,7 @@ var blenderShader = (Base) => class extends Base {
           const name = state._getFreeVariableName(table ? "bl_table" : "bl_image");
           state._emit2DSampler(name, "", false, void 0, false, "highp");
           const scene = state.sharedData.scene;
-          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }, this) ?? emptyTexture(scene)]);
+          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling2 }, this) ?? emptyTexture(scene)]);
           return name;
         },
         functions: STAND_INS,
@@ -4283,6 +4284,219 @@ function readyInPasses(target2, mesh) {
 }
 var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 
+// src/render/film.js
+import { Camera as Camera2, Constants as Constants11, Matrix as Matrix3, PostProcess, ShaderStore as ShaderStore5 } from "@babylonjs/core";
+
+// src/render/sampling.js
+function halton(index, base) {
+  let f = 1, r = 0;
+  for (let i = index; i > 0; i = Math.floor(i / base)) {
+    f /= base;
+    r += f * (i % base);
+  }
+  return r;
+}
+function jitterProjection(m, [dx, dy], width, height, orthographic = false) {
+  const x = 2 * dx / width, y = 2 * dy / height;
+  if (orthographic) {
+    m[12] += x;
+    m[13] += y;
+  } else {
+    m[8] += x * m[11];
+    m[9] += y * m[11];
+  }
+  return m;
+}
+
+// src/render/film.js
+var FILTER_RADIUS2 = 1.5;
+ShaderStore5.ShadersStore.blenderFilmFragmentShader = `precision highp float;
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform vec2 texelSize;
+uniform vec2 jitter;
+uniform float radius;
+uniform float weightScale;
+// A view's first sample (all a moving view shows) takes its own pixel alone, unjittered: no filtering to pay for.
+uniform float single;
+// blender-port: eevee_film_lib.glsl film_filter_weight: a Gaussian fitted to Blackman-Harris.
+float film_filter_weight(float filter_radius, float sample_distance_sqr) {
+  float r = sample_distance_sqr / (filter_radius * filter_radius);
+  const float sigma = 0.284;
+  const float fac = -0.5 / (sigma * sigma);
+  return exp(fac * r);
+}
+void main(void) {
+  if (single > 0.5) { gl_FragColor = texture2D(textureSampler, vUV) * weightScale; return; }
+  vec4 sum = vec4(0.0);
+  for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+      // A neighbor's sample lies at its pixel less the jitter the projection moved the image by.
+      vec2 offset = vec2(float(x), float(y)) - jitter;
+      float d2 = dot(offset, offset);
+      if (d2 > radius * radius) continue;
+      sum += texture2D(textureSampler, vUV + vec2(float(x), float(y)) * texelSize) * film_filter_weight(radius, d2);
+    }
+  }
+  gl_FragColor = sum * weightScale;
+}`;
+ShaderStore5.ShadersStore.blenderFilmResolveFragmentShader = `precision highp float;
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform float weights;
+void main(void) {
+  gl_FragColor = texture2D(textureSampler, vUV) / max(weights, 1e-8);
+}`;
+var filterWeight = (radius, d2) => Math.exp(-0.5 / (0.284 * 0.284) * (d2 / (radius * radius)));
+function filmWeights(jitter, radius = FILTER_RADIUS2) {
+  let sum = 0;
+  for (let y = -2; y <= 2; y++) {
+    for (let x = -2; x <= 2; x++) {
+      const d2 = (x - jitter[0]) ** 2 + (y - jitter[1]) ** 2;
+      if (d2 <= radius * radius) sum += filterWeight(radius, d2);
+    }
+  }
+  return sum;
+}
+var filmJitter = (sample) => [halton(sample + 1, 2) - 0.5, halton(sample + 1, 3) - 0.5];
+var sampling = /* @__PURE__ */ new WeakMap();
+function createFilm(scene, camera) {
+  const engine = scene.getEngine(), type = Constants11.TEXTURETYPE_HALF_FLOAT;
+  const film = new PostProcess("__film", "blenderFilm", ["texelSize", "jitter", "radius", "weightScale", "single"], null, 1, null, Constants11.TEXTURE_NEAREST_SAMPLINGMODE, engine, false, null, type);
+  const resolve = new PostProcess("__filmResolve", "blenderFilmResolve", ["weights"], null, 1, null, Constants11.TEXTURE_NEAREST_SAMPLINGMODE, engine, false, null, type);
+  camera.attachPostProcess(film, 0);
+  camera.attachPostProcess(resolve, 1);
+  film.alphaMode = Constants11.ALPHA_ONEONE_ONEONE;
+  film.forceAutoClearInAlphaMode = true;
+  const stencil = engine.isStencilEnable;
+  film.onSizeChangedObservable.add(() => {
+    const target2 = film.inputTexture;
+    if (!target2.depthStencilTexture) target2.createDepthStencilTexture(0, false, stencil, 1, stencil ? Constants11.TEXTUREFORMAT_DEPTH24_STENCIL8 : Constants11.TEXTUREFORMAT_DEPTH24);
+  });
+  const state = { jitter: [0, 0], adding: true, clear: true, size: "", weights: 0, single: false };
+  resolve.autoClear = false;
+  resolve.onActivateObservable.add(() => {
+    const size2 = `${resolve.width}x${resolve.height}`;
+    if (state.clear || size2 !== state.size) {
+      Object.assign(state, { clear: false, size: size2, weights: 0 });
+      engine.clear({ r: 0, g: 0, b: 0, a: 0 }, true, false, false);
+    }
+    if (state.adding) state.weights += state.single ? 1 : filmWeights(state.jitter);
+  });
+  resolve.onApply = (effect) => effect.setFloat("weights", state.weights);
+  film.onApply = (effect) => {
+    effect.setFloat2("texelSize", 1 / film.width, 1 / film.height);
+    effect.setFloat2("jitter", state.jitter[0], state.jitter[1]);
+    effect.setFloat("radius", FILTER_RADIUS2);
+    effect.setFloat("weightScale", state.adding ? 1 : 0);
+    effect.setFloat("single", state.single ? 1 : 0);
+  };
+  let count = 0, signature = "", sampled = false, jittered = null, drawn = 0, shaders = 0;
+  const viewOf = () => {
+    const projection = camera.getProjectionMatrix(true).m;
+    return [...camera.getViewMatrix().m, ...projection, engine.getRenderWidth(), engine.getRenderHeight(), shaders].join();
+  };
+  const drew = /* @__PURE__ */ new WeakMap();
+  const drawnShaders = () => {
+    const meshes = scene.getActiveMeshes();
+    let changed = shaders;
+    for (let i = 0; i < meshes.length; i++) {
+      for (const subMesh of meshes.data[i].subMeshes ?? []) {
+        const effect = subMesh._drawWrappers?.[camera.renderPassId]?.effect?.uniqueId;
+        if (effect !== void 0 && drew.get(subMesh) !== effect) {
+          drew.set(subMesh, effect);
+          changed = shaders + 1;
+        }
+      }
+    }
+    return changed;
+  };
+  const before = scene.onBeforeCameraRenderObservable.add((rendering) => {
+    if (rendering !== camera || controls.manual) return;
+    const now = viewOf();
+    if (now !== signature) {
+      signature = now;
+      count = 0;
+      state.clear = true;
+    }
+    if (count >= controls.samples()) {
+      controls.sample(null);
+      return;
+    }
+    sampled = true;
+    if (!count) {
+      controls.sample([0, 0], 0, true);
+      return;
+    }
+    const jitter = filmJitter(count), width = engine.getRenderWidth() * camera.viewport.width, height = engine.getRenderHeight() * camera.viewport.height;
+    jittered = Matrix3.FromArray(jitterProjection(Array.from(camera.getProjectionMatrix(true).m), jitter, width, height, camera.mode === Camera2.ORTHOGRAPHIC_CAMERA));
+    camera.freezeProjectionMatrix(jittered);
+    scene.updateTransformMatrix(true);
+    controls.sample(jitter, count);
+  });
+  const after = scene.onAfterCameraRenderObservable.add((rendering) => {
+    if (rendering !== camera) return;
+    shaders = drawnShaders();
+    setDitherOffset(scene, 0);
+    sampling.delete(scene);
+    if (jittered) camera.unfreezeProjectionMatrix();
+    if (sampled) count++;
+    sampled = false;
+    jittered = null;
+  });
+  const afterFrame = scene.onAfterRenderObservable.add(() => sampling.delete(scene));
+  const controls = {
+    manual: false,
+    // The render target the scene draws into (the first post-process's input: the film's, or the volumes' resolve's
+    // before it, draw/volumes.js), its depth a texture.
+    target: () => (camera._postProcesses.find(Boolean) ?? film).inputTexture ?? null,
+    samples: () => 1,
+    // Starts again: the next sample is the first.
+    reset() {
+      state.clear = true;
+      count = 0;
+    },
+    // The camera's own projection while the sample renders, for what draws over the film unjittered (Blender's overlays);
+    // returns what puts the sample's back.
+    unjitter() {
+      const sample = jittered;
+      if (!sample) return () => {
+      };
+      camera.unfreezeProjectionMatrix();
+      scene.updateTransformMatrix(true);
+      return () => {
+        camera.freezeProjectionMatrix(sample);
+        scene.updateTransformMatrix(true);
+      };
+    },
+    // The jitter, in pixels, of the sample rendering now (none once the film is complete).
+    get jitter() {
+      return state.adding ? state.jitter : [0, 0];
+    },
+    // Whether the view holds all its samples (EEVEE's viewport stops drawing then).
+    get converged() {
+      return controls.manual || count >= controls.samples();
+    },
+    // The sample about to render: its jitter and index, or none to add (the film is complete and keeps what it holds);
+    // single: its own pixel alone, unfiltered.
+    sample(jitter, index = 0, single = false) {
+      Object.assign(state, { adding: !!jitter, single });
+      sampling.set(scene, jitter ? index : null);
+      if (jitter) state.jitter = jitter;
+      setDitherOffset(scene, jitter ? halton(drawn = drawn % 4096 + 1, 2) : 0);
+    },
+    dispose() {
+      scene.onBeforeCameraRenderObservable.remove(before);
+      scene.onAfterCameraRenderObservable.remove(after);
+      scene.onAfterRenderObservable.remove(afterFrame);
+      if (jittered) camera.unfreezeProjectionMatrix();
+      film.dispose(camera);
+      resolve.dispose(camera);
+    }
+  };
+  return controls;
+}
+
 // src/io_scene_babylon/polyfill/node-materials.js
 var tables = {};
 var images = {};
@@ -4321,6 +4535,25 @@ function nodeWorld(scene, material) {
   const observer = scene.onBeforeRenderObservable.add(() => view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true));
   return { box: view.box };
 }
+function filmEffect(scene) {
+  let film = null;
+  const animating = () => scene.animatables.length > 0 || scene.animationGroups.some((group) => group.isPlaying);
+  scene.onBeforeRenderObservable.add(() => {
+    if (animating()) film?.reset();
+  });
+  return {
+    attach(camera) {
+      film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, setting(scene, "eevee.taa_samples") ?? 16) });
+    },
+    detach() {
+      film?.dispose();
+      film = null;
+    },
+    reset() {
+      film?.reset();
+    }
+  };
+}
 function nodeMaterials(entries, ir, scene, base) {
   root = base;
   irs.set(scene, ir);
@@ -4336,6 +4569,7 @@ function nodeMaterials(entries, ir, scene, base) {
   for (const image of Object.values(images)) imageTexture(image, scene);
 }
 export {
+  filmEffect,
   nodeMaterials,
   nodeWorld
 };
