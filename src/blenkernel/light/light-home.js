@@ -47,7 +47,6 @@ export function lightLosses(light) {
   if (isBlenderLight(light)) {
     const r = lightRecord(light), lost = [];
     if (r.type === 'AREA' && ['DISK', 'ELLIPSE'].includes(r.shape)) lost.push(`an Area light's ${r.shape.toLowerCase()} shape, shown as its rectangle`);
-    if (r.use_temperature) lost.push('its color temperature');
     if (r.type === 'SUN' && r.angle > 0) lost.push('the sun\'s angle (soft shadows)');
     if (r.use_soft_falloff === false) lost.push('hard falloff');
     for (const factor of ['transmission_factor', 'volume_factor']) if (r[factor] !== 1) lost.push(factor.replace('_', ' '));
