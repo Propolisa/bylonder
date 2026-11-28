@@ -5,6 +5,7 @@ import { defineAssignedProperties, idStruct, registerClass } from '../python/bpy
 import { Constants } from '@babylonjs/core';
 import { eeveeParityChanged, setEeveeLightShapes, setEeveeParity, setEeveeTraceRoughness } from './eevee-parity.js';
 import { setShadowReceiverOffset, shadowReceiverOffset } from '../overrides/babylon/shadow-receiver-offset.js';
+import { setTranslucency, translucency } from './translucency.js';
 import { BABYLON_ENGINES } from './render-extension.js';
 
 // The settings of Blender's scene (an ID pointer) for the Babylon scene drawing it.
@@ -14,8 +15,10 @@ export function pullEeveeParity(scene, sce) {
   setEeveeLightShapes(scene, settings?.use_eevee_light_shapes ?? true);
   setEeveeTraceRoughness(scene, settings?.use_eevee_trace_roughness ?? true);
   const shadowOffset = (settings?.use_eevee_parity ?? true) && (settings?.use_eevee_shadow_offset ?? true);
-  if (shadowReceiverOffset(scene) === shadowOffset) return;
+  const translucent = settings?.use_eevee_translucency ?? false;
+  if (shadowReceiverOffset(scene) === shadowOffset && translucency(scene) === translucent) return;
   setShadowReceiverOffset(scene, shadowOffset);
+  setTranslucency(scene, translucent);
   scene.markAllMaterialsAsDirty(Constants.MATERIAL_MiscDirtyFlag);
   eeveeParityChanged.notifyObservers(scene);
 }
@@ -26,6 +29,8 @@ const TRACE_ROUGHNESS_DESCRIPTION = 'Give surfaces rougher than the Raytracing M
   + 'so a rough surface does not mirror what is on screen. Off traces every reflective surface on screen, as Babylon does';
 const SHADOW_OFFSET_DESCRIPTION = 'Look up each surface\'s shadow from a point just off it, as EEVEE does, so no light leaks where surfaces meet '
   + 'and a face lit from behind keeps no shadow of itself. Off moves no caster or receiver, as Babylon does';
+const TRANSLUCENCY_DESCRIPTION = 'Pass light through a Translucent BSDF and a subsurface surface from behind, as EEVEE does, over the thickness '
+  + 'its material models, or the sun\'s shadow finds with Thickness From Shadow. Off lights them only from the front, as Babylon does';
 export const EEVEE_PARITY_DESCRIPTION = 'Draw as EEVEE does with Bylonder\'s extensions of Babylon: each glossy lobe lit on its own, an orthographic '
   + 'view\'s direction, and subsurface scattering over targets each view writes. Off draws only what Babylon does out of the box, as an export does';
 
@@ -41,6 +46,7 @@ export function registerEeveeParityTypes(icon) {
       use_eevee_light_shapes: props().BoolProperty(kw({ name: 'Light Shapes', description: LIGHT_SHAPES_DESCRIPTION, default: true, options: new Set() })),
       use_eevee_trace_roughness: props().BoolProperty(kw({ name: 'Rough Reflections', description: TRACE_ROUGHNESS_DESCRIPTION, default: true, options: new Set() })),
       use_eevee_shadow_offset: props().BoolProperty(kw({ name: 'Shadow Offset', description: SHADOW_OFFSET_DESCRIPTION, default: true, options: new Set() })),
+      use_eevee_translucency: props().BoolProperty(kw({ name: 'Translucency', description: TRANSLUCENCY_DESCRIPTION, default: false, options: new Set() })),
     },
   });
   registerClass(Group);
@@ -61,6 +67,7 @@ export function registerEeveeParityTypes(icon) {
       shapes.prop(context.scene.bylonder_render, 'use_eevee_light_shapes', kw({ text: 'Light Shapes' }));
       shapes.prop(context.scene.bylonder_render, 'use_eevee_trace_roughness', kw({ text: 'Rough Reflections' }));
       shapes.prop(context.scene.bylonder_render, 'use_eevee_shadow_offset', kw({ text: 'Shadow Offset' }));
+      shapes.prop(context.scene.bylonder_render, 'use_eevee_translucency', kw({ text: 'Translucency' }));
       layout.label(kw({ text: context.scene.bylonder_render.use_eevee_parity ? 'Lobes, view direction and subsurface scattering as EEVEE' : 'Plain Babylon PBR', icon: 'INFO' }));
     },
   }));
