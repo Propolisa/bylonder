@@ -6,15 +6,13 @@
 // Blender's library and node types are the package's files beside it, the part its materials use
 // (node-material-export.js materialLibrary).
 import './page-library.js';
-import { NullEngine, Texture } from '@babylonjs/core';
+import { Texture } from '@babylonjs/core';
 import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.js';
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
 import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js';
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
-import { createFilm } from '../../render/film.js';
 
-export { filmSample } from '../../render/film.js';
 import { setting, valueAt } from '../../nodes/blender/shader-host.js';
 
 const tables = {}, images = {}, textures = new Map();
@@ -59,23 +57,6 @@ export function nodeWorld(scene, material) {
   // Asked again before each frame until baked: a bake waits for the material's shader.
   const observer = scene.onBeforeRenderObservable.add(() => (view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true)));
   return { box: view.box };
-}
-
-/**
- * The view's film as the app's viewport has it (render/film.js): jittered samples, up to the scene's Viewport Samples,
- * accumulated while the view stays the same, started again as it moves, animates or `reset()` says. A camera effect
- * (runtime/camera-effects.js).
- */
-export function filmEffect(scene) {
-  let film = null;
-  const animating = () => scene.animatables.length > 0 || scene.animationGroups.some((group) => group.isPlaying);
-  scene.onBeforeRenderObservable.add(() => { if (animating()) film?.reset(); });
-  return {
-    // None without a GPU (a NullEngine, in Node), which draws no samples.
-    attach(camera) { if (!(scene.getEngine() instanceof NullEngine)) film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, setting(scene, 'eevee.taa_samples') ?? 16) }); },
-    detach() { film?.dispose(); film = null; },
-    reset() { film?.reset(); },
-  };
 }
 
 /**

@@ -477,17 +477,7 @@ function halton(index, base) {
 }
 
 // src/render/sampling.js
-function jitterProjection(m, [dx, dy], width, height, orthographic = false) {
-  const x = 2 * dx / width, y = 2 * dy / height;
-  if (orthographic) {
-    m[12] += x;
-    m[13] += y;
-  } else {
-    m[8] += x * m[11];
-    m[9] += y * m[11];
-  }
-  return m;
-}
+import { jitterProjection } from "../bylonder/film.js";
 
 // src/overrides/webgpu/samplers.js
 import { MaterialPluginBase, PBRBaseMaterial, RegisterMaterialPlugin, ShaderStore } from "@babylonjs/core";

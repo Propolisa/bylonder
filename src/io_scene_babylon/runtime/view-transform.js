@@ -54,18 +54,13 @@ void main(void) {
 }`;
 export const DISPLAY_UNIFORMS = ['exposure', 'range', 'exponent', 'latticed', 'background'];
 
-// The samples of the multisampled target the scene draws into.
-const MSAA_SAMPLES = 4;
-
 /**
  * The camera's display transform, its last post process, with the scene's materials drawing in scene linear. Its
  * exposure and exponent are read from `display` as each frame draws, so setting them there shows on the next frame.
  * @param {Camera} camera
  * @param {Display} display
- * @param {{ film?: boolean }} [options] film: the view's film antialiases it (render/film.js), so the scene draws
- *   single sampled, as the app's views do, and the volumes' resolve can read its depth.
  */
-export function viewTransform(camera, display, { film = false } = {}) {
+export function viewTransform(camera, display) {
   const { lattice } = display;
   const scene = camera.getScene(), name = `bylonderDisplay${lattice?.size ?? 0}_${lattice?.stops ?? 0}`;
   Effect.ShadersStore[`${name}FragmentShader`] ??= displayTransformShader(lattice?.size ?? 2, lattice?.stops ?? 1);
@@ -85,8 +80,7 @@ export function viewTransform(camera, display, { film = false } = {}) {
     if (texture) effect.setTexture('lattice', texture);
   };
   // Last on the active camera (camera-effects.js moves it there): a pipeline that builds its post processes again
-  // appends them after it. Without a film the scene draws into the chain's first post process multisampled, as it
-  // would be drawn to an antialiased canvas without post processes.
+  // appends them after it.
   const last = scene.onBeforeCameraRenderObservable.add((rendering) => {
     if (rendering !== scene.activeCamera) return;
     const chain = rendering._postProcesses.filter(Boolean);
@@ -94,8 +88,6 @@ export function viewTransform(camera, display, { film = false } = {}) {
       rendering.detachPostProcess(post);
       rendering.attachPostProcess(post);
     }
-    const first = rendering._postProcesses.find(Boolean);
-    if (first && !film && first.samples !== MSAA_SAMPLES) first.samples = MSAA_SAMPLES;
   });
   post.onDisposeObservable.add(() => { scene.onBeforeCameraRenderObservable.remove(last); texture?.dispose(); });
   return post;
