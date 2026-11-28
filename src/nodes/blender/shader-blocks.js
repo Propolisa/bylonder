@@ -26,6 +26,7 @@ import { defaultCurveMapping, plainCurveMapping } from '../../blenkernel/curvema
 import { CurvesGeometryBlock, CurvesNormalBlock } from '../../draw/curves.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
 import { eeveeLightShapes, eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
+import { nodeFastGI, occludeIrradiance } from '../../draw/fast-gi.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
@@ -1400,6 +1401,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     defines.setValue('AREALIGHTSUPPORTED', true, true);
     defines.setValue('AREALIGHTNOROUGHTNESS', true, true);
     defines.setValue('AREALIGHTUSED', usesAreaLights(mesh, nodeMaterial), true);
+    defines.setValue(nodeFastGI.define, nodeFastGI.on(nodeMaterial.getScene()), true);
   }
   serialize() { return { ...super.serialize(), lobe: this.lobe }; }
   _deserialize(serializationObject, scene, rootUrl) { super._deserialize(serializationObject, scene, rootUrl); this.lobe = serializationObject.lobe ?? 0; }
@@ -1483,7 +1485,12 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     }
     for (const [path, value] of Object.entries(this._values)) Object.assign(this._point(path), { _blenderValue: value(closure), associatedVariableName: value(closure) });
     if (!this.lobe) {
-      const build = () => { const start = state.compilationString.length; super._buildBlock(state); this._dielectricReflectance(state, start, closure); };
+      const build = () => {
+        const start = state.compilationString.length;
+        super._buildBlock(state);
+        this._dielectricReflectance(state, start, closure);
+        this._fastGI(state, start);
+      };
       let lit = 'finalColor.rgb';
       if (this.scoped) {
         lit = state._getFreeVariableName('closureLit');
@@ -1582,6 +1589,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     super.bind(effect, nodeMaterial, mesh, subMesh);
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, 'thickness_mode') === 'SLAB' ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
+    if (nodeFastGI.on(nodeMaterial.getScene())) nodeFastGI.bind(effect, nodeMaterial.getScene());
   }
 
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -1623,6 +1631,13 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     const ior = `bl_closure_parameter(${closure}, ${closure}.ior, 1.5)`;
     state.compilationString = `${state.compilationString.slice(0, start)}float ${f} = (${ior} - 1.0) / (${ior} + 1.0);\n`
       + `float ${f90} = clamp(2.33 / 0.33 * ${f}, 0.0, 1.0);\n${code}`;
+  }
+
+  // EEVEE's Fast GI occludes the environment's diffuse light (draw/fast-gi.js), as on a Principled material.
+  _fastGI(state, start) {
+    state._emit2DSampler(nodeFastGI.sampler, nodeFastGI.define);
+    state._emitUniformFromString(nodeFastGI.viewport, T.Vector4, nodeFastGI.define);
+    state.compilationString = state.compilationString.slice(0, start) + occludeIrradiance(state.compilationString.slice(start));
   }
 
   // Babylon's PBR code declares fixed names: a second one runs in a scope of its own.
