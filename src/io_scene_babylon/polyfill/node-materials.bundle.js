@@ -3185,6 +3185,11 @@ refractionVector=bl_sphere_parallax(vPositionW,refractionVector);
     state._emitFunction("bl_ltc_lut", LUT_SAMPLE, "");
     state._emitFunction("bl_eevee_bsdf", BSDF_LUT_FUNCTIONS, "");
   }
+  // EEVEE's tables are made before the first draw: a texture made mid-draw takes one of that draw's units.
+  isReady(mesh, nodeMaterial, defines) {
+    if (this._lightShapes || this._thickness) lightLut(nodeMaterial.getScene());
+    return super.isReady(mesh, nodeMaterial, defines);
+  }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting4(nodeMaterial, "thickness_mode") === "SLAB" ? 1 : 0);
@@ -3525,17 +3530,19 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     this.registerInput("blTargetPosition", T7.Vector4, true, Targets4.Fragment);
     this.registerInput("blView", T7.Matrix, true, Targets4.Fragment);
   }
-  // Babylon draws a separate culling pass's back faces first, their winding reversed, then its front faces.
+  // Babylon draws a separate culling pass's back faces first, their winding reversed, then its front faces; a mirrored
+  // pass (a mirror, a probe's flipped faces) reverses every winding.
   bind(effect, nodeMaterial, mesh) {
     super.bind(effect, nodeMaterial, mesh);
     const separate = nodeMaterial.separateCullingPass && !nodeMaterial.backFaceCulling;
-    effect.setFloat(REVERSED_FACES, separate ? 1 : 0);
+    const mirrored = !!nodeMaterial.getScene()._mirroredCameraPosition;
+    effect.setFloat(REVERSED_FACES, separate !== mirrored ? 1 : 0);
     effect.setFloat(DITHER_OFFSET, ditherOffset(nodeMaterial.getScene()));
     const radius = nodeMaterial.blenderSubsurfaceRadius;
     effect.setFloat(SSS_PROFILE, radius ? subsurfaceProfile(nodeMaterial.getScene(), radius) / 255 : 1);
     if (!separate || !mesh || frontPass.has(mesh)) return;
     frontPass.add(mesh);
-    mesh.onBetweenPassObservable.add((subMesh) => subMesh.effect?.setFloat(REVERSED_FACES, 0));
+    mesh.onBetweenPassObservable.add((subMesh) => subMesh.effect?.setFloat(REVERSED_FACES, mesh.getScene()._mirroredCameraPosition ? 1 : 0));
   }
   attach(material) {
     material.addOutputNode(this);
