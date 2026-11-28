@@ -16,6 +16,9 @@ import {
   setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
 import { recordingTables } from '../nodes/blender/shader-host-record.js';
+import { reachedLibrary } from '../nodes/blender/glsl.js';
+import { declarations as nodeDeclarations, functions as nodeFunctions } from '../nodes/blender/gpu-library.js';
+import nodeTypes from '../nodes/blender/node-types.json' with { type: 'json' };
 import { BlenderVolumeOutputBlock } from '../draw/volume-blocks.js';
 import { CurvesGeometryBlock, CurvesNormalBlock } from '../draw/curves.js';
 import { glslValue, LUMINANCE } from '../nodes/blender/sockets.js';
@@ -138,6 +141,22 @@ function recordedHost(material) {
       srgb: !!texture?.getInternalTexture()?._useSRGBBuffer, base64String: texture && imageFile(texture) };
   });
   return { tables, images };
+}
+
+/**
+ * What the page's node materials (polyfill/node-materials.js) read of Blender's data, as files beside them: the library
+ * symbols the app's shaders reached and the declarations of the node types the IR's `graphs` use. GPL: Blender's GLSL.
+ */
+export function materialLibrary(graphs) {
+  const used = new Set(['ShaderNodeOutputMaterial', 'ShaderNodeEmission', ...graphs.flatMap((graph) => graph.nodes.map((node) => node.type.replace(/^node:/, '')))]);
+  const shader = Object.fromEntries(Object.entries(nodeTypes.shader).filter(([idname]) => used.has(idname)));
+  const module = (exports) => ['// SPDX-License-Identifier: GPL-3.0-or-later',
+    "// Blender's node declarations and shader library, the part this package's materials use (LICENSE.md).",
+    ...Object.entries(exports).map(([name, value]) => `export ${name === 'default' ? 'default' : `const ${name} =`} ${JSON.stringify(value)};`), ''].join('\n');
+  return {
+    'gpu-library.js': module({ glsl: {}, draw: {}, functions: nodeFunctions, declarations: nodeDeclarations, symbols: reachedLibrary() }),
+    'node-types.js': module({ default: { ...nodeTypes, shader, compositor: {} } }),
+  };
 }
 
 // The material built, its Blender nodes' code written (a material no view has drawn yet builds for the export; a build

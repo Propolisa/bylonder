@@ -20,7 +20,7 @@ import { exportControls, controlTypes, sceneOf, withUI } from './controls-export
 import { evaluateForRender } from './render-evaluation.js';
 import { exportEvaluation } from './export-settings.js';
 import { exportCollections } from './collections-export.js';
-import { exportNodeMaterial, kernelsFile, materialKernels } from './node-material-export.js';
+import { exportNodeMaterial, kernelsFile, materialKernels, materialLibrary } from './node-material-export.js';
 import { fillMaterials, MESH_VALUE } from './runtime/materials.js';
 import { exportSounds } from './sound-export.js';
 import { worldNodes } from '../blenkernel/scene/world-babylon.js';
@@ -472,6 +472,8 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const curves = Object.values(ir.entities).some((e) => e.implementation === 'curves');
   // Materials the page builds with the app's blocks from their graphs (node-material-export.js builtMaterial).
   const builtMaterials = data.materials.filter((m) => m.blenderGraph).length;
+  const materialData = builtMaterials ? Object.fromEntries(Object.entries(materialLibrary(data.materials.filter((m) => m.blenderGraph).map((m) => ir.graphs[m.blenderGraph])))
+    .map(([name, text]) => [`${NODE_MATERIALS_FILE.split('/')[0]}/${name}`, text])) : {};
   const meshValued = data.materials.some((m) => m.blocks?.some((b) => b.name.startsWith(MESH_VALUE)));
   const environmentLit = data.materials.some((m) => m.blocks?.some((b) => ['BABYLON.ReflectionBlock', 'BABYLON.RefractionBlock'].includes(b.customType)));
   // A composite convolving with Glare's Fog Glow kernel (compositor-replay.js fogGlowRecording), Blender's unless replaced,
@@ -486,7 +488,7 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
     ...(areaSpecular && { [AREA_SPECULAR_UNIT]: { files: [AREA_SPECULAR], interface: { apply: '(material: PBRMaterial) => void' }, use: { materials: pbr } } }),
     ...(panelIcons && { [PANEL_ICONS_UNIT]: { files: [PANEL_ICONS], interface: { icons: 'Record<string, [svg: string, width: number, height: number]>' }, use: { what: "the control panel's Collections view and timeline" } } }),
     ...(volumes && { 'block:volumes': { files: [VOLUMES_FILE], swappable: false, use: { materials: volumes.materials.length } } }),
-    ...(builtMaterials && { 'block:node_materials': { files: [NODE_MATERIALS_FILE], swappable: false, use: { materials: builtMaterials } } }),
+    ...(builtMaterials && { 'block:node_materials': { files: [NODE_MATERIALS_FILE, ...Object.keys(materialData)], swappable: false, use: { materials: builtMaterials } } }),
     ...(fogGlow && { [FOG_GLOW_UNIT]: { files: [FOG_GLOW], interface: { value: '(x: number, y: number, degreesPerTexel: number) => number' }, use: { what: "Glare's Fog Glow in the composite" } } }),
     ...(composited && { 'block:compositor': { files: ['scene.js'], swappable: false, use: { what: "Blender's compositor GLSL made at export, in scene.js" } } }),
     ...(ownCode.length && { 'block:material_code': { files: ['scene.js'], swappable: false, use: { materials: ownCode } } }),
@@ -854,7 +856,7 @@ import { ${[...usedNames(source), ...pipelineClasses].join(', ')} } from '@babyl
     renderingPipelines: data.renderingPipelines, postProcesses: data.postProcesses, volumes: volumes?.config ?? null,
     // The display's exposure and gamma are the scene's controls: a patch carries them, the scene's entry does not.
     display: display && { ...display, exposure: undefined, exponent: undefined }, compositor: composited?.compositor ?? null } }, ...irTables(ir) });
-  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(kernels && { [NODE_KERNELS]: kernels }), ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles };
+  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(kernels && { [NODE_KERNELS]: kernels }), ...materialData, ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles };
   // `ir` and `version` (scene.bin's and the IR's, which scene.js asks for its data by) for a run given them by reference.
   return { files, tables, buffers: bin.arrays(), ir, version };
 }

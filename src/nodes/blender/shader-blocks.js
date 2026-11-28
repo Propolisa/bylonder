@@ -2169,7 +2169,8 @@ function adaptOutput(point, own, socket) {
 // The block classes, one per Blender node Bylonder links, registered for Babylon's serialization.
 const OWN_CLASSES = { ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeShaderToRGB };
 export const shaderNodeClasses = Object.fromEntries([...Object.keys(SHADER_NODES), ...Object.keys(OWN_CLASSES)].map((idname) => {
-  const label = declaration('shader', idname).name;
+  // A package's page declares only the nodes its materials use (io_scene_babylon/node-material-export.js materialLibrary).
+  const label = declaration('shader', idname)?.name;
   const Block = OWN_CLASSES[idname] ?? { [idname]: class extends BlenderShaderBlock { constructor(name) { super(name || label, idname); } } }[idname];
   RegisterClass('BABYLON.' + idname, Block);
   return [idname, Block];
