@@ -77,16 +77,14 @@ export const gplFiles = (files) => {
   const kernels = text(files).includes(NODE_KERNELS) && ships(NODE_KERNELS) ? [NODE_KERNELS] : [];
   return [...own, ...[...new Set([...own.map(([path]) => path), ...kernels].map((path) => path.split('/')[0]))].flatMap(noticeFiles)];
 };
-// Bylonder's overrides of Babylon and WebGPU (src/overrides/), which a package carries in bylonder/overrides/ when its
-// scene.js or runtime files import them, and how a runtime file imports one there.
-const OVERRIDES = ['webgpu/float-world-cube', 'webgpu/derivative-uniformity', 'webgpu/reserved-names', 'webgpu/samplers', 'webgpu/maximum-limits', 'webgpu/missing-attributes', 'webgpu/depth-metric-varyings', 'webgpu/vertex-light-blocks', 'webgpu/pbr-from-glsl', 'babylon/area-light-parse', 'babylon/pbr-block-area-lights', 'babylon/camera-quaternion', 'babylon/god-rays-parse', 'babylon/pipeline-effects', 'babylon/linear-image-processing', 'babylon/chromatic-aberration-size', 'babylon/geometry-gamma-albedo', 'babylon/environment-probe', 'babylon/lit-side-normal-bias', 'babylon/srgb-texture-parse', 'babylon/light-reach', 'babylon/clustered-lights', 'babylon/cube-harmonics', 'babylon/world-probe', 'babylon/soft-sun', 'babylon/sun-cascades', 'babylon/transparent-shadow', 'babylon/shadow-map-complete'];
-const declaredOverrides = (names) => names.flatMap((name) => [`${name}.js`, `${name}.d.ts`]);
-export const OVERRIDE_FILES = declaredOverrides(OVERRIDES);
+// Bylonder's overrides of Babylon and WebGPU (src/overrides/) that code imports (`./overrides/babylon/x.js'` in a runtime
+// file, `./bylonder/overrides/webgpu/x.js'` in scene.js): a package carries each with its declarations in
+// bylonder/overrides/.
+export const importedOverrides = (code) => [...new Set(Array.from(code.matchAll(/overrides\/((?:babylon|webgpu)\/[\w-]+)\.js'/g), ([, name]) => name))]
+  .flatMap((name) => [`${name}.js`, `${name}.d.ts`]);
 // The overrides a package's files (scene.js and its runtime files) import: [package path, src/ path].
-export const packageOverrides = (files) => {
-  const code = Object.values(files).filter((data) => typeof data === 'string').join('\n');
-  return declaredOverrides(OVERRIDES.filter((name) => code.includes(`overrides/${name}.js'`))).map((name) => [`bylonder/overrides/${name}`, `overrides/${name}`]);
-};
+export const packageOverrides = (files) => importedOverrides(Object.values(files).filter((data) => typeof data === 'string').join('\n'))
+  .map((name) => [`bylonder/overrides/${name}`, `overrides/${name}`]);
 export const packagedRuntime = (text) => text.replaceAll("'../../overrides/", "'./overrides/");
 // The scheduler's implementations but those a package does not ship, so that a bundler finds every module it names.
 const shippedEvaluators = (text, files) => text.replace(/^ +'?[\w-]+'?: .*import\('\.\/([\w-]+\.js)'\).*\n/gm, (line, file) => (`bylonder/${file}` in files ? line : ''));

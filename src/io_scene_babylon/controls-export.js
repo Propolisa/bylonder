@@ -201,7 +201,7 @@ export const SYNCED = {
     use_shadow: ({ base, light, node }) => [knob(`${base}.use_shadow`, !!light.use_shadow, {}, { node: node.id, property: 'shadowEnabled' })],
   },
   // A material's culling and alpha cutoff are its Babylon material's; its render method (blended or dithered),
-  // Transparency Overlap (Show Backface before it) and Transparent Shadows make its shader again.
+  // Transparency Overlap (Show Backface before it), Transparent Shadows and Shadow Backface Culling make it again.
   Material: {
     use_backface_culling: ({ base, ma, entry }) => [knob(`${base}.use_backface_culling`, !!ma.use_backface_culling, {}, { material: entry.id, property: 'backFaceCulling' })],
     alpha_threshold: ({ base, ma, entry }) => [knob(`${base}.alpha_threshold`, ma.alpha_threshold, { type: 'FLOAT', subtype: 'FACTOR' }, { material: entry.id, property: 'alphaCutOff' })],
@@ -209,6 +209,7 @@ export const SYNCED = {
     use_transparency_overlap: drawn(REBUILD),
     show_transparent_back: REBUILD,
     use_transparent_shadow: drawn(REBUILD),
+    use_backface_culling_shadow: drawn(REBUILD),
     use_backface_culling_lightprobe_volume: drawn(REBUILD),
     thickness_mode: drawn(REBUILD),
     use_raytrace_refraction: drawn(REBUILD),
