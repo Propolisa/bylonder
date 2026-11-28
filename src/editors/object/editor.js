@@ -32,7 +32,7 @@ export function createEditor(world, views, history, changed, capture) {
   // the nearest of the topmost mesh and an armature's bones. Objects in a group pick as the group.
   const pickIn = (view, clientX, clientY) => {
     const p = views.pickPoint(view, clientX, clientY), at = views.scenePoint(view, clientX, clientY);
-    let node = world.pickExtra?.(p.x, p.y, view.camera, selectable);
+    let node = world.pickExtra?.(p.x, p.y, view.camera, selectable, view.scale ?? 1);
     if (!node) {
       const hit = scene.pick(at.x, at.y, selectable, false, view.camera), bones = world.pickArmature?.(view, p.x, p.y, selectable);
       const depth = hit?.hit ? Vector3.Project(hit.pickedPoint, Matrix.Identity(), view.camera.getTransformationMatrix(), { x: 0, y: 0, width: 1, height: 1 }).z : Infinity;
