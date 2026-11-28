@@ -1708,27 +1708,6 @@ export const outputValues = (node) => Object.fromEntries((OUTPUT_VALUES[node.bl_
   const value = [...node.outputs].find((s) => s.identifier === id).default_value;
   return ['=' + id, typeof value === 'number' ? value : [...value]];
 }));
-// blender-port: nodes/shader/node_shader_tree.cc ntreeShaderOutputNode for SHD_OUTPUT_EEVEE: of the Material (or
-// World) Outputs, one for EEVEE before one for all renderers, the active one among equals, else the first.
-const OUTPUTS = ['ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld'];
-function eeveeOutput(nodes) {
-  let output = null;
-  const idname = OUTPUTS.find((id) => nodes.some((n) => n.idname === id));
-  for (const node of nodes.filter((n) => n.idname === idname)) {
-    const { target = 'ALL', is_active_output: active } = node.properties ?? {}, current = output?.properties?.target ?? 'ALL';
-    if (target !== 'ALL' && target !== 'EEVEE') continue;
-    if (!output || (target === 'EEVEE' && current === 'ALL') || (target === current && active && !output.properties?.is_active_output)) output = node;
-  }
-  return output;
-}
-// blender-port: nodes/shader/node_shader_tree.cc ntree_shader_implicit_closure_cast: data linked to a shader input is
-// an Emission of that color; a shader linked to a data input is no link.
-function implicitEmission(material, name, source) {
-  const emission = new shaderNodeClasses.ShaderNodeEmission(name);
-  material.attachedBlocks.push(emission);
-  source.connectTo(emission.getInputByName('Color'));
-  return emission.getOutputByName('Emission');
-}
 
 // Blender's nodes as the node material builder's library (runtime/node-materials.js).
 setNodeLibrary({
@@ -1746,8 +1725,6 @@ setNodeLibrary({
   readsSceneDepth,
   sceneDepth,
   classes: shaderNodeClasses,
-  output: eeveeOutput,
-  implicitCast: implicitEmission,
   zone: repeatZoneBlocks,
   curves: { Geometry: CurvesGeometryBlock, Normal: CurvesNormalBlock },
   volumeOutput: ShaderNodeOutputVolume,

@@ -3350,23 +3350,6 @@ var shaderNodeClasses = Object.fromEntries([...Object.keys(SHADER_NODES), ...Obj
   return [idname, Block];
 }));
 var { ShaderNodeBsdfPrincipled } = shaderNodeClasses;
-var OUTPUTS = ["ShaderNodeOutputMaterial", "ShaderNodeOutputWorld"];
-function eeveeOutput(nodes) {
-  let output = null;
-  const idname = OUTPUTS.find((id) => nodes.some((n) => n.idname === id));
-  for (const node of nodes.filter((n) => n.idname === idname)) {
-    const { target: target2 = "ALL", is_active_output: active } = node.properties ?? {}, current = output?.properties?.target ?? "ALL";
-    if (target2 !== "ALL" && target2 !== "EEVEE") continue;
-    if (!output || target2 === "EEVEE" && current === "ALL" || target2 === current && active && !output.properties?.is_active_output) output = node;
-  }
-  return output;
-}
-function implicitEmission(material, name, source) {
-  const emission = new shaderNodeClasses.ShaderNodeEmission(name);
-  material.attachedBlocks.push(emission);
-  source.connectTo(emission.getInputByName("Color"));
-  return emission.getOutputByName("Emission");
-}
 setNodeLibrary({
   declaration: (idname) => declaration("shader", idname),
   defaults,
@@ -3384,8 +3367,6 @@ setNodeLibrary({
   readsSceneDepth,
   sceneDepth,
   classes: shaderNodeClasses,
-  output: eeveeOutput,
-  implicitCast: implicitEmission,
   zone: repeatZoneBlocks,
   curves: { Geometry: CurvesGeometryBlock, Normal: CurvesNormalBlock },
   volumeOutput: ShaderNodeOutputVolume
