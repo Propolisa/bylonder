@@ -17,7 +17,7 @@ assert.ok(bin && bin === ir, 'scene.js names one version for scene.bin and its I
 assert.deepEqual(versionOf(await exportModule(world)), [bin, ir], 'the same scene exports the same version');
 const images = Object.keys(first).filter((path) => path.startsWith('images/'));
 assert.ok(images.length, 'the scene has image files');
-for (const path of images) assert.match(String(first['scene.js']), new RegExp(String.raw`${path.replace('.', '[.]')}\?v=\d+\.\d+`), `${path} is named with its version`);
+for (const path of images) assert.match(String(first['scene.js']), new RegExp(String.raw`${path.replace('.', '[.]')}\?v=\d+-\d+`), `${path} is named with its version`);
 [...blendData().objects].find((ob) => ob.type === 'MESH').location = [0, 0, 1];
 sync.view();
 assert.notEqual(versionOf(await exportModule(world))[0], bin, 'a changed scene exports another');
