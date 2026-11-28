@@ -1045,7 +1045,8 @@ const checks = {
   },
 
   // The outline is drawn in screen space (overlay-outline.js): scaling the cube leaves its width in pixels as it was.
-  async "the selection outline keeps its pixel width when the cube is scaled by 3"() {
+  // Its pixels are the view's own at full resolution: at the harness's reduced one a pixel wide outline blends away.
+  "the selection outline keeps its pixel width when the cube is scaled by 3": { open: { fullResolution: true }, async run() {
     await app.click();
     const width = async () => {
       const runs = await selectionOutlineRuns();
@@ -1059,7 +1060,7 @@ const checks = {
     const scaled = await width();
     assert.ok(unscaled >= 1 && unscaled <= 4, `outline ${unscaled} px wide`);
     assert.ok(Math.abs(scaled - unscaled) <= 0.5, `outline ${unscaled} px wide at scale 1, ${scaled} px at scale 3`);
-  },
+  } },
 
   // Overlays follow the view when Solid's Outline pass draws first (its input is the view's targets): View Selected
   // moves the selection outline out to the framed cube's silhouette.
