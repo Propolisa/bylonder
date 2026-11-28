@@ -3,6 +3,8 @@
 // (nodes/blender/shader-blocks.js) from the IR's graphs, drawn at the scene's EEVEE Parity, with what the app read of
 // Blender (its images, the tables its module makes) as the export recorded it. Bundled into node-materials.bundle.js
 // by scripts/modifiers-polyfill.mjs, a package's bylonder-materials/materials.js; importing it registers the blocks.
+// Blender's library and node types are the package's files beside it, the part its materials use
+// (node-material-export.js materialLibrary).
 import { Texture } from '@babylonjs/core';
 import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.js';
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
