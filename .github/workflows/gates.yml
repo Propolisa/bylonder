@@ -86,6 +86,8 @@ jobs:
           cache: npm
       # Packages download binaries from GitHub releases (ffmpeg), which answer 5xx at times.
       - run: for i in 1 2 3; do npm ci && exit 0; sleep 30; done; exit 1
+      # test:prod reads the module from src/bmesh, as npm test does.
+      - run: npm run module
       - uses: actions/download-artifact@v4
         with:
           name: dist
