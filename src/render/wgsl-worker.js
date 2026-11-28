@@ -2,7 +2,10 @@
 // compilers' script and wasm URLs), then { id, source, stage } answered with { id, wgsl } or { id, error }.
 import { glslToWGSL } from './glsl-to-wgsl.js';
 
-let compilers;
+let compilers, log = null;
+// glslang writes its errors to the console.warn it bound as it loaded: routed into the log of the stage converting.
+const warn = console.warn;
+console.warn = (...line) => (log ? log.push(line.join(' ')) : warn(...line));
 
 // Babylon's compiler builds are scripts that define a global loader; run as such, outside this module's strict scope.
 async function load({ js, wasm }, name) {
@@ -10,13 +13,19 @@ async function load({ js, wasm }, name) {
   return self[name](wasm);
 }
 
+// An error line of glslang's log with the line of the source it names ("ERROR: 0:235: ...").
+const withSource = (line, source) => {
+  const at = /^ERROR: \d+:(\d+):/.exec(line)?.[1];
+  return at ? `${line}  [${source.split(String.fromCharCode(10))[at - 1]?.trim()}]` : line;
+};
+
 async function convert(source, stage) {
-  // glslang writes its errors to the console: they are the error.
-  const ready = await compilers, log = [], warn = console.warn;
-  console.warn = (...line) => log.push(line.join(' '));
+  // glslang's log is the error.
+  const ready = await compilers;
+  log = [];
   try { return glslToWGSL(ready, source, stage); }
-  catch (error) { throw Error([...log, error?.message ?? error].join(String.fromCharCode(10))); }
-  finally { console.warn = warn; }
+  catch (error) { throw Error([...log.map((line) => withSource(line, source)), error?.message ?? error].join(String.fromCharCode(10))); }
+  finally { log = null; }
 }
 
 self.onmessage = async ({ data }) => {

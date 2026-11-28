@@ -48,8 +48,11 @@ function worldSpaceLights(lights, viewmat, rotZ) {
   }
   return out;
 }
-// Blender's lighting functions with what they call, each once.
-const LIGHTING_GLSL = [...new Map([...glslFunction('get_world_lighting'), ...glslFunction('get_matcap_lighting')]).values()].join('\n');
+// Blender's lighting functions with what they call, each once. The matcap one reads the matcap samplers itself: WebGPU's
+// GLSL takes no sampler as a function argument (glslang: "sampler constructor must appear at point of use").
+const LIGHTING_GLSL = [...new Map([...glslFunction('get_world_lighting'), ...glslFunction('get_matcap_lighting')]).values()].join('\n')
+  .replace(/sampler2D diffuse_matcap, sampler2D specular_matcap, /, '').replace(/\bdiffuse_matcap\b/g, 'matcapDiffuse').replace(/\bspecular_matcap\b/g, 'matcapSpecular')
+  .replace(/vec3 bl_get_matcap_lighting\(sampler2DArray[^]*?\n}\n?/, '');
 // View3DShading.xray_alpha's default.
 const XRAY_ALPHA = 0.5;
 // Blender's default surface: the startup cube's material (base color 0.8, roughness 0.5, not metallic).
@@ -194,7 +197,7 @@ vec3 shaded_color() {
   if (dot(N, I) < 0.0) N = -N;
   world_data_load();
   // V3D_LIGHTING_*, as workbench_composite.bsl.hh picks them.
-  if (lighting == 2) return bl_get_matcap_lighting(matcapDiffuse, matcapSpecular, BASE_COLOR, N, I);
+  if (lighting == 2) return bl_get_matcap_lighting(BASE_COLOR, N, I);
   if (lighting == 0) return BASE_COLOR;
   return bl_get_world_lighting(BASE_COLOR, roughness, metallic, N, I);
 }`;
