@@ -34,18 +34,17 @@ export function fallBack(scene) {
 }
 
 /**
- * Slow meshes draw with the default material while their own keeps compiling (asked before each frame), and get it
- * back once it is ready.
- * @param {import('@babylonjs/core').Scene} scene @param {import('@babylonjs/core').AbstractMesh[]} meshes
+ * Slow meshes draw with the default material while their own keeps compiling, and get it back once it is ready. Each
+ * compiles on a submesh of its own (Babylon's forceCompilation), as one material's defines would corrupt the other's.
+ * @param {import('@babylonjs/core').AbstractMesh[]} meshes
  */
-export function standIn(scene, meshes) {
-  const pending = new Map(meshes.filter((mesh) => mesh.material).map((mesh) => [mesh, /** @type {import('@babylonjs/core').Material} */ (mesh.material)]));
-  for (const mesh of pending.keys()) mesh.material = null;
-  if (!pending.size) return;
-  const observer = scene.onBeforeRenderObservable.add(() => {
-    for (const [mesh, material] of pending) if (material.isReady(mesh, true)) { mesh.material = material; pending.delete(mesh); }
-    if (!pending.size) scene.onBeforeRenderObservable.remove(observer);
-  });
+export function standIn(meshes) {
+  for (const mesh of meshes) {
+    const material = mesh.material;
+    if (!material) continue;
+    mesh.material = null;
+    material.forceCompilation(mesh, () => { mesh.material = material; }, { useInstances: true });
+  }
 }
 
 /**
@@ -59,7 +58,7 @@ export async function whenDrawable(scene, { every = 50, patience = 8000 } = {}) 
     if (performance.now() - started > patience) {
       const slow = waiting(scene);
       if (slow.length) console.warn(`Still compiling after ${(patience / 1000).toFixed(0)} s, drawn with the default material until ready: ${slow.map((m) => `${m.name} (${m.material?.name ?? 'no material'})`).slice(0, 12).join(', ')}`);
-      standIn(scene, slow);
+      standIn(slow);
       return;
     }
     await new Promise((done) => setTimeout(done, every));

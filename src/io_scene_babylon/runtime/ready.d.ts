@@ -4,11 +4,11 @@
  */
 export function fallBack(scene: import("@babylonjs/core").Scene): string[];
 /**
- * Slow meshes draw with the default material while their own keeps compiling (asked before each frame), and get it
- * back once it is ready.
- * @param {import('@babylonjs/core').Scene} scene @param {import('@babylonjs/core').AbstractMesh[]} meshes
+ * Slow meshes draw with the default material while their own keeps compiling, and get it back once it is ready. Each
+ * compiles on a submesh of its own (Babylon's forceCompilation), as one material's defines would corrupt the other's.
+ * @param {import('@babylonjs/core').AbstractMesh[]} meshes
  */
-export function standIn(scene: import("@babylonjs/core").Scene, meshes: import("@babylonjs/core").AbstractMesh[]): void;
+export function standIn(meshes: import("@babylonjs/core").AbstractMesh[]): void;
 /**
  * Resolves once the scene is ready to draw, or after `patience` with what is still compiling standing in.
  * @param {import('@babylonjs/core').Scene} scene @param {{ every?: number, patience?: number }} [options] ms

@@ -57,3 +57,19 @@ export async function cubeSun(texture, threshold) {
   });
   return sum[0] + sum[1] + sum[2] > 0 ? { color: Color3.FromArray(sum), direction: mean.normalize() } : null;
 }
+
+/**
+ * EEVEE's world sun as a light (World > Settings > Sun): `make()` gives the light once a sun is above the threshold,
+ * `apply(light, record, direction)` sets it to the sun's Light record (its brightest channel as its power, a sun of
+ * the world's Sun Angle casting shadows by its Shadow setting) and aims it along `direction`; it goes when the sun does.
+ * @param {() => any} make @param {(light: any, record: any, direction: Vector3) => void} apply
+ */
+export function worldSunLight(make, apply) {
+  let light = null;
+  return (sun, { angle = 0, shadow = true } = {}) => {
+    if (!sun) { light?.dispose(); light = null; return; }
+    const energy = Math.max(sun.color.r, sun.color.g, sun.color.b);
+    light ??= make();
+    apply(light, { type: 'SUN', energy, color: sun.color.asArray().map((c) => c / energy), angle, use_shadow: shadow }, sun.direction.scale(-1));
+  };
+}
