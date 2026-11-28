@@ -15,6 +15,9 @@ export const toBabylon = ([x, y, z]) => new Vector3(x, z, y);
 /** A [x, y, z] of one side's axes in the other's (the swap is its own inverse). @param {number[]} v */
 export const swapAxes = ([x, y, z]) => [x, z, y];
 
+/** The swizzle that gives a GLSL vec3 in the other side's axes (`v.xzy`). */
+export const GLSL_SWAP = 'xzy';
+
 /** @param {ArrayLike<number>} m @param {number[]} [rows] @param {number} [flipRow] */
 const swapped = (m, rows = SWAP, flipRow = -1) => Array.from({ length: 16 }, (_, i) => m[SWAP[i >> 2] * 4 + rows[i & 3]] * ((i & 3) === flipRow ? -1 : 1));
 /** Positions (x, y, z after each other) in the other side's axes. @param {ArrayLike<number>} p */

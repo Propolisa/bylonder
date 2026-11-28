@@ -38,8 +38,8 @@ import { SharedShadowDepthWrapper } from '../../overrides/babylon/shared-shadow-
 import '../../overrides/babylon/graph-roots.js';
 import { setting, shaderHost } from '../../io_scene_babylon/runtime/shader-host.js';
 import {
-  ATTRIBUTE, askForAttributes, attributeBlock, blenderShader, BlenderShaderBlock, buildMaterial, geometryBlock, helper, meshValue, OUTPUT_VALUES, POINT,
-  RAY_TYPE, setNodeLibrary, transformed, wire, worldPosition,
+  ATTRIBUTE, askForAttributes, attributeBlock, blenderShader, BlenderShaderBlock, buildMaterial, displacesMesh, geometryBlock, helper, meshValue, OUTPUT_VALUES, POINT,
+  RAY_TYPE, setNodeLibrary, setShadingNormal, transformed, wire, worldPosition,
 } from '../../io_scene_babylon/runtime/node-materials.js';
 import { ATLAS, CAPTURE, DEFINE as VOLUME_PROBES, GRIDS, SAMPLERS as PROBE_SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from '../../draw/volume-probe-shader.js';
 
@@ -1369,6 +1369,75 @@ const VIEW_TARGET_GLOBALS = 'vec3 bl_target_albedo = vec3(0.0);\nvec3 bl_sss_lig
 const SSS_PROFILE = 'bl_sss_profile';
 const SHADOW_EYE = 'blShadowEye';
 const REVERSED_FACES = 'bl_reversed_faces', DITHERED = 'BL_DITHERED', DITHER_OFFSET = 'bl_dither_offset', frontPass = new WeakSet();
+// blender-port: eevee_nodetree_lib.bsl.hh displacement_bump (MAT_DISPLACEMENT_BUMP): the Material Output's
+// Displacement as a bump of the shading normal, the filter width fixed as the Bump node's default. In Blender's axes,
+// the normal facing the eye as g_data.N; port-override: the height's screen derivatives stand for evaluating it again
+// at offset points, as for the Bump node ($height_xy). Out as the object normal the material's nodes read.
+const DISPLACEMENT_BUMP = `vec3 bl_displacement_bump(vec3 displacement, vec3 normal, mat4 world, vec3 position) {
+  const float bump_filter_width = 0.1;
+  float facing = FrontFacing ? 1.0 : -1.0;
+  vec3 N = facing * normalize((world * vec4(normal, 0.0)).xyz).xzy;
+  vec3 P = position.xzy;
+  float height = dot(displacement, N);
+  vec2 dHd = bump_filter_width * vec2(dFdx(height), dFdy(height));
+  vec3 dPdx = dFdx(P), dPdy = dFdy(P);
+  vec3 Rx = cross(dPdy, N), Ry = cross(N, dPdx);
+  float det = dot(dPdx, Rx);
+  vec3 surfgrad = dHd.x * Rx + dHd.y * Ry;
+  vec3 bumped = facing * normalize(bump_filter_width * abs(det) * N - facing * sign(det) * surfgrad);
+  // The world matrix's inverse times it, by its rows (cross products of its columns over its determinant): WGSL has no inverse().
+  vec3 x = world[0].xyz, y = world[1].xyz, z = world[2].xyz, n = bumped.xzy;
+  return normalize(vec3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)) / dot(x, cross(y, z)));
+}
+`;
+export class BlenderDisplacementBumpBlock extends NodeMaterialBlock {
+  constructor(name) {
+    super(name, Targets.Fragment);
+    this.registerInput('displacement', T.Vector3);
+    this.registerInput('normal', T.Vector3);
+    this.registerInput('world', T.Matrix);
+    this.registerInput('position', T.Vector4);
+    this.registerOutput('output', T.Vector3);
+  }
+  getClassName() { return 'BlenderDisplacementBumpBlock'; }
+  get output() { return this._outputs[0]; }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    state._emitUniformFromString(REVERSED_FACES, T.Float);
+    state._emitFunction('bl_g_data', STAND_INS.bl_g_data, '');
+    state._emitFunction('bl_displacement_bump', DISPLACEMENT_BUMP, '');
+    const [displacement, normal, world, position] = this._inputs.map((input) => input.associatedVariableName);
+    state.compilationString += `${state._declareOutput(this.output)} = bl_displacement_bump(${displacement}, ${normal}, ${world}, ${position}.xyz);\n`;
+    return this;
+  }
+}
+RegisterClass('BABYLON.BlenderDisplacementBumpBlock', BlenderDisplacementBumpBlock);
+
+// The Material Output's Displacement as EEVEE's Bump method (Material > Settings > Displacement: Bump Only, or Both):
+// what reads the shading normal reads the bumped one, but for the nodes that make the displacement, which read the
+// mesh's as EEVEE evaluates the displacement before it bumps.
+function displacementBump(material, displacement) {
+  const method = setting(material, 'displacement_method') ?? 'BUMP';
+  if (!displacement?.isConnected || !['BUMP', 'BOTH'].includes(method)) return setShadingNormal(material, null);
+  const upstream = new Set(), visit = (block) => {
+    if (!block || upstream.has(block)) return;
+    upstream.add(block);
+    for (const input of block.inputs) visit(input.connectedPoint?.ownerBlock);
+  };
+  visit(displacement.connectedPoint.ownerBlock);
+  const block = helper(material, '__displacementBump', (name) => new BlenderDisplacementBumpBlock(name));
+  wire(displacement.connectedPoint, block.getInputByName('displacement'));
+  wire(geometryBlock(material, '__normal').output, block.getInputByName('normal'));
+  wire(geometryBlock(material, '__world').output, block.getInputByName('world'));
+  wire(worldPosition(material).output, block.getInputByName('position'));
+  setShadingNormal(material, (reader) => (upstream.has(reader) ? null : block));
+}
+
+// blender-port: eevee_geom_mesh.bsl.hh, eevee_surf_lib.bsl.hh init_globals (vertex stage): the displacement's nodes
+// evaluated per vertex see the mesh's normal as both normals, and every face as a front one.
+const vertexGlobals = (code) => code.replace('#define FrontFacing (gl_FrontFacing != (bl_reversed_faces > 0.5))', '#define FrontFacing true')
+  .replace('normalize(cross(dFdx(P), dFdy(P)))', 'g_data.N');
+
 // Material Output (node_shader_output_material.cc) as Babylon's fragment output: the Surface closure's radiance through
 // Babylon's image processing, as the material's color. A material it is added to gets the vertex output Babylon needs.
 export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock) {
@@ -1417,6 +1486,7 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     const closure = this.getInputByName('Surface').connectedPoint;
     // A blended surface's back faces drawn before its front ones, as EEVEE draws its transparency overlap.
     material.separateCullingPass = true;
+    displacementBump(material, this.getInputByName('Displacement'));
     const processing = helper(material, `__display ${this.uniqueId}`, (name) => new BlenderDisplayBlock(name));
     if (closure) {
       const lit = closureHas(closure.ownerBlock, reflects), Surface = lit ? BlenderSurfaceBlock : BlenderUnlitSurfaceBlock;
@@ -1448,10 +1518,13 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     // average a shadow as dense as its coverage. Babylon's shadow maps draw it with the material's own shader.
     // Babylon's shadow includes name the world position worldPos; the material's own shader names it as its block did in
     // the last build, whose shader a depth program is made from while the next build runs.
-    // A Blended surface, or one with Transparent Shadows off, casts with Babylon's own depth program: a blended
-    // material's own shader breaks the map its transparent casters draw into.
-    if (material.blenderDithered && (material.transparencyMode != null || setting(material, 'use_transparent_shadow') === false)) material.shadowDepthWrapper = null;
-    else if (material.blenderDithered && !material.shadowDepthWrapper) {
+    // A displaced surface casts from its displaced position the same way. A Blended surface, or one with Transparent
+    // Shadows off, casts with Babylon's own depth program: a blended material's own shader breaks the map its
+    // transparent casters draw into.
+    const displaced = this.getInputByName('Displacement').isConnected && displacesMesh(material);
+    const ownShadow = material.transparencyMode == null && (material.blenderDithered ? setting(material, 'use_transparent_shadow') !== false : displaced);
+    if (!ownShadow) material.shadowDepthWrapper = null;
+    else if (!material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => { worldPos = worldPosition(material).output.associatedVariableName; });
       material.shadowDepthWrapper = new SharedShadowDepthWrapper(material, material.getScene(), { get remappedVariables() { return ['worldPos', worldPos]; } });
@@ -1745,6 +1818,7 @@ setNodeLibrary({
   glsl: BLENDER_GLSL,
   engineGLSL,
   emitted: (state, key) => { if (key === 'bl_g_data') state._emitUniformFromString(REVERSED_FACES, T.Float); },
+  vertexCode: vertexGlobals,
   point,
   // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
   meshValues: { $sample_offset: [T.Float, (mesh) => ditherOffset(mesh.getScene())] },

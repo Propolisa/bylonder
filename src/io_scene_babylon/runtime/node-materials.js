@@ -16,7 +16,7 @@ import {
 } from '@babylonjs/core';
 import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.js';
 import { attributeKind, requestedAttributes, TANGENT_KIND } from './attributes.js';
-import { blenderMatrix, swapAxes, toBlenderProjection, toBlenderView } from './axes.js';
+import { GLSL_SWAP, blenderMatrix, swapAxes, toBlenderProjection, toBlenderView } from './axes.js';
 import { compileSteps, glslIdentifier, kindOfSocket, menuValue, muteLinks, setUniforms, socketOf } from './node-code.js';
 import { setting, shaderHost } from './shader-host.js';
 import { BABYLON_TYPES, convert, converts, glslType, glslValue, kindOf, socketType } from './sockets.js';
@@ -51,6 +51,7 @@ import { unitFor } from './units.js';
  * @property {(input: TreeNode, output: TreeNode) => { zone: Any, write: Any }} zone a repeat zone's blocks
  * @property {{ Geometry: Any, Normal: Any }} curves the blocks a curves geometry draws through
  * @property {Any} volumeOutput the output block class a tree's volume is drawn with
+ * @property {(code: string) => string} vertexCode a function's code as the vertex stage takes it (a displacement's)
  */
 let library = /** @type {Partial<NodeLibrary>} */ ({});
 /** @param {Partial<NodeLibrary>} nodes */
@@ -331,13 +332,19 @@ function shadingNormal(material) {
   for (const name of ['normal', 'curveN', 'binormal', 'timeWidth', 'radius']) wire(geometry.getOutputByName(name), normal.getInputByName(name));
   return normal;
 }
-/** @param {Any} material @param {string} name @returns {Any} */
-export function geometryBlock(material, name) {
+// A material's shading normal for the nodes that read it, where a block replaces it (a displacement's bump, given by
+// `normalFor(reader)`, null for the mesh's).
+const normals = new WeakMap();
+/** @param {Any} material @param {((reader: Any) => Any) | null} normalFor */
+export const setShadingNormal = (material, normalFor) => (normalFor ? normals.set(material, normalFor) : normals.delete(material));
+/** A geometry block for `name`, as the node `reader` reads it. @param {Any} material @param {string} name @param {Any} [reader] @returns {Any} */
+export function geometryBlock(material, name, reader) {
   const [kind, value, type] = geometrySpec(name);
   if (kind === 'attribute' && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
   if (name === '__tangent') return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
   if (kind === 'attribute') return attributeBlock(material, value, type);
-  if (name === '__normal') return shadingNormal(material);
+  if (name === '__normal' && reader?.vertexStage) return { output: meshGeometry(material, 'normal') };
+  if (name === '__normal') return (reader && normals.get(material)?.(reader)) ?? shadingNormal(material);
   if (kind === 'geometry') return { output: material.blenderGeometry?.(value) ?? meshGeometry(material, value) };
   if (name === '__world') return finalWorld(material);
   return helper(material, name, (full) => Object.assign(new InputBlock(full, undefined, type), { systemValue: value }));
@@ -353,12 +360,13 @@ export const transformed = (material, name, w) => helper(material, name, (full) 
   block.complementW = w;
   return block;
 });
-/** Position times World, the world position Babylon's blocks take. @param {Any} material */
+/** Position times World, displaced by the Material Output's Displacement (DisplacedBlock): the world position Babylon's blocks take. @param {Any} material */
 export function worldPosition(material) {
-  const block = transformed(material, '__worldPosition', 1);
+  const block = transformed(material, '__worldPosition', 1), displaced = helper(material, '__displaced', (name) => new DisplacedBlock(name));
   wire(geometryBlock(material, '__position').output, block.vector);
   wire(geometryBlock(material, '__world').output, block.transform);
-  return block;
+  wire(block.output, displaced.world);
+  return displaced;
 }
 
 // Texture space of a mesh as Blender computes it, from its geometry before modifiers: location and size.
@@ -443,6 +451,8 @@ export const blenderShader = (Base) => class extends Base {
   }
 
   getClassName() { return this.idname; }
+  // The stage its code runs in: the fragment's, or the vertex's for a copy that displaces the mesh (vertexCopy).
+  get _stage() { return this.vertexStage ? Targets.Vertex : Targets.Fragment; }
   // Babylon names an output's variable after the output, which can be one of its defines (UV1, a second UV output's).
   /** @param {Any} state @param {Any} activeBlocks */
   build(state, activeBlocks) {
@@ -460,12 +470,12 @@ export const blenderShader = (Base) => class extends Base {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
     this._world = !!material.blenderWorld;
-    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name).output, this._geometryInput(name));
+    for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name, this).output, this._geometryInput(name));
   }
 
   /** @param {string} name */
   _geometryInput(name) {
-    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets.Fragment);
+    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, this._stage);
     return this.getInputByName(name);
   }
 
@@ -531,7 +541,8 @@ export const blenderShader = (Base) => class extends Base {
       const code = compileSteps(this.declaration, steps, links, {
         emit: (key, code) => {
           library.emitted?.(state, key);
-          state._emitFunction(key, code, '');
+          if (this.vertexStage) emitVertexFunction(state, key, library.vertexCode?.(code) ?? code);
+          else state._emitFunction(key, code, '');
         },
         free: (prefix) => state._getFreeVariableName(prefix),
         sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
@@ -588,7 +599,7 @@ export const blenderShader = (Base) => class extends Base {
   _buildBlock(state) {
     super._buildBlock(state);
     if (state.shaderLanguage !== 0) throw Error(`${this.name}: Blender nodes build GLSL only`);
-    if (state.target !== Targets.Fragment) return this;
+    if (state.target !== this._stage) return this;
     recordBuild(state, this, () => this._writeOutputs(state, this._compile(state)));
     if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     // Babylon's material is ready when its blocks are: this one when its images are loaded (a world's probe bakes them).
@@ -634,6 +645,58 @@ function recordBuild(state, block, build) {
   block.built = { shared: state.sharedData, order: builds++, code: state.compilationString.slice(start), functions,
     inputs: block.inputs.filter((/** @type {Any} */ input) => input.isConnected).map((/** @type {Any} */ input) => [input, input.associatedVariableName]) };
 }
+
+// A function in the vertex stage, where a curves geometry block may have emitted it for curves only (#ifdef CURVES):
+// then again for meshes.
+/** @param {Any} state @param {string} key @param {string} code */
+const emitVertexFunction = (state, key, code) => (state.functions[key]?.startsWith('#ifdef CURVES')
+  ? state._emitFunction(`${key} mesh`, `#ifndef CURVES\n${code}\n#endif\n`, '') : state._emitFunction(key, code, ''));
+// A copy of the node that makes `point` and of the nodes it reads, run in the vertex stage, sharing their settings: the
+// nodes themselves run per pixel for the surface and its bump. Babylon's own blocks (attributes) run in either.
+/** @param {Any} material @param {Any} point @returns {Any} */
+function vertexCopy(material, point) {
+  const block = point.ownerBlock;
+  if (!isBlenderShader(block)) return point;
+  const copy = helper(material, `__vertex ${block.uniqueId}`, (name) => Object.assign(new block.constructor(name), { vertexStage: true }));
+  Object.assign(copy, { properties: block.properties, values: block.values, mute: block.mute, target: Targets.Vertex });
+  for (const own of [...copy.inputs, ...copy.outputs]) own.target = Targets.Vertex;
+  for (const input of block.inputs) if (input.isConnected && block.declared(input.name)) wire(vertexCopy(material, input.connectedPoint), copy.getInputByName(input.name));
+  return copy.getOutputByName(point.name);
+}
+
+/** Whether a material moves its mesh by its Material Output's Displacement (EEVEE's Displacement Only or Both). @param {Any} material */
+export const displacesMesh = (material) => ['DISPLACEMENT', 'BOTH'].includes(setting(material, 'displacement_method') ?? 'BUMP');
+// The world position moved by the Material Output's Displacement (in world space, Blender's axes) where the material
+// displaces its mesh, evaluated per vertex as EEVEE does (interp.P += its displacement).
+export class DisplacedBlock extends NodeMaterialBlock {
+  /** @param {string} name */
+  constructor(name) {
+    super(name, Targets.Vertex);
+    this.registerInput('world', T.Vector4);
+    this.registerInput('displacement', T.Vector3, true);
+    this.registerOutput('output', T.Vector4);
+  }
+  getClassName() { return 'DisplacedBlock'; }
+  get world() { return this._inputs[0]; }
+  get displacement() { return this._inputs[1]; }
+  get output() { return this._outputs[0]; }
+  /** @param {Any} state */
+  initialize(state) {
+    super.initialize(state);
+    const material = state.sharedData.nodeMaterial;
+    const source = material.attachedBlocks.find((/** @type {Any} */ b) => b.getClassName() === 'ShaderNodeOutputMaterial')?.getInputByName('Displacement')?.connectedPoint;
+    if (source && displacesMesh(material)) wire(vertexCopy(material, source), this.displacement);
+    else this.displacement.connectedPoint?.disconnectFrom(this.displacement);
+  }
+  /** @param {Any} state */
+  _buildBlock(state) {
+    super._buildBlock(state);
+    const moved = this.displacement.isConnected ? ` + vec4(${this.displacement.associatedVariableName}.${GLSL_SWAP}, 0.0)` : '';
+    state.compilationString += `${state._declareOutput(this.output)} = ${this.world.associatedVariableName}${moved};\n`;
+    return this;
+  }
+}
+RegisterClass('BABYLON.DisplacedBlock', DisplacedBlock);
 
 export class BlenderShaderBlock extends blenderShader(NodeMaterialBlock) {
   /** @param {string} name @param {string} idname */
