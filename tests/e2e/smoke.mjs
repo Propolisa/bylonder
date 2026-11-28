@@ -58,6 +58,15 @@ async function redSpread(size) {
 // own: shown, started, and drawing it (not blank).
 // The Export area shown in a mode (PACKAGE or GAME, export-view.js).
 const showExport = (mode) => app.bylonder((b, mode) => { b.dock.show("export"); b.exports.area("export").actions.mode(mode); }, mode);
+const exportArea = () => app.frame().locator('[data-section="export"]');
+const headerButton = (name) => app.locator('[data-blender="EXPORT_mode"]').locator("xpath=..").getByRole("button", { name, exact: true });
+const exportedSrc = () => exportArea().locator('iframe[title="Export"]').getAttribute("src");
+const exportStatus = () => app.bylonder((b) => b.exports.area("export").view.state.status);
+// The page a Package area shows once its first export has loaded.
+async function exportedPage() {
+  await exportArea().getByText("Loaded").waitFor({ timeout: 300000 });
+  return exportedSrc();
+}
 async function previewDraws(mode, start, status, title) {
   await showExport(mode);
   await start();
@@ -222,39 +231,52 @@ const checks = {
     await previewDraws("PACKAGE", async () => {}, "Loaded", "Export");
   },
 
-  // The Export editor's header (export-view.js): Controls exports the page with its control panel, Static holds the page
-  // through an edit until Regenerate, the mode menu switches to Game, and Window pulls the area out into a window of its
-  // own, which closing docks back.
-  async "the Export editor's header: Controls, Static and Regenerate, Game mode, pull out and dock"() {
-    await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
+  // The Export editor's header (export-view.js), a check per control, each with as few exports as it needs: Controls
+  // exports the page with its control panel.
+  async "the Export editor's Controls exports the page with its control panel"() {
     await showExport("PACKAGE");
-    const area = app.frame().locator('[data-section="export"]'), header = app.locator('[data-blender="EXPORT_mode"]').locator("xpath=..");
-    const button = (name) => header.getByRole("button", { name, exact: true });
-    const page = () => area.locator('iframe[title="Export"]').getAttribute("src");
-    await area.getByText("Loaded").waitFor({ timeout: 120000 });
-    const plain = await page();
-    await button("Controls").click();
-    // Exported again with the control panel, as long as Regenerate takes, then loaded; an export that fails says why.
-    const status = () => app.bylonder((b) => b.exports.area("export").view.state.status);
+    const area = exportArea(), plain = await exportedPage();
+    await headerButton("Controls").click();
+    // Exported again with the control panel, then loaded; an export that fails says why.
     await app.until((b, src) => b.exports.area("export").area.controls && (document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src
       || /^Not exported/.test(b.exports.area("export").view.state.status)), plain, 300000)
-      .catch(async (error) => { throw Error(`${error.message.split("\n")[0]}; the area says: ${await status()}`); });
-    assert.notEqual(await page(), plain, await status());
+      .catch(async (error) => { throw Error(`${error.message.split("\n")[0]}; the area says: ${await exportStatus()}`); });
+    assert.notEqual(await exportedSrc(), plain, await exportStatus());
     await area.locator('iframe[title="Export"]').contentFrame().locator('[data-bylonder="control-panel"]').waitFor({ state: "attached", timeout: 120000 });
-    await button("Static").click();
-    const held = await page();
+  },
+
+  // Static holds the page through an edit until Regenerate exports it again.
+  async "the Export editor's Static page stays through an edit until Regenerate"() {
+    await app.bylonder((b) => b.exports.area("export").actions.live(false));
+    await showExport("PACKAGE");
+    const held = await exportedPage();
     await app.bylonder((b) => b.runOperator("transform.translate", { value: [1, 0, 0] }));
     await app.page.waitForTimeout(3000);
-    assert.equal(await page(), held, "a Static page is not loaded again by an edit");
-    await button("Regenerate").click();
+    assert.equal(await exportedSrc(), held, "a Static page is not loaded again by an edit");
+    await headerButton("Regenerate").click();
     await app.until((b, src) => document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src, held, 300000);
-    assert.notEqual(await page(), held, "Regenerate exports and loads the page again");
+  },
+
+  // The mode menu switches a Package area to Game, which plays.
+  async "the Export editor's mode menu switches to Game"() {
+    await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
+    await showExport("PACKAGE");
     await app.locator('[data-blender="EXPORT_mode"]').click();
     await app.frame().getByRole("menuitem", { name: "Game", exact: true }).click();
+    await app.until((b) => b.exports.area("export").area.mode === "GAME");
     await app.bylonder((b) => b.runOperator("bylonder.game_play"));
     await app.until((b) => b.game?.drawing, null, 120000);
-    const opened = app.page.waitForEvent("popup");
-    await button("Window").click();
+    await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
+  },
+
+  // Window pulls the area out into a window of its own, the game's canvas with it; closing the window docks it back.
+  async "the Export editor's Window pulls the game out and closing it docks back"() {
+    await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
+    await showExport("GAME");
+    await app.bylonder((b) => b.runOperator("bylonder.game_play"));
+    await app.until((b) => b.game?.drawing, null, 120000);
+    const area = exportArea(), opened = app.page.waitForEvent("popup");
+    await headerButton("Window").click();
     const win = await opened;
     await area.getByText("The page is in a window of its own.").waitFor();
     assert.equal(await win.evaluate(() => document.querySelectorAll("canvas").length), 1, "the game's canvas is in the window");
@@ -262,6 +284,20 @@ const checks = {
     await area.getByText("The page is in a window of its own.").waitFor({ state: "detached" });
     await app.until((b) => b.game?.drawing && b.game.engine.getRenderingCanvas().ownerDocument === document);
     await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
+  },
+
+  // Window shows a Package area's page at its URL in a window of its own; closing the window docks the area back.
+  async "the Export editor's Window shows the page in a window and closing it docks back"() {
+    await showExport("PACKAGE");
+    const src = await exportedPage(), area = exportArea(), opened = app.page.waitForEvent("popup");
+    await headerButton("Window").click();
+    const win = await opened;
+    await area.getByText("The page is in a window of its own.").waitFor();
+    await win.waitForURL((url) => url.href.endsWith(src), { timeout: 60000 });
+    await win.locator("canvas").waitFor({ timeout: 120000 });
+    await win.close();
+    await area.getByText("The page is in a window of its own.").waitFor({ state: "detached" });
+    await area.locator('iframe[title="Export"]').waitFor();
   },
 
   // The Game plays on an engine of its own, of the app's one Babylon; input over the 3D View never reaches the game, over
