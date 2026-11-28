@@ -88,6 +88,9 @@ Babylon's clock.
 `markers` holds the scene's timeline markers, `[{ "name": "Step", "frame": 10 }]`, which the SDK's `onMarker` tells
 as the playhead plays past them.
 
+`render` holds Bylonder's render settings of the scene (Properties > Render > EEVEE Parity), which the page draws its
+materials with as the editor does: `{ "use_eevee_parity": true, "use_eevee_light_shapes": true }`. Omitted, both are on.
+
 `sounds` holds the scene's sequencer sound strips: each its `name`, its sound's `file` in the package (under
 `sounds/`, MP3 and AAC as they are, other formats transcoded to AAC in `.m4a`), the `delay` in seconds of encoder priming
 the file's decoded sound starts with (from an MP3's LAME header, an AAC file's iTunSMPB or the transcode's encoder; 0 when the file does not tell), its `channel`, `frame_start`, `frame_final_start`, `frame_final_end`,
@@ -186,6 +189,11 @@ instances of their references' meshes, points as a point cloud.
 Ramp's stops), `inputs` map socket identifiers to values or property references, `links` are
 `[from node, output, to node, input]`. A graph's evaluator (material builder, Geometry Nodes evaluator, compositor)
 resolves each node's type key through the registry as the scheduler resolves an entity's.
+
+A material's or world's node tree also carries what the app's material builder reads of each node
+(`shader-nodes.js nodeProperties`): its image by name, its color ramp and curve mapping as plain data in `settings`,
+and a Value, RGB or Normal node's output value as an input `=<output>`. A package's page builds a material drawn by a
+Material Output from this graph with the app's own blocks (`polyfill/node-materials.js`).
 
 ## Meshes
 

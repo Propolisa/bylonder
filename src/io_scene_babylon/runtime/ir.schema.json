@@ -27,6 +27,10 @@
           "markers": [],
           "sounds": [],
           "played": {}
+        },
+        "render": {
+          "use_eevee_parity": true,
+          "use_eevee_light_shapes": true
         }
       },
       "type": "object",
@@ -317,6 +321,23 @@
                   "file"
                 ]
               }
+            }
+          }
+        },
+        "render": {
+          "default": {
+            "use_eevee_parity": true,
+            "use_eevee_light_shapes": true
+          },
+          "type": "object",
+          "properties": {
+            "use_eevee_parity": {
+              "default": true,
+              "type": "boolean"
+            },
+            "use_eevee_light_shapes": {
+              "default": true,
+              "type": "boolean"
             }
           }
         }

@@ -2,24 +2,13 @@
 // tables (BKE_curvemapping_table_RGBA and its parameters, IMB_colormanagement_*_table, in the module).
 import { blenderModule } from '../bmesh/bmesh-wasm.js';
 
+export { defaultCurveMapping, plainCurveMapping } from './curvemapping-data.js';
 const { exports: x, withArrays } = blenderModule;
 
 // DNA_color_types.h: the handle types' point flags, and the mapping's flags.
 const HANDLE_FLAGS = { AUTO: 0, VECTOR: 1 << 1, AUTO_CLAMPED: 1 << 2 };
 const CUMA_DO_CLIP = 1 << 0, CUMA_EXTEND_EXTRAPOLATE = 1 << 4;
 const CURVES = 4, TABLE_TEXELS = 1024;
-
-// BKE_curvemapping_add: `count` curves, each a line from the clipping rectangle's corner to its opposite.
-export function defaultCurveMapping(count, [min, max]) {
-  return { use_clip: true, extend: 'EXTRAPOLATED', clip: [min, min, max, max],
-    curves: Array.from({ length: count }, () => [{ location: [min, min], handle_type: 'AUTO' }, { location: [max, max], handle_type: 'AUTO' }]) };
-}
-
-// A CurveMapping of RNA (a node's mapping) as plain data.
-export const plainCurveMapping = (mapping) => ({
-  use_clip: mapping.use_clip, extend: mapping.extend, clip: [mapping.clip_min_x, mapping.clip_min_y, mapping.clip_max_x, mapping.clip_max_y],
-  curves: [...mapping.curves].map((curve) => [...curve.points].map((p) => ({ location: [...p.location], handle_type: p.handle_type }))),
-});
 
 // The table and parameters gpu_shader_curve_* link: { table (RGBA texels), minimums, dividers, startSlopes, endSlopes,
 // identity } with a value per curve (R, G, B and combined; a vector's X, Y, Z; a float's one first).
