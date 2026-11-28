@@ -106,6 +106,7 @@ const bpyTypes = () => globalThis.__py_modules?.['_bpy.types'] ?? {};
 // The class of a struct of `type`: its registered class, else the bpy.types class of its type or nearest base.
 function classOf(type) {
   if (classOfType.has(type)) return classOfType.get(type);
+  if (adopted.has(structIdentifier(type))) return adopted.get(structIdentifier(type));
   for (let t = type; t; t = baseOf(t)) {
     const cls = Object.hasOwn(bpyTypes(), structIdentifier(t)) && bpyTypes()[structIdentifier(t)];
     if (cls) return cls;
@@ -687,6 +688,10 @@ export function unregisterClass(cls) {
   properties.clear();
 }
 export const classType = (cls) => typeOfClass.get(cls) ?? 0;
+// Types the module's CPython registers, by identifier, wrapped in the page's Python by a class that stands in for their
+// methods there.
+const adopted = new Map();
+export const adoptType = (identifier, cls) => adopted.set(identifier, cls);
 
 // ---- Properties a class defines (bpy_props.cc): its annotations, its bases' first, as RNA properties of its type.
 const SUBTYPES = { NONE: 0, FILE_PATH: 1, DIR_PATH: 2, FILE_NAME: 3, BYTE_STRING: 4, PASSWORD: 6, PIXEL: 12, UNSIGNED: 13, PERCENTAGE: 14,
