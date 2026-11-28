@@ -15,6 +15,7 @@ import { setRenderList } from '../../overrides/babylon/render-list.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
 import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
 import { softSun } from '../../overrides/babylon/soft-sun.js';
+import { fitCascadeDepths } from '../../overrides/babylon/sun-cascades.js';
 
 const MAP_SIZE = 2048;
 // A soft sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
@@ -158,30 +159,11 @@ function shadowState(light, casters, sample) {
   return parts.join();
 }
 
-// An orthographic view's sun cascades span the depths where the scene's objects are, not its whole clip range: their
-// split by distance, made for perspective, otherwise spreads the first over a top view's 25 m of depth, in centimeter
-// texels that swell a thin caster's shadow. EEVEE too lays its sun's maps out evenly along an orthographic view.
-const orthographic = (camera) => camera.getProjectionMatrix().m[15] === 1;
-function fitCascadeDepths(camera, generator) {
-  const range = camera.maxZ - camera.minZ;
-  if (!orthographic(camera) || !(range > 0)) return generator.setMinMaxDistance(0, 1);
-  const view = camera.getViewMatrix(), center = new Vector3();
-  let near = Infinity, far = -Infinity;
-  for (const mesh of camera.getScene().meshes) {
-    if (!shadedObject(mesh) || !mesh.isEnabled()) continue;
-    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
-    const depth = Vector3.TransformCoordinatesToRef(centerWorld, view, center).z;
-    near = Math.min(near, depth - radiusWorld);
-    far = Math.max(far, depth + radiusWorld);
-  }
-  generator.setMinMaxDistance(...(near < far ? [(near - camera.minZ) / range, (far - camera.minZ) / range] : [0, 1]));
-}
-
 // What a sun's cascades are fitted to: the camera's view, its film's jitter left out, and the casters' bounds.
 function cascadeState(scene, generator) {
   const camera = scene.activeCamera, engine = scene.getEngine();
   if (!camera || !(generator instanceof CascadedShadowGenerator)) return '';
-  fitCascadeDepths(camera, generator);
+  fitCascadeDepths(camera, generator, shadedObject);
   const { fov, minZ, maxZ, mode, orthoLeft, orthoRight, orthoTop, orthoBottom, viewport } = camera, box = generator.shadowCastersBoundingInfo.boundingBox;
   return [camera.uniqueId, camera.getViewMatrix().m.join(), fov, minZ, maxZ, mode, orthoLeft, orthoRight, orthoTop, orthoBottom, viewport.width, viewport.height,
     engine.getRenderWidth(), engine.getRenderHeight(), box.minimumWorld.asArray().join(), box.maximumWorld.asArray().join(), generator.minDistance, generator.maxDistance].join();
