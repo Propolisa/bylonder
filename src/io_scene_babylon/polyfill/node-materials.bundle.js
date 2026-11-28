@@ -3028,6 +3028,7 @@ function geometryBlock(material, name, reader) {
   if (kind === "attribute" && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
   if (name === "__tangent") return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
   if (kind === "attribute") return attributeBlock(material, value, type);
+  if (name === "__normal" && reader?.vertexStage) return { output: curvesGeometry(material).getOutputByName("normal") };
   if (name === "__normal") {
     const bump = bumps.get(material);
     return (bump && !bump.upstream.has(reader) ? bump.block : null) ?? shadingNormal(material);
@@ -3048,10 +3049,11 @@ var transformed = (material, name, w) => helper(material, name, (full) => {
   return block;
 });
 function worldPosition(material) {
-  const block = transformed(material, "__worldPosition", 1);
+  const block = transformed(material, "__worldPosition", 1), displaced = helper(material, "__displaced", (name) => new BlenderDisplacedBlock(name));
   wire(geometryBlock(material, "__position").output, block.vector);
   wire(geometryBlock(material, "__world").output, block.transform);
-  return block;
+  wire(block.output, displaced.world);
+  return displaced;
 }
 var texspaces = /* @__PURE__ */ new WeakMap();
 function texspace(mesh) {
@@ -3122,6 +3124,10 @@ var blenderShader = (Base) => class extends Base {
   getClassName() {
     return this.idname;
   }
+  // The stage its code runs in: the fragment's, or the vertex's for a copy that displaces the mesh (vertexCopy).
+  get _stage() {
+    return this.vertexStage ? Targets4.Vertex : Targets4.Fragment;
+  }
   // Babylon names an output's variable after the output, which can be one of its defines (UV1, a second UV output's).
   build(state, activeBlocks) {
     if (this._buildId !== state.sharedData.buildId) for (const output of this._outputs) output.associatedVariableName ||= state._getFreeVariableName(`bl_out_${output.name}`);
@@ -3143,7 +3149,7 @@ var blenderShader = (Base) => class extends Base {
     for (const name of geometryOf(this._steps())) wire(geometryBlock(material, name, this).output, this._geometryInput(name));
   }
   _geometryInput(name) {
-    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets4.Fragment);
+    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, this._stage);
     return this.getInputByName(name);
   }
   _steps() {
@@ -3265,7 +3271,8 @@ var blenderShader = (Base) => class extends Base {
       const code = compileSteps(this.declaration, steps, links, {
         emit: (key, code2) => {
           if (key === "bl_g_data") state._emitUniformFromString(REVERSED_FACES, T8.Float);
-          state._emitFunction(key, code2, "");
+          if (this.vertexStage) emitVertexFunction(state, key, vertexGlobals(code2));
+          else state._emitFunction(key, code2, "");
         },
         free: (prefix) => state._getFreeVariableName(prefix),
         sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
@@ -3317,7 +3324,7 @@ var blenderShader = (Base) => class extends Base {
   _buildBlock(state) {
     super._buildBlock(state);
     if (state.shaderLanguage !== 0) throw Error(`${this.name}: Blender nodes build GLSL only`);
-    if (state.target !== Targets4.Fragment) return this;
+    if (state.target !== this._stage) return this;
     recordBuild(state, this, () => this._writeOutputs(state, this._compile(state)));
     if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     if (this._textures?.length && !state.sharedData.blockingBlocks.includes(this)) state.sharedData.blockingBlocks.push(this);
@@ -4077,6 +4084,56 @@ function displacementBump(material, displacement) {
   wire(worldPosition(material).output, block.getInputByName("position"));
   bumps.set(material, { block, upstream });
 }
+var vertexGlobals = (code) => code.replace("#define FrontFacing (gl_FrontFacing != (bl_reversed_faces > 0.5))", "#define FrontFacing true").replace("normalize(cross(dFdx(P), dFdy(P)))", "g_data.N");
+var emitVertexFunction = (state, key, code) => state.functions[key]?.startsWith("#ifdef CURVES") ? state._emitFunction(`${key} mesh`, `#ifndef CURVES
+${code}
+#endif
+`, "") : state._emitFunction(key, code, "");
+function vertexCopy(material, point) {
+  const block = point.ownerBlock;
+  if (!isBlenderShader(block)) return point;
+  const copy = helper(material, `__vertex ${block.uniqueId}`, (name) => Object.assign(new block.constructor(name), { vertexStage: true }));
+  Object.assign(copy, { properties: block.properties, values: block.values, mute: block.mute, target: Targets4.Vertex });
+  for (const own of [...copy.inputs, ...copy.outputs]) own.target = Targets4.Vertex;
+  for (const input of block.inputs) if (input.isConnected && block.declared(input.name)) wire(vertexCopy(material, input.connectedPoint), copy.getInputByName(input.name));
+  return copy.getOutputByName(point.name);
+}
+var BlenderDisplacedBlock = class extends NodeMaterialBlock4 {
+  constructor(name) {
+    super(name, Targets4.Vertex);
+    this.registerInput("world", T8.Vector4);
+    this.registerInput("displacement", T8.Vector3, true);
+    this.registerOutput("output", T8.Vector4);
+  }
+  getClassName() {
+    return "BlenderDisplacedBlock";
+  }
+  get world() {
+    return this._inputs[0];
+  }
+  get displacement() {
+    return this._inputs[1];
+  }
+  get output() {
+    return this._outputs[0];
+  }
+  initialize(state) {
+    super.initialize(state);
+    const material = state.sharedData.nodeMaterial;
+    const source = material.attachedBlocks.find((b) => b.getClassName() === "ShaderNodeOutputMaterial")?.getInputByName("Displacement")?.connectedPoint;
+    const method = setting(material, "displacement_method") ?? "BUMP";
+    if (source && ["DISPLACEMENT", "BOTH"].includes(method)) wire(vertexCopy(material, source), this.displacement);
+    else this.displacement.connectedPoint?.disconnectFrom(this.displacement);
+  }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    const moved = this.displacement.isConnected ? ` + vec4(${this.displacement.associatedVariableName}.xzy, 0.0)` : "";
+    state.compilationString += `${state._declareOutput(this.output)} = ${this.world.associatedVariableName}${moved};
+`;
+    return this;
+  }
+};
+RegisterClass5("BABYLON.BlenderDisplacedBlock", BlenderDisplacedBlock);
 var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) {
   constructor(name, idname = "ShaderNodeOutputMaterial") {
     super(name || "Material Output", idname);
@@ -4139,8 +4196,10 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     if (material.blenderDithered) wire(worldPosition(material).output, position);
     else position.connectedPoint?.disconnectFrom(position);
     material.blenderNoSurface = this._noSurface = !closure && !!this.blenderVolume;
-    if (material.blenderDithered && (material.transparencyMode != null || setting(material, "use_transparent_shadow") === false)) material.shadowDepthWrapper = null;
-    else if (material.blenderDithered && !material.shadowDepthWrapper) {
+    const displaced = this.getInputByName("Displacement").isConnected && ["DISPLACEMENT", "BOTH"].includes(setting(material, "displacement_method") ?? "BUMP");
+    const ownShadow = material.transparencyMode == null && (material.blenderDithered ? setting(material, "use_transparent_shadow") !== false : displaced);
+    if (!ownShadow) material.shadowDepthWrapper = null;
+    else if (!material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => {
         worldPos = worldPosition(material).output.associatedVariableName;

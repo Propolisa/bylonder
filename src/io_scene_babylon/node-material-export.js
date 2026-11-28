@@ -12,7 +12,7 @@ import {
   NodeMaterialBlockConnectionPointTypes as T, NodeMaterialSystemValues as System, Vector3, Vector4,
 } from '@babylonjs/core';
 import {
-  BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
+  BlenderClosureNormalBlock, BlenderDisplayBlock, BlenderReflectionBlock, BlenderRefractionBlock, BlenderDisplacedBlock, BlenderFarPlaneBlock, BlenderWorldProbeClampBlock, BlenderSurfaceBlock, BlenderUnlitSurfaceBlock, BlenderViewEyeBlock, isBlenderShader, meshValue,
   NODE_MATERIAL_SETTINGS, probeClamp as worldClamp, setShaderHost, shaderHost, ShaderNodeOutputMaterial, ShaderNodeOutputVolume, ShaderNodeOutputWorld, STAND_INS,
 } from '../nodes/blender/shader-nodes.js';
 import { recordingTables } from '../nodes/blender/shader-host-record.js';
@@ -130,7 +130,8 @@ function builtMaterial(material, graph) {
 // What the package's controls set on the material (controls-export.js): each unlinked input its nodes read as a uniform,
 // and each Image Texture's image, by RNA path from the material.
 function nodeControls(material) {
-  const nodes = material.attachedBlocks.filter((block) => isBlenderShader(block) && block.declaration);
+  // A displacement's vertex copies share their nodes' values, which the nodes' controls set.
+  const nodes = material.attachedBlocks.filter((block) => isBlenderShader(block) && block.declaration && !block.vertexStage);
   const inputs = nodes.flatMap((node) => (node._uniforms ?? []).map(([, id]) => ({ path: socketPath(node, id), node: node.name, input: id, value: node.values[id] })));
   const images = nodes.filter((node) => IMAGE_NODES.has(node.idname) && node.properties.image).map((node) => ({ path: imagePath(node), node: node.name, image: node.properties.image }));
   return [...new Map([...inputs, ...images].map((control) => [control.path, control])).values()]
@@ -214,6 +215,8 @@ function exportGraph(material, out, { parity, textures, graph, kernel, mesh }) {
     if (owner instanceof BlenderViewEyeBlock) return parity ? viewEye(owner) : source(owner.eye.connectedPoint);
     if (owner instanceof BlenderWorldProbeClampBlock) return probeClamp(owner);
     if (owner instanceof BlenderFarPlaneBlock) return farPlane(owner);
+    // Babylon's own blocks draw the mesh undisplaced: the nodes' code lowers to the fragment stage only.
+    if (owner instanceof BlenderDisplacedBlock) return source(owner.world.connectedPoint);
     if (owner instanceof BlenderClosureNormalBlock) return nodes.closure('normal');
     if (owner instanceof BlenderUnlitSurfaceBlock) return nodes.closure('emission');
     if (owner instanceof BlenderSurfaceBlock) return radiance();

@@ -891,6 +891,7 @@ function geometryBlock(material, name, reader) {
   if (kind === 'attribute' && name.startsWith(ATTRIBUTE)) return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { name: name.slice(ATTRIBUTE.length), kind: value } });
   if (name === '__tangent') return Object.assign(attributeBlock(material, value, type), { blenderAttribute: { tangent: true, kind: value } });
   if (kind === 'attribute') return attributeBlock(material, value, type);
+  if (name === '__normal' && reader?.vertexStage) return { output: curvesGeometry(material).getOutputByName('normal') };
   if (name === '__normal') {
     const bump = bumps.get(material);
     return (bump && !bump.upstream.has(reader) ? bump.block : null) ?? shadingNormal(material);
@@ -906,12 +907,14 @@ const transformed = (material, name, w) => helper(material, name, (full) => {
   block.complementW = w;
   return block;
 });
-// Position times World, the world position Babylon's blocks take.
+// Position times World, displaced by the Material Output's Displacement (BlenderDisplacedBlock): the world position
+// Babylon's blocks take.
 function worldPosition(material) {
-  const block = transformed(material, '__worldPosition', 1);
+  const block = transformed(material, '__worldPosition', 1), displaced = helper(material, '__displaced', (name) => new BlenderDisplacedBlock(name));
   wire(geometryBlock(material, '__position').output, block.vector);
   wire(geometryBlock(material, '__world').output, block.transform);
-  return block;
+  wire(block.output, displaced.world);
+  return displaced;
 }
 
 // Texture space of a mesh as BKE_mesh_texspace_calc makes it, from its geometry before modifiers: location and size.
@@ -991,6 +994,8 @@ const blenderShader = (Base) => class extends Base {
   }
 
   getClassName() { return this.idname; }
+  // The stage its code runs in: the fragment's, or the vertex's for a copy that displaces the mesh (vertexCopy).
+  get _stage() { return this.vertexStage ? Targets.Vertex : Targets.Fragment; }
   // Babylon names an output's variable after the output, which can be one of its defines (UV1, a second UV output's).
   build(state, activeBlocks) {
     if (this._buildId !== state.sharedData.buildId) for (const output of this._outputs) output.associatedVariableName ||= state._getFreeVariableName(`bl_out_${output.name}`);
@@ -1010,7 +1015,7 @@ const blenderShader = (Base) => class extends Base {
   }
 
   _geometryInput(name) {
-    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, Targets.Fragment);
+    if (!this.getInputByName(name)) this.registerInput(name, geometrySpec(name)[2], true, this._stage);
     return this.getInputByName(name);
   }
 
@@ -1122,7 +1127,8 @@ const blenderShader = (Base) => class extends Base {
       const code = compileSteps(this.declaration, steps, links, {
         emit: (key, code) => {
           if (key === 'bl_g_data') state._emitUniformFromString(REVERSED_FACES, T.Float);
-          state._emitFunction(key, code, '');
+          if (this.vertexStage) emitVertexFunction(state, key, vertexGlobals(code));
+          else state._emitFunction(key, code, '');
         },
         free: (prefix) => state._getFreeVariableName(prefix),
         sampler: ({ texture: table, image, sky, depth, tiled, ...sampling }) => {
@@ -1177,7 +1183,7 @@ const blenderShader = (Base) => class extends Base {
   _buildBlock(state) {
     super._buildBlock(state);
     if (state.shaderLanguage !== 0) throw Error(`${this.name}: Blender nodes build GLSL only`);
-    if (state.target !== Targets.Fragment) return this;
+    if (state.target !== this._stage) return this;
     recordBuild(state, this, () => this._writeOutputs(state, this._compile(state)));
     if (!state.sharedData.bindableBlocks.includes(this)) state.sharedData.forcedBindableBlocks.push(this);
     // Babylon's material is ready when its blocks are: this one when its images are loaded (a world's probe bakes them).
@@ -1946,6 +1952,60 @@ function displacementBump(material, displacement) {
   bumps.set(material, { block, upstream });
 }
 
+// blender-port: eevee_geom_mesh.bsl.hh, eevee_surf_lib.bsl.hh init_globals (vertex stage): the displacement's nodes
+// evaluated per vertex see the mesh's normal as both normals, and every face as a front one.
+const vertexGlobals = (code) => code.replace('#define FrontFacing (gl_FrontFacing != (bl_reversed_faces > 0.5))', '#define FrontFacing true')
+  .replace('normalize(cross(dFdx(P), dFdy(P)))', 'g_data.N');
+// A function in the vertex stage, where a curves' geometry block may have emitted it for curves only (#ifdef CURVES): then
+// again for meshes.
+const emitVertexFunction = (state, key, code) => (state.functions[key]?.startsWith('#ifdef CURVES')
+  ? state._emitFunction(`${key} mesh`, `#ifndef CURVES
+${code}
+#endif
+`, '') : state._emitFunction(key, code, ''));
+// A copy of the node that makes `point` and of the nodes it reads, run in the vertex stage, sharing their settings: the
+// nodes themselves run per pixel for the surface and its bump. Babylon's own blocks (attributes) run in either.
+function vertexCopy(material, point) {
+  const block = point.ownerBlock;
+  if (!isBlenderShader(block)) return point;
+  const copy = helper(material, `__vertex ${block.uniqueId}`, (name) => Object.assign(new block.constructor(name), { vertexStage: true }));
+  Object.assign(copy, { properties: block.properties, values: block.values, mute: block.mute, target: Targets.Vertex });
+  for (const own of [...copy.inputs, ...copy.outputs]) own.target = Targets.Vertex;
+  for (const input of block.inputs) if (input.isConnected && block.declared(input.name)) wire(vertexCopy(material, input.connectedPoint), copy.getInputByName(input.name));
+  return copy.getOutputByName(point.name);
+}
+
+// The world position moved by the Material Output's Displacement (in world space, Blender's axes) with EEVEE's
+// Displacement Only or Both method (eevee_geom_mesh.bsl.hh: interp.P += nodetree_displacement()), evaluated per vertex.
+export class BlenderDisplacedBlock extends NodeMaterialBlock {
+  constructor(name) {
+    super(name, Targets.Vertex);
+    this.registerInput('world', T.Vector4);
+    this.registerInput('displacement', T.Vector3, true);
+    this.registerOutput('output', T.Vector4);
+  }
+  getClassName() { return 'BlenderDisplacedBlock'; }
+  get world() { return this._inputs[0]; }
+  get displacement() { return this._inputs[1]; }
+  get output() { return this._outputs[0]; }
+  initialize(state) {
+    super.initialize(state);
+    const material = state.sharedData.nodeMaterial;
+    const source = material.attachedBlocks.find((b) => b.getClassName() === 'ShaderNodeOutputMaterial')?.getInputByName('Displacement')?.connectedPoint;
+    const method = setting(material, 'displacement_method') ?? 'BUMP';
+    if (source && ['DISPLACEMENT', 'BOTH'].includes(method)) wire(vertexCopy(material, source), this.displacement);
+    else this.displacement.connectedPoint?.disconnectFrom(this.displacement);
+  }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    const moved = this.displacement.isConnected ? ` + vec4(${this.displacement.associatedVariableName}.xzy, 0.0)` : '';
+    state.compilationString += `${state._declareOutput(this.output)} = ${this.world.associatedVariableName}${moved};
+`;
+    return this;
+  }
+}
+RegisterClass('BABYLON.BlenderDisplacedBlock', BlenderDisplacedBlock);
+
 // Material Output (node_shader_output_material.cc) as Babylon's fragment output: the Surface closure's radiance through
 // Babylon's image processing, as the material's color. A material it is added to gets the vertex output Babylon needs.
 export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock) {
@@ -2024,10 +2084,13 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     // average a shadow as dense as its coverage. Babylon's shadow maps draw it with the material's own shader.
     // Babylon's shadow includes name the world position worldPos; the material's own shader names it as its block did in
     // the last build, whose shader a depth program is made from while the next build runs.
-    // A Blended surface, or one with Transparent Shadows off, casts with Babylon's own depth program: a blended
-    // material's own shader breaks the map its transparent casters draw into.
-    if (material.blenderDithered && (material.transparencyMode != null || setting(material, 'use_transparent_shadow') === false)) material.shadowDepthWrapper = null;
-    else if (material.blenderDithered && !material.shadowDepthWrapper) {
+    // A displaced surface casts from its displaced position the same way. A Blended surface, or one with Transparent
+    // Shadows off, casts with Babylon's own depth program: a blended material's own shader breaks the map its
+    // transparent casters draw into.
+    const displaced = this.getInputByName('Displacement').isConnected && ['DISPLACEMENT', 'BOTH'].includes(setting(material, 'displacement_method') ?? 'BUMP');
+    const ownShadow = material.transparencyMode == null && (material.blenderDithered ? setting(material, 'use_transparent_shadow') !== false : displaced);
+    if (!ownShadow) material.shadowDepthWrapper = null;
+    else if (!material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => { worldPos = worldPosition(material).output.associatedVariableName; });
       material.shadowDepthWrapper = new SharedShadowDepthWrapper(material, material.getScene(), { get remappedVariables() { return ['worldPos', worldPos]; } });
