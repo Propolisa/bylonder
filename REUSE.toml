@@ -68,6 +68,7 @@ path = [
   "src/draw/fast-gi.js",
   "src/draw/fast-gi-setup.js",
   "src/draw/hiz.js",
+  "src/overrides/babylon/ssr-max-roughness.js",
   "src/draw/curves.js",
   "src/draw/world-nodes.js",
   "src/draw/curves-blocks.js",

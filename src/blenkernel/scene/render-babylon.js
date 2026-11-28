@@ -7,6 +7,7 @@ import '../../overrides/babylon/environment-probe.js';
 import { createFilm, filmSample } from '../../render/film.js';
 import { createFastGI } from '../../draw/fast-gi.js';
 import { cameraVolumes } from '../../draw/volumes.js';
+import { traceMaxRoughness } from '../../overrides/babylon/ssr-max-roughness.js';
 import { setScreenRefraction } from '../../draw/screen-refraction.js';
 import { cameraSubsurface } from '../../draw/subsurface.js';
 import { eeveeParity } from '../../draw/eevee-parity.js';
@@ -147,6 +148,8 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
         effects.film.reset();
         if (effects.ssao) effects.ssao.radius = e.fastGiDistance;
         if (effects.ssr) Object.assign(effects.ssr, { thickness: e.screenTraceThickness, step: Math.max(1, Math.round(1 + (1 - e.screenTraceQuality) * 7)) });
+        // EEVEE Parity: no screen-traced reflection above Raytrace Max Roughness, as EEVEE.
+        if (effects.ssr && eeveeParity(scene)) traceMaxRoughness(effects.ssr, e.traceMaxRoughness);
       }
     },
     // A rendered camera's film (film.js), and every film started again (Main evaluated something new).
