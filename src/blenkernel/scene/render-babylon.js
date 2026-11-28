@@ -7,6 +7,7 @@ import '../../overrides/babylon/environment-probe.js';
 import { createFilm, filmSample } from '../../render/film.js';
 import { createFastGI } from '../../draw/fast-gi.js';
 import { cameraVolumes } from '../../draw/volumes.js';
+import { scaleTracedReflections } from '../../draw/light-contribution.js';
 import { traceMaxRoughness } from '../../overrides/babylon/ssr-max-roughness.js';
 import { setScreenRefraction } from '../../draw/screen-refraction.js';
 import { cameraSubsurface } from '../../draw/subsurface.js';
@@ -90,7 +91,7 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
   };
   const drop = camera => {
     const entry = attached.get(camera); if (!entry) return;
-    const e = entry.effects; e.pipeline?.dispose(); e.ssr?.dispose(); e.ssao?.dispose(); e.fastGI?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose(); e.subsurface.dispose();
+    const e = entry.effects; e.pipeline?.dispose(); e.unscaleSSR?.(); e.ssr?.dispose(); e.ssao?.dispose(); e.fastGI?.dispose(); e.display.dispose(camera); e.film.dispose(); e.volumes.dispose(); e.subsurface.dispose();
     attached.delete(camera);
     if (ownGeometryBuffer && ![...attached.values()].some(a => usesGeometry(a.effects))) scene.disableGeometryBufferRenderer();
   };
@@ -120,7 +121,10 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
     // EEVEE screen-traces every glossy surface; Babylon skips reflectivities up to its threshold, by default 0.04, the F0
     // its geometry buffer writes for every dielectric (Blender's IOR 1.5), so wet ground and glass would reflect
     // nothing. Below it, near-black metals and unlit pixels still skip the trace.
-    if (e.useRaytracing && e.rayTracingMethod === 'SCREEN') effects.ssr = Object.assign(new SSRRenderingPipeline(name('screenTrace'), scene, [camera], true, HALF_FLOAT), { reflectivityThreshold: 0.03 });
+    if (e.useRaytracing && e.rayTracingMethod === 'SCREEN') {
+      effects.ssr = Object.assign(new SSRRenderingPipeline(name('screenTrace'), scene, [camera], true, HALF_FLOAT), { reflectivityThreshold: 0.03 });
+      effects.unscaleSSR = scaleTracedReflections(effects.ssr, scene);
+    }
     // No motion blur: EEVEE blurs motion in a render (frames.js spreads its samples over the shutter), never in a view.
     if (usesGeometry(effects) && scene.geometryBufferRenderer) scene.geometryBufferRenderer.getGBuffer().ignoreCameraViewport = true;
     // Last: the view settings, whole as a rendered view displays them.

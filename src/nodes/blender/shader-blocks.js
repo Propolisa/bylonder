@@ -21,6 +21,7 @@ import { CurvesGeometryBlock, CurvesNormalBlock } from '../../draw/curves.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
 import { eeveeLightShapes, eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
 import { nodeFastGI, occludeIrradiance } from '../../draw/fast-gi.js';
+import { LIGHT_CONTRIBUTION_UNIFORMS, lightContribution, scaleLightContribution } from '../../draw/light-contribution.js';
 import { RECEIVER_FUNCTIONS, RECEIVER_NORMAL, receiverOffsetIncludes, shadowReceiverOffset } from '../../overrides/babylon/shadow-receiver-offset.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
@@ -1001,6 +1002,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
         this._dielectricReflectance(state, start, closure);
         this._fastGI(state, start);
         this._shadowReceiver(state, start, 'fragment');
+        this._lightContribution(state, start);
       };
       let lit = 'finalColor.rgb';
       if (this.scoped) {
@@ -1018,7 +1020,11 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     }
     const lit = state._getFreeVariableName('lobeLit');
     state.compilationString += `vec3 ${lit};\n`;
-    this._scoped(state, () => super._buildBlock(state), `${lit} = finalColor.rgb;\n`);
+    this._scoped(state, () => {
+      const start = state.compilationString.length;
+      super._buildBlock(state);
+      this._lightContribution(state, start);
+    }, `${lit} = finalColor.rgb;\n`);
     // A probe's capture sees the diffuse light alone, not the reflections the lobes add.
     state.compilationString += `#ifdef ${CAPTURE}\n${lit} = vec3(0.0);\n#endif\n`;
     state.compilationString += `${state._declareOutput(this.radiance)} = ${this.under.associatedVariableName} + vec4(${lit} * bl_closure_lobe(${closure}, ${this.lobe}).weight, 0.0);\n`;
@@ -1101,6 +1107,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, 'thickness_mode') === 'SLAB' ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
     if (nodeFastGI.on(nodeMaterial.getScene())) nodeFastGI.bind(effect, nodeMaterial.getScene());
+    for (const [name, value] of Object.entries(lightContribution(nodeMaterial.getScene()))) effect.setFloat(name, value);
     const camera = nodeMaterial.getScene().activeCamera;
     if (camera) effect.setVector3(SHADOW_EYE, camera.globalPosition);
   }
@@ -1151,6 +1158,12 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     state._emit2DSampler(nodeFastGI.sampler, nodeFastGI.define);
     state._emitUniformFromString(nodeFastGI.viewport, T.Vector4, nodeFastGI.define);
     state.compilationString = state.compilationString.slice(0, start) + occludeIrradiance(state.compilationString.slice(start));
+  }
+
+  // EEVEE's direct light clamp and its direct and indirect light strengths (draw/light-contribution.js), as on a PBR material.
+  _lightContribution(state, start) {
+    for (const name of LIGHT_CONTRIBUTION_UNIFORMS) state._emitUniformFromString(name, T.Float);
+    state.compilationString = state.compilationString.slice(0, start) + scaleLightContribution(state.compilationString.slice(start));
   }
 
   // Each light's shadow looked up from the point offset off the surface (overrides/babylon/shadow-receiver-offset.js), as
