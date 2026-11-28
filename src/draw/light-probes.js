@@ -12,6 +12,7 @@ import { BaseTexture, Color4, Constants, CubeMapToSphericalPolynomialTools, Effe
 import { ToHalfFloat } from '@babylonjs/core/Misc/textureTools.js';
 import { readCache, writeCache } from './light-probe-cache.js';
 import { withRendererStates } from '../overrides/babylon/effect-renderer-states.js';
+import { uprightProbe } from '../overrides/babylon/world-probe.js';
 import { contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { registerOperator } from '../windowmanager/wm-operators.js';
 import { report } from '../windowmanager/wm-reports.js';
@@ -226,9 +227,10 @@ const readyIn = (target, meshes) => {
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 // A cube drawn at a point by Babylon's ReflectionProbe, in scene linear colors, between `near` and `far`, cleared to
-// `clear`, with mip levels for filtering when `mipmaps`.
-function captureCube(scene, size, near, far, meshes, { mipmaps = false, clear } = {}) {
-  const probe = new ReflectionProbe('__lightProbeCapture', size, scene, mipmaps, true, true);
+// `clear`, with mip levels for filtering when `mipmaps`; `upright`: its up and down faces the right way up for a cube
+// materials sample as an environment (world-probe.js).
+function captureCube(scene, size, near, far, meshes, { mipmaps = false, clear, upright = false } = {}) {
+  const probe = upright ? uprightProbe('__lightProbeCapture', size, scene) : new ReflectionProbe('__lightProbeCapture', size, scene, mipmaps, true, true);
   const cube = probe.cubeTexture;
   Object.assign(cube, { gammaSpace: false, refreshRate: RenderTargetTexture.REFRESHRATE_RENDER_ONCE }, clear && { clearColor: clear });
   probe.renderList.push(...meshes);
@@ -446,7 +448,7 @@ export function sphereProbeAt(scene, P) {
 async function captureSphere(scene, sphere) {
   const meshes = scene.meshes.filter((mesh) => captured(mesh) || mesh.name === '__worldNodes');
   // The probe's Clip Start and End.
-  const probe = captureCube(scene, SPHERE_SIZE, sphere.data.clip_start, sphere.data.clip_end, meshes, { mipmaps: true }), cube = probe.cubeTexture;
+  const probe = captureCube(scene, SPHERE_SIZE, sphere.data.clip_start, sphere.data.clip_end, meshes, { mipmaps: true, upright: true }), cube = probe.cubeTexture;
   probe.position.copyFrom(sphere.location);
   try {
     while (!readyIn(cube, probe.renderList)) await frame();
