@@ -18,7 +18,7 @@ import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.j
 import { attributeKind, requestedAttributes, TANGENT_KIND } from './attributes.js';
 import { blenderMatrix, swapAxes, toBlenderProjection, toBlenderView } from './axes.js';
 import { compileSteps, glslIdentifier, kindOfSocket, menuValue, muteLinks, setUniforms, socketOf } from './node-code.js';
-import { setting, shaderHost } from './shader-host.js';
+import { readsSettings, setting, shaderHost } from './shader-host.js';
 import { BABYLON_TYPES, convert, converts, glslType, glslValue, kindOf, socketType } from './sockets.js';
 import { halfFloats } from './texels.js';
 import { unitFor } from './units.js';
@@ -80,10 +80,6 @@ export class BlenderNodeMaterial extends NodeMaterial {
   blenderWorld;
   /** @type {boolean | undefined} */
   blenderVolume;
-  // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
-  get blenderTransparentShadow() { return setting(this, 'use_transparent_shadow'); }
-  // Material > Settings > Shadow Backface Culling, as the shadow maps read it (overrides/babylon/shadow-backface-culling.js).
-  get blenderShadowBackfaceCulling() { return setting(this, 'use_backface_culling_shadow'); }
   // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
   /** @param {string} name @param {Any} [scene] @param {Any} [options] */
   constructor(name, scene, options) {
@@ -113,6 +109,8 @@ export class BlenderNodeMaterial extends NodeMaterial {
     return material;
   }
 }
+// Material > Settings > Transparent Shadows and Shadow Backface Culling, as the shadow maps read them.
+readsSettings(BlenderNodeMaterial.prototype);
 
 // Babylon's own walks, private in its types, as the class's methods.
 const walked = /** @type {Any} */ (NodeMaterial.prototype), initialized = new WeakMap(), reset = new WeakMap();

@@ -45,7 +45,7 @@ operators:
 code:
   - src/nodes/blender/shader-blocks.js
   - src/nodes/blender/shader-nodes.js
-  - src/nodes/blender/node-code.js
+  - src/io_scene_babylon/runtime/node-code.js
   - src/nodes/blender/glsl.js
   - src/draw/draw-view.js
   - src/draw/eevee-parity.js

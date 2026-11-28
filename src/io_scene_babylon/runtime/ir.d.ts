@@ -52,6 +52,7 @@ export const IDSchema: import("zod/mini").ZodMiniObject<{
     name: import("zod/mini").ZodMiniString<string>;
     path: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniNullable<import("zod/mini").ZodMiniString<string>>>;
     node: import("zod/mini").ZodMiniOptional<import("zod/mini").ZodMiniString<string>>;
+    material: import("zod/mini").ZodMiniOptional<import("zod/mini").ZodMiniString<string>>;
     data: import("zod/mini").ZodMiniDefault<import("zod/mini").ZodMiniNullable<import("zod/mini").ZodMiniRecord<import("zod/mini").ZodMiniString<string>, import("zod/mini").ZodMiniAny>>>;
     evaluated: import("zod/mini").ZodMiniOptional<import("zod/mini").ZodMiniObject<{
         matrix_world: import("zod/mini").ZodMiniArray<import("zod/mini").ZodMiniNumber<number>>;
@@ -594,6 +595,7 @@ export const IRSchema: import("zod/mini").ZodMiniObject<{
         path: string | null;
         data: Record<string, any> | null;
         node?: string | undefined;
+        material?: string | undefined;
         evaluated?: {
             matrix_world: number[];
             geometry?: Record<string, any> | undefined;
@@ -604,6 +606,7 @@ export const IRSchema: import("zod/mini").ZodMiniObject<{
         path: string | null;
         data: Record<string, any> | null;
         node?: string | undefined;
+        material?: string | undefined;
         evaluated?: {
             matrix_world: number[];
             geometry?: Record<string, any> | undefined;

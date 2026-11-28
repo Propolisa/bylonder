@@ -40,8 +40,9 @@ A package ships it as data, `scene.ir.json` beside `scene.js`, which reads it. T
 
 `ids` maps a stable key to each datablock the export carries: its ID code and name (`OB:Cube`, `ME:Cube`, `MA:Lava`,
 `NT:Planet`, `SC:Scene`, `AC:CubeAction`, `GR:Trees`, `WO:World`); a linked ID's key adds its library
-(`OB:Cube@lib.blend`). Each has its `type`, `name`, `path` from `bpy.data`, `node` (the Babylon node or material it
-draws as, when it has one) and `data`: its properties as Blender's RNA holds them, read at export, settable or not,
+(`OB:Cube@lib.blend`). Each has its `type`, `name`, `path` from `bpy.data`, `node` (the Babylon node it draws
+as, when it has one), `material` (the Babylon material a Material or World draws as, whose settings the page's drawing
+reads, `runtime/ir-settings.js`) and `data`: its properties as Blender's RNA holds them, read at export, settable or not,
 leaving out values equal to their RNA default and runtime-only and UI-only properties.
 Nested structs are objects, collections arrays (each item with its `name` where it has one), an ID pointer
 `{ "id": key }` or null, and bulk arrays (vertices, keyframes of a long F-Curve) `{ "buffer": key }` into `scene.bin`.

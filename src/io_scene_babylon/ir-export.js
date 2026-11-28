@@ -18,6 +18,7 @@ import { entityOrder, IR_SCHEMA, IR_VERSION, referencesIn } from './runtime/ir.j
 import { eeveeLightShapes, eeveeParity } from '../draw/eevee-parity.js';
 import { nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
 import { DRAWN_SETTINGS } from './controls-export.js';
+import { worldNodes } from '../blenkernel/scene/world-babylon.js';
 
 // Blender's two-letter ID codes, by the bpy.data collection of each ID type.
 const CODES = { objects: 'OB', meshes: 'ME', materials: 'MA', node_groups: 'NT', scenes: 'SC', actions: 'AC', collections: 'GR', worlds: 'WO',
@@ -366,11 +367,25 @@ function constraintEntities(ids, constraints, time, bin, meshes) {
 // mesh of each armature by name (driver-export.js); `collections`, the scene's and its
 // collections (collections-export.js); `states`, the export's options that set
 // the states of its branches (export-options.js chosenState); `clips`, `markers` and `sounds`, the scene time's (runtime/ir.js TimeSchema).
+// The Blender ID each Babylon material draws: its Material's, or the scene's World for the world's node material.
+export function drawnIds(world) {
+  const sync = world.mainSync, mainWorld = sync && idStruct(sync.blender.scene).world;
+  return (material) => {
+    const ma = sync?.materialOf(material);
+    return ma ? idStruct(ma) : material === worldNodes.get(world.scene) ? mainWorld : null;
+  };
+}
+
 export function exportIR(world, { controls, collections = null, live, bin, animationGroups = [], sampleRates = {}, clips = {}, markers = [], sounds = [], played = {}, curves = [], constraints = [], skeletons = {}, states = {} }) {
   const sync = world.mainSync, objects = world.objects.map((node) => [node, sync?.objectOf(node)]).filter(([, pointer]) => pointer);
   // Selected Objects carry their own IDs, not the scene's (its other objects and settings).
   const { ids, references } = sync ? exportIDs(rootIDs(objects.map(([, pointer]) => pointer), !world.only)) : { ids: {}, references: [] };
   for (const [node, pointer] of objects) if (ids[idKey(idStruct(pointer))]) ids[idKey(idStruct(pointer))].node = node.id;
+  const drawn = drawnIds(world);
+  for (const material of world.scene.materials) {
+    const id = drawn(material), key = id && idKey(id);
+    if (ids[key]) ids[key].material = material.id;
+  }
   if (sync) references.push(...depsgraphReferences(ids, references, sync.blender.relations()));
   const graphs = {}, meshes = {};
   const time = controls.some(({ path }) => path.endsWith('.frame_current'));
