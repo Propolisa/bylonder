@@ -1,4 +1,10 @@
 /**
+ * Sets a shadow map's casters, in place and only when they changed; gives whether they did. Babylon's materials take a
+ * light's shadow only while its map holds a caster: they take it again when that changes.
+ * @param {ShadowGenerator} generator @param {AbstractMesh[]} meshes
+ */
+export function setCasters(generator: ShadowGenerator, meshes: AbstractMesh[]): boolean;
+/**
  * A light's shadow generator, drawn once until `resetRefreshCounter`.
  * @param {Light} light @param {LightType} type
  */
@@ -62,7 +68,7 @@ export type Placement = {
     matrixOf: (light: Light) => Matrix | null;
     setMatrix: (light: Light, matrix: Matrix) => void;
 };
-import { Light } from '@babylonjs/core';
 import { ShadowGenerator } from '@babylonjs/core';
+import { Light } from '@babylonjs/core';
 import { Vector3 } from '@babylonjs/core';
 import { Matrix } from '@babylonjs/core';

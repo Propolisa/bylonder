@@ -3683,7 +3683,7 @@ var SUN_MAX_ANGLE = 179.9 * Math.PI / 180;
 var shapeRadius = (record) => record.type === "SUN" ? Math.min(Math.max(Math.tan(Math.min(record.angle, SUN_MAX_ANGLE) / 2), 1e-3), 20) : Math.max(1e-3, record.shadow_soft_size);
 
 // src/io_scene_babylon/polyfill/node-materials.js
-import { drawnOnPage, pageShadowMaps } from "../bylonder/shadow-maps.js";
+import { drawnOnPage, pageShadowMaps, setCasters } from "../bylonder/shadow-maps.js";
 import { readNodeMaterials } from "../bylonder/page-materials.js";
 import { setShaderHost as setShaderHost2 } from "../bylonder/shader-host.js";
 var tables = {};
@@ -3708,8 +3708,8 @@ var pageWorldSun = (scene) => worldSunLight(() => {
   }
   if (casting) return;
   const meshes = scene.meshes.filter(drawnOnPage);
-  shadows.add(light, "SUN").getShadowMap().renderList = meshes;
   for (const mesh of meshes) mesh.receiveShadows = true;
+  setCasters(shadows.add(light, "SUN"), meshes);
 });
 function nodeWorld(scene, material) {
   const view = worldNodesView(scene, (baked) => {

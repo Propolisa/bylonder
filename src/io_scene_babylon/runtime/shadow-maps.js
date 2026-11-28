@@ -3,7 +3,8 @@
 // Lights' shadow maps as the app draws them (blenkernel/light/light-shadows.js) and an exported page does: each light's
 // generator made by its type, a point or spot light moved within its radius for each film sample, and each map drawn
 // again only when what it shows changed, a sun's cascades fitted to the view.
-import { CascadedShadowGenerator, Light, Matrix, RenderTargetTexture, ShadowGenerator, Texture, Vector3 } from '@babylonjs/core';
+import { CascadedShadowGenerator, Constants, Light, Matrix, RenderTargetTexture, ShadowGenerator, Texture, Vector3 } from '@babylonjs/core';
+import { setRenderList } from '../../overrides/babylon/render-list.js';
 import { drawAgainUntilComplete } from '../../overrides/babylon/shadow-map-complete.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
 import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
@@ -42,6 +43,19 @@ export const shadowFilter = (generator) => ({ usePoissonSampling: false, usePerc
   filteringQuality: generator.filteringQuality });
 /** Whether a generator softens by its light's size (a sun's). @param {ShadowGenerator} generator */
 export const softensBySize = (generator) => !!(/** @type {any} */ (FILTERS.get(generator))?.useContactHardeningShadow);
+
+/**
+ * Sets a shadow map's casters, in place and only when they changed; gives whether they did. Babylon's materials take a
+ * light's shadow only while its map holds a caster: they take it again when that changes.
+ * @param {ShadowGenerator} generator @param {AbstractMesh[]} meshes
+ */
+export function setCasters(generator, meshes) {
+  const map = generator.getShadowMap();
+  if (!map) return false;
+  const had = !!map.renderList?.length, changed = setRenderList(map, meshes);
+  if (had !== !!meshes.length) map.getScene()?.markAllMaterialsAsDirty(Constants.MATERIAL_LightDirtyFlag);
+  return changed;
+}
 
 /**
  * A light's shadow generator, drawn once until `resetRefreshCounter`.

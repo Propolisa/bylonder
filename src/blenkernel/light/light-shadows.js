@@ -2,15 +2,14 @@
 // sun's cascaded as EEVEE's sun shadow is (directional clipmaps), and every object whose Visibility > Shadow is on casts
 // into it. Materials receive them through Babylon's own light code. Shadow maps are drawn for the views that show the
 // scene's lights (Rendered shading, Render Image); other views draw them empty, which changes no material.
-import { Constants, LinesMesh, ShadowGenerator } from '@babylonjs/core';
+import { LinesMesh, ShadowGenerator } from '@babylonjs/core';
 import { influenceRadius, isBlenderLight, lightRecord } from './light-home.js';
 import { areaLightShadows } from './area-light.js';
 import './clustered-lights.js';
 import { createLightReach, lightsMeshes } from '../../overrides/babylon/light-reach.js';
 import { filmSample } from '../../render/film.js';
 import { evaluatedMatrix, setEvaluatedMatrix } from '../../runtime/object-transform.js';
-import { setRenderList } from '../../overrides/babylon/render-list.js';
-import { fitShadowBias, shadowMaps, softensBySize } from '../../io_scene_babylon/runtime/shadow-maps.js';
+import { fitShadowBias, setCasters, shadowMaps, softensBySize } from '../../io_scene_babylon/runtime/shadow-maps.js';
 
 // A sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
 const SUN_QUALITY = [ShadowGenerator.QUALITY_LOW, ShadowGenerator.QUALITY_MEDIUM, ShadowGenerator.QUALITY_HIGH];
@@ -71,18 +70,12 @@ export function createLightShadows(scene, { warn } = {}) {
     setActive(value, rays = 1) {
       drawn = value;
       sync();
-      let relit = false;
       const casters = value ? scene.meshes.filter(casts) : [];
       const quality = SUN_QUALITY[Math.min(rays, SUN_QUALITY.length) - 1] ?? SUN_QUALITY[0];
       for (const [light, { generator }] of generators) {
         if (softensBySize(generator) && generator.filteringQuality !== quality) generator.filteringQuality = quality;
-        const map = generator.getShadowMap(), shows = value && lightsMeshes(light);
-        const had = !!map.renderList?.length;
-        if (setRenderList(map, shows ? casters : [])) map.resetRefreshCounter();
-        // Babylon's materials take a light's shadow only while its map holds a caster: they take it again when that changes.
-        if (had !== !!map.renderList?.length) relit = true;
+        if (setCasters(generator, value && lightsMeshes(light) ? casters : [])) generator.getShadowMap().resetRefreshCounter();
       }
-      if (relit) scene.markAllMaterialsAsDirty(Constants.MATERIAL_LightDirtyFlag);
     },
     // Main evaluated something (main-view.js): what the maps show may have changed in ways no state here sees.
     changed() { evaluated++; },

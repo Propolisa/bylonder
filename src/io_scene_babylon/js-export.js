@@ -536,7 +536,7 @@ import { pbrFromGLSL } from './bylonder/overrides/webgpu/pbr-from-glsl.js';
 ` : ''}${data.postProcesses.length ? `import { parsePostProcess } from './bylonder/overrides/babylon/god-rays-parse.js';
 ` : ''}${pipelineTypes.length ? `import { parsedPipeline } from './bylonder/overrides/babylon/pipeline-effects.js';
 import './bylonder/overrides/babylon/chromatic-aberration-size.js';
-` : ''}${data.shadowGenerators?.length ? `import { lightType, pageShadowMaps } from './bylonder/shadow-maps.js';
+` : ''}${data.shadowGenerators?.length ? `import { lightType, pageShadowMaps, setCasters } from './bylonder/shadow-maps.js';
 ` : ''}import './bylonder/overrides/babylon/geometry-gamma-albedo.js';
 import './bylonder/overrides/babylon/environment-probe.js';
 import './bylonder/overrides/babylon/srgb-texture-parse.js';
@@ -809,7 +809,7 @@ ${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
       // still shares the id of, following the view's film samples as the app's do.
       const light = made.lights[key.slice(0, -'/shadows'.length)] ?? lookup.getLightById(entry.lightId);
       const generator = pageShadowMaps(scene, filmSample).add(light, lightType(light));
-      generator.getShadowMap().renderList = entry.renderList.map((id) => lookup.getMeshById(id)).filter(Boolean);
+      setCasters(generator, entry.renderList.map((id) => lookup.getMeshById(id)).filter(Boolean));
       generator.filteringQuality = entry.filteringQuality;
       return generator;
     }`)}

@@ -15,7 +15,7 @@ import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
 import { deriveLight } from '../../blenkernel/light/light-babylon.js';
 import { worldSunLight } from '../../overrides/babylon/world-sun.js';
-import { drawnOnPage, pageShadowMaps } from '../runtime/shadow-maps.js';
+import { drawnOnPage, pageShadowMaps, setCasters } from '../runtime/shadow-maps.js';
 import { readNodeMaterials } from '../runtime/page-materials.js';
 import { setShaderHost } from '../runtime/shader-host.js';
 
@@ -40,8 +40,8 @@ const pageWorldSun = (scene) => worldSunLight(() => {
   if (!record.use_shadow) { if (casting) shadows.remove(light); return; }
   if (casting) return;
   const meshes = scene.meshes.filter(drawnOnPage);
-  shadows.add(light, 'SUN').getShadowMap().renderList = meshes;
   for (const mesh of meshes) mesh.receiveShadows = true;
+  setCasters(shadows.add(light, 'SUN'), meshes);
 });
 
 /**
