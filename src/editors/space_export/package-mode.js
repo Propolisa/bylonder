@@ -4,7 +4,9 @@
 // out into a window of its own, which the same patches reach.
 import { reactive } from 'vue';
 import { createPackagePreview, previewPage } from './package-preview.js';
+import { AbstractEngine } from '@babylonjs/core';
 import { packagedFiles } from '../../io_scene_babylon/export.js';
+import { publishedBabylon } from '../../io_scene_babylon/babylon-sources.js';
 import { publishFiles, removeRun } from '../../workspace/module-host.js';
 import { watchShown } from '../screen/area-shown.js';
 
@@ -18,8 +20,9 @@ export function createPackageMode(section, { world, options }) {
     // A patch in doubt: the page is exported again and loaded fresh.
     post: (patch, fresh) => (fresh ? regenerate() : patches.postMessage({ patch })),
     publish: async ({ files }) => {
-      state.status = 'Bundling';
-      const page = { ...(await packagedFiles(files, options)), 'index.html': new TextEncoder().encode(previewPage(channel)) };
+      // Unbundled, its import map pointing Babylon at the app's copy of its modules.
+      const babylon = await publishedBabylon(AbstractEngine.Version, publishFiles);
+      const page = { ...(await packagedFiles(files, { ...options, bundle: false })), 'index.html': new TextEncoder().encode(previewPage(channel, babylon)) };
       if (state.url) await removeRun(state.url.slice(0, state.url.lastIndexOf('/') + 1));
       return `${await publishFiles(page)}index.html`;
     },
