@@ -1482,6 +1482,25 @@ const checks = {
     });
     assert.deepEqual(named, { from: "worldPos", declared: true });
   } },
+  // The Texture tab's preview is the texture evaluated over the preview (render_preview.cc shader_preview_texture):
+  // Clouds, a field of grays, not one color.
+  async "the Texture tab previews the displaced sphere's Clouds texture"() {
+    await displacedSphere(app);
+    const image = app.locator('[data-blender="TEXTURE_PT_preview"] .bl-preview img').first();
+    await image.waitFor({ timeout: 30000 });
+    const { spread, chroma } = await image.evaluate(async (img) => {
+      await img.decode();
+      const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+      let min = 255, max = 0, chroma = 0;
+      for (let i = 0; i < d.length; i += 4) { min = Math.min(min, d[i]); max = Math.max(max, d[i]); chroma = Math.max(chroma, Math.abs(d[i] - d[i + 1]), Math.abs(d[i + 1] - d[i + 2])); }
+      return { spread: max - min, chroma };
+    });
+    assert.ok(chroma <= 2, `a grayscale texture previews in grays (channels apart by up to ${chroma})`);
+    assert.ok(spread > 60, `the clouds' values spread over ${spread} of 255`);
+  },
+
   // The selection outline keeps its list of outlined meshes while the selection stays: refilling it at every frame made
   // Babylon mark every mesh's lights dirty, so every material resolved its shader again each frame.
   async "the selection outline leaves materials alone from frame to frame"() {

@@ -2485,11 +2485,11 @@
    "tools/blender-reference/shader-gallery-diff.py"
   ],
   "limits": [
-   "Material Preview's background is the view's own color, not the studio light's image behind the scene.",
-   "Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as rectangles, so a highlight is wider and brighter than EEVEE's; a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the preview floor shows no contact shadow from preview.blend's area lights and its checker sits about a pixel off Blender's; a diffuse sphere's shadow side is lighter than in Blender; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.",
+   "Material Preview's studio light background is less blurred than Blender's at the same Blur.",
+   "Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as their disks: a Glossy highlight is the size of EEVEE's (2,093 bright pixels against 2,011 in a 256 pixel preview), but Principled and Metal show a far larger, brighter highlight than EEVEE's (12,257 against 337 and 15,029 against 1,615); a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the preview floor shows no contact shadow from preview.blend's area lights and its checker sits about a pixel off Blender's; a diffuse sphere's shadow side is lighter than in Blender; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.",
    "Bump takes the height's screen derivatives (Blender's fast path), not the height again at offset points.",
    "Principled BSDF's sockets are one list, without Blender's collapsible panels.",
-   "The Texture tab's preview is empty.",
+   "The Texture tab's preview and texture icons sample image textures without color management and show them opaque.",
    "A material's closures are lit as EEVEE's closure bins: the base (diffuse, Principled, refraction) once and up to two Glossy, Metallic or Anisotropic BSDFs each on its own; closures that share a bin are merged into one set of parameters (their colors, roughness, IOR and normals as they weigh), where EEVEE picks one of them per sample.",
    "Glossy, Metallic and Anisotropic BSDF draw without their distribution choice, anisotropy, F82 tint or thin film.",
    "Sheen draws as a diffuse closure of its color, as EEVEE does; Translucent draws as diffuse, without light from behind.",

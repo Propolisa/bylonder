@@ -16,6 +16,7 @@ import { lightFields } from '../../blenkernel/light/light-fields.js';
 import { setDitherOffset } from '../../render/dither.js';
 import { createPreviewCache } from './preview-cache.js';
 import { studioLights } from '../../bmesh/bmesh-wasm.js';
+import { textureValue } from '../../blenkernel/texture/texture.js';
 
 // A panel's preview at most this size (an icon is drawn at the size it shows).
 const MAX_SIZE = 512;
@@ -49,6 +50,20 @@ export function contentOf(serialized) {
 }
 
 const ID_KINDS = { Material: 'MATERIAL', Light: 'LIGHT', World: 'WORLD' };
+// A texture's type (Blender's Texture subtypes: CloudsTexture, ...) is a texture.
+const kindOfStruct = (identifier) => ID_KINDS[identifier] ?? (identifier.endsWith('Texture') ? 'TEXTURE' : null);
+// blender-port: render_preview.cc shader_preview_texture: the texture evaluated at each pixel, x and y from -1 by the
+// preview's height (rows from the bottom), as RGB and alpha.
+function textureImage(tex, width, height) {
+  const rgb = new Float32Array(width * height * 3), alpha = new Float32Array(width * height).fill(1);
+  for (let row = 0; row < height; row++) {
+    const y = ((height - 1 - row) / height) * 2 - 1;
+    for (let x = 0; x < width; x++) rgb.set(textureValue(tex, [(x / height) * 2 - 1, y, 0]).slice(1, 4), (row * width + x) * 3);
+  }
+  return { rgb, alpha };
+}
+// What a texture shows, for its preview's key: its values on a coarse grid (any setting that changes it shows there).
+const textureKey = (tex) => hash(JSON.stringify(textureImage(tex, 8, 8).rgb.map((v) => Math.round(v * 1e4))));
 const plain = (value) => (value && typeof value === 'object' && Symbol.iterator in value ? Array.from(value) : value);
 const lightOf = (rna) => ({ type: rna.type, settings: Object.fromEntries(lightFields(rna.type).map((name) => [name, plain(rna[name])])) });
 
@@ -66,13 +81,14 @@ export function createPreviewRenderer({ engine, world }) {
       return material ? hash(contentOf(material.serialize()) + main + rna.preview_render_type + rna.use_preview_world) : null;
     }
     if (record.kind === 'LIGHT') return hash(JSON.stringify(lightOf(rna).settings));
+    if (record.kind === 'TEXTURE') return textureKey(address);
     return hash(main + JSON.stringify(plain(rna.color)));
   }
   const settingsKey = () => {
     const sce = sync()?.blender.scene, view = sce && idStruct(sce).view_settings;
     return [view?.view_transform, view?.look, view?.exposure, view?.gamma, eeveeParity(world.scene)].join('|');
   };
-  const kindOf = (pointer) => ID_KINDS[pointerStruct(...pointer).bl_rna.identifier] ?? null;
+  const kindOf = (pointer) => kindOfStruct(pointerStruct(...pointer).bl_rna.identifier);
   const cache = createPreviewCache({ engine, kindOf, contentKey, settingsKey, startJob });
 
   // Main updated IDs (an edit, an undo); the depsgraph updates a material whose node group changed too.
@@ -92,6 +108,14 @@ export function createPreviewRenderer({ engine, world }) {
   // A preview's job: the preview scene set up, its shaders compiled over frames (never blocking one), then drawn into
   // the target, a sample a frame, and its samples' mean read back as an image.
   function startJob(slot, done) {
+    // A texture is evaluated, not rendered (shader_preview_texture).
+    if (slot.record.kind === 'TEXTURE') {
+      return { step() {
+        const { rgb, alpha } = textureImage(slot.record.pointer[1], slot.width, slot.height);
+        imageURL(sync().blender.displayTransform(rgb), alpha, slot).then(done, (error) => { console.error(error); done(null); });
+        this.step = () => {};
+      } };
+    }
     if (!preview) {
       loading ??= loadPreviewScene(engine, { shadingTree: (id) => sync()?.shadingTree(id) })
         .then((made) => { preview = made; }, (error) => { console.error(error); loading = null; });
