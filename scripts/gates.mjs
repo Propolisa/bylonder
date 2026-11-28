@@ -46,7 +46,7 @@ const units = full ? null : selectUnits(files);
 const perf = full || files.some((f) => PERF.test(f));
 console.log(full ? 'full gates' : `${files.length} changed files: ${units ? units.length : 'all'} unit tests, ${selection.full ? 'all smoke checks and the workflows' : `${selection.checks.length} smoke checks`}${perf ? ', the perf guard' : ''}${selection.reasons.length ? `\n  ${selection.reasons.join('\n  ')}` : ''}`);
 if (process.argv.includes('--ci')) {
-  const smoke = selection.full ? 3 : Math.min(3, Math.ceil(selection.checks.length / 6));
+  const smoke = selection.full ? 5 : Math.min(5, Math.ceil(selection.checks.length / 6));
   writeFileSync('smoke-checks.txt', selection.full ? '' : selection.checks.join('\n'));
   const runs = [...Array.from({ length: smoke }, (_, i) => `smoke ${i}/${smoke}`), ...(selection.full ? ['workflows 0/2', 'workflows 1/2'] : []), 'prod'];
   process.exit(console.log(`runs=${JSON.stringify(runs)}`) ?? 0);
