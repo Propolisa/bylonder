@@ -49,6 +49,7 @@ code:
   - src/blenkernel/scene/render-babylon.js
   - src/draw/screen-refraction.js
   - src/draw/transparency-overlap.js
+  - src/overrides/babylon/shadow-backface-culling.js
   - src/draw/view-targets.js
   - src/draw/subsurface.js
   - src/render/live.js
@@ -59,6 +60,7 @@ tests:
   - tests/subsurface.test.js
   - tests/transparent-shadow.test.js
   - tests/transparency-overlap.test.js
+  - tests/shadow-backface-culling.test.js
   - tests/world-sun.test.js
   - tests/view-transform.test.js
   - tests/workbench-cavity.test.js
@@ -70,6 +72,7 @@ limits:
   - Screen-traced reflections (Raytracing with the Screen-Trace method) ignore a Principled BSDF's Specular IOR Level: a surface at Specular 0 still reflects as a plain dielectric does.
   - A world's node tree draws as the background and lights the scene through one world probe baked when the world changes, clamped at the world's Sun Threshold as EEVEE's, with the sun EEVEE makes of what it clamps (its Angle and Shadow; exported pages have no world sun yet); a Sky Texture's Preetham and Hosek / Wilkie models, the world's Volume and its Background's blur are not drawn yet, and the tree's values are not followed while it is edited.
   - A material's Transparent Shadows works as EEVEE's for Dithered and Blended surfaces: its shadow lets light through by its Alpha, or is opaque with it off; a Blended surface's shadow is dithered by Babylon's fixed pattern, not EEVEE's hash; a Blended node material casts an opaque shadow with Transparent Shadows on, where EEVEE's lets light through by its Alpha.
+  - A material's Shadow Backface Culling works as EEVEE's in the editor: faces turned away from a light cast no shadow; on an exported page a material without nodes of its own (a Principled BSDF alone) still casts both sides.
   - A material with Raytraced Transmission (and the scene's Raytracing on) shows the objects straight behind it, not bent by its IOR as EEVEE's traced rays bend them; a Blended one does too, where EEVEE shows the world and Cycles what lies behind (Rain's corneas); other glass refracts the world only.
   - With EEVEE Parity's Light Shapes, glossy surfaces take each light's specular over its shape with EEVEE's tables, as EEVEE does; a light's diffuse is still Babylon's toward its center.
   - A world of nodes lights diffuse surfaces through Babylon's spherical harmonics of it, close to EEVEE's but more saturated where the world's colors change sharply (a white ball under a world of red, green and blue halves differs by dE 5 on average, up to 18).
