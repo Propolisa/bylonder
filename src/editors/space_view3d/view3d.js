@@ -14,6 +14,7 @@ import { menuTree, menuLabel } from '../interface/ui-tree.js';
 import { rnaProperty } from '../../makesrna/rna.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
 import { createToolOverlay } from '../../draw/overlay-tool.js';
+import { shadowDirection } from '../../draw/workbench-shadow.js';
 import { outputSize } from '../../blenkernel/scene/render.js';
 import { studioLightURL } from '../../blenkernel/scene/world.js';
 import { studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
@@ -228,7 +229,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   // Solid and Wireframe anti-alias as Blender's Workbench does (workbench_effect_antialiasing.cc): the view's samples,
   // jittered, added up by a film of the view's camera (render/film.js), as many as Preferences > Viewport >
   // Anti-Aliasing asks (U.viewport_aa; Off and FXAA draw one).
-  let solidFilm = null, solidFilmCamera = null, stopEvaluated = null;
+  let solidFilm = null, solidFilmCamera = null, stopEvaluated = null, stopEffectsReady = null;
   // Blender's default (DNA_userdef_default.h) where Bylonder's preferences do not hold it yet (space_userpref/support.js).
   const solidSamples = (setting) => Number(setting ?? 8) || 1;
   const solidFilmFor = (samples) => {
@@ -241,6 +242,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     if (solidFilm) solidFilm.samples = () => samples;
     // Its samples start again after an update of Main, as EEVEE's films do (main-view.js), and with its settings.
     stopEvaluated ??= world.mainSync?.onEvaluated(() => solidFilm?.reset());
+    stopEffectsReady ??= world.workbench?.onEffectsReady.add((camera) => { if (camera === solidFilmCamera) solidFilm?.reset(); });
     solidFilm?.reset();
   };
   const workbenchShading = () => {
@@ -251,11 +253,14 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       const cavity = shading.show_cavity && { type: shading.cavity_type, ridge: shading.cavity_ridge_factor, valley: shading.cavity_valley_factor,
         curvatureRidge: shading.curvature_ridge_factor, curvatureValley: shading.curvature_valley_factor,
         distance: display.matcap_ssao_distance, attenuation: display.matcap_ssao_attenuation, ssaoSamples: display.matcap_ssao_samples };
+      // Shadow's settings, the view's and the scene's, as ShadowPass::init reads them.
+      const shadow = shading.show_shadows && { direction: shadowDirection([...display.light_direction]), shift: display.shadow_shift,
+        focus: display.shadow_focus, intensity: shading.shadow_intensity };
       return { ...workbenchWorld(C), samples: solidSamples(preferences.view.viewport_aa),
-        outlineColor: shading.show_object_outline ? Color3.FromArray(shading.object_outline_color).toGammaSpace().asArray() : null, cavity };
+        outlineColor: shading.show_object_outline ? Color3.FromArray(shading.object_outline_color).toGammaSpace().asArray() : null, cavity, shadow };
     });
     solidFilmFor(value?.samples ?? 1);
-    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling, outlineColor: value?.outlineColor, cavity: value?.cavity || null });
+    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling, outlineColor: value?.outlineColor, cavity: value?.cavity, shadow: value?.shadow || null });
     viewBackground = value?.background?.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
     if (!value?.lights || type === 'wire') return;
     const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;
@@ -342,6 +347,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     world.workbench.setShading(editorCamera, null);
     solidFilm?.dispose();
     stopEvaluated?.();
+    world.workbench?.onEffectsReady.remove(stopEffectsReady);
     editorCamera.dispose();
     toolbar.dispose();
     regions.dispose();

@@ -200,6 +200,21 @@ const SETUP = {
   "solid-cavity-world": (app) => cavity(app, "WORLD"),
   "solid-cavity-screen": (app) => cavity(app, "SCREEN"),
   "solid-cavity-both": (app) => cavity(app, "BOTH"),
+  "solid-shadow": async (app) => {
+    await app.bylonder((b) => {
+      b.runOperator("mesh.primitive_plane_add", { size: 10, location: [0, 0, -1] });
+      b.runOperator("object.select_all", { action: "DESELECT" });
+    });
+    await app.click();
+    await shadingOption(app, (p) => p.getByLabel("Show Shadow", { exact: true }));
+  },
+  "solid-shadow-sphere": async (app) => {
+    await displacedSphere(app);
+    await shadingOption(app, (p) => p.getByLabel("Show Shadow", { exact: true }));
+    await app.hover();
+    await app.page.keyboard.press("NumpadDecimal");
+    await app.hover(...REST);
+  },
 };
 // As ui-shots.py: the displaced sphere, Cavity turned on, then its type picked, then the view framed on it.
 async function cavity(app, kind) {

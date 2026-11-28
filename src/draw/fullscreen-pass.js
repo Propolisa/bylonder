@@ -21,16 +21,20 @@ export function createFullscreenPass(engine) {
       Object.assign(size, { width, height });
       for (const target of targets) target.resize(size);
     },
-    // Draws `effectWrapper` over the camera's viewport of the bound target; bind(effect) sets its inputs.
-    draw(effectWrapper, camera, bind, depthTest = false) {
+    // Draws `effectWrapper` over the camera's viewport of the bound target; bind(effect) sets its inputs. `stencil`: a
+    // stencil test (IStencilState's func, funcRef, mask, ...), the engine's own stencil state while it draws.
+    draw(effectWrapper, camera, bind, depthTest = false, stencil = null) {
       const { x, y, width, height } = camera.viewport, x0 = Math.round(x * size.width), y0 = Math.round(y * size.height);
+      const state = engine.stencilState, saved = stencil && Object.fromEntries(Object.keys(stencil).map((key) => [key, state[key]]));
       renderer.saveStates();
+      if (stencil) Object.assign(state, stencil);
       renderer.setViewport(camera.viewport);
-      renderer.applyEffectWrapper(effectWrapper, depthTest);
+      renderer.applyEffectWrapper(effectWrapper, depthTest, !!stencil);
       effectWrapper.effect.setFloat4('region', x0, y0, x0 + Math.round(width * size.width) - 1, y0 + Math.round(height * size.height) - 1);
       bind(effectWrapper.effect);
       renderer.draw();
       renderer.restoreStates();
+      if (saved) Object.assign(state, saved);
     },
     dispose: () => renderer.dispose(),
   };

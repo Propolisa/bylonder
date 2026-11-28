@@ -262,6 +262,25 @@ def cavity(kind):
     return setup
 
 
+# The startup cube over a plane, the cube selected again, with Shadow on, as the Viewport Shading popover sets it.
+def shadow_on_plane():
+    view = area("VIEW_3D")
+    with bpy.context.temp_override(window=window(), area=view, region=next(r for r in view.regions if r.type == "WINDOW")):
+        bpy.ops.mesh.primitive_plane_add(size=10, location=(0, 0, -1))
+    cube = bpy.data.objects["Cube"]
+    bpy.context.active_object.select_set(False)
+    cube.select_set(True)
+    bpy.context.view_layer.objects.active = cube
+    view.spaces.active.shading.show_shadows = True
+
+
+# The displaced sphere with Shadow on, framed.
+def shadow_sphere():
+    displaced_sphere()
+    area("VIEW_3D").spaces.active.shading.show_shadows = True
+    later(1.0, lambda: key("NUMPAD_PERIOD", *view3d_point(0.5, 0.5)))
+
+
 # Then the Shading workspace and a new material with the lava nodes, placed as lava.mjs places them.
 def lava_material():
     sphere = displaced_sphere()
@@ -332,6 +351,8 @@ SETUP = {
     "solid-cavity-world": cavity("WORLD"),
     "solid-cavity-screen": cavity("SCREEN"),
     "solid-cavity-both": cavity("BOTH"),
+    "solid-shadow": shadow_on_plane,
+    "solid-shadow-sphere": shadow_sphere,
 }
 
 

@@ -92,6 +92,7 @@ path = [
   "src/draw/volumes.js",
   "src/draw/workbench.js",
   "src/draw/workbench-cavity.js",
+  "src/draw/workbench-shadow.js",
   "src/io_scene_babylon/node-material-export.js",
   "src/io_scene_babylon/polyfill/volumes.bundle.js",
   "src/io_scene_babylon/polyfill/volumes.js",

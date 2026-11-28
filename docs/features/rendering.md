@@ -45,6 +45,7 @@ code:
   - src/blenkernel/scene/world-sun.js
   - src/draw/workbench.js
   - src/draw/workbench-cavity.js
+  - src/draw/workbench-shadow.js
   - src/blenkernel/scene/render-babylon.js
   - src/draw/screen-refraction.js
   - src/draw/view-targets.js
@@ -59,6 +60,7 @@ tests:
   - tests/world-sun.test.js
   - tests/view-transform.test.js
   - tests/workbench-cavity.test.js
+  - tests/workbench-shadow.test.js
   - tests/world-nodes-wasm.test.js
 limits:
   - Shadows are filtered by a fixed amount, as EEVEE's filter radius; a point or spot light's Radius softens its shadows as the samples of a render or a still Rendered view add up (a moving view shows them hard), a sun's Angle softens its shadow with distance from the caster (Babylon's contact hardening filter, its samples set by Shadows > Rays), as a filtered estimate rather than EEVEE's traced rays.
@@ -72,7 +74,7 @@ limits:
   - Subsurface scattering (EEVEE Parity on) is drawn in screen space over each view's own targets: a Babylon object whose material draws its color only (a ShaderMaterial) keeps its pixels unscattered.
   - Khronos PBR Neutral's darkest tones (its toe) can differ from Blender's by up to three 8-bit steps; other view transforms and looks are within one in Rendered shading and Render Image, and within two or three in Solid and Material Preview.
   - The 3D Viewport's camera view frames tighter than the camera when the viewport's aspect differs from the render's; Render Image frames as Blender does.
-  - The Viewport Shading popover's Lighting works as Blender's: Solid lights by its Studio light, MatCap (flipped or not) or Flat, World Space Lighting turning its lights, and Material Preview by its HDRI with its Rotation, Strength, World Opacity and Blur over Blender's own studio lights. Solid's Color (Material, Object, Random, Single, Attribute, Texture), Background (Theme, World, Viewport), Backface Culling, Outline and Cavity (World, Screen or Both) work as Blender's, though objects shown in their Attribute or Texture color get no Outline or Cavity. Material Preview's HDRI background is less blurred than Blender's at the same Blur; Solid's Shadow and Depth of Field are not drawn yet; the popover's sub-panel headers show flat, without their disclosure.
+  - The Viewport Shading popover's Lighting works as Blender's: Solid lights by its Studio light, MatCap (flipped or not) or Flat, World Space Lighting turning its lights, and Material Preview by its HDRI with its Rotation, Strength, World Opacity and Blur over Blender's own studio lights. Solid's Color (Material, Object, Random, Single, Attribute, Texture), Background (Theme, World, Viewport), Backface Culling, Outline, Shadow and Cavity (World, Screen or Both) work as Blender's, though objects shown in their Attribute or Texture color get no Outline, Shadow or Cavity, and every object casts a shadow (Object > Viewport Display > Shadow is not read yet). Material Preview's HDRI background is less blurred than Blender's at the same Blur; Solid's Depth of Field is not drawn yet; the popover's sub-panel headers show flat, without their disclosure.
   - On WebGPU (Preferences > System > Bylonder > GPU Backend), a file's first open takes longer to settle than on WebGL 2 while its shaders convert (docs/webgpu.md lists what differs).
 ---
 # Rendering

@@ -4,6 +4,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js';
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { glslFunction } from '../nodes/blender/glsl.js';
 import { BLUE_NOISE } from './blue-noise-lut.js';
 import { OBJECT_ID_TEXTURE_TYPE, WORKBENCH_NORMAL_TEXTURE_TYPE } from './view-targets.js';
@@ -67,11 +68,15 @@ uniform vec4 cavityData;
 uniform vec4 cavityRange;
 uniform vec4 curvatureData;
 uniform int cavityType;
+uniform int shadowMode;
+uniform vec4 shadowDirection;
+uniform vec4 shadowData;
 layout(location = 0) out vec4 frag_color;
 struct WorldData {
   vec2 viewport_size; vec2 viewport_size_inv; float ui_scale; float cavity_jitter_scale; float cavity_distance; float cavity_attenuation;
   int cavity_sample_start; int cavity_sample_end; float cavity_sample_count_inv; float cavity_valley_factor; float cavity_ridge_factor;
   float curvature_ridge; float curvature_valley;
+  vec4 shadow_direction_vs; float shadow_shift; float shadow_focus; float shadow_mul; float shadow_add;
 };
 WorldData world_data;
 struct ViewMatrices { mat4 winmat; };
@@ -81,7 +86,7 @@ vec3 drw_point_screen_to_view(vec3 p) {
   vec4 v = inverseProjection * vec4(p * 2.0 - 1.0, 1.0);
   return vec3(v.xy, -v.z) / v.w;
 }
-${[...new Map([...glslFunction('normal_decode'), ...glslFunction('cavity_compute'), ...glslFunction('curvature_compute')]).values()].join('\n')}
+${[...new Map([...glslFunction('normal_decode'), ...glslFunction('cavity_compute'), ...glslFunction('curvature_compute'), ...glslFunction('get_shadow')]).values()].join('\n')}
 // Solid's color is sRGB encoded (workbench.js); Blender's composite scales it linear.
 vec3 srgb_to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 linear_to_srgb(vec3 c) {
@@ -91,15 +96,19 @@ vec3 linear_to_srgb(vec3 c) {
 void main() {
   vec2 size = region.zw - region.xy + 1.0;
   world_data = WorldData(size, 1.0 / size, cavityData.w, 1.0 / ${JITTER_SIZE}.0, cavityData.x, cavityData.y,
-    int(cavityRange.x), int(cavityRange.y), cavityRange.z, cavityData.z, cavityRange.w, curvatureData.x, curvatureData.y);
+    int(cavityRange.x), int(cavityRange.y), cavityRange.z, cavityData.z, cavityRange.w, curvatureData.x, curvatureData.y,
+    shadowDirection, shadowData.x, shadowData.y, shadowData.z, shadowData.w);
   vec2 uv = (gl_FragCoord.xy - region.xy) / size;
-  float cavity = 0.0, edges = 0.0, curvature = 0.0;
-  if (cavityType != 1) bl_cavity_compute(depthCopy, normalCopy, uv, cavity, edges);
-  if (cavityType != 0) bl_curvature_compute(idCopy, normalCopy, uv, curvature);
-  // workbench_composite.bsl.hh: the color times this.
   vec4 color = texture(colorCopy, uv);
-  color.rgb = linear_to_srgb(srgb_to_linear(color.rgb) * clamp((1.0 - cavity) * (1.0 + edges) * (1.0 + curvature), 0.0, 4.0));
   frag_color = color;
+  // workbench_composite.bsl.hh: the background left as it is, the color times the cavity, then the shadow.
+  if (texture(depthCopy, uv).r == 1.0) return;
+  float cavity = 0.0, edges = 0.0, curvature = 0.0;
+  if (cavityType == 0 || cavityType == 2) bl_cavity_compute(depthCopy, normalCopy, uv, cavity, edges);
+  if (cavityType >= 1) bl_curvature_compute(idCopy, normalCopy, uv, curvature);
+  float factor = clamp((1.0 - cavity) * (1.0 + edges) * (1.0 + curvature), 0.0, 4.0);
+  if (shadowMode != 0) factor *= bl_get_shadow(bl_normal_decode(texture(normalCopy, uv)), shadowMode == 2);
+  frag_color.rgb = linear_to_srgb(srgb_to_linear(color.rgb) * factor);
 }`;
 // A target of the view's, its region copied out (`offset`, its lower left corner), read whole.
 const COPY_FRAGMENT = `precision highp float;
@@ -109,6 +118,15 @@ layout(location = 0) out vec4 frag_color;
 void main() { frag_color = texelFetch(source, ivec2(gl_FragCoord.xy + offset), 0); }`;
 const WHOLE = { viewport: { x: 0, y: 0, width: 1, height: 1 } };
 const TYPES = { WORLD: 0, SCREEN: 1, BOTH: 2 };
+// A stencil test against a count of zero, the stencil kept.
+const STENCIL_TEST = { mask: 0, funcRef: 0, funcMask: 0xff, opStencilFail: Constants.KEEP, opDepthFail: Constants.KEEP,
+  opStencilDepthPass: Constants.KEEP, backOpStencilFail: Constants.KEEP, backOpDepthFail: Constants.KEEP, backOpStencilDepthPass: Constants.KEEP };
+// ShadowPass::init's shadow_direction_vs: the light's direction (Blender's world) in Blender's view space, from Babylon's
+// view (its axes y and z swapped from Blender's world, its view's z turned from Blender's).
+function shadowDirectionView(camera, [x, y, z]) {
+  const v = Vector3.TransformNormal(new Vector3(x, z, y), camera.getViewMatrix());
+  return [v.x, v.y, -v.z];
+}
 
 // Workbench's CavityEffect over a view's targets (view-targets.js: their color, OBJECT_ID and NORMAL, and depth),
 // drawn into its color by `pass` (fullscreen-pass.js) after the scene's objects.
@@ -118,8 +136,8 @@ export function createCavityPass(scene, pass) {
   const copies = { depth: target('__cavityDepth', Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R), normal: target('__cavityNormal', Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA),
     id: target('__cavityIds', Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R), color: target('__cavityColor', Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA) };
   const copy = pass.effect('workbenchCavityCopy', COPY_FRAGMENT, ['offset'], ['source']);
-  const cavity = pass.effect('workbenchCavity', CAVITY_FRAGMENT, ['inverseProjection', 'winmat', 'cavityData', 'cavityRange', 'curvatureData', 'cavityType', 'cavity_samples'],
-    ['colorCopy', 'depthCopy', 'normalCopy', 'idCopy', 'cavity_jitter_tx']);
+  const composite = pass.effect('workbenchComposite', CAVITY_FRAGMENT, ['inverseProjection', 'winmat', 'cavityData', 'cavityRange', 'curvatureData', 'cavityType',
+    'cavity_samples', 'shadowMode', 'shadowDirection', 'shadowData'], ['colorCopy', 'depthCopy', 'normalCopy', 'idCopy', 'cavity_jitter_tx']);
   let jitter = null, samples = null;
   // CavityEffect::init: the samples of one viewport sample (Solid draws one), the disk and jitter for them.
   const data = (ssaoSamples) => {
@@ -131,41 +149,60 @@ export function createCavityPass(scene, pass) {
     jitter = new RawTexture(cavityJitter(count), JITTER_SIZE, JITTER_SIZE, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
     jitter.wrapU = jitter.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE;
   };
-  const ready = () => copy.effect.isReady() && cavity.effect.isReady();
+  const ready = () => copy.effect.isReady() && composite.effect.isReady();
+  // The view's targets copied out of its region, what the composite reads.
+  const copyTargets = (camera, targets) => {
+    const { width: W, height: H } = pass.size, v = camera.viewport;
+    const x0 = Math.round(v.x * W), y0 = Math.round(v.y * H), size = { width: Math.round(v.width * W), height: Math.round(v.height * H) };
+    for (const copyTarget of Object.values(copies)) if (copyTarget.getSize().width !== size.width || copyTarget.getSize().height !== size.height) copyTarget.resize(size);
+    for (const [name, source] of [['depth', targets.depth], ['normal', targets.texture(WORKBENCH_NORMAL_TEXTURE_TYPE)], ['id', targets.texture(OBJECT_ID_TEXTURE_TYPE)],
+      ['color', targets.texture(Constants.PREPASS_COLOR_TEXTURE_TYPE)]]) {
+      engine.bindFramebuffer(copies[name].renderTarget);
+      pass.draw(copy, WHOLE, (effect) => { effect.setTexture('source', source); effect.setFloat2('offset', x0, y0); });
+      engine.unBindFramebuffer(copies[name].renderTarget);
+    }
+  };
   return {
     ready,
-    // Over the bound targets' color; `settings`: the view's Cavity (cavity_type, its factors, the scene's ssao values).
-    draw(camera, targets, settings) {
-      data(settings.ssaoSamples);
-      const { width: W, height: H } = pass.size, v = camera.viewport;
-      const x0 = Math.round(v.x * W), y0 = Math.round(v.y * H), size = { width: Math.round(v.width * W), height: Math.round(v.height * H) };
-      for (const copyTarget of Object.values(copies)) if (copyTarget.getSize().width !== size.width || copyTarget.getSize().height !== size.height) copyTarget.resize(size);
-      const bound = targets.renderTarget;
-      for (const [name, source] of [['depth', targets.depth], ['normal', targets.texture(WORKBENCH_NORMAL_TEXTURE_TYPE)], ['id', targets.texture(OBJECT_ID_TEXTURE_TYPE)],
-        ['color', targets.texture(Constants.PREPASS_COLOR_TEXTURE_TYPE)]]) {
-        engine.bindFramebuffer(copies[name].renderTarget);
-        pass.draw(copy, WHOLE, (effect) => { effect.setTexture('source', source); effect.setFloat2('offset', x0, y0); });
-        engine.unBindFramebuffer(copies[name].renderTarget);
-      }
-      engine.bindFramebuffer(bound);
+    // Over the bound targets' color: `cavity` (cavity_type, its factors, the scene's ssao values) and `shadow` (its
+    // direction in Blender's world, shift, focus and intensity), each or null; the shadow's volumes are in the targets'
+    // stencil (workbench-shadow.js).
+    draw(camera, targets, { cavity = null, shadow = null }) {
+      if (cavity) data(cavity.ssaoSamples);
+      copyTargets(camera, targets);
+      engine.bindFramebuffer(targets.renderTarget);
       targets.bindColor();
       const projection = camera.getProjectionMatrix(), p = projection.m, inverse = projection.clone().invert();
-      pass.draw(cavity, camera, (effect) => {
+      const bind = (mode) => (effect) => {
         effect.setTexture('colorCopy', copies.color);
         effect.setTexture('depthCopy', copies.depth);
         effect.setTexture('normalCopy', copies.normal);
         effect.setTexture('idCopy', copies.id);
-        effect.setTexture('cavity_jitter_tx', jitter);
-        effect.setArray4('cavity_samples', samples);
         effect.setMatrix('inverseProjection', inverse);
         // drw_view().winmat's entries the cavity reads, in Blender's view space (its z turned from Babylon's).
         effect.setFloat4('winmat', p[0], p[5], -p[11], p[15]);
-        effect.setFloat4('cavityData', settings.distance, settings.attenuation, settings.valley, Math.max(1, Math.round(globalThis.devicePixelRatio || 1)));
-        effect.setFloat4('cavityRange', 0, made.samples, 1 / made.samples, settings.ridge);
-        effect.setFloat4('curvatureData', 0.5 / Math.max(settings.curvatureRidge ** 2, 1e-4), 0.7 / Math.max(settings.curvatureValley ** 2, 1e-4), 0, 0);
-        effect.setInt('cavityType', TYPES[settings.type]);
-      });
+        effect.setInt('cavityType', cavity ? TYPES[cavity.type] : -1);
+        if (cavity) {
+          effect.setTexture('cavity_jitter_tx', jitter);
+          effect.setArray4('cavity_samples', samples);
+          effect.setFloat4('cavityData', cavity.distance, cavity.attenuation, cavity.valley, Math.max(1, Math.round(globalThis.devicePixelRatio || 1)));
+          effect.setFloat4('cavityRange', 0, made.samples, 1 / made.samples, cavity.ridge);
+          effect.setFloat4('curvatureData', 0.5 / Math.max(cavity.curvatureRidge ** 2, 1e-4), 0.7 / Math.max(cavity.curvatureValley ** 2, 1e-4), 0, 0);
+        }
+        effect.setInt('shadowMode', mode);
+        if (shadow) {
+          effect.setFloat4('shadowDirection', ...shadowDirectionView(camera, shadow.direction), 0);
+          // blender-port: workbench_shadow.cc ShadowPass::init, the focus clamped against overshadowing.
+          const focus = Math.min(Math.max(shadow.focus, 0.0001), 0.99999);
+          effect.setFloat4('shadowData', shadow.shift, 1 - focus * (1 - shadow.shift), shadow.intensity, 1 - shadow.intensity);
+        }
+      };
+      if (!shadow) { pass.draw(composite, camera, bind(0)); return; }
+      // Lit where the stencil's count is zero, shadowed elsewhere (the stencil test standing in for stencil_tx).
+      for (const [mode, func] of [[1, Constants.EQUAL], [2, Constants.NOTEQUAL]]) {
+        pass.draw(composite, camera, bind(mode), false, { ...STENCIL_TEST, func, backFunc: func });
+      }
     },
-    dispose() { for (const t of [...Object.values(copies), copy, cavity, jitter]) t?.dispose(); },
+    dispose() { for (const t of [...Object.values(copies), copy, composite, jitter]) t?.dispose(); },
   };
 }
