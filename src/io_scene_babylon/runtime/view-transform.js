@@ -62,8 +62,10 @@ const MSAA_SAMPLES = 4;
  * exposure and exponent are read from `display` as each frame draws, so setting them there shows on the next frame.
  * @param {Camera} camera
  * @param {Display} display
+ * @param {{ film?: boolean }} [options] film: the view's film antialiases it (render/film.js), so the scene draws
+ *   single sampled, as the app's views do, and the volumes' resolve can read its depth.
  */
-export function viewTransform(camera, display) {
+export function viewTransform(camera, display, { film = false } = {}) {
   const { lattice } = display;
   const scene = camera.getScene(), name = `bylonderDisplay${lattice?.size ?? 0}_${lattice?.stops ?? 0}`;
   Effect.ShadersStore[`${name}FragmentShader`] ??= displayTransformShader(lattice?.size ?? 2, lattice?.stops ?? 1);
@@ -83,8 +85,8 @@ export function viewTransform(camera, display) {
     if (texture) effect.setTexture('lattice', texture);
   };
   // Last on the active camera (camera-effects.js moves it there): a pipeline that builds its post processes again
-  // appends them after it. The scene draws into the chain's first post process, multisampled, as it would be drawn
-  // to an antialiased canvas without post processes.
+  // appends them after it. Without a film the scene draws into the chain's first post process multisampled, as it
+  // would be drawn to an antialiased canvas without post processes.
   const last = scene.onBeforeCameraRenderObservable.add((rendering) => {
     if (rendering !== scene.activeCamera) return;
     const chain = rendering._postProcesses.filter(Boolean);
@@ -93,7 +95,7 @@ export function viewTransform(camera, display) {
       rendering.attachPostProcess(post);
     }
     const first = rendering._postProcesses.find(Boolean);
-    if (first && first.samples !== MSAA_SAMPLES) first.samples = MSAA_SAMPLES;
+    if (first && !film && first.samples !== MSAA_SAMPLES) first.samples = MSAA_SAMPLES;
   });
   post.onDisposeObservable.add(() => { scene.onBeforeCameraRenderObservable.remove(last); texture?.dispose(); });
   return post;
