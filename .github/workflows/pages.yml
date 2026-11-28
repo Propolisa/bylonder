@@ -13,7 +13,7 @@ permissions:
 jobs:
   # Blender's module for this tree: published by an earlier build, or built now (blender-wasm.yml).
   module:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       key: ${{ steps.check.outputs.key }}
       published: ${{ steps.check.outputs.published }}
@@ -46,7 +46,7 @@ jobs:
     concurrency:
       group: pages-build
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tools/playwright
     steps:
@@ -102,7 +102,7 @@ jobs:
     concurrency:
       group: pages-deploy
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
