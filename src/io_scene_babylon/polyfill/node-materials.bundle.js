@@ -1689,6 +1689,12 @@ RegisterClass4("BABYLON.PBRMetallicRoughnessBlock", AreaLitPBRBlock);
 
 // src/overrides/babylon/shared-shadow-depth.js
 import { DrawWrapper, ShadowDepthWrapper } from "@babylonjs/core";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapFragment.js";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentExtraDeclaration.js";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentSoftTransparentShadow.js";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexExtraDeclaration.js";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexMetric.js";
+import "@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexNormalBias.js";
 var SharedShadowDepthWrapper = class extends ShadowDepthWrapper {
   _makeEffect(subMesh, defines, shadowGenerator, passIdForDrawWrapper) {
     const drawn = this._subMeshToEffect.get(subMesh);
@@ -1822,9 +1828,9 @@ var volumeProbeLambert = (sh, N) => `bl_probe_lambert(${sh}, (${N}).xzy)`;
 // src/nodes/blender/shader-blocks.js
 var shaderHost = {
   // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
-  // source), by name; its texture and a UDIM image's tile textures for a scene.
+  // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
   image: (name) => null,
-  imageTexture: (image, scene, sampling) => null,
+  imageTexture: (image, scene, sampling, block) => null,
   tiledImageTextures: (image, scene, options) => null,
   // The tables Blender's module makes (colorband.js, colortools.js, sky.js).
   colorRampTable: (ramp) => null,
@@ -1877,7 +1883,28 @@ var BlenderNodeMaterial = class _BlenderNodeMaterial extends NodeMaterial3 {
   needAlphaTesting() {
     return this.#hashed || super.needAlphaTesting();
   }
+  // A copy (a game run's own) built from the same tree, with the same settings: Babylon's copy of the serialized blocks
+  // would lack the helper blocks a build links.
+  clone(name) {
+    if (!this.blenderTree) return super.clone(name);
+    const { material } = nodeMaterialFromTree(name, this.getScene(), this.blenderTree);
+    for (const key of NODE_MATERIAL_SETTINGS) if (this[key] !== void 0) material[key] = this[key];
+    return material;
+  }
 };
+var NODE_MATERIAL_SETTINGS = [
+  "alphaMode",
+  "backFaceCulling",
+  "separateCullingPass",
+  "transparencyMode",
+  "needDepthPrePass",
+  "forceDepthWrite",
+  "alpha",
+  "blenderThicknessSlab",
+  "blenderProbeBackfaceCulling",
+  "blenderScreenRefraction",
+  "blenderProbeClamp"
+];
 var DIMENSIONS = ["1D", "2D", "3D", "4D"];
 var OUTPUT_VALUES = { ShaderNodeValue: ["Value"], ShaderNodeRGB: ["Color"], ShaderNodeNormal: ["Normal"] };
 var sortedStops = (ramp) => [...ramp.elements].sort((a, b) => a.position - b.position);
@@ -2929,7 +2956,7 @@ var blenderShader = (Base) => class extends Base {
           const name = state._getFreeVariableName(table ? "bl_table" : "bl_image");
           state._emit2DSampler(name, "", false, void 0, false, "highp");
           const scene = state.sharedData.scene;
-          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }) ?? emptyTexture(scene)]);
+          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }, this) ?? emptyTexture(scene)]);
           return name;
         },
         functions: STAND_INS,
@@ -3016,11 +3043,11 @@ var ENVIRONMENT = Symbol("environment");
 function environmentOf(material) {
   const scene = material.getScene();
   if (!material[ENVIRONMENT]) {
-    const observer = scene.onEnvironmentTextureChangedObservable.add(() => {
+    const observer = scene.onBeforeRenderObservable.add(() => {
       if (scene.environmentTexture !== material[ENVIRONMENT].texture) buildMaterial(material);
     });
     material[ENVIRONMENT] = {};
-    material.onDisposeObservable.addOnce(() => scene.onEnvironmentTextureChangedObservable.remove(observer));
+    material.onDisposeObservable.addOnce(() => scene.onBeforeRenderObservable.remove(observer));
   }
   material[ENVIRONMENT].texture = scene.environmentTexture;
   return () => material[ENVIRONMENT].texture;
@@ -3899,12 +3926,15 @@ function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
   const material = new BlenderNodeMaterial(name, scene);
   return { material, missing: fillNodeMaterial(material, tree, volumeOutput) };
 }
-var treeFromGraph = ({ nodes, links }, properties = {}) => ({ links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
-  name,
-  idname: type.replace(/^node:/, ""),
-  properties: settings,
-  values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, value?.property === void 0 ? value : properties[value.property]?.default ?? null]))
-})) });
+function treeFromGraph({ nodes, links }, properties = {}) {
+  const valueOf = (value) => Array.isArray(value) ? value.map(valueOf) : value?.property === void 0 ? value : properties[value.property]?.default ?? null;
+  return { links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
+    name,
+    idname: type.replace(/^node:/, ""),
+    properties: settings,
+    values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, valueOf(value)]))
+  })) };
+}
 BlenderNodeMaterial.Parse = function Parse(source, scene, rootUrl) {
   if (!source.blenderTree) return NodeMaterial3.Parse(source, scene, rootUrl);
   const { material } = nodeMaterialFromTree(source.name, scene, source.blenderTree);
@@ -4022,10 +4052,11 @@ var tables = {};
 var images = {};
 var textures2 = /* @__PURE__ */ new Map();
 var root = "";
-function imageTexture(image, scene, { interpolation = "Linear", extension = "REPEAT" } = {}) {
-  const key = `${scene.uid} ${image.image} ${interpolation} ${extension}`;
+function imageTexture(image, scene, { interpolation = "Linear", extension = "REPEAT" } = {}, block = null) {
+  if (!image.url && !block?.imageUrl) return null;
+  const url = block?.imageUrl ?? root + image.url, key = `${scene.uid} ${url} ${interpolation} ${extension}`;
   if (textures2.has(key)) return textures2.get(key);
-  const texture2 = new Texture5(root + image.url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
+  const texture2 = new Texture5(url, scene, { noMipmap: false, invertY: true, samplingMode: SAMPLING[interpolation] ?? SAMPLING.Linear, useSRGBBuffer: image.srgb });
   [texture2.wrapU, texture2.wrapV] = ADDRESS_UV[extension] ?? [ADDRESS[extension] ?? ADDRESS.REPEAT, ADDRESS[extension] ?? ADDRESS.REPEAT];
   texture2.name = image.image;
   textures2.set(key, texture2);
@@ -4046,6 +4077,7 @@ function nodeMaterials(entries, ir, scene, base) {
     for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
     for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
   }
+  for (const image of Object.values(images)) imageTexture(image, scene);
 }
 export {
   nodeMaterials

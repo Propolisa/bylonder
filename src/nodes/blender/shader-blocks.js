@@ -46,9 +46,9 @@ import { ATLAS, CAPTURE, DEFINE as VOLUME_PROBES, GRIDS, SAMPLERS as PROBE_SAMPL
 // host, a node samples no image and the scene has no light probes.
 export const shaderHost = {
   // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
-  // source), by name; its texture and a UDIM image's tile textures for a scene.
+  // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
   image: (name) => null,
-  imageTexture: (image, scene, sampling) => null,
+  imageTexture: (image, scene, sampling, block) => null,
   tiledImageTextures: (image, scene, options) => null,
   // The tables Blender's module makes (colorband.js, colortools.js, sky.js).
   colorRampTable: (ramp) => null,
@@ -94,7 +94,19 @@ export class BlenderNodeMaterial extends NodeMaterial {
   get #hashed() { return !!this.blenderDithered && this.transparencyMode == null; }
   needAlphaBlending() { return !this.#hashed && super.needAlphaBlending(); }
   needAlphaTesting() { return this.#hashed || super.needAlphaTesting(); }
+  // A copy (a game run's own) built from the same tree, with the same settings: Babylon's copy of the serialized blocks
+  // would lack the helper blocks a build links.
+  clone(name) {
+    if (!this.blenderTree) return super.clone(name);
+    const { material } = nodeMaterialFromTree(name, this.getScene(), this.blenderTree);
+    for (const key of NODE_MATERIAL_SETTINGS) if (this[key] !== undefined) material[key] = this[key];
+    return material;
+  }
 }
+
+// What the app sets on a node material beyond its tree, from Blender's Material and World (main-view.js drawShading).
+export const NODE_MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha',
+  'blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction', 'blenderProbeClamp'];
 
 const DIMENSIONS = ['1D', '2D', '3D', '4D'];
 // The outputs whose socket holds the node's value ('=identifier' in its values), drawn on the node (custom_draw).
@@ -1141,7 +1153,7 @@ const blenderShader = (Base) => class extends Base {
           const name = state._getFreeVariableName(table ? 'bl_table' : 'bl_image');
           state._emit2DSampler(name, '', false, undefined, false, 'highp');
           const scene = state.sharedData.scene;
-          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }) ?? emptyTexture(scene)]);
+          this._textures.push([name, table ? rampTexture(table, scene) : shaderHost.imageTexture(image, scene, { ...this.properties, ...sampling }, this) ?? emptyTexture(scene)]);
           return name;
         },
         functions: STAND_INS,
@@ -1226,16 +1238,17 @@ export class BlenderShaderBlock extends blenderShader(NodeMaterialBlock) {
 
 // Babylon's reflection block writes its code only when the scene has an environment at build time, while its defines
 // follow the scene's: it keeps the environment it was built with, and the material builds again when the scene's
-// changes (Material Preview), so code and defines agree.
+// changes (Material Preview), so code and defines agree. Checked before each frame, not as the environment changes: a
+// probe that is the environment clears it while it draws (overrides/babylon/environment-probe.js).
 const ENVIRONMENT = Symbol('environment');
 function environmentOf(material) {
   const scene = material.getScene();
   if (!material[ENVIRONMENT]) {
-    const observer = scene.onEnvironmentTextureChangedObservable.add(() => {
+    const observer = scene.onBeforeRenderObservable.add(() => {
       if (scene.environmentTexture !== material[ENVIRONMENT].texture) buildMaterial(material);
     });
     material[ENVIRONMENT] = {};
-    material.onDisposeObservable.addOnce(() => scene.onEnvironmentTextureChangedObservable.remove(observer));
+    material.onDisposeObservable.addOnce(() => scene.onBeforeRenderObservable.remove(observer));
   }
   material[ENVIRONMENT].texture = scene.environmentTexture;
   return () => material[ENVIRONMENT].texture;
@@ -2221,12 +2234,14 @@ export function nodeMaterialFromTree(name, scene, tree, volumeOutput = null) {
   return { material, missing: fillNodeMaterial(material, tree, volumeOutput) };
 }
 
-// A graph of the IR (docs/ir.md Graphs) as the tree nodeMaterialFromTree builds: an input set by a property takes the
-// property's value.
-export const treeFromGraph = ({ nodes, links }, properties = {}) => ({ links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
-  name, idname: type.replace(/^node:/, ''), properties: settings,
-  values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, value?.property === undefined ? value : properties[value.property]?.default ?? null])),
-})) });
+// A graph of the IR (docs/ir.md Graphs) as the tree nodeMaterialFromTree builds: an input (or a vector's component) set
+// by a property takes the property's value.
+export function treeFromGraph({ nodes, links }, properties = {}) {
+  const valueOf = (value) => (Array.isArray(value) ? value.map(valueOf) : value?.property === undefined ? value : properties[value.property]?.default ?? null);
+  return { links, nodes: nodes.map(({ name, type, settings, inputs }) => ({
+    name, idname: type.replace(/^node:/, ''), properties: settings, values: Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, valueOf(value)])),
+  })) };
+}
 
 // A material as a package writes it (io_scene_babylon/node-material-export.js): its tree, which it is built from as the
 // editor builds it, and the settings the editor gives it; else Babylon's serialization of a node material.

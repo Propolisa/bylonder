@@ -43,6 +43,7 @@ operators:
   - object.shade_smooth
   - material.new
 code:
+  - src/nodes/blender/shader-blocks.js
   - src/nodes/blender/shader-nodes.js
   - src/nodes/blender/node-code.js
   - src/nodes/blender/glsl.js
