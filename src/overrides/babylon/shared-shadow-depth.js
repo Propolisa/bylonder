@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Override of Babylon's ShadowDepthWrapper (its _makeEffect): submeshes that draw with one shader and one set of depth defines share one depth program, as Babylon compiles one per submesh (gaku: hundreds, half a minute after a sun appears); goes when Babylon shares them.
 import { DrawWrapper, ShadowDepthWrapper } from '@babylonjs/core';
+// The GLSL includes the wrapper puts in a material's shader, which a page importing Babylon module by module on WebGPU
+// (whose shadow generator loads the WGSL ones) has not loaded.
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapFragment.js';
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentExtraDeclaration.js';
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapFragmentSoftTransparentShadow.js';
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexExtraDeclaration.js';
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexMetric.js';
+import '@babylonjs/core/Shaders/ShadersInclude/shadowMapVertexNormalBias.js';
 
 export class SharedShadowDepthWrapper extends ShadowDepthWrapper {
   _makeEffect(subMesh, defines, shadowGenerator, passIdForDrawWrapper) {

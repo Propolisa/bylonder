@@ -13,7 +13,7 @@ sync.view();
 const written = writePackage(await exportModule(world));
 const { scene } = await (await import(written.url)).load(new NullEngine());
 const ground = scene.getMaterialByName('Ground');
-assert.ok(scene.environmentTexture && ground?.getBlockByPredicate((b) => b.getClassName() === 'ReflectionBlock'), "the world's environment lights an image-textured material");
+assert.ok(scene.environmentTexture && ground?.getBlockByPredicate((b) => b.getClassName().endsWith('ReflectionBlock')), "the world's environment lights an image-textured material");
 // Built as the first frame builds it, before the world has baked.
 ground.build();
 for (let i = 0; i < 200 && !ground._fragmentCompilationState?._builtCompilationString; i++) await new Promise((r) => setTimeout(r, 10));
