@@ -2080,7 +2080,8 @@ const checks = {
     await menu("TOPBAR_MT_file", "Open...");
     await (await chooser).setFiles(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube.003"), null, { timeout: 120000 });
-    // A software renderer (CI) takes minutes over these shaders and their shadow maps.
+    // A software renderer (CI) takes minutes over these shaders and their shadow maps, seconds per sample: a few do.
+    await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 4));
     for (const shading of ["material", "rendered"]) {
       await app.bylonder((b, shading) => b.views.input.setShading(shading), shading);
       await app.until((b) => b.world.scene.isReady(), null, 180000);
