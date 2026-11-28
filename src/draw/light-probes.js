@@ -35,8 +35,8 @@ export const volumeProbeTextures = (scene, capture = probeCapture(scene)) => (ca
 
 // The diffuse light Babylon's materials take from an environment `texture` toward a direction (Blender's axes), as its
 // reflection block computes it (harmonicsFunctions computeEnvironmentIrradiance, times the IBL intensity).
-function environmentIrradiance(scene, texture) {
-  const harmonics = texture?.sphericalPolynomial?.preScaledHarmonics;
+function environmentIrradiance(scene, texture, polynomial = texture?.sphericalPolynomial) {
+  const harmonics = polynomial?.preScaledHarmonics;
   if (!harmonics) return null;
   const matrix = texture.getReflectionTextureMatrix(), oppositeZ = scene.useRightHandedSystem ? !texture.invertZ : texture.invertZ;
   const intensity = scene.iblIntensity * texture.level, n = new Vector3();
@@ -52,8 +52,8 @@ function environmentIrradiance(scene, texture) {
 // An environment's first band as EEVEE holds a probe's (SphereProbeHarmonic, the radiance's coefficients) such that its
 // Lambertian evaluation (evaluate_lambert) is Babylon's irradiance from it: the second band, even, cancels out of the
 // six axes.
-export function worldHarmonics(scene, texture = scene.environmentTexture) {
-  const sh = shNew(), irradiance = environmentIrradiance(scene, texture);
+export function worldHarmonics(scene, texture = scene.environmentTexture, polynomial = texture?.sphericalPolynomial) {
+  const sh = shNew(), irradiance = environmentIrradiance(scene, texture, polynomial);
   if (!irradiance) return sh;
   const [px, nx, py, ny, pz, nz] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(irradiance);
   for (let c = 0; c < 3; c++) {
@@ -64,13 +64,14 @@ export function worldHarmonics(scene, texture = scene.environmentTexture) {
   }
   return sh;
 }
-// A reflection probe's ambient light, EEVEE's low frequency light of it (extract_low_freq_lighting): the sum of its L0.
+// A reflection probe's ambient light, EEVEE's low frequency light of it (extract_low_freq_lighting): the sum of its L0,
+// from what a Sphere probe captured.
 const ambients = new WeakMap();
 export function probeAmbient(scene, texture) {
-  const polynomial = texture?.sphericalPolynomial;
+  const polynomial = texture?.capturedPolynomial ?? texture?.sphericalPolynomial;
   if (!polynomial) return 1e-6;
   if (ambients.get(polynomial)?.level !== texture.level) {
-    const sh = worldHarmonics(scene, texture);
+    const sh = worldHarmonics(scene, texture, polynomial);
     ambients.set(polynomial, { level: texture.level, ambient: sh[0] + sh[1] + sh[2] + 1e-6 });
   }
   return ambients.get(polynomial).ambient;
@@ -432,9 +433,16 @@ async function captureSphere(scene, sphere) {
     filtered.incrementReferences();
     sphere.texture._texture?.dispose();
     Object.assign(sphere.texture, { _texture: filtered, lodGenerationScale: cube.lodGenerationScale, lodGenerationOffset: cube.lodGenerationOffset, _prefiltered: true });
-    sphere.texture.sphericalPolynomial = polynomial;
+    sphere.texture.capturedPolynomial = polynomial;
     scene.markAllMaterialsAsDirty(Constants.MATERIAL_TextureDirtyFlag);
   } finally { probe.dispose(); }
+}
+
+// A Sphere probe's texture lights what it holds specularly only: the diffuse light is the world's, or the volume
+// probes' where baked (eevee_lightprobe.bsl.hh LightprobeRenderData::eval).
+function specularOnly(texture) {
+  const scene = texture.getScene();
+  return Object.defineProperty(texture, 'sphericalPolynomial', { get: () => scene.environmentTexture?.sphericalPolynomial ?? null });
 }
 
 // The scene's sphere probes from Main, drawn again when they or the scene changed (EEVEE updates them in the viewport
@@ -444,7 +452,7 @@ function syncSpheres(scene, probes) {
   state.spheres = probes.filter((probe) => probe.data.type === 'SPHERE').map((probe) => {
     const sphere = describeSphere(probe), previous = old.get(probe.ob);
     old.delete(probe.ob);
-    sphere.texture = previous?.texture ?? Object.assign(new BaseTexture(scene), { name: '__sphereProbeTexture', isCube: true, gammaSpace: false, coordinatesMode: Texture.CUBIC_MODE });
+    sphere.texture = previous?.texture ?? specularOnly(Object.assign(new BaseTexture(scene), { name: '__sphereProbeTexture', isCube: true, gammaSpace: false, coordinatesMode: Texture.CUBIC_MODE }));
     return sphere;
   }).sort((a, b) => a.volume - b.volume);
   for (const sphere of old.values()) sphere.texture.dispose();
