@@ -12,6 +12,9 @@ EEVEE's surface data (view depth, normal, albedo, subsurface light and profile, 
 view, in Babylon's pre-pass layout, during the view's own pass. Screen passes read those targets, as EEVEE's passes read
 its G-buffer. Babylon's scene-wide pre-pass renderer is not used, since views of different shading share one scene.
 
+Where EEVEE falls short of what a setting means in physically based terms, because of a limit of its own engine, parity
+may do better, toward what Cycles shows; each such row of the table says so.
+
 Objects that project code makes take part only as far as their material can:
 
 - Babylon's StandardMaterial and PBRMaterial write the targets themselves, through their own pre-pass support.
@@ -35,7 +38,7 @@ handled, or that it is planned. On WebGPU every feature runs its WebGL 2 version
 | Per-view surface targets | Written in each view's pass | None, no extra shader outputs | Up to the device's draw buffers; fewer drop the least needed targets first | Same as WebGL 2 |
 | Subsurface Scattering (Principled Subsurface, Subsurface Scattering node) | Planned: Babylon's SSS pass over the targets, EEVEE's Burley profile per material | Diffuse of its color | Fragment pass | Same as WebGL 2 |
 | Translucent BSDF | Planned: Babylon's SubSurfaceBlock translucency | Same as on (plain Babylon) | Same | Same |
-| Raytraced Transmission (refraction of what lies behind) | Opaque scene drawn per view and sampled on screen, straight through; planned: traced along the ray over the targets | Same as on today (Babylon's glTF transmission technique); the traced version is parity only | Same | Same |
+| Raytraced Transmission (refraction of what lies behind) | Opaque scene drawn per view and sampled on screen, straight through, Blended surfaces too (better than EEVEE, which shows the world there; as Cycles); planned: traced along the ray over the targets | Same as on today (Babylon's glTF transmission technique); the traced version is parity only | Same | Same |
 | Screen-Trace reflections (Raytracing) | Babylon's SSR pipeline; planned: every closure over the targets | Babylon's SSR pipeline | Same | Same |
 | Fast GI and the Ambient Occlusion node | Babylon's SSAO2 and Bylonder's AO node | Same | Same | Same |
 | Soft shadows (a sun's Angle, a light's Radius) | Babylon's contact hardening filter and the film's samples | Same | Same | Same |

@@ -6,6 +6,7 @@ import '../../overrides/babylon/chromatic-aberration-size.js';
 import '../../overrides/babylon/environment-probe.js';
 import { createFilm } from '../../render/film.js';
 import { cameraVolumes } from '../../draw/volumes.js';
+import { setScreenRefraction } from '../../draw/screen-refraction.js';
 import { createDisplayTransform, setDisplaySettings } from '../../render/display-transform.js';
 import { displayedViewSettings } from '../../render/view-settings.js';
 
@@ -121,6 +122,8 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
       viewTransformOf(view.viewTransform).apply(ip);
       ip.contrast = contrastOf(view.look);
       const e = settings.eevee;
+      // Raytracing traces transmission in every EEVEE view, Material Preview's too (draw/screen-refraction.js).
+      setScreenRefraction(scene, !!e.useRaytracing);
       viewportSamples = Math.max(1, Math.round(e.taaSamples));
       const wanted = new Set([...cameras].filter(c => c && !c.isDisposed?.()));
       for (const camera of [...attached.keys()]) if (!wanted.has(camera)) drop(camera);

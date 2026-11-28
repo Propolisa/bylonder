@@ -2,7 +2,7 @@
 id: rendering
 title: Rendering
 summary: Light a scene with Blender's lights and world and render it as EEVEE does, in Rendered shading and with Render Image, through Blender's camera.
-expect: Lights, shadows, the world's color, glass and anti-aliasing render close to EEVEE from Blender's own settings; reflections and refraction see only the world, not the room around them.
+expect: Lights, shadows, the world's color, glass and anti-aliasing render close to EEVEE from Blender's own settings; glass with Raytraced Transmission shows what lies behind it, other refraction sees only the world.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/eevee/index.html
@@ -42,6 +42,7 @@ code:
   - src/blenkernel/light/light-shadows.js
   - src/blenkernel/scene/world-babylon.js
   - src/blenkernel/scene/render-babylon.js
+  - src/draw/screen-refraction.js
   - src/render/live.js
   - src/editors/render/host.js
 tests:
@@ -51,10 +52,10 @@ tests:
   - tests/world-nodes-wasm.test.js
 limits:
   - Shadows are filtered by a fixed amount, as EEVEE's filter radius; a point or spot light's Radius softens its shadows as the samples of a render or a still Rendered view add up (a moving view shows them hard), a sun's Angle softens its shadow with distance from the caster (Babylon's contact hardening filter, its samples set by Shadows > Rays), as a filtered estimate rather than EEVEE's traced rays.
-  - Reflections and refraction show the world's color only; EEVEE's light probes (sphere, plane, volume) and screen space reflections are not drawn, so glass and metal do not reflect the room.
+  - Glass and metal reflect the room through Screen-Trace raytracing where it is on screen, else the world or a Sphere probe; Plane probes reflect nothing yet.
   - Screen-traced reflections (Raytracing with the Screen-Trace method) ignore a Principled BSDF's Specular IOR Level: a surface at Specular 0 still reflects as a plain dielectric does.
   - A world's node tree draws as the background and lights the scene through one world probe baked when the world changes, clamped at the world's Sun Threshold as EEVEE's, without the sun light EEVEE makes of what it clamps; a Sky Texture's Preetham and Hosek / Wilkie models, the world's Volume and its Background's blur are not drawn yet, and the tree's values are not followed while it is edited.
-  - Glass refracts the world behind it, not the objects; a Transparent BSDF mixed in lets the objects through.
+  - A material with Raytraced Transmission (and the scene's Raytracing on) shows the objects straight behind it, not bent by its IOR as EEVEE's traced rays bend them; a Blended one does too, where EEVEE shows the world and Cycles what lies behind (Rain's corneas); other glass refracts the world only.
   - Khronos PBR Neutral's darkest tones (its toe) can differ from Blender's by up to three 8-bit steps; other view transforms and looks are within one in Rendered shading and Render Image, and within two or three in Solid and Material Preview.
   - The 3D Viewport's camera view frames tighter than the camera when the viewport's aspect differs from the render's; Render Image frames as Blender does.
   - On WebGPU (Preferences > System > Bylonder > GPU Backend), a file's first open takes longer to settle than on WebGL 2 while its shaders convert (docs/webgpu.md lists what differs).

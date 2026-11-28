@@ -17,6 +17,9 @@ for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise
 const code = material._fragmentCompilationState._builtCompilationString || material._fragmentCompilationState.compilationString;
 const calls = code.split('subSurfaceBlock(').slice(1).map((call) => call.slice(0, call.indexOf(');')));
 assert.ok(calls.length >= 2, `the surface and its lobe each light the sub-surface (${calls.length} calls)`);
+// The surface refracts, its lobe at none.
+assert.equal(material.attachedBlocks.filter((b) => b.getClassName() === 'RefractionBlock').length, 2, 'the surface and its lobe each have a refraction');
+assert.ok(code.includes('bl_closure_transmission('), "the surface refracts its closure's transmission");
 // Babylon's shader processor resolves #ifdef before the GPU sees the code and keeps no #undef: every argument is there.
 for (const call of calls) assert.deepEqual(call.split('\n').filter((line) => /^\s*,\s*$/.test(line)), [], `no empty argument in subSurfaceBlock(${call})`);
 console.log('Refraction lobes: a material refracting and reflecting in a lobe of its own builds without empty arguments');

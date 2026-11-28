@@ -30,6 +30,7 @@ import { skyTexture } from '../../blenkernel/sky.js';
 import { blendData } from '../../python/bpy_rna.js';
 import { VIEW_FORWARD, viewEye, viewForward } from '../../draw/draw-view.js';
 import { eeveeParity, eeveeParityChanged } from '../../draw/eevee-parity.js';
+import { refractionTexture } from '../../draw/screen-refraction.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
 import { readsSceneDepth, sceneDepth } from '../../render/scene-depth.js';
 import { BlenderFroxelPositionBlock, bindVolumeBounds, FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE, VOLUME_BOUNDS, VOLUME_MATERIAL, VOLUME_TARGETS, volumeWrite } from '../../draw/volume-blocks.js';
@@ -1301,8 +1302,9 @@ const REFRACTION = {
 };
 // A surface that does not refract, in a material where another does: Babylon's block refracts nothing through it.
 const NO_REFRACTION = { 'subsurface.tintColor': () => 'vec3(1.0)', 'refraction.intensity': () => '0.0', 'refraction.volumeIndexOfRefraction': () => '1.0' };
-// A surface that refracts: the material's base surface, with a closure that transmits light.
-const refracts = (block) => block instanceof BlenderSurfaceBlock && !block.lobe && !block.scoped && closureHas(block.closure.connectedPoint?.ownerBlock, transmits);
+// A surface whose closure transmits light; the one that refracts is the material's base surface.
+const transmitting = (block) => closureHas(block.closure.connectedPoint?.ownerBlock, transmits);
+const refracts = (block) => block instanceof BlenderSurfaceBlock && !block.lobe && !block.scoped && transmitting(block);
 export class BlenderSurfaceBlock extends AreaLitPBRBlock {
   // lobe: 0 for the base, else the reflection lobe it lights over the radiance of the surface before it (`under`).
   constructor(name, lobe = 0) {
@@ -1352,7 +1354,8 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
     // Babylon's defines are the material's: once one surface refracts, every surface's block passes refraction arguments.
-    if (material.attachedBlocks.some(refracts)) this._refraction(material);
+    // A lobe shares its surface's closure; another surface is found among the material's blocks.
+    if (transmitting(this) || material.attachedBlocks.some(refracts)) this._refraction(material);
     for (const path of Object.keys(this._values)) this._point(path)._blenderValue = null;
     const position = geometryBlock(material, '__position'), world = geometryBlock(material, '__world');
     wire(worldPosition(material).output, this.worldPosition);
@@ -1388,7 +1391,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     const own = refracts(this) ? '' : ` ${this.uniqueId}`;
     const subsurface = this._helpers.subsurface = helper(material, `__subsurface${own}`, (name) => new SubSurfaceBlock(name));
     const refraction = this._helpers.refraction = helper(material, `__refraction${own}`, (name) => new RefractionBlock(name));
-    refraction._getTexture = environmentOf(material);
+    refraction._getTexture = refractionTexture(material, environmentOf(material));
     // Given at this block's build, after theirs.
     refraction.intensity.isOptional = true;
     // blender-port: eevee_deferred_eval.bsl.hh: light through a surface of some thickness is tinted by the color squared,

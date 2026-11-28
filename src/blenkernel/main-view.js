@@ -18,6 +18,7 @@ import { ID_RECALC_GEOMETRY, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECAL
 import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRMaterial, RenderTargetTexture, StandardMaterial, SubMesh, TransformNode, Vector3 } from '@babylonjs/core';
 import { particleShapeMesh, particleShapeMaterial, hairOverlay, particleEditOverlay } from '../draw/overlay-particle.js';
 import { drawPointClouds } from '../draw/pointcloud.js';
+import { useScreenRefraction } from '../draw/screen-refraction.js';
 import { paintWeightOverlay } from '../draw/overlay-paint-weight.js';
 import { boundsLines } from '../draw/overlay-bounds.js';
 import { curvesData, curvesMesh, disposeCurvesData, CurvesPlugin } from '../draw/curves.js';
@@ -398,6 +399,8 @@ export function createMainView(state) {
       owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(record.ptr) };
       // What EEVEE's volume probes see of its back faces (draw/light-probes.js).
       owner.blenderProbeBackfaceCulling = dnaGet('Material', record.ptr, 'use_backface_culling_lightprobe_volume');
+      // Blended surfaces too, where EEVEE falls back to the world: what the setting means, as Cycles shows it.
+      useScreenRefraction(owner, !!dnaGet('Material', record.ptr, 'use_raytrace_refraction'));
     }
     // By the material's class: a saved project opens its .blend before the world has its material library.
     const type = struct === 'Material' ? materialType(owner) : null;
