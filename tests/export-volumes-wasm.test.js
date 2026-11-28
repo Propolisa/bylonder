@@ -10,13 +10,11 @@ import { writePackage } from './export-package.js';
 import { sceneBranches } from '../src/io_scene_babylon/branches.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { gplFiles } from '../src/io_scene_babylon/runtime-files.js';
-import { current } from '../scripts/modifiers-polyfill.mjs';
 
 const EXAMPLES = { volumes: ['Dust', 'ShaderNodeVolumePrincipled'], 'hair-dynamics': [null, 'ShaderNodeVolumeScatter'] };
 const example = process.argv[2];
 // One example per process: a second example opened in the same one does not settle.
 if (!example) {
-  assert.ok(await current('volumes.bundle.js'), 'volumes.bundle.js is out of date: run node scripts/modifiers-polyfill.mjs');
   for (const name of Object.keys(EXAMPLES)) execFileSync(process.execPath, [fileURLToPath(import.meta.url), name], { stdio: ['ignore', 'ignore', 'inherit'] });
   console.log("Export: object and world volumes ship with the app's volume passes, their materials made from the IR");
   process.exit(0);

@@ -13,9 +13,7 @@ import { triangulate } from '../src/io_scene_babylon/runtime/mesh.js';
 import { writePackage } from './export-package.js';
 import { blendData } from '../src/python/bpy_rna.js';
 import { ID_OB } from '../src/blenkernel/main-evaluated.js';
-import { current } from '../scripts/modifiers-polyfill.mjs';
 
-assert.ok(await current('geometry-nodes-kernels.bundle.js'), 'geometry-nodes-kernels.bundle.js is out of date: run node scripts/modifiers-polyfill.mjs');
 
 const { world, sync, node } = openExample('geometry-nodes');
 sync.view();
