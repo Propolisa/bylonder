@@ -60,33 +60,11 @@ export async function bundlePage(packages, { minify = true, babylon, esbuild, pa
     // The project's game code, a file of its own under the project's licence that scene.js loads.
     if (`game.js` in files) games.add(`${at}game.js`);
   }
-  const plugin = { name: 'package', setup(build) {
-    build.onResolve({ filter: /.*/ }, ({ path, importer, namespace, kind }) => {
-      if (kind === 'entry-point') return { path, namespace: 'package' };
-      if (path.startsWith('node:')) return { path, external: true };
-      if (path.startsWith(CORE)) return { path: path.slice(CORE.length), namespace: 'babylon' };
-      if (!path.startsWith('.')) throw Error(`${importer}: ${path} is neither the package's nor Babylon's`);
-      const target = joined(importer, path);
-      // A page's debugging tools outside it load as they are.
-      if (namespace === 'package' && kind === 'dynamic-import' && !(target in all)) return { path, external: true };
-      // A page imports scene.js, which finds its images by its own URL, as that file.
-      if (namespace === 'package' && scenes.has(target) && !scenes.has(importer)) return { path: KEPT + target, external: true };
-      // scene.js and Blender's code import Blender's code where it sits beside them, in the bundle too: kept as an import of that file.
-      if (namespace === 'package' && gpl.has(target)) {
-        if (!scenes.has(importer) && !gpl.has(importer)) throw Error(`${importer} imports ${target}: only scene.js and Blender's code import Blender's code`);
-        return { path: KEPT + target, external: true };
-      }
-      return { path: target, namespace };
-    });
-    build.onLoad({ filter: /.*/, namespace: 'package' }, ({ path }) => ({ contents: all[path], loader: LOADERS[extension(path)] }));
-    build.onLoad({ filter: /.*/, namespace: 'babylon' }, async ({ path }) => ({ contents: await babylon(path), loader: 'js' }));
-  } };
   // The chunks go beside the page's entry, or in the package's folder.
   const chunks = page ? CHUNKS : `${Object.keys(packages)[0]}${CHUNKS}`;
-  const { outputFiles } = await esbuild.build({
-    entryPoints: [...page ? [page.entry] : [], ...scenes, ...games, ...gpl], bundle: true, splitting: true, format: 'esm', minify, write: false,
-    outdir: 'bylonder-bundle-out', entryNames: '[dir]/[name]', chunkNames: `${chunks}/[name]-[hash]`, plugins: [plugin], logLevel: 'silent',
-  });
+  const options = { entryPoints: [...page ? [page.entry] : [], ...scenes, ...games, ...gpl], bundle: true, splitting: true, format: 'esm', minify, write: false,
+    outdir: 'bylonder-bundle-out', entryNames: '[dir]/[name]', chunkNames: `${chunks}/[name]-[hash]`, logLevel: 'silent' };
+  const { outputFiles } = await rebuild(esbuild, options, { all, gpl, scenes, babylon });
   const bundled = Object.fromEntries(outputFiles.map(({ path, text }) => {
     const name = path.replaceAll('\\', '/').replace(/^.*\/bylonder-bundle-out\//, '');
     const code = text.replaceAll(new RegExp(`(["'])${KEPT}([^"']+)\\1`, 'g'), (_, quote, target) => quote + relative(name, target) + quote);
@@ -95,3 +73,45 @@ export async function bundlePage(packages, { minify = true, babylon, esbuild, pa
   return { ...Object.fromEntries(Object.entries(all).filter(([path]) => !isModule(path))), ...bundled,
     [`${chunks}/LICENSE.md`]: LICENSE + await babylon('license.md') };
 }
+
+// One esbuild build context per set of build options, kept for the session: a rebuild parses only the files that
+// changed, so Babylon's modules, the same in every export, are parsed once. Its plugin reads the bundle in hand; one
+// bundle at a time per context.
+const contexts = new WeakMap();
+function rebuild(esbuild, options, bundle) {
+  if (!esbuild.context) return esbuild.build({ ...options, plugins: [packagePlugin(() => bundle)] });
+  const byOptions = contexts.get(esbuild) ?? contexts.set(esbuild, new Map()).get(esbuild), key = JSON.stringify(options);
+  const entry = byOptions.get(key) ?? byOptions.set(key, { current: null, queue: Promise.resolve(), context: null }).get(key);
+  const run = async () => {
+    entry.current = bundle;
+    entry.context ??= await esbuild.context({ ...options, plugins: [packagePlugin(() => entry.current)] });
+    return entry.context.rebuild();
+  };
+  const result = entry.queue.then(run, run);
+  entry.queue = result.catch(() => {});
+  return result;
+}
+
+// Resolves and loads a bundle's files (`current()`: { all, gpl, scenes, babylon }) and Babylon's.
+const packagePlugin = (current) => ({ name: 'package', setup(build) {
+  build.onResolve({ filter: /.*/ }, ({ path, importer, namespace, kind }) => {
+    const { all, gpl, scenes } = current();
+    if (kind === 'entry-point') return { path, namespace: 'package' };
+    if (path.startsWith('node:')) return { path, external: true };
+    if (path.startsWith(CORE)) return { path: path.slice(CORE.length), namespace: 'babylon' };
+    if (!path.startsWith('.')) throw Error(`${importer}: ${path} is neither the package's nor Babylon's`);
+    const target = joined(importer, path);
+    // A page's debugging tools outside it load as they are.
+    if (namespace === 'package' && kind === 'dynamic-import' && !(target in all)) return { path, external: true };
+    // A page imports scene.js, which finds its images by its own URL, as that file.
+    if (namespace === 'package' && scenes.has(target) && !scenes.has(importer)) return { path: KEPT + target, external: true };
+    // scene.js and Blender's code import Blender's code where it sits beside them, in the bundle too: kept as an import of that file.
+    if (namespace === 'package' && gpl.has(target)) {
+      if (!scenes.has(importer) && !gpl.has(importer)) throw Error(`${importer} imports ${target}: only scene.js and Blender's code import Blender's code`);
+      return { path: KEPT + target, external: true };
+    }
+    return { path: target, namespace };
+  });
+  build.onLoad({ filter: /.*/, namespace: 'package' }, ({ path }) => ({ contents: current().all[path], loader: LOADERS[extension(path)] }));
+  build.onLoad({ filter: /.*/, namespace: 'babylon' }, async ({ path }) => ({ contents: await current().babylon(path), loader: 'js' }));
+} });

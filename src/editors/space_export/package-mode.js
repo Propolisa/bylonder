@@ -18,6 +18,7 @@ export function createPackageMode(section, { world, options }) {
     // A patch in doubt: the page is exported again and loaded fresh.
     post: (patch, fresh) => (fresh ? regenerate() : patches.postMessage({ patch })),
     publish: async ({ files }) => {
+      state.status = 'Bundling';
       const page = { ...(await packagedFiles(files, options)), 'index.html': new TextEncoder().encode(previewPage(channel)) };
       if (state.url) await removeRun(state.url.slice(0, state.url.lastIndexOf('/') + 1));
       return `${await publishFiles(page)}index.html`;

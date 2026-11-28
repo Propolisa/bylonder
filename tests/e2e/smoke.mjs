@@ -237,10 +237,11 @@ const checks = {
     await showExport("PACKAGE");
     const area = exportArea(), plain = await exportedPage();
     await headerButton("Controls").click();
-    // Exported again with the control panel, then loaded; an export that fails says why.
+    // Exported again with the control panel, then loaded; an export that fails or stalls says where, before the check's
+    // own time limit.
     await app.until((b, src) => b.exports.area("export").area.controls && (document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src
-      || /^Not exported/.test(b.exports.area("export").view.state.status)), plain, 300000)
-      .catch(async (error) => { throw Error(`${error.message.split("\n")[0]}; the area says: ${await exportStatus()}`); });
+      || /^Not exported/.test(b.exports.area("export").view.state.status)), plain, 240000)
+      .catch(async (error) => { throw Error(`${error.message.split("\n")[0]}; the area says: ${await exportStatus()}; page errors: ${JSON.stringify(app.errors)}`); });
     assert.notEqual(await exportedSrc(), plain, await exportStatus());
     await area.locator('iframe[title="Export"]').contentFrame().locator('[data-bylonder="control-panel"]').waitFor({ state: "attached", timeout: 120000 });
   },

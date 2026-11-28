@@ -15,10 +15,16 @@ async function archive(url) {
   return response;
 }
 
+// Each archive's files, unzipped once a session, by URL.
+const unzipped = new Map();
 /** The text of @babylonjs/core `version`'s file at a path (`Engines/engine.js`), as the app serves it. */
 export async function babylonSources(version, base = document.baseURI) {
-  const { strFromU8, unzipSync } = await import('fflate');
-  const files = unzipSync(new Uint8Array(await (await archive(new URL(babylonArchive(version), base).href)).arrayBuffer()));
+  const url = new URL(babylonArchive(version), base).href;
+  const files = await (unzipped.get(url) ?? unzipped.set(url, (async () => {
+    const { unzipSync } = await import('fflate');
+    return unzipSync(new Uint8Array(await (await archive(url)).arrayBuffer()));
+  })().catch((error) => { unzipped.delete(url); throw error; })).get(url));
+  const { strFromU8 } = await import('fflate');
   return (path) => {
     if (!files[path]) throw Error(`@babylonjs/core ${version} has no ${path}`);
     return strFromU8(files[path]);
