@@ -41,6 +41,7 @@ import { uploadImageTextures } from '../imbuf/image-textures.js';
 import { ID_OB, ID_GR, ID_MA, ID_WO, drawThinInstances } from './main-evaluated.js';
 import { babylonMatrix, blenderMatrix } from '../io_scene_babylon/runtime/axes.js';
 import { fillWhatItReads } from '../overrides/webgpu/missing-attributes.js';
+import { appObserver } from '../runtime/app-observers.js';
 
 export { ID_OB, ID_GR, ID_MA, ID_WO, babylonMatrix, blenderMatrix };
 export const CURVE_TYPES = ['CURVE', 'FONT'];
@@ -174,7 +175,7 @@ export function createMainView(state) {
     if (type === 'WIRE') wired.add(mesh);
     else if (wired.delete(mesh)) { if (!meshHidden(mesh)) mesh.isVisible = true; world.workbench?.displayAsWire(mesh, false); }
   }
-  const displayed = world.scene.onBeforeRenderObservable.add(() => {
+  const displayed = appObserver(world.scene.onBeforeRenderObservable.add(() => {
     const rendering = !!world.collections?.rendering;
     // A render or playback starting or ending shows or hides onion skins.
     if (greasePencil && onionWanted() !== onionDrawn) drawGreasePencil();
@@ -194,7 +195,7 @@ export function createMainView(state) {
       mesh.isVisible = rendering;
       entry.lines.isVisible = !rendering;
     }
-  });
+  }));
   // What Blender's code changed of an armature (bones, pose, its mode), after Main is evaluated; its overlay draws
   // what Main evaluated anew.
   function pullArmature(entry, always = false) {

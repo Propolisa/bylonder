@@ -2091,6 +2091,26 @@ const checks = {
     assert.equal(await app.bylonder((b) => b.world.scene.lights.filter((l) => l.getShadowGenerator()).length), 4, "three lights and Material Preview's sun cast shadows");
   } },
 
+  // The views stop drawing once an example settles: every render observer of the app's is registered
+  // (runtime/app-observers.js), and one that is not keeps them drawing every frame. Island's own sun turns each frame,
+  // a project's observer, so its views draw on.
+  "Views go idle once an example settles, and draw on for a project's own render observer": { open: { link: "texture-paint", node: null }, async run() {
+    for (const link of ["texture-paint", "city", "shader-gallery", "volumes", "neon-sign", "lava", "island"]) {
+      if (link !== "texture-paint") {
+        await app.page.evaluate((link) => {
+          document.querySelector('iframe[src*="viewport.html"]').contentWindow.stale = true;
+          location.hash = `#example=${link}`;
+        }, link);
+        await app.page.waitForFunction(() => {
+          const w = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow;
+          return !!(w && !w.stale && w.__bylonder?.editor);
+        }, null, { timeout: 180000 });
+      }
+      await app.settled();
+      assert.equal(await app.bylonder((b) => b.views.idle), link !== "island", `${link}: views idle once settled`);
+    }
+  } },
+
   // A .blend whose scene has no camera (Blender's demo files often have none) opens into a working 3D Viewport.
   "File > Open of a .blend without a camera shows its scene": { open: { example: null, node: "sphere" }, async run() {
     const chooser = app.page.waitForEvent("filechooser");

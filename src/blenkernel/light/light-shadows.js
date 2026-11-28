@@ -10,6 +10,7 @@ import { createLightReach, lightsMeshes } from '../../overrides/babylon/light-re
 import { filmSample } from '../../render/film.js';
 import { evaluatedMatrix, setEvaluatedMatrix } from '../../runtime/object-transform.js';
 import { fitShadowBias, setCasters, shadowMaps, softensBySize } from '../../io_scene_babylon/runtime/shadow-maps.js';
+import { appObservers } from '../../runtime/app-observers.js';
 
 // A sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
 const SUN_QUALITY = [ShadowGenerator.QUALITY_LOW, ShadowGenerator.QUALITY_MEDIUM, ShadowGenerator.QUALITY_HIGH];
@@ -58,7 +59,7 @@ export function createLightShadows(scene, { warn } = {}) {
     for (const light of scene.lights) {
       const record = isBlenderLight(light) && lightRecord(light);
       if (!casting(record) || generators.has(light)) continue;
-      maps.add(light, record.type);
+      appObservers(scene, () => maps.add(light, record.type));
     }
     for (const [light, { generator, type }] of generators) if (type !== 'SUN') fitRange(light, generator);
     for (const mesh of scene.meshes) if (shadedObject(mesh)) mesh.receiveShadows = true;
