@@ -108,25 +108,34 @@ function relocated(C, b) {
 }
 
 const buttonsOf = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttonsOf));
-// A block whose buttons Blender placed itself in a grid (uiDefBut's rects, as template_icon_view's popup lays its icons).
+// A block whose buttons Blender placed itself in a grid (uiDefBut's rects, as template_icon_view's popup lays its icons):
+// no layout, so the module gives its buttons as one column, though they stand side by side.
 const placedGrid = (tree) => {
-  const buttons = buttonsOf(tree);
-  return buttons.length > 1 && buttons.every((b) => b.x !== undefined) && new Set(buttons.map((b) => b.x)).size > 1;
+  const buttons = tree.children?.length === 1 ? tree.children[0].children ?? [] : [];
+  return buttons.length > 1 && buttons.every((b) => b.kind === 'button' && b.x !== undefined) && new Set(buttons.map((b) => b.x)).size > 1;
 };
 
 // A popover's panel, below the button that opened it, its tree loaded again after each edit in its region (Blender
-// redraws an open popup); a press outside closes it, and one of its buttons when it is a menu's block (`closeOnPress`).
+// redraws an open popup); a press outside or Escape closes it (the topmost one, as ui_handle_menu_event), and one of its
+// buttons when it is a menu's block (`closeOnPress`).
 function openPopover(load, ui, owner, closeOnPress = false) {
   const tree = load(), r = owner.getBoundingClientRect(), host = document.createElement('div');
   host.className = 'bl-ui bl-popover-block flex flex-col';
   const width = tree.children?.[0]?.kind === 'placed' ? 'max-content' : `calc(var(--bl-row) * ${Math.max(10, tree.children?.[0]?.w ?? 10)})`;
   Object.assign(host.style, { left: `${r.left}px`, top: `${r.bottom + 2}px`, width });
   document.body.append(host);
-  const dismiss = () => { host.remove(); removeEventListener('pointerdown', close, true); releaseBack(); return true; };
+  const dismiss = () => { host.remove(); removeEventListener('pointerdown', close, true); removeEventListener('keydown', escape, true); releaseBack(); return true; };
   // A press in a popover opened from it (a sub-menu's block) keeps it open.
   const close = (e) => { if (!host.contains(e.target) && !e.target.closest?.('.bl-popover-block')) dismiss(); };
   const releaseBack = onBack(dismiss);
+  const escape = (e) => {
+    if (e.key !== 'Escape' || document.querySelector('.bl-menu') || [...document.querySelectorAll('.bl-popover-block')].at(-1) !== host) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dismiss();
+  };
   addEventListener('pointerdown', close, true);
+  addEventListener('keydown', escape, true);
   if (closeOnPress) host.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(dismiss); });
   import('vue').then(({ createApp }) => {
     let shown = ui.edits, current = tree;
@@ -135,8 +144,9 @@ function openPopover(load, ui, owner, closeOnPress = false) {
       return h(BlockView, { tree: current, ui });
     } }).mount(host);
     // Inside the window, as Blender keeps a popup (ui_popup_block_position).
-    const { right, width } = host.getBoundingClientRect();
+    const { right, width, bottom, height } = host.getBoundingClientRect();
     if (right > innerWidth) host.style.left = `${Math.max(0, innerWidth - width)}px`;
+    if (bottom > innerHeight) host.style.top = `${Math.max(0, r.top - height - 2)}px`;
   });
 }
 
