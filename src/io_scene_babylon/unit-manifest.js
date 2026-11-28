@@ -1,10 +1,12 @@
 // A package's units (units.json, docs/units/escaping-the-gpl.md): each type key its scene computes with, its licence, the
 // files it uses, what uses it (entities or graph nodes, their IDs and the properties they read) and its interface as
 // the IR gives it. A unit the export replaces (File > Export's `replace`) ships none of its code: its entities name no
-// implementation, its shader pieces are left out, and a GPL file ships only while a unit not replaced uses it
-// (runtime-files.js gplFiles).
-import { EVALUATOR_FILES, NODE_KERNELS } from './runtime-files.js';
+// implementation, its shader nodes are drawn by the page's units, and a GPL file ships only while a unit not replaced
+// uses it (runtime-files.js gplFiles).
+import { EVALUATOR_FILES } from './runtime-files.js';
 import { kindOf, unitNodes } from './runtime/geometry-nodes/evaluator.js';
+import { nodeInterface } from './runtime/node-materials.js';
+import { shaderHost } from './runtime/shader-host.js';
 import { isReference, referencesIn } from './runtime/ir.js';
 import { blendData } from '../python/bpy_rna.js';
 
@@ -49,11 +51,12 @@ function runGraphs({ entities, graphs }) {
 /**
  * The manifest of an IR's units, before `replace` strips them.
  * @param {any} ir
- * @param {{ kernels?: any, built?: { kernels: any, files: string[] } | null, blocks?: Record<string, { files: string[], interface?: any, swappable?: false, use: any }>, replace?: string[] }} [options]
- * `kernels`: the shader pieces (runtime/materials.js Kernels); `blocks`: Blender's code the package carries outside
- * entities and graphs, by type key (`swappable: false` where no unit can take its place yet)
+ * @param {{ shaderGraphs?: string[], shaderFiles?: string[], blocks?: Record<string, { files: string[], interface?: any, swappable?: false, use: any }>, replace?: string[] }} [options]
+ * `shaderGraphs`: the IR graphs the page builds materials from, whose nodes Blender's library in `shaderFiles` draws;
+ * `blocks`: Blender's code the package carries outside entities and graphs, by type key (`swappable: false` where no
+ * unit can take its place yet)
  */
-export function unitManifest(ir, { kernels, built = null, blocks = {}, replace = [] } = {}) {
+export function unitManifest(ir, { shaderGraphs = [], shaderFiles = [], blocks = {}, replace = [] } = {}) {
   const units = {};
   const add = (type, unit, use) => {
     units[type] ??= { ...unit, replaced: unit.swappable !== false && replaces(replace, type), uses: [] };
@@ -88,16 +91,12 @@ export function unitManifest(ir, { kernels, built = null, blocks = {}, replace =
       interface: { kind: kindOf(own ? node : { type }), inputs: sockets?.inputs ?? {}, outputs: sockets?.outputs ?? {} } },
     { graph, node: name, ids: graphIds(graph), properties: own ? propertiesOf(node.inputs) : [] });
   }
-  // A shader node, in the kernels the package ships or in the app's blocks the page builds materials with (`built`).
-  for (const [pieces, files] of [[kernels, [NODE_KERNELS]], [built?.kernels, built?.files]]) for (const [kernel, { nodes }] of Object.entries(pieces?.graphs ?? {})) {
-    const graph = kernel.replace(/\/volume$/, '');
-    for (const [name, { piece }] of Object.entries(nodes)) {
-      const node = ir.graphs[graph]?.nodes.find((n) => n.name === name);
-      if (!node) continue;
-      add(node.type, { kind: 'shader-node', licence: GPL, files,
-        interface: { inputs: node.sockets?.inputs ?? {}, outputs: node.sockets?.outputs ?? {}, params: pieces.pieces[piece]?.params ?? [] } },
-      { graph, node: name, id: graph.split('/')[0], properties: propertiesOf(node.inputs) });
-    }
+  // A shader node: its interface as Blender's library describes it, the parameters a unit's piece takes.
+  for (const graph of shaderGraphs) for (const node of ir.graphs[graph].nodes) {
+    const links = ir.graphs[graph].links, linking = (side) => (id) => links.some((l) => l[side] === node.name && l[side + 1] === id);
+    const params = nodeInterface(node.type.replace(/^node:/, ''), node.settings ?? {}, { connected: linking(2), linked: linking(0), image: () => shaderHost.image(node.settings?.image) });
+    add(node.type, { kind: 'shader-node', licence: GPL, files: shaderFiles, interface: { inputs: node.sockets?.inputs ?? {}, outputs: node.sockets?.outputs ?? {}, params } },
+      { graph, node: node.name, id: graph.split('/')[0], properties: propertiesOf(node.inputs) });
   }
   for (const [type, { use, ...block }] of Object.entries(blocks)) add(type, { kind: 'block', licence: GPL, ...block }, use);
   return { about: 'The units this package computes with, by type key (docs/units/escaping-the-gpl.md). A unit registered for a type key (bylonder/units.js register) runs in place of what the package ships; a replaced unit ships nothing and its entities stay baked until one is registered.', units };
@@ -109,20 +108,16 @@ export function stripEntities(ir, replace) {
 }
 
 /**
- * The shader pieces without the replaced units' (and the helper functions only they use), `replaced` naming their node
- * types, which the page draws with a registered unit, else with zero outputs.
+ * The interfaces of the replaced shader nodes, which the page's units take their place by (runtime/node-materials.js
+ * Param), as their file (runtime-files.js NODE_INTERFACES); null when none is replaced. MIT: data, no code.
+ * @param {{ units: Record<string, any> }} manifest
  */
-export function stripPieces(ir, kernels, replace) {
-  if (!replace.length || !kernels) return kernels;
-  const types = new Set(), kept = new Set();
-  for (const [kernel, { nodes }] of Object.entries(kernels.graphs)) for (const [name, { piece }] of Object.entries(nodes)) {
-    const type = ir.graphs[kernel.replace(/\/volume$/, '')]?.nodes.find((n) => n.name === name)?.type;
-    if (type && replaces(replace, type)) types.add(type);
-    else kept.add(piece);
-  }
-  const pieces = Object.fromEntries(Object.entries(kernels.pieces).filter(([name]) => kept.has(name)));
-  const used = new Set(Object.values(pieces).flatMap((p) => p.functions));
-  return { ...kernels, functions: Object.fromEntries(Object.entries(kernels.functions).filter(([name]) => used.has(name))), pieces, replaced: [...types] };
+export function interfacesFile({ units }) {
+  const replaced = Object.entries(units).filter(([, unit]) => unit.kind === 'shader-node' && unit.replaced);
+  return replaced.length ? `// SPDX-License-Identifier: MIT OR Apache-2.0
+// The parameters each replaced shader node's unit takes (units.json), as Blender's node library describes them.
+export default ${JSON.stringify(Object.fromEntries(replaced.map(([type, unit]) => [type, unit.interface.params])))};
+` : null;
 }
 
 // Nodes that are layout or a tree's own interface, not units.

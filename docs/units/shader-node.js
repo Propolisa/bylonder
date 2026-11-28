@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Template of a shader node unit (docs/units/escaping-the-gpl.md). The key is the node's (`node:<idname>`, units.json lists
-// the package's with their sockets and the parameters of the shipped piece). `shader(node)` gives the node's GLSL as a
+// the package's with their sockets and the parameters a piece takes). `shader(node)` gives the node's GLSL as a
 // piece: one function, called with its parameters in order, each of these kinds:
 //   { type, input }     a node input by socket identifier: its link, else its value; `fallback` GLSL when neither
 //   { type, output }    an output by socket identifier, an `out` parameter

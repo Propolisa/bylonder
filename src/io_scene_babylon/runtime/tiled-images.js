@@ -6,7 +6,7 @@
 // that layer. Each tile fills its layer from the corner, so tiles of different sizes share it. Byte tiles in sRGB
 // stay sRGB bytes in an sRGB texture, which decodes as it samples; data tiles stay plain bytes; float tiles stay float.
 // The app packs Blender's tile buffers with this; an exported page packs its tile files the same way.
-import { Constants, NodeMaterialBlock, NodeMaterialBlockConnectionPointTypes, NodeMaterialBlockTargets, RawTexture, RawTexture2DArray, RegisterClass, Texture } from '@babylonjs/core';
+import { Constants, RawTexture, RawTexture2DArray, Texture } from '@babylonjs/core';
 
 /** @typedef {{ number: number, width: number, height: number, float: boolean, srgb: boolean, pixels: Uint8Array | Float32Array }} Tile rows bottom first */
 /** @typedef {{ layers: Uint8Array | Float32Array, width: number, height: number, depth: number, float: boolean, srgb: boolean, map: Float32Array, mapWidth: number }} Packed */
@@ -133,72 +133,3 @@ export function pageTileTextures(scene, image, files) {
 }
 /** A UDIM image's textures in a page once `pageTileTextures` has loaded them, else null. @param {import('@babylonjs/core').Scene} scene @param {string} image */
 export const loadedTileTextures = (scene, image) => done.get(scene)?.get(image) ?? null;
-
-/** @type {WeakMap<import('@babylonjs/core').Scene, ReturnType<typeof tileTextures>>} */
-const empties = new WeakMap();
-/** A scene's stand-in tiles: one layer and a map with no tile, which samples nothing (pink, as Blender's). @param {import('@babylonjs/core').Scene} scene */
-function emptyTiles(scene) {
-  if (!empties.has(scene)) empties.set(scene, tileTextures(scene, { layers: new Uint8Array(4), width: 1, height: 1, depth: 1, float: false, srgb: false, map: new Float32Array(8).fill(-1), mapWidth: 1 }, 'empty'));
-  return /** @type {ReturnType<typeof tileTextures>} */ (empties.get(scene));
-}
-
-export const TILE_BLOCK = 'TileBlock';
-/**
- * A UDIM image's sampler in a node material: its tiles' array (`part` 'array') or its tile map ('map'), declared as a
- * global named `samplerName`, which the material's node code reads. Its `ready` output orders it before that code.
- * The array part carries the tiles' files (`tiles`), which the page decodes; the map part finds them by `image`.
- */
-export class TileBlock extends NodeMaterialBlock {
-  /** @param {string} name */
-  constructor(name) {
-    super(name, NodeMaterialBlockTargets.Fragment);
-    this.registerOutput('ready', NodeMaterialBlockConnectionPointTypes.Float);
-    this.samplerName = 'bl_tiles';
-    /** @type {'array' | 'map'} */
-    this.part = 'array';
-    this.image = '';
-    /** @type {{ number: number, url?: string, name?: string, srgb: boolean }[]} */
-    this.tiles = [];
-    /** @type {import('@babylonjs/core').BaseTexture | null} */
-    this.texture = null;
-    this.loading = false;
-  }
-  /** Ready once its tiles have loaded, or failed to, so a page's first frames draw them. */
-  isReady() {
-    return !this.loading;
-  }
-  getClassName() { return TILE_BLOCK; }
-  get ready() { return this._outputs[0]; }
-  /** @param {any} state */
-  _buildBlock(state) {
-    super._buildBlock(state);
-    // Bound each draw, and waited for while its tiles load.
-    state.sharedData.bindableBlocks.push(this);
-    state.sharedData.blockingBlocks.push(this);
-    if (this.part === 'array') state._emit2DArraySampler(this.samplerName);
-    else state._emit2DSampler(this.samplerName, '', false, undefined, false, 'highp');
-    state.compilationString += `${state._declareOutput(this.ready)} = 1.0;
-`;
-    return this;
-  }
-  /** @param {import('@babylonjs/core').Effect} effect @param {import('@babylonjs/core').NodeMaterial} material */
-  bind(effect, material) {
-    // Until its tiles have loaded, an empty texture of its kind: a sampler left unbound shares unit 0 with others.
-    effect.setTexture(this.samplerName, this.texture ?? emptyTiles(material.getScene())[this.part]);
-  }
-  serialize() {
-    return { ...super.serialize(), samplerName: this.samplerName, part: this.part, image: this.image, tiles: this.tiles };
-  }
-  /** @param {any} serialized @param {import('@babylonjs/core').Scene} scene @param {string} rootUrl */
-  _deserialize(serialized, scene, rootUrl) {
-    super._deserialize(serialized, scene, rootUrl);
-    Object.assign(this, { samplerName: serialized.samplerName, part: serialized.part, image: serialized.image, tiles: serialized.tiles ?? [] });
-    const files = this.tiles.map((t) => ({ number: t.number, srgb: t.srgb, url: rootUrl + (t.url ?? t.name ?? '') }));
-    this.loading = true;
-    pageTileTextures(scene, this.image, files).then((textures) => {
-      if (textures) this.texture = textures[this.part];
-      this.loading = false;
-    });
-  }
-}
-RegisterClass(`BABYLON.${TILE_BLOCK}`, TileBlock);

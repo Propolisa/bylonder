@@ -24,7 +24,7 @@ import { CurvesGeometryBlock, CurvesNormalBlock } from '../draw/curves.js';
 import { glslValue, LUMINANCE } from './runtime/sockets.js';
 import { imageFile } from '../imbuf/image-textures.js';
 import { imageTiles } from '../imbuf/tiled-image-textures.js';
-import { MAX_TILE, packTiles, TileBlock } from './runtime/tiled-images.js';
+import { MAX_TILE, packTiles } from './runtime/tiled-images.js';
 import { fileBytes } from '../blenkernel/packed-file.js';
 import { files } from '../port/wasm.js';
 import { imageDataUrl, pngDataUrl, webImage } from '../imbuf/data-url.js';
@@ -86,20 +86,17 @@ function valueBlock({ kind, value, path }) {
 
 const literal = (value) => (Array.isArray(value) ? `vec${value.length}(${value.map((v) => glslValue(v, 'float')).join(', ')})` : glslValue(value, 'float'));
 
-// The material as Babylon's NodeMaterial serialization of Babylon's blocks, or null for one not of Blender's nodes.
-// With `graph`, the IR graph key of its node tree: the nodes' block names what each of its parameters carries
-// (runtime/materials.js fillMaterials) and ships no code, which the page makes from the IR, by the kernels' graph
-// `kernel` (a volume's, `<graph>/volume`). `mesh`: the mesh whose values (its texture space) the nodes read, by default
-// the first the material draws.
-export async function exportNodeMaterial(material, { parity = false, graph = null, kernel = graph, mesh = null, page = true } = {}) {
+// The material as a page builds it from `graph`, the IR graph key of its node tree (builtMaterial), else as Babylon's
+// NodeMaterial serialization of Babylon's blocks; null for one not of Blender's nodes.
+export async function exportNodeMaterial(material, { parity = false, graph = null } = {}) {
   if (!blenderOutput(material)) return null;
   await built(material);
-  if (graph && page && builtOnPage(material)) return builtMaterial(material, graph);
+  if (graph && builtOnPage(material)) return builtMaterial(material, graph);
   const scene = material.getScene();
   const out = new NodeMaterial(material.name, scene);
   try {
     const textures = new Map();
-    const exported = exportGraph(material, out, { parity, textures, graph, kernel, mesh });
+    const exported = exportGraph(material, out, { parity, textures });
     for (const node of [...material._vertexOutputNodes, ...material._fragmentOutputNodes]) out.addOutputNode(exported.block(node));
     for (const key of MATERIAL_SETTINGS) if (key in material) out[key] = material[key];
     // An opaque surface, whose overlap depth sorts, in one pass.
@@ -187,7 +184,7 @@ const blenderOutput = (material) => material._fragmentOutputNodes?.find((block) 
 const isVolume = (output) => output instanceof ShaderNodeOutputVolume;
 const drawnMesh = (material) => material.getScene().meshes.find((m) => m.material === material) ?? null;
 
-function exportGraph(material, out, { parity, textures, graph, kernel, mesh }) {
+function exportGraph(material, out, { parity, textures }) {
   const blocks = new Map(), scene = material.getScene();
   const system = new Map();
   const systemValue = (value) => system.get(value) ?? system.set(value, Object.assign(new InputBlock(`blender:${System[value]}`, undefined, T.Matrix), { systemValue: value })).get(value);
@@ -196,7 +193,7 @@ function exportGraph(material, out, { parity, textures, graph, kernel, mesh }) {
   const volume = isVolume(blenderOutput(material));
   const closureOutput = blenderOutput(material).getInputByName(volume ? 'Volume' : 'Surface').connectedPoint ?? null;
   const lobes = parity && material.attachedBlocks.some((b) => b instanceof BlenderSurfaceBlock && b.lobe && b.closure.connectedPoint === closureOutput);
-  const nodes = blenderNodes(material, { closure: closureOutput, merge: !parity, scene, textures, systemValue, graph, kernel, mesh: mesh ?? drawnMesh(material),
+  const nodes = blenderNodes(material, { closure: closureOutput, merge: !parity, scene, textures, systemValue, mesh: drawnMesh(material),
     values: volume ? VOLUME_OUTPUTS : CLOSURE_OUTPUTS });
   let surface = null;
   const drawsCurves = scene.meshes.some((m) => m.material === material && m.metadata?.curves);
@@ -341,27 +338,24 @@ function customBlock(name, functionName, inputs, outputs, code, target = 'Fragme
 // The material's Blender nodes as one CustomBlock: their functions, then one function of the values they read from
 // other blocks (the variables their code read) and the images they sample, running their code and giving the closure's
 // values and the outputs other blocks read.
-function blenderNodes(material, { closure, merge, scene, textures, systemValue, graph, kernel, mesh, values }) {
+function blenderNodes(material, { closure, merge, scene, textures, systemValue, mesh, values }) {
   const built = builtNodes(material);
   const functions = new Map([['bl_closure', STAND_INS.bl_closure]]);
-  const params = new Map(), samplers = [], locals = [], uniforms = [], outputs = new Map(), sources = new Map();
+  const params = new Map(), samplers = [], locals = [], uniforms = [], outputs = new Map();
   let matrices = false;
   for (const node of built) {
     for (const [key, code] of node.built.functions) if (!functions.has(key)) functions.set(key, code);
     for (const [input, name] of node.built.inputs) {
       if (isBlenderShader(input.connectedPoint.ownerBlock) || params.has(name)) continue;
       params.set(name, input.connectedPoint);
-      sources.set(name, input.name.startsWith('__') ? `geometry:${input.name}` : null);
     }
-    for (const [name, id, kind] of node._uniforms ?? []) uniforms.push({ name, kind, value: node.values[id], path: socketPath(node, id), source: `value:${node.name}:${id}` });
-    for (const [k, [name, texture]] of (node._textures ?? []).entries()) {
-      samplers.push([name, texture, IMAGE_NODES.has(node.idname) && !texture.metadata?.table ? imagePath(node) : null, `texture:${node.name}:${k}`]);
-    }
+    for (const [name, id, kind] of node._uniforms ?? []) uniforms.push({ name, kind, value: node.values[id], path: socketPath(node, id) });
+    for (const [name, texture] of node._textures ?? []) samplers.push([name, texture, IMAGE_NODES.has(node.idname) && !texture.metadata?.table ? imagePath(node) : null]);
     for (const [name, id] of node._meshUniforms ?? []) {
       if (MATRICES[id]) { matrices = true; locals.push(`mat4 ${name} = ${MATRICES[id]};`); continue; }
       const [type, value] = meshValue(id), given = Array.from(mesh ? value(mesh, scene) : type === T.Vector3 ? [0, 0, 0] : [0, 0, 0, 0]);
       // The texture space, as a uniform the page sets for each mesh it draws (runtime/materials.js meshValues).
-      if (PAGE_MESH_VALUES.includes(id)) uniforms.push({ name, kind: 'vec3', value: given, path: `${MESH_VALUE}${id}`, source: `mesh:${id}` });
+      if (PAGE_MESH_VALUES.includes(id)) uniforms.push({ name, kind: 'vec3', value: given, path: `${MESH_VALUE}${id}` });
       else locals.push(`${GLSL[type]} ${name} = ${literal(given)};`);
     }
   }
@@ -376,28 +370,25 @@ function blenderNodes(material, { closure, merge, scene, textures, systemValue, 
   // their own reverses which winding faces front there; the page sets it per pass (runtime/materials.js meshValues).
   const reversed = [...functions.values()].some((f) => f.includes('bl_reversed_faces'));
   if (reversed) {
-    uniforms.push({ name: 'bl_reversed', kind: 'float', value: 0, path: `${MESH_VALUE}${REVERSED_FACES}`, source: `mesh:${REVERSED_FACES}` });
+    uniforms.push({ name: 'bl_reversed', kind: 'float', value: 0, path: `${MESH_VALUE}${REVERSED_FACES}` });
     locals.unshift('bl_reversed_faces = bl_reversed;');
   }
   const c = closure ? closure.associatedVariableName : 'bl_closure_empty()';
   const inputs = [...params].map(([name, point], i) => [`in${i}`, typeName(point.type), name])
     .concat(uniforms.map(({ name, kind }, i) => [`value${i}`, typeName(uniformType(kind)), name]));
   if (matrices) inputs.push(['world', 'Matrix', 'bl_world'], ['view', 'Matrix', 'bl_view'], ['projection', 'Matrix', 'bl_projection']);
-  // A UDIM image's samplers are globals its TileBlock declares (runtime/tiled-images.js): their parameter only orders it.
-  const sampled = samplers.map(([name, texture], i) => (texture.tiled ? [`image${i}`, 'Float', `${name}_ready`] : [`image${i}`, 'sampler2D', name]));
+  // A UDIM image's samplers, which Babylon's blocks have none of, are globals bound to nothing: a .babylon file draws it
+  // without its tiles.
+  const sampled = samplers.map(([name, texture], i) => [`image${i}`, 'sampler2D', name, texture]).filter(([, , , texture]) => !texture.tiled);
+  const unbound = samplers.filter(([, texture]) => texture.tiled).map(([name, texture]) => `uniform highp ${texture.tiled === 'array' ? 'sampler2DArray' : 'sampler2D'} ${name};`);
   const outParameters = [...values.map(([name, type]) => [name, typeName(type)]), ...[...outputs].map(([point, name]) => [name, typeName(point.type)])];
   const signature = [...inputs, ...sampled].map(([, type, name]) => `${type === 'sampler2D' ? 'sampler2D' : GLSL[T[type]]} ${name}`)
     .concat(outParameters.map(([name, type]) => `out ${GLSL[T[type]]} ${name}`)).join(', ');
   const surface = values === CLOSURE_OUTPUTS;
-  const code = [...(reversed ? [REVERSED_GLOBAL] : []), ...functions.values(), `void bl_nodes(${signature}) {`, ...locals, ...built.map((node) => node.built.code),
+  const code = [...(reversed ? [REVERSED_GLOBAL] : []), ...unbound, ...functions.values(), `void bl_nodes(${signature}) {`, ...locals, ...built.map((node) => node.built.code),
     `BlClosure c = ${merge && surface ? `bl_closure_merge_lobes(${c})` : c};`, ...(surface ? [`BlLobe l = bl_lobe_add((${c}).lobe1, (${c}).lobe2);`] : []),
     ...values.map(([name, , value]) => `${name} = ${value};`), ...[...outputs].map(([point, name]) => `${name} = ${point.associatedVariableName};`), '}'];
   const block = customBlock('blender:nodes', 'bl_nodes', [...inputs, ...sampled], outParameters, code.join('\n').split('\n'));
-  // In the IR's form, what each parameter carries; none when one is not a graph's (a Babylon block's other than the
-  // geometry, a data output read by Babylon's blocks).
-  const carried = [...[...params.keys()].map((name) => sources.get(name)), ...uniforms.map((u) => u.source),
-    ...(matrices ? ['system:world', 'system:view', 'system:projection'] : []), ...samplers.map(([, , , source]) => source)];
-  if (graph && !outputs.size && carried.every(Boolean)) Object.assign(block.options, { code: [], blender: { graph, ...(kernel !== graph && { kernel }), inputs: carried } });
   return {
     closure: (name) => block.getOutputByName(name),
     output: (point) => block.getOutputByName(outputs.get(point)),
@@ -405,13 +396,8 @@ function blenderNodes(material, { closure, merge, scene, textures, systemValue, 
       [...params.values()].forEach((point, i) => source(point).connectTo(block.getInputByName(`in${i}`)));
       uniforms.forEach((uniform, i) => valueBlock(uniform).output.connectTo(block.getInputByName(`value${i}`)));
       if (matrices) for (const [name, value] of [['world', System.World], ['view', System.View], ['projection', System.Projection]]) systemValue(value).output.connectTo(block.getInputByName(name));
-      samplers.forEach(([name, texture, path], i) => {
-        if (texture.tiled) {
-          const tiles = Object.assign(new TileBlock(`udim:${texture.image.name}:${texture.tiled}`), { samplerName: name, part: texture.tiled, image: texture.image.name,
-            tiles: udimTiles(texture.image) });
-          tiles.ready.connectTo(block.getInputByName(`image${i}`));
-          return;
-        }
+      samplers.forEach(([, texture, path], i) => {
+        if (texture.tiled) return;
         const image = new ImageSourceBlock(path ?? `blender:image${i}`);
         textures.set(image.uniqueId, texture);
         image.source.connectTo(block.getInputByName(`image${i}`));
@@ -422,98 +408,6 @@ function blenderNodes(material, { closure, merge, scene, textures, systemValue, 
 
 // The material's Blender nodes as its build wrote them, in build order.
 const builtNodes = (material) => material.attachedBlocks.filter((b) => isBlenderShader(b) && b.built?.shared === material._sharedData).sort((a, b) => a.built.order - b.built.order);
-
-// FNV-1a of a string, as hex: a node function's name from its code.
-const hash = (text) => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16).padStart(8, '0');
-};
-// A GLSL body with whole identifiers renamed.
-const renamed = (code, names) => (names.size ? code.replace(/(?<![.\w])[A-Za-z_]\w*/g, (name) => names.get(name) ?? name) : code);
-const DECLARED = /\b(?:float|int|bool|vec[234]|mat[34]|BlClosure|BlLobe)\s+([A-Za-z_]\w*)\s*=/g;
-const isShaderOutput = (point) => point.ownerBlock.declaration?.outputs.find((s) => s.identifier === point.name)?.type === 'SHADER';
-const glslOf = (point) => (isShaderOutput(point) ? 'BlClosure' : GLSL[point.type]);
-
-// A node's code as a function of the IR's kernels, named by its hash with what its parameters take (one code reads a
-// mesh attribute in one material and an object's in another); its parameters and locals named alike, so nodes of the
-// same code and parameters share it across materials.
-function nodeFunction(functions, params, variables, code, outputs, into) {
-  const names = new Map(variables.map((v, i) => [v, `bl_p${i}`]));
-  for (const [, local] of code.matchAll(DECLARED)) if (!names.has(local)) names.set(local, `bl_l${names.size}`);
-  const signature = [...params.map((p, i) => `${p.type} bl_p${i}`), ...outputs.map(([, type], k) => `out ${type} bl_o${k}`)].join(', ');
-  const body = `${renamed(code, names)}${outputs.map(([variable], k) => `bl_o${k} = ${names.get(variable) ?? variable};\n`).join('')}`;
-  const text = `void NAME(${signature}) {\n${body}}\n`, name = `bl_node_${hash(text + functions.join() + JSON.stringify(params))}`;
-  into.pieces[name] = { functions, code: text.replace('NAME', name), params: [...params, ...outputs.map(([, type, output]) => ({ output, type }))] };
-  return name;
-}
-
-// The output node's piece: the closure as the values Babylon's blocks take, its lobes merged unless EEVEE Parity lights
-// them on their own; a volume's as its output takes them (VOLUME_OUTPUTS).
-function outputFunction(parity, into, volume = false) {
-  const values = (volume ? VOLUME_OUTPUTS : CLOSURE_OUTPUTS).map(([name, type, value]) => [name, GLSL[type], value]);
-  const code = [...(volume ? ['BlClosure c = s;'] : [`BlClosure c = ${parity ? 's' : 'bl_closure_merge_lobes(s)'};`, 'BlLobe l = bl_lobe_add(s.lobe1, s.lobe2);']),
-    ...values.map(([name, , value]) => `${name} = ${value};`)];
-  const text = `void NAME(BlClosure s, ${values.map(([name, type]) => `out ${type} ${name}`).join(', ')}) {\n${code.join('\n')}\n}\n`, name = `bl_output_${hash(text)}`;
-  into.pieces[name] = { functions: ['bl_closure'], code: text.replace('NAME', name),
-    params: [{ input: volume ? 'Volume' : 'Surface', type: 'BlClosure', fallback: 'bl_closure_empty()' }, ...values.map(([output, type]) => ({ output, type }))] };
-  return name;
-}
-
-/**
- * The material's Blender nodes as the IR's per-node kernels (runtime/materials.js Kernels) for its graph `key`, added
- * to `into`: each node's code from its build as one function of its inputs by socket, its geometry, per-mesh values and
- * textures, giving its outputs by socket, and the output node's giving the closure's values. Made from Blender's GLSL,
- * so GPL: the package ships them as their own file. Null for a material this form does not carry yet (a node linked to
- * a Babylon block other than its geometry, or sampling the scene's depth or the sky).
- */
-export async function exportNodeKernels(material, key, { parity = false, into = { functions: {}, pieces: {}, graphs: {} }, mesh = drawnMesh(material) } = {}) {
-  const output = blenderOutput(material);
-  if (!output) return null;
-  await built(material);
-  const scene = material.getScene();
-  const nodes = {}, functions = new Map([['bl_closure', STAND_INS.bl_closure]]);
-  for (const node of builtNodes(material)) {
-    const params = [], variables = [], instance = {};
-    const param = (variable, p) => { if (!variables.includes(variable)) { variables.push(variable); params.push(p); } };
-    for (const [input, variable] of node.built.inputs) {
-      const from = input.connectedPoint;
-      if (isBlenderShader(from.ownerBlock)) param(variable, { input: input.name, type: glslOf(from) });
-      else if (input.name.startsWith('__')) param(variable, { geometry: input.name, type: GLSL[from.type] });
-      else return null;
-    }
-    for (const [variable, id, kind] of node._uniforms ?? []) param(variable, { input: id, type: GLSL[uniformType(kind)] });
-    for (const [variable, id] of node._meshUniforms ?? []) {
-      const [type, value] = meshValue(id);
-      param(variable, { mesh: id, type: MATRICES[id] ? 'mat4' : GLSL[type] });
-      if (!MATRICES[id]) (instance.mesh ??= {})[id] = mesh ? [value(mesh, scene)].flat().map(Number) : [];
-    }
-    for (const [k, [variable, texture]] of (node._textures ?? []).entries()) {
-      if (texture.tiled) {
-        param(variable, { texture: k, type: texture.tiled === 'array' ? 'sampler2DArray' : 'sampler2D' });
-        (instance.textures ??= [])[k] = { udim: texture.image.name, part: texture.tiled };
-        continue;
-      }
-      const table = texture.metadata?.table;
-      if (typeof texture === 'function' || (!table && !IMAGE_NODES.has(node.idname))) return null;
-      param(variable, { texture: k, type: 'sampler2D' });
-      (instance.textures ??= [])[k] = table ? { table: Array.from(table) } : { image: node.properties.image };
-    }
-    const outputs = node.outputs.filter((point) => point.hasEndpoints && node.declared(point.name)).map((point) => [point.associatedVariableName, glslOf(point), point.name]);
-    for (const [k, code] of node.built.functions) functions.set(k, code);
-    const keys = [...new Set(node.built.functions.map(([k]) => k))];
-    nodes[node.name] = { piece: nodeFunction(keys, params, variables, node.built.code, outputs, into), ...instance };
-  }
-  nodes[output.name] = { piece: outputFunction(parity, into, isVolume(output)) };
-  for (const [k, f] of functions) into.functions[k] ??= f;
-  // Whether a face is drawn reversed, as the page sets it (fuse assigns it from the material's mesh value).
-  if (Object.values(into.functions).some((f) => f.includes('bl_reversed_faces'))) {
-    into.functions = { bl_reversed_faces: REVERSED_GLOBAL, ...into.functions };
-    for (const piece of Object.values(into.pieces)) if (!piece.functions.includes('bl_reversed_faces')) piece.functions.unshift('bl_reversed_faces');
-  }
-  into.graphs[key] = { output: output.name, nodes };
-  return into;
-}
 
 // A UDIM image's tiles as the page packs them (runtime/tiled-images.js): each tile's number, whether its bytes are
 // sRGB, and its file as the export writes any image's (image-textures.js imageFile): the tile's own file when Blender
@@ -535,24 +429,6 @@ function tileFile(image, number) {
   if (packed) return fileBytes(packed);
   return files.get(image.filepath_from_user().replace('<UDIM>', String(number))) ?? null;
 }
-
-/**
- * A package's per-node kernels as their file (runtime-files.js NODE_KERNELS, GPL beside its notice), for its materials
- * and worlds of Blender's nodes, each `[material, IR graph key]`; null when none has any.
- */
-export async function materialKernels(entries, { parity = false } = {}) {
-  const into = { functions: {}, pieces: {}, graphs: {} };
-  for (const [material, key, { kernel = key, mesh } = {}] of entries) await exportNodeKernels(material, kernel, { parity, into, mesh });
-  return Object.keys(into.graphs).length ? kernelsFile(into) : null;
-}
-
-/** Shader kernels as their file: GPL while it holds Blender's GLSL, else the graphs' data alone, every node a unit's. */
-export const kernelsFile = (kernels) => (Object.keys(kernels.pieces).length ? `// SPDX-License-Identifier: GPL-3.0-or-later
-// Blender's shader nodes as one GLSL function per node, made by Bylonder's export from Blender's GLSL (LICENSE.md).
-` : `// SPDX-License-Identifier: MIT OR Apache-2.0
-// The shader graphs' data, each node drawn by a unit the page registers (units.json).
-`) + `export default ${JSON.stringify(kernels)};
-`;
 
 // A texture as Babylon's serialization of one: an image's file (imageFile), a color ramp's table as an 8 bit PNG.
 async function textureJson(texture) {

@@ -168,6 +168,47 @@ const pointGeometry = (id) => {
 // The geometry inputs a node's steps read.
 /** @param {Any[]} steps */
 const geometryOf = (steps) => [...new Set(steps.filter(Boolean).flatMap(([, args]) => args.filter((/** @type {Any} */ a) => typeof a === 'string' && a[0] === '$').flatMap(pointGeometry)))];
+// A sampler of a step's arguments: an image, a table, the sky, the scene's depth or a UDIM image's part.
+const SAMPLED = ['image', 'texture', 'sky', 'depth', 'tiled'];
+/** @param {Any} arg */
+const isSampler = (arg) => arg && typeof arg === 'object' && !Array.isArray(arg) && SAMPLED.some((key) => key in arg);
+
+/**
+ * A node's interface as the library describes it, no code: the parameters a unit's piece for it takes (Param), its
+ * inputs and outputs by socket, then the geometry, per mesh values and textures its steps read. `connected(id)` and
+ * `linked(id)` tell which inputs and outputs the node's graph links.
+ * @param {string} idname @param {Record<string, Any>} properties
+ * @param {{ connected(id: string): boolean, linked(id: string): boolean, image?(): Any }} links
+ * @returns {Param[]}
+ */
+export function nodeInterface(idname, properties, { connected, linked, image = () => null }) {
+  const lib = /** @type {NodeLibrary} */ (library), declaration = lib.declaration(idname);
+  if (!declaration) return [];
+  // An output's unit gives the values its surface is lit by.
+  if (OUTPUTS.includes(idname)) return [{ type: 'BlClosure', input: 'Surface' }, ...Object.entries(SURFACE_VALUES).map(([output, type]) => ({ type, output }))];
+  const { values } = lib.defaults(declaration), available = lib.availability(declaration, properties, values);
+  const typed = (/** @type {Any[]} */ sockets, /** @type {Set<string>} */ shown) => sockets.filter((s) => shown.has(s.identifier) && socketType(s.type))
+    .map((s) => ({ id: s.identifier, type: /** @type {string} */ (glslType(/** @type {Any} */ (socketType(s.type)).kind)) }));
+  const steps = (lib.steps(idname, properties, declaration, { connected, linked, image, lobe: () => 0, world: () => false, value: (/** @type {string} */ id) => values[id] }) ?? []).filter(Boolean);
+  const geometry = new Set(), mesh = new Set();
+  /** @param {string} id @returns {string} */
+  const read = (id) => {
+    if (!id.startsWith('$')) return id;
+    if (meshValue(id)) { mesh.add(id); return id; }
+    return lib.point(id, { world: false, geometry: (name) => { geometry.add(name); return name; }, declare: (prefix) => prefix, link: read, emit: () => {}, name: idname });
+  };
+  for (const [, args] of steps) for (const arg of args) if (typeof arg === 'string') read(arg);
+  const samplers = steps.flatMap(([, args]) => args.filter(isSampler));
+  return [
+    ...typed(declaration.inputs, available.inputs).map(({ id, type }) => ({ type, input: id })),
+    // A Value, RGB or Normal node's output value, an input of its block.
+    ...(OUTPUT_VALUES[idname] ?? []).map((id) => ({ type: /** @type {string} */ (glslType(/** @type {Any} */ (socketType(/** @type {Any} */ (socketOf(declaration, '=' + id)).type)).kind)), input: '=' + id })),
+    ...[...geometry].map((name) => ({ type: /** @type {string} */ (glslType(/** @type {string} */ (kindOf(geometrySpec(name)[2])))) ?? 'mat4', geometry: name })),
+    ...[...mesh].map((id) => ({ type: /** @type {string} */ (glslType(/** @type {string} */ (kindOf(/** @type {Any} */ (meshValue(id))[0])))) ?? 'mat4', mesh: id })),
+    ...samplers.map((sampler, texture) => ({ type: sampler.tiled === 'array' || sampler.sky ? 'sampler2DArray' : 'sampler2D', texture })),
+    ...typed(declaration.outputs, available.outputs).map(({ id, type }) => ({ type, output: id })),
+  ];
+}
 
 // A mesh drawn with a material whose nodes read attributes its draw buffers lack asks to be drawn again with them
 // (main-view.js), once for what the material reads.
@@ -745,7 +786,7 @@ function fillNodeMaterial(material, tree, volumeOutput) {
  * @param {TreeNode[]} nodes @returns {TreeNode | null}
  */
 export function outputNode(nodes) {
-  const idname = ['ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld'].find((id) => nodes.some((n) => n.idname === id));
+  const idname = OUTPUTS.find((id) => nodes.some((n) => n.idname === id));
   const rank = (/** @type {TreeNode} */ n) => /** @type {Record<string, number>} */ ({ EEVEE: 2, ALL: 1 })[n.properties?.target ?? 'ALL'] ?? 0;
   const active = (/** @type {TreeNode} */ n) => Number(!!n.properties?.is_active_output);
   return nodes.filter((n) => n.idname === idname && rank(n)).sort((a, b) => rank(b) - rank(a) || active(b) - active(a))[0] ?? null;
@@ -905,6 +946,12 @@ function bindMeshValues(effect, uniforms, mesh, scene) {
     else effect.setFloat4(name, ...v);
   }
 }
+
+// The output node types, a world's after a material's.
+const OUTPUTS = ['ShaderNodeOutputMaterial', 'ShaderNodeOutputWorld'];
+// The values an output's unit gives (surface), by their GLSL type.
+/** @type {Record<string, string>} */
+const SURFACE_VALUES = { baseColor: 'vec3', metallic: 'float', roughness: 'float', normal: 'vec4', weight: 'float', emission: 'vec4' };
 
 /**
  * The closure values an output block gives, lit as Babylon's PBR block lights a surface (base color, metallic,

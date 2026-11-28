@@ -7,7 +7,7 @@ import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { imageDataUrl, webImage } from './data-url.js';
 import { fileBytes } from '../blenkernel/packed-file.js';
-import { ADDRESS, ADDRESS_UV, SAMPLING } from './image-sampling.js';
+import { ADDRESS, ADDRESS_UV, SAMPLING } from '../io_scene_babylon/runtime/image-sampling.js';
 
 const { exports: x, withArrays } = blenderModule;
 // image-api.cc ImageBufferKind.
