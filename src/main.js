@@ -271,7 +271,7 @@ const overlays = createViewportOverlays(scene, {
   relations: { sync: () => world.mainSync, wake: () => views?.wake() },
   view3dCursor: () => world.sceneSettings.state.cursor,
 });
-world.pickExtra = (x, y, camera, accept) => overlays.extras.pick(x, y, camera, accept);
+world.pickExtra = (x, y, camera, accept, scale) => overlays.extras.pick(x, y, camera, accept, scale);
 // The armature whose bones a click at a view's pixel (x, y) hits nearest in Object Mode, with its depth: { node, depth },
 // or null.
 world.pickArmature = (view, x, y, accept) => {

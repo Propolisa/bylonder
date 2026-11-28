@@ -387,8 +387,9 @@ export function createExtrasOverlay(scene, { objects, instances = () => [], colo
       }
     },
     changed: markDirty,
-    // The extra object under a point of a view (pixels in its render target), within Blender's selection radius.
-    pick(x, y, camera, accept = () => true) {
+    // The extra object under a point of a view (pixels in its render target, `scale` of them a CSS pixel), within
+    // Blender's selection radius, which is the same on screen at any Viewport resolution.
+    pick(x, y, camera, accept = () => true, scale = 1) {
       if (dirty) rebuild();
       let best = null, bestDistance = Infinity;
       const engine = scene.getEngine(), transform = camera.getTransformationMatrix();
@@ -401,7 +402,7 @@ export function createExtrasOverlay(scene, { objects, instances = () => [], colo
         const points = pickSegments(entry, camera);
         for (let i = 0; i < points.length; i += 2) {
           const a = project(points[i]), b = points[i + 1] ? project(points[i + 1]) : a;
-          const d = segmentDistance(x, y, a, b) - (entry.kind === 'light' && !points[i + 1] ? 12 : 0);
+          const d = segmentDistance(x, y, a, b) / scale - (entry.kind === 'light' && !points[i + 1] ? 12 : 0);
           if (a.z >= 0 && a.z <= 1 && d < bestDistance) { bestDistance = d; best = node; }
         }
       }
