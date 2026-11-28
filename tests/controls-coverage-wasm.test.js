@@ -49,7 +49,7 @@ async function syncedIn(id) {
 const id = process.argv[2];
 if (id) console.log(JSON.stringify(await syncedIn(id)));
 else {
-  const { SYNCED, KEPT, REBUILD, RELOAD, NONE, APP } = await import('../src/io_scene_babylon/controls-export.js');
+  const { SYNCED, KEPT, REBUILD, RELOAD, NONE, APP, kindOf } = await import('../src/io_scene_babylon/controls-export.js');
   const run = promisify(execFile), self = fileURLToPath(import.meta.url);
   const scenes = await Promise.all(SCENES.map(async (scene) => [scene, JSON.parse((await run(process.execPath, [self, scene], { encoding: 'utf8', maxBuffer: 1 << 26 })).stdout.trim().split('\n').at(-1))]));
   // A light of any type binds as Light (rna-bylonder.js LIGHT_STRUCTS).
@@ -58,7 +58,7 @@ else {
   for (const [scene, { structs, bound }] of scenes) {
     const count = { fast: 0, rebuild: 0, reload: 0, none: 0, app: 0, pending: 0 };
     for (const [struct, names] of Object.entries(structs)) for (const name of names) {
-      const table = tableOf(struct), kind = table?.[name];
+      const table = tableOf(struct), kind = kindOf(table?.[name]);
       if (!table) { count.pending++; pending.set(struct, new Set([...(pending.get(struct) ?? []), name])); }
       else if (kind === undefined) gaps.push(`${scene}: ${struct}.${name}`);
       else if (typeof kind === 'function') count[bound.includes(`${/Light$/.test(struct) ? 'Light' : struct}.${name}`) ? 'fast' : 'rebuild']++;
