@@ -287,7 +287,7 @@ function nodeMaterialControls(entry) {
 // A node material the page builds with the app's blocks (node-material-export.js nodeControls): an input's value, set
 // on its node's block, and an image's URL in the package.
 function builtMaterialControls(entry) {
-  const base = `materials${key(entry.name)}`, url = (name) => entry.blenderHost.images.find((image) => image.image === name)?.url;
+  const world = /^__world (.*)$/.exec(entry.name), base = world ? `worlds${key(world[1])}` : `materials${key(entry.name)}`, url = (name) => entry.blenderHost.images.find((image) => image.image === name)?.url;
   return entry.blenderControls.flatMap(({ path, node, input, value, image }) => {
     const bind = { material: entry.id, block: node, input };
     if (image) return url(image) ? [knob(`${base}.${path}`, url(image), { type: 'STRING', suggested: true }, { ...bind, image: true })] : [];

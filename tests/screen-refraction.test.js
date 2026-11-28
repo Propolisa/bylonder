@@ -3,8 +3,8 @@
 // otherwise; the target holds the opaque objects only, not the surface that refracts nor what blends over it.
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, RawTexture, Scene, Texture, Vector3 } from '@babylonjs/core';
-import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
-import { setScreenRefraction, useScreenRefraction } from '../src/draw/screen-refraction.js';
+import { nodeMaterialFromTree, setShaderHost } from '../src/nodes/blender/shader-nodes.js';
+import { screenRefractionChanged, setScreenRefraction } from '../src/draw/screen-refraction.js';
 
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
@@ -20,7 +20,9 @@ for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise
 const texture = () => material.getBlockByName('blender:refraction')._getTexture();
 
 assert.equal(texture(), scene.environmentTexture, 'without Raytraced Transmission it refracts the world');
-useScreenRefraction(material, true);
+// Its Material's Raytraced Transmission turned on, as the host gives it.
+setShaderHost({ setting: (owner, path) => owner === material && path === 'use_raytrace_refraction' });
+screenRefractionChanged(material);
 assert.equal(texture(), scene.environmentTexture, 'nor with it while the scene does not raytrace');
 setScreenRefraction(scene, true);
 const target = texture();
