@@ -196,6 +196,7 @@ const SETUP = {
   "solid-world-background": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="background_type"][data-value="WORLD"]`)),
   "solid-viewport-background": (app) => shadingOption(app, (p) => p.locator(`button[data-blender="background_type"][data-value="VIEWPORT"]`)),
   "solid-backface-culling": (app) => shadingOption(app, (p) => p.getByText("Backface Culling", { exact: true })),
+  "solid-outline": (app) => shadingOption(app, (p) => p.getByText("Outline", { exact: true })),
 };
 // As ui-shots.py sets it: an option picked in the Viewport Shading popover, which a press outside closes.
 async function shadingOption(app, pick) {

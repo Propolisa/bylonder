@@ -317,6 +317,7 @@ SETUP = {
     "solid-world-background": lambda: setattr(area("VIEW_3D").spaces.active.shading, "background_type", 'WORLD'),
     "solid-viewport-background": lambda: setattr(area("VIEW_3D").spaces.active.shading, "background_type", 'VIEWPORT'),
     "solid-backface-culling": lambda: setattr(area("VIEW_3D").spaces.active.shading, "show_backface_culling", True),
+    "solid-outline": lambda: setattr(area("VIEW_3D").spaces.active.shading, "show_object_outline", True),
 }
 
 

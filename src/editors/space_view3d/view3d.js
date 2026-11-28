@@ -245,10 +245,14 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   };
   const workbenchShading = () => {
     const type = view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading;
-    const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => ({ ...workbenchWorld(C), samples: solidSamples(contextStruct().preferences.view.viewport_aa) }));
+    const value = type && world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => {
+      const { space_data: { shading }, preferences } = contextStruct();
+      return { ...workbenchWorld(C), samples: solidSamples(preferences.view.viewport_aa),
+        outlineColor: shading.show_object_outline ? Color3.FromArray(shading.object_outline_color).toGammaSpace().asArray() : null };
+    });
     solidFilmFor(value?.samples ?? 1);
-    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling });
-    viewBackground = value?.background.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
+    world.workbench.setShading(shadedCamera, type, state.color_type, { singleColor: value?.singleColor, backfaceCulling: value?.backfaceCulling, outlineColor: value?.outlineColor });
+    viewBackground = value?.background?.type ? Color4.FromColor3(Color3.FromArray(value.background.color).toGammaSpace(), 1) : background;
     if (!value?.lights || type === 'wire') return;
     const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;
     if (name !== matcapShown?.name) matcapShown = name && { name, diffuse: studioLights.image(name, 'MATCAP'), specular: studioLights.image(name, 'MATCAP', true) };
