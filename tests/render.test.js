@@ -114,8 +114,9 @@ assert.ok(Array.from({ length: 64 }, (_, i) => filmJitter(i)).every(([x, y]) => 
   }
   assert.deepEqual(drawn, [false, true], 'the first sample unjittered, the second jittered');
   // It starts again when a mesh it draws draws with another shader (one compiled and swapped in), not for the shaders
-  // of other passes (shadows, overlays).
-  const mesh = MeshBuilder.CreateBox('Drawn', {}, filmScene), wrapper = { effect: { uniqueId: 1 }, dispose() {} };
+  // of other passes (shadows, overlays), nor while that shader still compiles and draws nothing.
+  const effect = (uniqueId, ready = true) => ({ uniqueId, isReady: () => ready });
+  const mesh = MeshBuilder.CreateBox('Drawn', {}, filmScene), wrapper = { effect: effect(1), dispose() {} };
   mesh.subMeshes[0]._drawWrappers[camera.renderPassId] = wrapper;
   filmScene.getActiveMeshes().push(mesh);
   const frame = () => { filmScene.onBeforeCameraRenderObservable.notifyObservers(camera); filmScene.onAfterCameraRenderObservable.notifyObservers(camera); };
@@ -130,7 +131,10 @@ assert.ok(Array.from({ length: 64 }, (_, i) => filmJitter(i)).every(([x, y]) => 
   filmScene.getActiveMeshes().push(mesh);
   frame();
   assert.ok(view.converged, "a mesh leaving and coming back keeps the film");
-  wrapper.effect = { uniqueId: 2 };
+  wrapper.effect = effect(2, false);
+  frame(); frame();
+  assert.ok(view.converged, 'a shader still compiling keeps the film');
+  wrapper.effect = effect(2);
   frame(); frame();
   assert.ok(!view.converged, 'a drawn mesh swapping its shader starts it again');
   view.dispose();
