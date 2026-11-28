@@ -787,7 +787,7 @@ ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
     // Its exposure and gamma, which the scene's controls set (blend-scene.js, a \`display\` bind).
     const settings = { ...DISPLAY, lattice: DISPLAY.lattice && { ...DISPLAY.lattice, texels: buffers[DISPLAY.lattice.texels] } };
     DISPLAYS.set(scene, settings);
-    const display = cameraEffects(scene).add(postProcessEffect(viewTransform(camera, settings)), true).post;${composited ? `${fogGlow ? `
+    const display = cameraEffects(scene).add(postProcessEffect(viewTransform(camera, settings${builtMaterials ? ', { film: true }' : ''})), true).post;${composited ? `${fogGlow ? `
     // Glare's Fog Glow: its kernel a registered unit gives, else Blender's, convolved by an FFT on the GPU.
     const fogGlowKernel = unitFor('${FOG_GLOW_UNIT}')?.value${blenderFogGlow ? ' ?? fogGlowKernelValue' : ''};
     if (fogGlowKernel) ReplayTask.operations.fogGlow = (task, step, read) => fftConvolution(task, step, read, fogGlowKernel);` : ''}
