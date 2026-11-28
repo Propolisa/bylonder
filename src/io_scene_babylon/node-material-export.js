@@ -115,9 +115,9 @@ export async function exportNodeMaterial(material, { parity = false, graph = nul
   }
 }
 
-// A surface or world the page builds from its graph with the app's blocks: not a volume's yet, nor one sampling a
-// UDIM image, whose tiles the page's host does not give yet.
-const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld].includes(blenderOutput(material).constructor)
+// A surface, world or volume the page builds from its graph with the app's blocks: not one sampling a UDIM image yet,
+// whose tiles the page's host does not give yet.
+const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWorld, ShaderNodeOutputVolume].includes(blenderOutput(material).constructor)
   && !material.attachedBlocks.some((block) => block._textures?.some(([, texture]) => texture?.tiled));
 
 // The material as the page builds it (shader-blocks.js BlenderNodeMaterial.Parse): its graph, its settings, and what
@@ -125,7 +125,7 @@ const builtOnPage = (material) => [ShaderNodeOutputMaterial, ShaderNodeOutputWor
 function builtMaterial(material, graph) {
   const settings = Object.fromEntries(NODE_MATERIAL_SETTINGS.filter((key) => material[key] !== undefined).map((key) => [key, material[key]]));
   // Its blend mode also as Babylon's own field, which Material.Parse sets after the class's Parse.
-  return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, alphaMode: material.alphaMode, blenderGraph: graph, settings,
+  return { customType: 'BABYLON.BlenderNodeMaterial', name: material.name, id: material.id, uniqueId: material.uniqueId, alphaMode: material.alphaMode, blenderGraph: graph, ...(isVolume(blenderOutput(material)) && { blenderVolumeOutput: true }), settings,
     blenderHost: recordedHost(material), blenderControls: nodeControls(material) };
 }
 
