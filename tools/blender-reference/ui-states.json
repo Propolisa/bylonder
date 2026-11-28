@@ -38,5 +38,6 @@
   { "id": "solid-single-color", "title": "Solid shading with the Single color (Color: Single)", "settle": 2 },
   { "id": "solid-world-background", "title": "Solid shading over the World background (Background: World): the world's color", "settle": 2 },
   { "id": "solid-viewport-background", "title": "Solid shading over the Viewport background (Background: Viewport)", "settle": 2 },
-  { "id": "solid-backface-culling", "title": "Solid shading with Backface Culling (Options: Backface Culling)", "settle": 2 }
+  { "id": "solid-backface-culling", "title": "Solid shading with Backface Culling (Options: Backface Culling)", "settle": 2 },
+  { "id": "solid-outline", "title": "Solid shading with the Outline (Options: Outline): each object's silhouette in the outline color", "settle": 2 }
 ]

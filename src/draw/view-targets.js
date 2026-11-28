@@ -12,17 +12,21 @@
 import { Constants, MaterialHelperGeometryRendering, MultiRenderTarget, NodeMaterial } from '@babylonjs/core';
 
 const T = Constants;
+// Bylonder's own target: each surface's object id (Workbench's object_id_tx), which Solid's materials write.
+export const OBJECT_ID_TEXTURE_TYPE = 1000;
 // By importance: the color first, then what more passes read.
-export const TARGETS = [T.PREPASS_COLOR_TEXTURE_TYPE, T.PREPASS_DEPTH_TEXTURE_TYPE, T.PREPASS_IRRADIANCE_TEXTURE_TYPE, T.PREPASS_ALBEDO_TEXTURE_TYPE];
+export const TARGETS = [T.PREPASS_COLOR_TEXTURE_TYPE, T.PREPASS_DEPTH_TEXTURE_TYPE, T.PREPASS_IRRADIANCE_TEXTURE_TYPE, T.PREPASS_ALBEDO_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE];
 const DEFINES = {
   [T.PREPASS_COLOR_TEXTURE_TYPE]: 'PREPASS_COLOR', [T.PREPASS_DEPTH_TEXTURE_TYPE]: 'PREPASS_DEPTH',
   [T.PREPASS_IRRADIANCE_TEXTURE_TYPE]: 'PREPASS_IRRADIANCE', [T.PREPASS_ALBEDO_TEXTURE_TYPE]: 'PREPASS_ALBEDO',
+  [OBJECT_ID_TEXTURE_TYPE]: 'PREPASS_OBJECT_ID',
 };
 // What a target holds where nothing drew: no irradiance and "nothing to scatter" (alpha 1, Babylon's subsurface test).
 const CLEAR = { r: 0, g: 0, b: 0, a: 1 };
-// View depth in one float channel, where the device renders to float; the others in half float.
-const FORMATS = { [T.PREPASS_DEPTH_TEXTURE_TYPE]: T.TEXTUREFORMAT_R };
-const typeOf = (engine, type) => (type === T.PREPASS_DEPTH_TEXTURE_TYPE && engine.getCaps().textureFloatRender ? T.TEXTURETYPE_FLOAT : T.TEXTURETYPE_HALF_FLOAT);
+// View depth and object ids in one float channel, where the device renders to float; the others in half float.
+const FORMATS = { [T.PREPASS_DEPTH_TEXTURE_TYPE]: T.TEXTUREFORMAT_R, [OBJECT_ID_TEXTURE_TYPE]: T.TEXTUREFORMAT_R };
+const FLOAT_TARGETS = new Set([T.PREPASS_DEPTH_TEXTURE_TYPE, OBJECT_ID_TEXTURE_TYPE]);
+const typeOf = (engine, type) => (FLOAT_TARGETS.has(type) && engine.getCaps().textureFloatRender ? T.TEXTURETYPE_FLOAT : T.TEXTURETYPE_HALF_FLOAT);
 
 // Babylon's geometry rendering knows the geometry targets; the color is the view's own, at attachment 0.
 const descriptions = MaterialHelperGeometryRendering.GeometryTextureDescriptions;
@@ -116,6 +120,9 @@ export function setViewTargets(camera, types) {
   made.targets = {
     texture: (type) => { const index = made.layout.indexOf(type); return index < 0 ? null : made.mrt.textures[index]; },
     get depth() { return made.mrt.depthTexture; },
+    // The targets as a render target, and the color alone bound for drawing (a pass over the view's color).
+    get renderTarget() { return made.mrt.renderTarget; },
+    bindColor: () => camera.getScene().getEngine().bindAttachments(made.color),
   };
   views.set(camera, made);
   return made.targets;

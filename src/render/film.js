@@ -6,6 +6,7 @@
 import { Camera, Constants, Matrix, PostProcess, ShaderStore } from '@babylonjs/core';
 import { halton, jitterProjection } from './sampling.js';
 import { setDitherOffset } from './dither.js';
+import { viewTargets } from '../draw/view-targets.js';
 
 // blender-port: DNA_scene_defaults.h filter_size: Blender's default filter width, in pixels.
 export const FILTER_RADIUS = 1.5;
@@ -160,9 +161,9 @@ export function createFilm(scene, camera) {
   const restored = engine.onContextRestoredObservable.add(() => controls.reset());
   const controls = {
     manual: false,
-    // The render target the scene draws into (the first post-process's input: the film's, or the volumes' resolve's
-    // before it, draw/volumes.js), its depth a texture.
-    target: () => (camera._postProcesses.find(Boolean) ?? film).inputTexture ?? null,
+    // The render target the scene draws into (the view's targets, draw/view-targets.js, else the first post-process's
+    // input: the film's, or the volumes' resolve's before it, draw/volumes.js), its depth a texture.
+    target: () => viewTargets(camera)?.renderTarget ?? (camera._postProcesses.find(Boolean) ?? film).inputTexture ?? null,
     samples: () => 1,
     // Starts again: the next sample is the first.
     reset() { state.clear = true; count = 0; },

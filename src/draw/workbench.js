@@ -20,7 +20,11 @@ import { CURVES_VERTEX_GLSL, CURVES_UNIFORMS, CURVES_SAMPLERS, curvesDefines, bi
 import { view_3d as theme } from '../editors/interface/userdef-default-theme.js';
 import { imagePremultiplied } from '../imbuf/image-textures.js';
 import { meshHidden } from '../blenkernel/scene/mesh-hiding.js';
-import { glslFunction } from '../nodes/blender/glsl.js';
+import { glslFunction, glslShader } from '../nodes/blender/glsl.js';
+import { draw } from '../nodes/blender/gpu-library.js';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
+import { PassPostProcess } from '@babylonjs/core/PostProcesses/passPostProcess.js';
+import { OBJECT_ID_TEXTURE_TYPE, setViewTargets, viewTargets } from './view-targets.js';
 import { toBlenderView } from '../editors/space_view3d/view3d-project.js';
 
 // BKE_studiolight_default (studiolight.cc), a view's lighting until the module gives its own (workbench_world): each
@@ -203,6 +207,41 @@ vec3 shaded_color() {
 }`;
 const FRAGMENT = `${LIGHTING}
 void main() { gl_FragColor = vec4(linear_to_srgb(shaded_color()), 1.0); }`;
+// With Outline: the surface's object id beside its color, into the view's OBJECT_ID target (view-targets.js), as
+// Workbench's prepass writes object_id_tx.
+const ID_FRAGMENT = `${LIGHTING}
+uniform float objectId;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragObjectId;
+void main() {
+  fragColor = vec4(linear_to_srgb(shaded_color()), 1.0);
+  fragObjectId = vec4(objectId, 0.0, 0.0, 1.0);
+}`;
+// Blender's Outline (workbench_effect_outline_frag.glsl as it is) over a copy of the view's object ids, its
+// premultiplied outline blended over the view's color as Workbench's OutlinePass blends it; what it reads of WorldData
+// from uniforms.
+const OUTLINE_FRAGMENT = `precision highp float;
+uniform highp sampler2D objectIds;
+uniform vec2 viewportSizeInv;
+uniform float uiScale;
+uniform vec4 outlineColor;
+struct WorldData { vec2 viewport_size_inv; float ui_scale; vec4 object_outline_color; };
+WorldData world_data;
+layout(location = 0) out vec4 frag_color;
+uvec4 bl_object_ids(vec2 uv) { return uvec4(texture(objectIds, uv)); }
+#define object_id_buffer objectIds
+#define texture(buffer, uv) bl_object_ids(uv)
+${glslShader(draw['workbench_effect_outline_frag.glsl'], 'fragment', {}).replace('void main()', 'void bl_outline()')}
+#undef texture
+void main() {
+  world_data = WorldData(viewportSizeInv, uiScale, outlineColor);
+  bl_outline();
+}`;
+// The object ids copied out of the view's targets, which the outline cannot read while they are bound.
+const COPY_FRAGMENT = `precision highp float;
+uniform highp sampler2D source;
+layout(location = 0) out vec4 frag_color;
+void main() { frag_color = texelFetch(source, ivec2(gl_FragCoord.xy), 0); }`;
 
 // X-ray (workbench_transparent_accum_frag.glsl, workbench_transparent_resolve_frag.glsl): every surface at the X-ray
 // alpha, blended in any order by weighted blended order-independent transparency. Blender multiplies revealage into
@@ -375,6 +414,10 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   let missingTexture = null;
   const missing = () => (missingTexture ??= new RawTexture(new Uint8Array([255, 0, 255, 255]), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene));
   const solid = lit('__workbenchSolid', FRAGMENT);
+  // Babylon marks multi-target effects only for its own materials; view-targets.js binds every target for one that is.
+  const solidId = lit('__workbenchSolidId', ID_FRAGMENT, ['objectId']);
+  solidId.onCompiled = (effect) => { effect._multiTarget = true; };
+  solidId.onBindObservable.add((mesh) => solidId.getEffect().setFloat('objectId', mesh.uniqueId));
   const paint = { TEXTURE_PAINT: lit('__workbenchTexture', FRAGMENT, [], null, 'uv'), VERTEX_PAINT: lit('__workbenchAttribute', FRAGMENT, [], null, 'color') };
   // Solid's Texture and Attribute colors (workbench_material.cc): the active image texture or the color attribute, the
   // material's color without one. Texture Paint and Vertex Paint show them whatever the view's color, Texture Paint
@@ -421,12 +464,31 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     }
     return curvesMaterials.get(key);
   };
-  const materialOf = (mesh, type, colorType) => (mesh.metadata?.curves ? curvesMaterial(mesh, type === 'xray' ? 'accum' : type)
-    : (type === 'solid' && paintMaterial(mesh, colorType)) || materials[type]);
+  const materialOf = (mesh, type, colorType, outlined) => (mesh.metadata?.curves ? curvesMaterial(mesh, type === 'xray' ? 'accum' : type)
+    : (type === 'solid' && paintMaterial(mesh, colorType)) || (type === 'solid' && outlined ? solidId : materials[type]));
   // Overlays (grid, extras, Edit Mode) and line meshes draw themselves; curves draw as Workbench's hair; the view's own
   // meshes (named __) draw only when Workbench shades them (instances of objects and meshes, main-view.js drawInstances).
   const shadedMesh = (mesh) => (mesh.metadata?.curves ? !mesh.metadata.overlay : (!mesh.name.startsWith('__') || mesh.metadata?.workbench) && !mesh.metadata?.overlay && !(mesh instanceof LinesMesh) && mesh.getTotalVertices() > 0);
-  const assign = (mesh, camera) => mesh.setMaterialForRenderPass(camera.renderPassId, materialOf(mesh, shaded.get(camera), colorTypes.get(camera)));
+  const assign = (mesh, camera) => mesh.setMaterialForRenderPass(camera.renderPassId, materialOf(mesh, shaded.get(camera), colorTypes.get(camera), outlines.has(camera)));
+  // Each view's Outline (View3DShading.show_object_outline): its color, and the pass its targets are the input of
+  // (view-targets.js draws a view into its targets for its first post-process); its views draw object ids too.
+  const outlines = new Map();
+  const outline = (camera, color) => {
+    const known = outlines.get(camera);
+    if (!color) {
+      if (!known) return;
+      setViewTargets(camera, []);
+      camera.detachPostProcess(known.pass);
+      known.pass.dispose();
+      outlines.delete(camera);
+      return;
+    }
+    if (known) { known.color = color; return; }
+    const pass = new PassPostProcess('__workbenchOutlinePass', 1, null, Constants.TEXTURE_NEAREST_SAMPLINGMODE, scene.getEngine());
+    camera.attachPostProcess(pass, 0);
+    setViewTargets(camera, [OBJECT_ID_TEXTURE_TYPE]);
+    outlines.set(camera, { color, pass });
+  };
   const added = scene.onNewMeshAddedObservable.add((mesh) => {
     // Builders add vertices after construction; decide once the mesh is set up.
     scene.onBeforeRenderObservable.addOnce(() => { if (shadedMesh(mesh)) for (const camera of shaded.keys()) assign(mesh, camera); });
@@ -488,6 +550,32 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   };
   const fitted = transparent.onBeforeBindObservable.add(() => pass.fit([transparent]));
   const resolve = pass.effect('workbenchTransparentResolve', RESOLVE_FRAGMENT, [], ['transparent_accum', 'transparent_revealage']);
+  // Outline: after the scene's objects (rendering group 0) and before the overlays drawn after them (the selection
+  // outline), as Workbench draws it before the overlay engine; the ids copied first, then the outline over the color.
+  const outlineIds = new RenderTargetTexture('__workbenchOutlineIds', pass.size, scene, {
+    generateMipMaps: false, generateDepthBuffer: false, type: Constants.TEXTURETYPE_FLOAT, format: Constants.TEXTUREFORMAT_R, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
+  });
+  const copyIds = pass.effect('workbenchOutlineIds', COPY_FRAGMENT, [], ['source']);
+  const outlinePass = pass.effect('workbenchOutline', OUTLINE_FRAGMENT, ['viewportSizeInv', 'uiScale', 'outlineColor'], ['objectIds']);
+  const outlined = scene.onAfterRenderingGroupObservable.add(({ renderingGroupId, camera }) => {
+    const color = outlines.get(camera)?.color, targets = color && viewTargets(camera);
+    if (renderingGroupId !== 0 || !targets || engine._currentRenderTarget !== targets.renderTarget || !copyIds.effect.isReady() || !outlinePass.effect.isReady()) return;
+    pass.fit([outlineIds]);
+    engine.bindFramebuffer(outlineIds.renderTarget);
+    pass.draw(copyIds, camera, (effect) => effect.setTexture('source', targets.texture(OBJECT_ID_TEXTURE_TYPE)));
+    engine.unBindFramebuffer(outlineIds.renderTarget);
+    engine.bindFramebuffer(targets.renderTarget);
+    targets.bindColor();
+    engine.setAlphaMode(Constants.ALPHA_PREMULTIPLIED);
+    pass.draw(outlinePass, camera, (effect) => {
+      effect.setTexture('objectIds', outlineIds);
+      effect.setFloat2('viewportSizeInv', 1 / pass.size.width, 1 / pass.size.height);
+      effect.setFloat('uiScale', Math.max(1, Math.round(globalThis.devicePixelRatio || 1)));
+      effect.setFloat4('outlineColor', color[0], color[1], color[2], 1);
+    });
+    engine.setAlphaMode(Constants.ALPHA_DISABLE);
+    scene.resetCachedMaterial();
+  }, undefined, true);
   const resolved = scene.onBeforeRenderingGroupObservable.add(({ renderingGroupId, camera }) => {
     if (renderingGroupId !== 0 || shaded.get(camera) !== 'xray' || engine.currentRenderPassId !== camera.renderPassId || !resolve.effect.isReady()) return;
     engine.setAlphaMode(Constants.ALPHA_COMBINE);
@@ -517,13 +605,23 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     shading: (camera) => shaded.get(camera),
     // Solid ('solid'), Solid with X-ray ('xray'), Wireframe ('wire') or the scene's materials (null) for what `camera`
     // renders, with Solid's color type (View3DShading.color_type), its Single color and Backface Culling. Not per frame.
-    setShading(camera, type, colorType = 'MATERIAL', { singleColor = null, backfaceCulling = false } = {}) {
+    setShading(camera, type, colorType = 'MATERIAL', { singleColor = null, backfaceCulling = false, outlineColor = null } = {}) {
       if (singleColor) singleColors.set(camera, singleColor); else singleColors.delete(camera);
       if (backfaceCulling) culled.add(camera); else culled.delete(camera);
-      if ((shaded.get(camera) ?? null) === type && colorTypes.get(camera) === colorType) return;
+      const outlined = type === 'solid' && !!outlineColor;
+      const reassign = outlined !== outlines.has(camera);
+      outline(camera, outlined ? outlineColor : null);
+      if (!reassign && (shaded.get(camera) ?? null) === type && colorTypes.get(camera) === colorType) return;
       if (type) shaded.set(camera, type); else shaded.delete(camera);
       colorTypes.set(camera, colorType);
-      for (const mesh of scene.meshes) if (shadedMesh(mesh)) mesh.setMaterialForRenderPass(camera.renderPassId, type ? materialOf(mesh, type, colorType) : undefined);
+      const assignAll = (withIds) => { for (const mesh of scene.meshes) if (shadedMesh(mesh)) mesh.setMaterialForRenderPass(camera.renderPassId, type ? materialOf(mesh, type, colorType, withIds) : undefined); };
+      // Turning Outline on, the material that writes ids compiles first, the plain one drawing meanwhile: a view that
+      // adds up samples (its film) never takes a frame without its objects.
+      assignAll(outlined && !reassign);
+      if (outlined && reassign) {
+        Promise.all(scene.meshes.filter(shadedMesh).map((mesh) => solidId.forceCompilationAsync(mesh)))
+          .then(() => { if (outlines.has(camera) && shaded.get(camera) === 'solid') assignAll(true); });
+      }
       const targets = camera.customRenderTargets, index = targets.indexOf(transparent);
       if (type === 'xray' && index < 0) targets.push(transparent);
       else if (type !== 'xray' && index >= 0) targets.splice(index, 1);
@@ -535,10 +633,12 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
       for (const camera of [...lightings.keys()]) this.setLighting(camera, null);
       black?.dispose();
       scene.onBeforeRenderingGroupObservable.remove(resolved);
+      scene.onAfterRenderingGroupObservable.remove(outlined);
       transparent.onBeforeBindObservable.remove(fitted);
       for (const lines of wires.values()) lines.dispose();
       for (const camera of [...shaded.keys()]) this.setShading(camera, null);
-      for (const resource of [hidden, solid, accum, wire, transparent, resolve, pass, ...curvesMaterials.values()]) resource.dispose();
+      for (const camera of [...outlines.keys()]) outline(camera, null);
+      for (const resource of [hidden, solid, solidId, outlineIds, copyIds, outlinePass, accum, wire, transparent, resolve, pass, ...curvesMaterials.values()]) resource.dispose();
     },
   };
 }

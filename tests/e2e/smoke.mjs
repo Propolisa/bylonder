@@ -22,6 +22,24 @@ let app;
 // The shadow floor tiles vary from run to run by a unit or two.
 const SHADER_GALLERY_LIMITS = [12, 12, 10, 30, 12, 10, 12, 8, 8, 12, 8, 10, 8, 8, 12, 15, 14, 10, 8, 10, 15, 15, 15, 18];
 
+// Once the views idle: the selection outline's pixels (orange) on a row across the view below its middle, as runs
+// ({ x, width }), one per silhouette edge it crosses.
+async function selectionOutlineRuns() {
+  await app.until((b) => b.views.idle);
+  return app.bylonder(async (b) => {
+    const { canvas } = b.views.input, { width, height } = canvas;
+    const context = new OffscreenCanvas(width, height).getContext("2d");
+    context.drawImage(await createImageBitmap(canvas), 0, 0);
+    const { data } = context.getImageData(0, Math.round(height * 0.55), width, 1), runs = [];
+    for (let x = 0, run = 0; x <= width; x++) {
+      const [r, g, b] = data.subarray(x * 4, x * 4 + 3), outline = x < width && r - b > 90 && r > 140 && b < 0.6 * g;
+      if (outline) run++;
+      else if (run) { runs.push({ x: x - run, width: run }); run = 0; }
+    }
+    return runs;
+  });
+}
+
 // The red channel's spread over a part of the page: a drawn scene, not a blank frame, has some.
 async function redSpread(size) {
   const shot = await app.page.screenshot({ clip: size });
@@ -1030,22 +1048,9 @@ const checks = {
   async "the selection outline keeps its pixel width when the cube is scaled by 3"() {
     await app.click();
     const width = async () => {
-      await app.until((b) => b.views.idle);
-      // Outline pixels (orange) on a row across the cube below its origin, as runs: one per silhouette edge it crosses.
-      const runs = await app.bylonder(async (b) => {
-        const { canvas } = b.views.input, { width, height } = canvas;
-        const context = new OffscreenCanvas(width, height).getContext("2d");
-        context.drawImage(await createImageBitmap(canvas), 0, 0);
-        const { data } = context.getImageData(0, Math.round(height * 0.55), width, 1), runs = [];
-        for (let x = 0, run = 0; x <= width; x++) {
-          const [r, g, b] = data.subarray(x * 4, x * 4 + 3), outline = x < width && r - b > 90 && r > 140 && b < 0.6 * g;
-          if (outline) run++;
-          else if (run) { runs.push(run); run = 0; }
-        }
-        return runs;
-      });
-      assert.equal(runs.length, 2, `outline runs ${runs}`);
-      return (runs[0] + runs[1]) / 2;
+      const runs = await selectionOutlineRuns();
+      assert.equal(runs.length, 2, `outline runs ${runs.map(({ width }) => width)}`);
+      return (runs[0].width + runs[1].width) / 2;
     };
     const unscaled = await width();
     await app.hover(0.25, 0.75);
@@ -1054,6 +1059,29 @@ const checks = {
     const scaled = await width();
     assert.ok(unscaled >= 1 && unscaled <= 4, `outline ${unscaled} px wide`);
     assert.ok(Math.abs(scaled - unscaled) <= 0.5, `outline ${unscaled} px wide at scale 1, ${scaled} px at scale 3`);
+  },
+
+  // Overlays follow the view when Solid's Outline pass draws first (its input is the view's targets): View Selected
+  // moves the selection outline out to the framed cube's silhouette.
+  async "the selection outline follows View Selected with Solid's Outline on"() {
+    await app.click();
+    await app.locator('[data-blender="VIEW3D_PT_shading"]').first().click();
+    await app.locator(".bl-popover-block").last().getByText("Outline", { exact: true }).first().click();
+    // An empty place in the 3D View's header closes the popover.
+    const header = await app.locator(".bl-view3d-header").first().boundingBox();
+    await app.page.mouse.click(header.x + header.width * 0.7, header.y + header.height / 2);
+    await app.until(() => !document.querySelector(".bl-popover-block"));
+    await app.hover(0.25, 0.75);
+    const span = async () => {
+      const runs = await selectionOutlineRuns();
+      assert.equal(runs.length, 2, `outline runs at ${runs.map(({ x }) => x)}`);
+      return runs[1].x - runs[0].x;
+    };
+    const before = await span();
+    await app.page.keyboard.press("NumpadDecimal");
+    await app.settled();
+    const after = await span();
+    assert.ok(after > before * 1.5, `outline ${before} px across before View Selected, ${after} px after`);
   },
 
   // Rendered keeps the overlays, drawn over the view transform's result as Blender's draw manager does: the selection
