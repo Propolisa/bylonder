@@ -7,7 +7,7 @@
 import { Texture } from '@babylonjs/core';
 import { ADDRESS, ADDRESS_UV, SAMPLING } from './image-sampling.js';
 import { treeFromGraph } from './node-materials.js';
-import { setShaderHost, valueAt } from './shader-host.js';
+import { setShaderHost } from './shader-host.js';
 import { loadedTileTextures, pageTileTextures } from './tiled-images.js';
 
 /** @typedef {any} Any */
@@ -16,21 +16,12 @@ import { loadedTileTextures, pageTileTextures } from './tiled-images.js';
 /** @type {Record<string, Any>} */
 const images = {};
 const textures = new Map();
-// Each built material's Blender ID in the IR (by the material's id), and each scene's IR.
-const idKeys = new Map(), irs = new WeakMap();
 /** @type {Reader[]} */
 const readers = [];
 let root = '';
 
 /** Adds what a node library reads of the package's materials as they are readied (Blender's tables, its settings). @param {Reader} read */
 export const readNodeMaterials = (read) => { readers.push(read); };
-
-// The IR data of the ID a material or scene draws (ir-export.js carries each drawn setting there).
-/** @param {Any} owner */
-function idData(owner) {
-  const isMaterial = typeof owner?.getScene === 'function', ir = irs.get(isMaterial ? owner.getScene() : owner);
-  return ir?.ids[isMaterial ? idKeys.get(owner.id) : ir.scene.id]?.data;
-}
 
 // An image's file as a texture of a scene, sampled as a node asks; its rows top first, its bytes sRGB unless data. A
 // node whose image a control swapped (blend-scene.js) samples the file at its `imageUrl`.
@@ -50,7 +41,6 @@ setShaderHost({
   image: (name) => images[name] ?? null,
   imageTexture,
   tiledImageTextures: (image, scene) => loadedTileTextures(scene, image.image),
-  setting: (owner, path) => valueAt(idData(owner), path),
 });
 
 // Each scene's UDIM tiles loading, which its node materials sample.
@@ -65,11 +55,9 @@ export const nodeMaterialsLoaded = (scene) => loading.get(scene);
  */
 export function nodeMaterials(entries, ir, scene, base) {
   root = base;
-  irs.set(scene, ir);
   const built = entries.filter((e) => e.blenderGraph);
   for (const entry of built) {
     entry.blenderTree = treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties);
-    idKeys.set(entry.id, entry.blenderGraph.replace(/\/node_tree$/, ''));
     for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
   }
   for (const read of readers) read(built, ir, scene);
