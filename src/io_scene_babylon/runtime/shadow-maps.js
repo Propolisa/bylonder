@@ -5,7 +5,7 @@
 // again only when what it shows changed, a sun's cascades fitted to the view.
 import { CascadedShadowGenerator, Light, Matrix, RenderTargetTexture, ShadowGenerator, Texture, Vector3 } from '@babylonjs/core';
 import { drawAgainUntilComplete } from '../../overrides/babylon/shadow-map-complete.js';
-import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
+import '../../overrides/babylon/shadow-receiver-offset.js';
 import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
 import { softSun } from '../../overrides/babylon/soft-sun.js';
 import { fitCascadeDepths } from '../../overrides/babylon/sun-cascades.js';
@@ -21,12 +21,6 @@ const MAP_SIZE = 2048;
 const FITTED_MAP_SIZE = 4096;
 // How far, in meters, a caster's depth is pushed back from the light: below a brick's bump, past a cube map texel.
 const DEPTH_BIAS = 0.005;
-// How far, per meter from a point or spot light, a caster moves along its normal: a few texels of its map there, as EEVEE
-// offsets by a share of a texel, so that a caster beside the light (a lamp's housing) stays where it is.
-const NORMAL_BIAS_PER_METER = 4 * (2 / MAP_SIZE);
-// A sun's casters move by a share of a texel of the map they are drawn into, as EEVEE offsets by a texel's radius: a
-// fixed distance swells a thin caster's shadow (a 6 cm bar's by a third).
-const sunNormalBias = (/** @type {number} */ size) => 2 * (2 / size);
 
 /** A light's type as Blender names it, from its Babylon class. @param {Light} light @returns {LightType | null} */
 export const lightType = (light) => /** @type {(LightType | null)[]} */ (['POINT', 'SUN', 'SPOT', null, 'AREA'])[light.getTypeID()] ?? null;
@@ -66,11 +60,8 @@ export function createShadowGenerator(light, type) {
   }
   else if (type === 'SUN') softSun(/** @type {any} */ (light), generator);
   else Object.assign(generator, { usePercentageCloserFiltering: true, filteringQuality: ShadowGenerator.QUALITY_HIGH });
-  // An area light's shadow, drawn from its center without its shape's softness, keeps a fixed normal bias.
-  const perMeter = type === 'POINT' || type === 'SPOT', perTexel = type === 'SUN';
-  const normalBias = perMeter ? NORMAL_BIAS_PER_METER : perTexel ? sunNormalBias(generator.getShadowMap()?.getSize().width ?? MAP_SIZE) : 0.02;
-  const defines = perMeter ? [BIAS_PER_METER] : perTexel ? [BIAS_PER_TEXEL] : [];
-  Object.assign(generator, { bias: 0.002, normalBias, customShaderOptions: { shaderName: SHADOW_MAP, defines } });
+  // Casters stay where they are: each receiver offsets its own lookup (overrides/babylon/shadow-receiver-offset.js).
+  Object.assign(generator, { bias: 0.002, normalBias: 0 });
   const map = generator.getShadowMap();
   if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   drawAgainUntilComplete(generator);
