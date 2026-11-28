@@ -11,7 +11,8 @@ import { engineGLSL, glslShader, reachable, SHADER_TOOL_MACROS, withLibrary } fr
 const FILES = ['draw_shader_shared.hh', 'eevee_ray_types_lib.bsl.hh', 'eevee_raytrace_shared.hh', 'eevee_sampling_lib.bsl.hh',
   'eevee_spherical_harmonics.bsl.hh', 'eevee_fast_gi.bsl.hh'];
 const EVAL = 'eevee_fast_gi_evalTfloat';
-// What its create infos declare (the uniform data it reads through srt_access), and bitCount, which GLSL ES 3.0 lacks.
+// What its create infos declare (the uniform data it reads through srt_access, its images ahead of it as WebGPU samples
+// them in place), and bitCount, which GLSL ES 3.0 lacks (renamed: WebGPU's GLSL has it and rejects an overload).
 const PRELUDE = `precision highp float;
 precision highp int;
 struct eevee_Uniform { int unused; };
@@ -21,15 +22,14 @@ struct bl_UniformData { bl_AOData ao; bl_HiZData hiz; };
 struct bl_RayTraceData { vec2 fast_gi_uv_scale; float fast_gi_lod_bias; float backface_hit_scale; };
 bl_UniformData uniform_buf;
 bl_RayTraceData raytrace_buf;
-#if __VERSION__ < 310
-int bitCount(uint v) { v = v - ((v >> 1u) & 0x55555555u); v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u); return int((((v + (v >> 4u)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24u); }
-ivec4 bitCount(uvec4 v) { return ivec4(bitCount(v.x), bitCount(v.y), bitCount(v.z), bitCount(v.w)); }
-#endif`;
+uniform sampler2D depthSampler;
+uniform sampler2D normalSampler;
+int bl_bitCount(uint v) { v = v - ((v >> 1u) & 0x55555555u); v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u); return int((((v + (v >> 4u)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24u); }
+ivec4 bl_bitCount(uvec4 v) { return ivec4(bl_bitCount(v.x), bl_bitCount(v.y), bl_bitCount(v.z), bl_bitCount(v.w)); }
+#define bitCount bl_bitCount`;
 // blender-port: eevee_ambient_occlusion.cc (AmbientOcclusion::render_pass's shader, eevee_ambient_occlusion_pass) as a
 // fragment pass: the view's point and normal from Babylon's geometry buffer, in Blender's view axes (z toward the eye).
-const MAIN = `uniform sampler2D depthSampler;
-uniform sampler2D normalSampler;
-uniform mat4 winmat;
+const MAIN = `uniform mat4 winmat;
 uniform mat4 wininv;
 uniform vec4 thickness;
 uniform vec2 pixelSize;
@@ -98,7 +98,8 @@ export function createFastGI(camera, settings, sample = () => 0) {
   const scene = camera.getScene(), engine = scene.getEngine();
   scene.enableGeometryBufferRenderer().enableScreenspaceDepth = true;
   const renderer = new EffectRenderer(engine), wrappers = new Map(), hiz = createHiZ(scene);
-  let target = null;
+  // `drawn`: the target once a scan drew into it this frame; surfaces read no occlusion until then.
+  let target = null, drawn = null;
   const wrapper = (stepCount) => {
     if (!wrappers.has(stepCount)) {
       const fragmentShader = engineGLSL(engine, scanShader(stepCount));
@@ -108,6 +109,7 @@ export function createFastGI(camera, settings, sample = () => 0) {
     return wrappers.get(stepCount);
   };
   const draw = () => {
+    drawn = null;
     const values = scene.activeCamera === camera ? settings() : null;
     if (!values) return;
     // The view's pixels (its region of the canvas), as EEVEE's extent: the geometry buffer spans its frustum whole.
@@ -140,10 +142,11 @@ export function createFastGI(camera, settings, sample = () => 0) {
       e.setFloat2('hizScale', ...(hizBuilt ? hiz.uvScale : [1, 1]));
     });
     renderer.render(effect, target);
+    drawn = target;
   };
   // After the camera's render targets (the geometry buffer among them), before its surfaces.
   const observer = scene.onAfterRenderTargetsRenderObservable.add(draw);
-  fastGITargets.set(camera, () => target);
+  fastGITargets.set(camera, () => drawn);
   // Its surfaces read it: their shaders made again.
   scene.markAllMaterialsAsDirty(Constants.MATERIAL_MiscDirtyFlag);
   return {
