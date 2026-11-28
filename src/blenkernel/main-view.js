@@ -404,6 +404,8 @@ export function createMainView(state) {
       owner.blenderProbeBackfaceCulling = dnaGet('Material', record.ptr, 'use_backface_culling_lightprobe_volume');
       // Blended surfaces too, where EEVEE falls back to the world: what the setting means, as Cycles shows it.
       useScreenRefraction(owner, !!dnaGet('Material', record.ptr, 'use_raytrace_refraction'));
+      // How refracted light leaves it (Material > Settings > Thickness Mode: Sphere, or Slab).
+      owner.blenderThicknessSlab = idStruct(record.ptr).thickness_mode === 'SLAB';
     }
     // By the material's class: a saved project opens its .blend before the world has its material library.
     const type = struct === 'Material' ? materialType(owner) : null;

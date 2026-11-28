@@ -1467,6 +1467,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
         this._viewTargets(state, closure, lit);
       }
       state.compilationString += `${state._declareOutput(this.radiance)} = bl_closure_radiance(${closure}, ${lit});\n`;
+      this._thicknessRefraction(state);
       return this._areaSpecular(state);
     }
     const lit = state._getFreeVariableName('lobeLit');
@@ -1527,6 +1528,23 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
 #endif
 `;
     return lit;
+  }
+
+  // With EEVEE Parity, the refracted light leaves the object again through the shape its Thickness Mode models
+  // (THICKNESS_REFRACTION), where Babylon's refraction bends it once.
+  _thicknessRefraction(state) {
+    const key = 'pbrBlockSubSurface', search = 'vec3 refractionVector=refract(-viewDirectionW,normalW,ior);';
+    this._thickness = !!this._helpers.refraction && eeveeParity(state.sharedData.scene) && !!state.functions[key]?.includes(search);
+    if (!this._thickness) return;
+    state._emitUniformFromString(THICKNESS_SLAB, T.Float);
+    // A Sphere probe's lookup turned toward its parallax volume, as the reflection's (BlenderReflectionBlock).
+    const parallax = `\n#ifdef ${SPHERE_PARALLAX}\nrefractionVector=bl_sphere_parallax(vPositionW,refractionVector);\n#endif\n`;
+    // Declared before Babylon's code that calls it, which is emitted before this block's.
+    state.functions[key] = THICKNESS_REFRACTION + state.functions[key].replace(search, `vec3 refractionVector=bl_thickness_refract(-viewDirectionW,normalW,ior);${parallax}`);
+  }
+  bind(effect, nodeMaterial, mesh, subMesh) {
+    super.bind(effect, nodeMaterial, mesh, subMesh);
+    if (this._thickness) effect.setFloat(THICKNESS_SLAB, nodeMaterial.blenderThicknessSlab ? 1 : 0);
   }
 
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -1740,6 +1758,21 @@ export class BlenderDisplayBlock extends ImageProcessingBlock {
 RegisterClass('BABYLON.BlenderDisplayBlock', BlenderDisplayBlock);
 
 const LIGHT_FRAGMENT = 'blenderLightFragment';
+const THICKNESS_SLAB = 'blThicknessSlab';
+// blender-port: eevee_thickness_lib.bsl.hh Thickness::sphere_intersect and plane_intersect, eevee_bxdf_microfacet.bsl.hh
+// bxdf_ggx_context_amend_transmission and bxdf_ggx_lightprobe_transmission: the ray refracted into the object leaves it
+// through a sphere tangent to the point (Thickness Mode Sphere) or a slab parallel to it (Slab), refracted again there,
+// along the exit's normal where it reflects inside.
+const THICKNESS_REFRACTION = `#ifdef ${SPHERE_PARALLAX}
+vec3 bl_sphere_parallax(vec3 P, vec3 L);
+#endif
+vec3 bl_thickness_refract(vec3 I, vec3 N, float eta) {
+  vec3 L = refract(I, N, eta);
+  vec3 exitN = ${THICKNESS_SLAB} > 0.5 ? -N : normalize(N + L * (dot(L, -N) * 2.0));
+  vec3 R = refract(L, -exitN, 1.0 / eta);
+  return dot(R, R) > 0.0 ? R : exitN;
+}
+`;
 // What a surface gives the view's targets (BlenderSurfaceBlock._viewTargets), which the material output writes.
 const VIEW_TARGET_GLOBALS = 'vec3 bl_target_albedo = vec3(0.0);\nvec3 bl_sss_light = vec3(0.0);\nfloat bl_sss_radius = 0.0;\n';
 const SSS_PROFILE = 'bl_sss_profile';
