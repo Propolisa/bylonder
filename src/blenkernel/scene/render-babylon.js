@@ -149,7 +149,8 @@ export function createRenderEngine(scene, { dof = () => null, displayTransform =
         if (effects.ssao) effects.ssao.radius = e.fastGiDistance;
         if (effects.ssr) Object.assign(effects.ssr, { thickness: e.screenTraceThickness, step: Math.max(1, Math.round(1 + (1 - e.screenTraceQuality) * 7)) });
         // EEVEE Parity's Rough Reflections: no screen-traced reflection above Raytrace Max Roughness, as EEVEE.
-        if (effects.ssr && eeveeTraceRoughness(scene)) traceMaxRoughness(effects.ssr, e.traceMaxRoughness);
+        // Without Fast GI, EEVEE traces every surface (its Max Roughness then reads as 1).
+        if (effects.ssr && eeveeTraceRoughness(scene)) traceMaxRoughness(effects.ssr, e.useFastGi ? e.traceMaxRoughness : 1);
       }
     },
     // A rendered camera's film (film.js), and every film started again (Main evaluated something new).
