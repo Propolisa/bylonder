@@ -1893,7 +1893,9 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     // average a shadow as dense as its coverage. Babylon's shadow maps draw it with the material's own shader.
     // Babylon's shadow includes name the world position worldPos; the material's own shader names it as its block did in
     // the last build, whose shader a depth program is made from while the next build runs.
-    if (material.blenderDithered && !material.shadowDepthWrapper) {
+    // With Transparent Shadows off (blenderTransparentShadow false) it casts opaque, with Babylon's own depth program.
+    if (material.blenderDithered && material.blenderTransparentShadow === false) material.shadowDepthWrapper = null;
+    else if (material.blenderDithered && !material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => { worldPos = worldPosition(material).output.associatedVariableName; });
       material.shadowDepthWrapper = new SharedShadowDepthWrapper(material, material.getScene(), { get remappedVariables() { return ['worldPos', worldPos]; } });

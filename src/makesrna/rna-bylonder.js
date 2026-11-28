@@ -26,6 +26,8 @@ import { curveStructs } from './rna-curve.js';
 import { textureSettings, textureStruct } from '../blenkernel/texture/texture.js';
 import { isBlenderLight, lightRecord, deriveBabylonLight, lightingMode, intensityOf, wattsOf, spotBlend, spotInnerAngle } from '../blenkernel/light/light-home.js';
 import { lightFields } from '../blenkernel/light/light-fields.js';
+import { setTransparentShadow } from '../blenkernel/material/dithered-pbr.js';
+import { castsTransparentShadow } from '../overrides/babylon/transparent-shadow.js';
 
 // Swapping two axes is its own inverse and flips handedness.
 const axes = ([x, y, z]) => [x, z, y];
@@ -435,6 +437,8 @@ const STRUCTS = {
     // A node material has no cutoff of its own: Blender's default.
     // A PBR material's transparency is its Principled BSDF's alpha, as glTF has it (principled-gltf.js).
     alpha_threshold: synced({ ...settable('alphaCutOff'), get: (material) => material.alphaCutOff ?? 0.5 }, notPBR),
+    // Material > Settings > Transparent Shadows (overrides/babylon/transparent-shadow.js).
+    use_transparent_shadow: synced({ get: castsTransparentShadow, set: setTransparentShadow }),
     surface_render_method: synced({ get: (material) => (material.transparencyMode === 2 || material.transparencyMode === 3 ? 'BLENDED' : 'DITHERED'),
       // EEVEE draws a Blended surface without writing its depth (no depth prepass), so what lies behind shows through.
       set: (material, method) => { Object.assign(material, { transparencyMode: method === 'BLENDED' ? 2 : null, disableDepthWrite: method === 'BLENDED' }); } }, notPBR),

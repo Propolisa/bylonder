@@ -27,6 +27,7 @@ import { armatureChanged } from '../draw/overlay-armature.js';
 import { principledPBR, applyPBR } from './material/principled-gltf.js';
 import { materialType } from './material/schema.js';
 import { drawnSlots } from './material/library.js';
+import { setTransparentShadow } from './material/dithered-pbr.js';
 import { attributesWanted, nodeMaterialFromTree, nodeProperties, outputValues, refreshNodeMaterial } from '../nodes/blender/shader-nodes.js';
 import { pullEeveeParity } from '../draw/eevee-parity.js';
 import { pullRenderExtensions } from '../draw/render-extension.js';
@@ -408,6 +409,9 @@ export function createMainView(state) {
       useScreenRefraction(owner, !!dnaGet('Material', record.ptr, 'use_raytrace_refraction'));
       // How refracted light leaves it (Material > Settings > Thickness Mode: Sphere, or Slab).
       owner.blenderThicknessSlab = idStruct(record.ptr).thickness_mode === 'SLAB';
+      // Whether its shadow lets light through by its alpha (Material > Settings > Transparent Shadows).
+      if ('blenderTransparentShadow' in owner) setTransparentShadow(owner, idStruct(record.ptr).use_transparent_shadow);
+      else owner.blenderTransparentShadow = idStruct(record.ptr).use_transparent_shadow;
     }
     // By the material's class: a saved project opens its .blend before the world has its material library.
     const type = struct === 'Material' ? materialType(owner) : null;
