@@ -733,11 +733,20 @@ export const studioLights = {
 
 // Solid shading's lighting in the context's 3D View, as Blender's Workbench sets up its world (ui-tree.cc
 // workbench_world): { lighting: V3D_LIGHTING_* (0 Flat, 1 Studio, 2 MatCap), specular, flipped, lights: 4 lights'
-// direction, diffuse color and wrap, specular color (vec4 each), ambient }, or null without a 3D View.
-export const workbenchWorld = (C) => withArrays([new Float32Array(54)], ([out]) => {
+// direction, diffuse color and wrap, specular color (vec4 each), ambient, singleColor, backfaceCulling, background:
+// its type (0 Theme, 1 World, 2 Viewport) and color }, or null without a 3D View.
+export const workbenchWorld = (C) => withArrays([new Float32Array(62)], ([out]) => {
   if (!x.workbench_world(C, out)) return null;
-  const data = new Float32Array(x.memory.buffer, out >>> 0, 54);
-  return { lighting: data[0], specular: !!data[1], flipped: !!data[2], lights: data.slice(3, 51), ambient: Array.from(data.slice(51, 54)) };
+  const data = new Float32Array(x.memory.buffer, out >>> 0, 62);
+  return { lighting: data[0], specular: !!data[1], flipped: !!data[2], lights: data.slice(3, 51), ambient: Array.from(data.slice(51, 54)),
+    singleColor: Array.from(data.slice(54, 57)), backfaceCulling: !!data[57], background: { type: data[58], color: Array.from(data.slice(59, 62)) } };
+});
+
+// Solid shading's Object (or with `random`, Random) color of an object, scene linear RGB (ui-tree.cc
+// workbench_object_color).
+export const workbenchObjectColor = (ob, random) => withArrays([new Float32Array(3)], ([out]) => {
+  x.workbench_object_color(ob, random, out);
+  return Array.from(new Float32Array(x.memory.buffer, out >>> 0, 3));
 });
 
 // What subsystems with exports of their own (blenkernel/curve) reach the module through.

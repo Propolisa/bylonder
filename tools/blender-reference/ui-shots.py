@@ -311,6 +311,12 @@ SETUP = {
     "xray": lambda: later(0.25, lambda: key("Z", *view3d_point(*REST), alt=True)),
     "displaced-sphere": displaced_sphere,
     "lava-material": lava_material,
+    "solid-object-color": lambda: setattr(area("VIEW_3D").spaces.active.shading, "color_type", 'OBJECT'),
+    "solid-random-color": lambda: setattr(area("VIEW_3D").spaces.active.shading, "color_type", 'RANDOM'),
+    "solid-single-color": lambda: setattr(area("VIEW_3D").spaces.active.shading, "color_type", 'SINGLE'),
+    "solid-world-background": lambda: setattr(area("VIEW_3D").spaces.active.shading, "background_type", 'WORLD'),
+    "solid-viewport-background": lambda: setattr(area("VIEW_3D").spaces.active.shading, "background_type", 'VIEWPORT'),
+    "solid-backface-culling": lambda: setattr(area("VIEW_3D").spaces.active.shading, "show_backface_culling", True),
 }
 
 
