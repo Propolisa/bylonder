@@ -1543,7 +1543,8 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     // A Sphere probe's lookup turned toward its parallax volume, as the reflection's (BlenderReflectionBlock).
     const parallax = `\n#ifdef ${SPHERE_PARALLAX}\nrefractionVector=bl_sphere_parallax(vPositionW,refractionVector);\n#endif\n`;
     // Declared before Babylon's code that calls it, which is emitted before this block's.
-    state.functions[key] = THICKNESS_REFRACTION + state.functions[key].replace(search, `vec3 refractionVector=bl_thickness_refract(-viewDirectionW,normalW,ior);${parallax}`);
+    state.functions[key] = THICKNESS_REFRACTION + state.functions[key].replace(search, `vec3 refractionVector=bl_thickness_refract(-viewDirectionW,normalW,ior);${parallax}`)
+      .replace(THICKNESS_EXIT.search, THICKNESS_EXIT.replace);
   }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
@@ -1774,6 +1775,16 @@ RegisterClass('BABYLON.BlenderDisplayBlock', BlenderDisplayBlock);
 
 const LIGHT_FRAGMENT = 'blenderLightFragment', LIGHT_FRAGMENT_LTC = 'blenderLightFragmentLtc';
 const THICKNESS_SLAB = 'blThicknessSlab';
+// The light that refracts through the object passes its surface twice, as EEVEE's thickness models it: what leaves it
+// is also what the dielectric's Fresnel lets out at the exit, at the entry's angle for a sphere or a slab (measured
+// against EEVEE: its refraction is Babylon's times 1 - F, 4% at the center to 20% near the silhouette).
+// blender-port: bsdf_common_lib F_eta (fresnel_dielectric_cos); ior here is Babylon's, 1 / IOR.
+const THICKNESS_EXIT = {
+  search: 'outParams.finalRefraction*=vec3(1.0)-vSpecularEnvironmentReflectance;',
+  replace: `{float c=abs(dot(normalW,viewDirectionW)),eta=1.0/ior,g=eta*eta-1.0+c*c,f=1.0;
+if (g>0.0) {g=sqrt(g);float A=(g-c)/(g+c),B=(c*(g+c)-1.0)/(c*(g-c)+1.0);f=0.5*A*A*(1.0+B*B);}
+outParams.finalRefraction*=(vec3(1.0)-vSpecularEnvironmentReflectance)*(1.0-f);}`,
+};
 // blender-port: eevee_thickness_lib.bsl.hh Thickness::sphere_intersect and plane_intersect, eevee_bxdf_microfacet.bsl.hh
 // bxdf_ggx_context_amend_transmission and bxdf_ggx_lightprobe_transmission: the ray refracted into the object leaves it
 // through a sphere tangent to the point (Thickness Mode Sphere) or a slab parallel to it (Slab), refracted again there,
