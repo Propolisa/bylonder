@@ -8,6 +8,7 @@ import { installVirtualClock, seededRandom } from '../src/render/clock.js';
 import { halton, jitter, sampleTimes, jitterProjection, createAccumulator } from '../src/render/sampling.js';
 import { createFilm, filmJitter } from '../src/render/film.js';
 import { ditherOffset } from '../src/render/dither.js';
+import { setEeveeParity } from '../src/draw/eevee-parity.js';
 
 // Output settings live in the render slice, shaped like Blender's scene.render.
 const engine = new NullEngine(), scene = new Scene(engine);
@@ -151,6 +152,8 @@ acc.reset(); assert.equal(acc.count, 0);
 {
   const engine = new NullEngine(); engine.getCaps().maxMSAASamples = 4;
   const scene = new Scene(engine), a = new FreeCamera('a', Vector3.Zero(), scene), b = new FreeCamera('b', Vector3.Zero(), scene);
+  // Without EEVEE Parity, Fast GI is Babylon's SSAO2 pipeline.
+  setEeveeParity(scene, false);
   const settings = createRenderSettings({ scene, animation: createAnimationModel() });
   for (const [path, value] of [['eevee.useRaytracing', true], ['eevee.taaSamples', 4], ['render.useMotionBlur', true]]) settings.set(path, value);
   const pipelinesOf = camera => scene.postProcessRenderPipelineManager.supportedPipelines.filter(p => p.cameras.includes(camera));

@@ -101,6 +101,9 @@ ROOTS = [
     # Solid shading's lighting (src/draw/workbench.js): the studio lights' and the MatCap's.
     'workbench_world_light_lib.glsl',
     'workbench_matcap_lib.glsl',
+    # EEVEE's Fast GI (src/draw/fast-gi.js): the fast math and the ray its horizon scan calls.
+    'gpu_shader_math_fast_lib.glsl',
+    'gpu_shader_ray_lib.glsl',
 ]
 # Every GLSL library of Blender's compositor: the functions its pixel nodes' GPU code links (node_gpu_material).
 COMPOSITOR_LIBRARY = 'source/blender/compositor/shaders/library'
@@ -136,9 +139,14 @@ DRAW = ['overlay_particle_vert.glsl', 'overlay_particle_frag.glsl', 'overlay_par
         'overlay_paint_weight_vert.glsl', 'overlay_paint_weight_frag.glsl',
         # Solid shading's Outline (src/draw/workbench.js).
         'source/blender/draw/engines/workbench/shaders/workbench_effect_outline_frag.glsl']
-# Draw engines' shaders in Blender's shader language the view runs whole (src/draw/workbench-shadow.js), as Blender's
-# shader tool lowers them to GLSL at build time.
-PREPROCESSED = ['source/blender/draw/engines/workbench/shaders/workbench_shadow.bsl.hh']
+# Draw engines' shaders in Blender's shader language the view runs, as Blender's shader tool lowers them to GLSL at
+# build time: Solid shading's Shadow (src/draw/workbench-shadow.js), and EEVEE's Fast GI horizon scan
+# (src/draw/fast-gi.js) with the shared structs and libraries it calls.
+PREPROCESSED = ['source/blender/draw/engines/workbench/shaders/workbench_shadow.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_fast_gi.bsl.hh', 'source/blender/draw/intern/draw_shader_shared.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_ray_types_lib.bsl.hh', 'source/blender/draw/engines/eevee/eevee_raytrace_shared.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_sampling_lib.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_spherical_harmonics.bsl.hh']
 SHADER_TOOL_INCLUDES = ['gpu', 'gpu/intern', 'gpu/shaders', 'gpu/shaders/common', 'gpu/shaders/infos'] + [
     f'draw/engines/{engine}{sub}' for engine in ['gpencil', 'workbench', 'eevee', 'overlay', 'select', 'image'] for sub in ['', '/shaders', '/shaders/infos']] + [
     'draw/intern', 'draw/intern/shaders']

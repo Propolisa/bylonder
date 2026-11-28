@@ -65,6 +65,8 @@ path = [
   "src/editors/render/render-preview.js",
   "src/blenkernel/scene/world-babylon.js",
   "src/blenkernel/scene/world-sun.js",
+  "src/draw/fast-gi.js",
+  "src/draw/hiz.js",
   "src/draw/curves.js",
   "src/draw/world-nodes.js",
   "src/draw/curves-blocks.js",
