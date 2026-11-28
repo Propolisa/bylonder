@@ -371,6 +371,15 @@ EXPORT(workbench_object_color) void workbench_object_color(const Object *ob, con
   IMB_colormanagement_rec709_to_scene_linear(out, out);
 }
 
+/* A button's popover panel, also a property's drawn as one (blender-port: interface_handlers.cc button_activate_init). */
+static PanelType *button_popover_get(const Button *but)
+{
+  if (button_menu_draw_as_popover(but)) {
+    return WM_paneltype_find(static_cast<const char *>(but->func_argN), false);
+  }
+  return button_paneltype_get(but);
+}
+
 static void button_json(std::ostringstream &out, Button *but)
 {
   if (!but->block->endblock) {
@@ -479,7 +488,7 @@ static void button_json(std::ostringstream &out, Button *but)
     key(out, "menu");
     quote(out, mt->idname);
   }
-  else if (PanelType *pt = button_paneltype_get(but)) {
+  else if (PanelType *pt = button_popover_get(but)) {
     key(out, "popover");
     quote(out, pt->idname);
   }
@@ -1023,7 +1032,7 @@ EXPORT(ui_button_menu) const char *ui_button_menu(bContext *C, Button *but)
   }
   static std::string json;
   const std::string root = menu_root(but->block);
-  if (PanelType *pt = button_paneltype_get(but)) {
+  if (PanelType *pt = button_popover_get(but)) {
     Block *block = menu_block_new(C, pt->idname, EmbossType::Emboss, root);
     Layout &layout = block_layout(block, LayoutDirection::Vertical, LayoutType::Panel, 0, 0, UI_POPOVER_WIDTH_UNITS * UI_UNIT_X, 0,
                                   0, style_get_dpi());
