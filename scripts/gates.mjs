@@ -5,9 +5,10 @@
 // file or that name it, the smoke checks of its areas (scripts/smoke-select.mjs), the workflows when every smoke check
 // is needed, the perf guard when drawing, rendering or evaluation changed, the export parity matrix
 // (tests/export-parity/matrix.mjs) on the examples the changes reach: its Node checks beside the unit tests, its browser
-// checks on the build after the production check. --full runs everything; --list only lists.
+// checks on the build after the production check. --full runs everything; --list only lists; --ci only writes what
+// GitHub's Gates workflow runs: its browser jobs as `runs` for $GITHUB_OUTPUT and the selected checks in smoke-checks.txt (empty: all).
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { selectChecks } from './smoke-select.mjs';
 import { selectUnits } from './unit-select.mjs';
 
@@ -44,6 +45,12 @@ const selection = full ? { checks: [], reasons: [], full: true } : selectChecks(
 const units = full ? null : selectUnits(files);
 const perf = full || files.some((f) => PERF.test(f));
 console.log(full ? 'full gates' : `${files.length} changed files: ${units ? units.length : 'all'} unit tests, ${selection.full ? 'all smoke checks and the workflows' : `${selection.checks.length} smoke checks`}${perf ? ', the perf guard' : ''}${selection.reasons.length ? `\n  ${selection.reasons.join('\n  ')}` : ''}`);
+if (process.argv.includes('--ci')) {
+  const smoke = selection.full ? 3 : Math.min(3, Math.ceil(selection.checks.length / 6));
+  writeFileSync('smoke-checks.txt', selection.full ? '' : selection.checks.join('\n'));
+  const runs = [...Array.from({ length: smoke }, (_, i) => `smoke ${i}/${smoke}`), ...(selection.full ? ['workflows 0/2', 'workflows 1/2'] : []), 'prod'];
+  process.exit(console.log(`runs=${JSON.stringify(runs)}`) ?? 0);
+}
 if (process.argv.includes('--list')) process.exit(console.log([...(units ?? ['(all unit tests)']), ...selection.checks].join('\n')) ?? 0);
 const smokeEnv = selection.full ? {} : { SMOKE_CHECKS: selection.checks.join('\n') };
 
