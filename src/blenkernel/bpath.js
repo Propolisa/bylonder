@@ -46,3 +46,9 @@ export function externalFiles(data = blendData()) {
       }
   return out;
 }
+
+// A library in a Blender install's essentials (datafiles/assets), which comes with Blender and never sits beside a .blend.
+const essential = (ref) => ref.kind === 'Library' && ref.file.includes('/datafiles/assets/');
+
+/** The external files a user can find for the open .blend: those missing, but Blender's essentials. */
+export const missingFiles = () => externalFiles().filter((ref) => ref.missing && !essential(ref));
