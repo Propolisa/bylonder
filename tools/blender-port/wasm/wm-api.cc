@@ -305,6 +305,15 @@ EXPORT(wm_area_regions_shown) const char *wm_area_regions_shown(bContext *C, Scr
   static std::string json;
   Set<int> &polled = reinterpret_cast<BylonderArea *>(area)->polled;
   polled.add_multiple(Span<int>(types, count));
+  /* Its asset shelves find their types again by name (ensure_shelf_has_type): a type registered again (Python's start)
+   * is unlinked from Main's screens only (asset::shelf::type_unlink), which the page's window screen is not one of. */
+  for (ARegion &region : area->regionbase) {
+    if (RegionAssetShelf *shelves = region.regiontype == RGN_TYPE_ASSET_SHELF ? RegionAssetShelf::get_from_asset_shelf_region(region) : nullptr) {
+      for (AssetShelf &shelf : shelves->shelves) {
+        shelf.type = nullptr;
+      }
+    }
+  }
   area_regions_poll(C, WM_window_get_active_screen(CTX_wm_window(C)), area);
   json = "{";
   bool previous_shown = false;
