@@ -56,7 +56,6 @@ path = [
   # Files with `blender-port:` markers (scripts/licenses.mjs fails when a marked file is missing here).
   "src/blenkernel/light/area-specular.js",
   "src/blenkernel/light/light-home.js",
-  "src/blenkernel/light/light-influence.js",
   "src/blenkernel/light/light-ltc.js",
   "src/blenkernel/light/light-ltc-lut.js",
   "src/blenkernel/light/light-shadows.js",
@@ -66,7 +65,6 @@ path = [
   "src/editors/render/render-preview.js",
   "src/blenkernel/scene/world-babylon.js",
   "src/blenkernel/scene/world-sun.js",
-  "src/overrides/babylon/world-sun.js",
   "src/draw/curves.js",
   "src/draw/world-nodes.js",
   "src/draw/curves-blocks.js",

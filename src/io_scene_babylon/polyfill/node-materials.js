@@ -13,7 +13,7 @@ import { DirectionalLight, Vector3 } from '@babylonjs/core';
 // The world sun's shadow, on a page whose scene has no shadow of its own.
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
-import { deriveLight } from '../../blenkernel/light/light-babylon.js';
+import { deriveLight } from '../runtime/light-babylon.js';
 import { worldSunLight } from '../../overrides/babylon/world-sun.js';
 import { drawnOnPage, pageShadowMaps, setCasters } from '../runtime/shadow-maps.js';
 import { readNodeMaterials } from '../runtime/page-materials.js';
