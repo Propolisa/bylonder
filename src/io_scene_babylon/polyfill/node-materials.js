@@ -5,6 +5,7 @@
 // by scripts/modifiers-polyfill.mjs, a package's bylonder-materials/materials.js; importing it registers the blocks.
 // Blender's library and node types are the package's files beside it, the part its materials use
 // (node-material-export.js materialLibrary).
+import './page-library.js';
 import { NullEngine, Texture } from '@babylonjs/core';
 import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.js';
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
@@ -12,16 +13,15 @@ import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js'
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
 import { worldNodesView } from '../../draw/world-nodes.js';
 import { createFilm } from '../../render/film.js';
-import { setting as sceneSetting } from '../../nodes/blender/shader-host.js';
+import { setting, valueAt } from '../../nodes/blender/shader-host.js';
 
 const tables = {}, images = {}, textures = new Map();
 // Each built material's Blender ID in the IR (by the material's id), and each scene's IR.
 const idKeys = new Map(), irs = new WeakMap();
-// A setting of the ID a material or scene draws, from the IR's ids (ir-export.js carries each SETTINGS one).
-function setting(owner, path) {
+// The IR data of the ID a material or scene draws (ir-export.js carries each drawn setting there).
+function idData(owner) {
   const isMaterial = typeof owner?.getScene === 'function', ir = irs.get(isMaterial ? owner.getScene() : owner);
-  const key = isMaterial ? idKeys.get(owner.id) : ir?.scene.id;
-  return path.split('.').reduce((value, name) => value?.[name], ir?.ids[key]?.data);
+  return ir?.ids[isMaterial ? idKeys.get(owner.id) : ir.scene.id]?.data;
 }
 let root = '';
 
@@ -42,7 +42,7 @@ setShaderHost({
   ...recordedTables(tables),
   image: (name) => images[name] ?? null,
   imageTexture,
-  setting,
+  setting: (owner, path) => valueAt(idData(owner), path),
 });
 
 /**
@@ -70,7 +70,7 @@ export function filmEffect(scene) {
   scene.onBeforeRenderObservable.add(() => { if (animating()) film?.reset(); });
   return {
     // None without a GPU (a NullEngine, in Node), which draws no samples.
-    attach(camera) { if (!(scene.getEngine() instanceof NullEngine)) film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, sceneSetting(scene, 'eevee.taa_samples') ?? 16) }); },
+    attach(camera) { if (!(scene.getEngine() instanceof NullEngine)) film = Object.assign(createFilm(scene, camera), { samples: () => Math.max(1, setting(scene, 'eevee.taa_samples') ?? 16) }); },
     detach() { film?.dispose(); film = null; },
     reset() { film?.reset(); },
   };

@@ -15,7 +15,8 @@ export const BUNDLES = { 'modifiers-worker.bundle.js': 'worker.js', 'constraints
 
 // The node materials' Blender library and node types are files of the package beside the bundle, each holding what its
 // materials use (node-material-export.js materialLibrary); the node types as a module, which needs no import attribute.
-const PACKAGE_DATA = { name: 'package-data', setup: (build) => build.onResolve({ filter: /^\.\/(gpu-library\.js|node-types\.json)$/ }, ({ path }) => ({ path: path.replace(/\.json$/, '.js'), external: true })) };
+const PACKAGE_DATA = { name: 'package-data', setup: (build) => build.onResolve({ filter: /(^\.|\/nodes\/blender)\/(gpu-library\.js|node-types\.json)$/ },
+  ({ path }) => ({ path: `./${path.split('/').pop().replace(/\.json$/, '.js')}`, external: true })) };
 
 export async function bundle(name) {
   const entry = BUNDLES[name];

@@ -42,7 +42,7 @@ import { SharedShadowDepthWrapper } from '../../overrides/babylon/shared-shadow-
 import { setting, shaderHost } from './shader-host.js';
 import { ATLAS, CAPTURE, DEFINE as VOLUME_PROBES, GRIDS, SAMPLERS as PROBE_SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from '../../draw/volume-probe-shader.js';
 
-export { SETTINGS, setShaderHost, setting, shaderHost } from './shader-host.js';
+export { setShaderHost, setting, shaderHost } from './shader-host.js';
 
 // A NodeMaterial of Blender's nodes. Babylon's walks a block's inputs again for each path that reaches the block as it
 // prepares a build, which is exponential in a chain of shared values (an unrolled repeat zone's): this one prepares each

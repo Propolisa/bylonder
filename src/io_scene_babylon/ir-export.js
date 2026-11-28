@@ -16,7 +16,8 @@ import { pointCloudEntities } from './pointclouds-export.js';
 import { chosenState } from './export-options.js';
 import { entityOrder, IR_SCHEMA, IR_VERSION, referencesIn } from './runtime/ir.js';
 import { eeveeLightShapes, eeveeParity } from '../draw/eevee-parity.js';
-import { nodeProperties, outputValues, SETTINGS } from '../nodes/blender/shader-nodes.js';
+import { nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
+import { DRAWN_SETTINGS } from './controls-export.js';
 
 // Blender's two-letter ID codes, by the bpy.data collection of each ID type.
 const CODES = { objects: 'OB', meshes: 'ME', materials: 'MA', node_groups: 'NT', scenes: 'SC', actions: 'AC', collections: 'GR', worlds: 'WO',
@@ -153,10 +154,10 @@ function walker(onReference) {
 // The custom property group of an object's behaviours (Object properties > Behaviors), which the IR carries.
 export const BEHAVIORS = 'behaviors';
 
-// The settings of an ID the shared drawing reads (shader-host.js SETTINGS), carried whatever their value: the writer
+// The settings of an ID the shared drawing reads (controls-export.js DRAWN_SETTINGS), carried whatever their value: the writer
 // leaves out what RNA holds at its default.
 function withSettings(id, entry) {
-  for (const path of SETTINGS[id.rna_type.identifier] ?? []) {
+  for (const path of DRAWN_SETTINGS[id.rna_type.identifier] ?? []) {
     const names = path.split('.'), last = names.pop(), value = safe(() => names.reduce((v, name) => v?.[name], id)?.[last]);
     let at = (entry.data ??= {});
     for (const name of names) at = at[name] && typeof at[name] === 'object' ? at[name] : (at[name] = {});

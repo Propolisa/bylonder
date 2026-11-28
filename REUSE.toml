@@ -99,6 +99,7 @@ path = [
   "src/io_scene_babylon/node-material-export.js",
   "src/io_scene_babylon/polyfill/node-materials.bundle.js",
   "src/io_scene_babylon/polyfill/node-materials.js",
+  "src/io_scene_babylon/polyfill/page-library.js",
   "src/io_scene_babylon/polyfill/volumes.bundle.js",
   "src/io_scene_babylon/polyfill/volumes.js",
   "src/nodes/blender/shader-blocks.js",

@@ -825,7 +825,7 @@ function redrawProbesDrawnOnce(scene) {
 // A Material's settings beside its values: Viewport Display and Material > Settings.
 function materialSettings(owner, ma) {
   owner.metadata = { ...owner.metadata, wbViewportDisplay: viewportDisplay(ma) };
-  // Its settings the blocks read (shader-host.js SETTINGS): Light Probe Volume backface culling, Raytraced
+  // Its settings the blocks read (controls-export.js SYNCED, `drawn`): Light Probe Volume backface culling, Raytraced
   // Transmission (blended surfaces too, as Cycles shows it), Thickness Mode, Transparent Shadows.
   drawsId(owner, ma);
   screenRefractionChanged(owner);

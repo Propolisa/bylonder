@@ -1,13 +1,13 @@
 // The editor's choices reach an exported page only through the IR: the modules both run (an exported page's node
 // materials, src/io_scene_babylon/polyfill/node-materials.js, and what it imports) read Blender's settings with
 // shader-host.js `setting(owner, path)`, never from flags editor code sets on Babylon objects. Fails when a shared module
-// reads a setting SETTINGS does not declare (which the IR's writer carries), or a `blender…` property of a Babylon
+// reads a setting controls-export.js SYNCED does not mark `drawn` (which the IR's writer carries), or a `blender…` property of a Babylon
 // object that is not the blocks' own state, made from the tree alike in the editor and on the page.
 // usage: node scripts/shared-settings.mjs
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { SETTINGS } from '../src/nodes/blender/shader-host.js';
+import { DRAWN_SETTINGS } from '../src/io_scene_babylon/controls-export.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ENTRY = 'src/io_scene_babylon/polyfill/node-materials.js';
@@ -22,7 +22,7 @@ const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\s*['"
 
 /** The shared modules (src paths), and the problems found in them. */
 export function sharedSettings() {
-  const files = new Set(), problems = [], declared = new Set(Object.values(SETTINGS).flat());
+  const files = new Set(), problems = [], declared = new Set(Object.values(DRAWN_SETTINGS).flat());
   const visit = (file) => {
     if (files.has(file) || !file.endsWith('.js')) return;
     files.add(file);
@@ -30,7 +30,7 @@ export function sharedSettings() {
     for (const [, a, b] of code.matchAll(IMPORT)) visit(resolve(dirname(file), a ?? b));
     const where = relative(root, file).replaceAll('\\', '/');
     for (const [, path] of code.matchAll(/\bsetting\([^,()]+(?:\([^()]*\))?[^,()]*,\s*'([^']+)'\)/g)) {
-      if (!declared.has(path)) problems.push(`${where}: reads setting '${path}', which shader-host.js SETTINGS does not declare`);
+      if (!declared.has(path)) problems.push(`${where}: reads setting '${path}', which controls-export.js SYNCED does not mark drawn`);
     }
     // A shader's name in Babylon's store is not a flag.
     for (const [, flag] of code.matchAll(/(?<!ShadersStore)\.\b(blender[A-Z]\w*)\b(?!\s*\()/g)) {
