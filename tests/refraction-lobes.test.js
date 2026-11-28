@@ -1,6 +1,6 @@
 // A material of a refraction and a reflection lobe of its own (Snow's cornea: Glossy and Refraction mixed) builds a
 // shader the GPU compiles: Babylon's SS_REFRACTION is the material's define, so the lobe's PBR block, which has no
-// refraction, builds with it off, where it used to pass its sub-surface block refraction arguments it has none of.
+// refraction of its own, takes the material's refraction at zero intensity instead of passing empty arguments.
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, RawTexture, Scene, Vector3 } from '@babylonjs/core';
 import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
@@ -17,7 +17,6 @@ for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise
 const code = material._fragmentCompilationState._builtCompilationString || material._fragmentCompilationState.compilationString;
 const calls = code.split('subSurfaceBlock(').slice(1).map((call) => call.slice(0, call.indexOf(');')));
 assert.ok(calls.length >= 2, `the surface and its lobe each light the sub-surface (${calls.length} calls)`);
-assert.ok(code.includes('#define BL_REFRACTION_ELSEWHERE'), 'the lobe builds with SS_REFRACTION off');
-const lobe = code.slice(code.indexOf('#define BL_REFRACTION_ELSEWHERE'), code.indexOf('#undef BL_REFRACTION_ELSEWHERE'));
-assert.ok(lobe.includes('subSurfaceBlock('), 'around its sub-surface call');
+// Babylon's shader processor resolves #ifdef before the GPU sees the code and keeps no #undef: every argument is there.
+for (const call of calls) assert.deepEqual(call.split('\n').filter((line) => /^\s*,\s*$/.test(line)), [], `no empty argument in subSurfaceBlock(${call})`);
 console.log('Refraction lobes: a material refracting and reflecting in a lobe of its own builds without empty arguments');

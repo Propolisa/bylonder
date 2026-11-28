@@ -1299,6 +1299,10 @@ const REFRACTION = {
   'subsurface.tintColor': (c) => `bl_closure_transmission_tint(${c})`,
   'refraction.intensity': (c) => `bl_closure_transmission(${c})`, 'refraction.volumeIndexOfRefraction': (c) => `bl_closure_parameter(${c}, ${c}.ior, 1.5)`,
 };
+// A surface that does not refract, in a material where another does: Babylon's block refracts nothing through it.
+const NO_REFRACTION = { 'subsurface.tintColor': () => 'vec3(1.0)', 'refraction.intensity': () => '0.0', 'refraction.volumeIndexOfRefraction': () => '1.0' };
+// A surface that refracts: the material's base surface, with a closure that transmits light.
+const refracts = (block) => block instanceof BlenderSurfaceBlock && !block.lobe && !block.scoped && closureHas(block.closure.connectedPoint?.ownerBlock, transmits);
 export class BlenderSurfaceBlock extends AreaLitPBRBlock {
   // lobe: 0 for the base, else the reflection lobe it lights over the radiance of the surface before it (`under`).
   constructor(name, lobe = 0) {
@@ -1339,14 +1343,16 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     return point;
   }
   get _values() {
-    if (this.lobe) return Object.fromEntries(Object.entries(LOBE).map(([path, value]) => [path, (c) => value(c, this.lobe)]));
-    return { ...SURFACE, ...(this._helpers.refraction && REFRACTION) };
+    const refraction = this._helpers.refraction ? (refracts(this) ? REFRACTION : NO_REFRACTION) : {};
+    if (this.lobe) return { ...Object.fromEntries(Object.entries(LOBE).map(([path, value]) => [path, (c) => value(c, this.lobe)])), ...refraction };
+    return { ...SURFACE, ...refraction };
   }
 
   initialize(state) {
     super.initialize(state);
     const material = state.sharedData.nodeMaterial;
-    if (!this.lobe && !this.scoped && closureHas(this.closure.connectedPoint?.ownerBlock, transmits)) this._refraction(material);
+    // Babylon's defines are the material's: once one surface refracts, every surface's block passes refraction arguments.
+    if (material.attachedBlocks.some(refracts)) this._refraction(material);
     for (const path of Object.keys(this._values)) this._point(path)._blenderValue = null;
     const position = geometryBlock(material, '__position'), world = geometryBlock(material, '__world');
     wire(worldPosition(material).output, this.worldPosition);
@@ -1376,10 +1382,12 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     wire(shading.output, this.perturbedNormal);
   }
 
-  // Babylon's sub-surface block refracting the environment, as the reflection reflects it.
+  // Babylon's sub-surface block refracting the environment, as the reflection reflects it: one of its own for each
+  // surface, as Babylon's refraction block names its sampler and defines anew for each PBR block that reads it.
   _refraction(material) {
-    const subsurface = this._helpers.subsurface = helper(material, '__subsurface', (name) => new SubSurfaceBlock(name));
-    const refraction = this._helpers.refraction = helper(material, '__refraction', (name) => new RefractionBlock(name));
+    const own = refracts(this) ? '' : ` ${this.uniqueId}`;
+    const subsurface = this._helpers.subsurface = helper(material, `__subsurface${own}`, (name) => new SubSurfaceBlock(name));
+    const refraction = this._helpers.refraction = helper(material, `__refraction${own}`, (name) => new RefractionBlock(name));
     refraction._getTexture = environmentOf(material);
     // Given at this block's build, after theirs.
     refraction.intensity.isOptional = true;
@@ -1401,7 +1409,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     }
     for (const [path, value] of Object.entries(this._values)) Object.assign(this._point(path), { _blenderValue: value(closure), associatedVariableName: value(closure) });
     if (!this.lobe) {
-      const build = () => { const start = state.compilationString.length; this._ownRefraction(state, () => super._buildBlock(state)); this._dielectricReflectance(state, start, closure); };
+      const build = () => { const start = state.compilationString.length; super._buildBlock(state); this._dielectricReflectance(state, start, closure); };
       let lit = 'finalColor.rgb';
       if (this.scoped) {
         lit = state._getFreeVariableName('closureLit');
@@ -1416,7 +1424,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     }
     const lit = state._getFreeVariableName('lobeLit');
     state.compilationString += `vec3 ${lit};\n`;
-    this._scoped(state, () => this._ownRefraction(state, () => super._buildBlock(state)), `${lit} = finalColor.rgb;\n`);
+    this._scoped(state, () => super._buildBlock(state), `${lit} = finalColor.rgb;\n`);
     // A probe's capture sees the diffuse light alone, not the reflections the lobes add.
     state.compilationString += `#ifdef ${CAPTURE}\n${lit} = vec3(0.0);\n#endif\n`;
     state.compilationString += `${state._declareOutput(this.radiance)} = ${this.under.associatedVariableName} + vec4(${lit} * bl_closure_lobe(${closure}, ${this.lobe}).weight, 0.0);\n`;
@@ -1478,15 +1486,6 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     const ior = `bl_closure_parameter(${closure}, ${closure}.ior, 1.5)`;
     state.compilationString = `${state.compilationString.slice(0, start)}float ${f} = (${ior} - 1.0) / (${ior} + 1.0);\n`
       + `float ${f90} = clamp(2.33 / 0.33 * ${f}, 0.0, 1.0);\n${code}`;
-  }
-
-  // Babylon's defines are the material's: a surface without a refraction of its own builds with SS_REFRACTION off where
-  // another surface of the material refracts, or Babylon's code passes its sub-surface block refraction arguments it has none of.
-  _ownRefraction(state, build) {
-    if (this._helpers.refraction) return build();
-    state.compilationString += '#ifdef SS_REFRACTION\n#undef SS_REFRACTION\n#define BL_REFRACTION_ELSEWHERE\n#endif\n';
-    build();
-    state.compilationString += '#ifdef BL_REFRACTION_ELSEWHERE\n#define SS_REFRACTION\n#undef BL_REFRACTION_ELSEWHERE\n#endif\n';
   }
 
   // Babylon's PBR code declares fixed names: a second one runs in a scope of its own.
