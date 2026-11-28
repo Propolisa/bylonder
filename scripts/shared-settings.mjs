@@ -32,7 +32,8 @@ export function sharedSettings() {
     for (const [, path] of code.matchAll(/\bsetting\([^,()]+(?:\([^()]*\))?[^,()]*,\s*'([^']+)'\)/g)) {
       if (!declared.has(path)) problems.push(`${where}: reads setting '${path}', which shader-host.js SETTINGS does not declare`);
     }
-    for (const [, flag] of code.matchAll(/\.\b(blender[A-Z]\w*)\b(?!\s*\()/g)) {
+    // A shader's name in Babylon's store is not a flag.
+    for (const [, flag] of code.matchAll(/(?<!ShadersStore)\.\b(blender[A-Z]\w*)\b(?!\s*\()/g)) {
       if (!BUILDER_STATE.has(flag)) problems.push(`${where}: reads ${flag} from a Babylon object; read Blender's settings with setting()`);
     }
   };

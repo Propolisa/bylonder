@@ -11,7 +11,7 @@
 export const SETTINGS = {
   Material: ['use_transparent_shadow', 'use_backface_culling_lightprobe_volume', 'thickness_mode', 'use_raytrace_refraction'],
   World: ['sun_threshold', 'sun_angle', 'use_sun_shadow'],
-  Scene: ['eevee.clamp_surface_indirect'],
+  Scene: ['eevee.clamp_surface_indirect', 'eevee.taa_samples'],
 };
 
 export const shaderHost = {
