@@ -37,39 +37,6 @@ export function loadedTileTextures(scene: import("@babylonjs/core").Scene, image
     array: RawTexture2DArray;
     map: RawTexture;
 } | null;
-export const TILE_BLOCK: "TileBlock";
-/**
- * A UDIM image's sampler in a node material: its tiles' array (`part` 'array') or its tile map ('map'), declared as a
- * global named `samplerName`, which the material's node code reads. Its `ready` output orders it before that code.
- * The array part carries the tiles' files (`tiles`), which the page decodes; the map part finds them by `image`.
- */
-export class TileBlock extends NodeMaterialBlock {
-    /** @param {string} name */
-    constructor(name: string);
-    samplerName: string;
-    /** @type {'array' | 'map'} */
-    part: "array" | "map";
-    image: string;
-    /** @type {{ number: number, url?: string, name?: string, srgb: boolean }[]} */
-    tiles: {
-        number: number;
-        url?: string;
-        name?: string;
-        srgb: boolean;
-    }[];
-    /** @type {import('@babylonjs/core').BaseTexture | null} */
-    texture: import("@babylonjs/core").BaseTexture | null;
-    loading: boolean;
-    /** Ready once its tiles have loaded, or failed to, so a page's first frames draw them. */
-    isReady(): boolean;
-    get ready(): import("@babylonjs/core").NodeMaterialConnectionPoint;
-    /** @param {any} state */
-    _buildBlock(state: any): this;
-    /** @param {import('@babylonjs/core').Effect} effect @param {import('@babylonjs/core').NodeMaterial} material */
-    bind(effect: import("@babylonjs/core").Effect, material: import("@babylonjs/core").NodeMaterial): void;
-    /** @param {any} serialized @param {import('@babylonjs/core').Scene} scene @param {string} rootUrl */
-    _deserialize(serialized: any, scene: import("@babylonjs/core").Scene, rootUrl: string): void;
-}
 /**
  * rows bottom first
  */
@@ -93,4 +60,3 @@ export type Packed = {
 };
 import { RawTexture2DArray } from '@babylonjs/core';
 import { RawTexture } from '@babylonjs/core';
-import { NodeMaterialBlock } from '@babylonjs/core';

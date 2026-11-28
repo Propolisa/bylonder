@@ -17,7 +17,7 @@ Every package carries `units.json`, one entry per type key the scene computes wi
 | `licence` | `GPL-3.0-or-later` for Blender's code, `MIT OR Apache-2.0` for Bylonder's |
 | `files` | the package files it runs from |
 | `uses` | the entities or graph nodes that use it, their IDs and the properties (controls) they read |
-| `interface` | its inputs and outputs as the IR gives them: an entity's inputs by name with their form (`property`, `entity`, `buffer`, a plain value); a node's sockets, its kind (`function`, `field`, `geometry`) and, for a shader node, the GLSL parameters of the shipped piece |
+| `interface` | its inputs and outputs as the IR gives them: an entity's inputs by name with their form (`property`, `entity`, `buffer`, a plain value); a node's sockets, its kind (`function`, `field`, `geometry`) and, for a shader node, the parameters its piece takes, as Blender's node library describes them (its sockets, then the geometry, per mesh values and textures it reads) |
 | `replaced` | whether this export left it out (below) |
 | `swappable` | `false` where no unit can take its place yet |
 
@@ -84,9 +84,9 @@ own. A unit left unset inherits from its category, a category from Units, so set
 replaces every shader node and one of them can be set back to Blender (GPL). In Node, `exportModule`'s `replace` takes
 the type keys (a key ending in `*` covers every key with that prefix, `node:*`). The package then ships none of the
 replaced units' code: their entities
-name no implementation, their shader pieces are left out, and a GPL file ships only while a unit not replaced uses it.
+name no implementation, their shader nodes are the page's units to draw (`bylonder-nodes/nodes.js` lists the parameters each takes), and a GPL file ships only while a unit not replaced uses it.
 A package whose GPL units are all replaced ships no GPL files and no notice. An entity whose unit is not registered
-stays as exported (its baked result), and a shader node draws zero, each reported in the console.
+stays as exported (its baked result), and a shader node is left out of its material, each reported in the console.
 
 ## Worked example: Simple Deform
 
@@ -110,6 +110,8 @@ origin, limits as shares of the object's extent, the vertex group weighing the r
 - A Geometry Nodes field node feeding a node that runs in Blender's kernels runs there with it; replace both to run
   either as yours.
 - A shader node's oracle in Node checks that it builds; its pixels are compared on the GPU only.
+- A material output's unit gives base color, metallic, roughness, normal, weight and emission, which Babylon's PBR block
+  lights: a page of units alone draws no transmission, so glass shows as an opaque surface.
 - Simple Deform's Bend takes no lock axes, in the shipped unit as in the app (export parity agrees at every lock), so
   the worked example ignores them too. Its Twist's locks, Taper and Stretch are not written.
 - The Units branch is asked at each export and not saved with the project. It lists what the scene's data holds
