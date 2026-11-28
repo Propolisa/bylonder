@@ -15,7 +15,7 @@ const ENTRY = 'src/io_scene_babylon/polyfill/node-materials.js';
 const BUILDER_STATE = new Set(['blenderDithered', 'blenderNoSurface', 'blenderSubsurfaceRadius', 'blenderViewTargets', 'blenderVolume', 'blenderWorld', 'blenderTree',
   'blenderGeometry', 'blenderCopyOf', 'blenderValue', 'blenderAttribute',
   // A package's material entry (node-material-export.js), data of the export rather than a Babylon object.
-  'blenderGraph', 'blenderHost',
+  'blenderGraph', 'blenderHost', 'blenderVolumeOutput',
   // The editor's debug views of a material (Connect to Output), an overlay a page never shows.
   'blenderDebugView', 'blenderDebugViews', 'blenderDebugOutputs', 'blenderDebugTerm']);
 const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\s*['"](\.[^'"]+)['"]/g;

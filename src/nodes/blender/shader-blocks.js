@@ -2231,7 +2231,7 @@ export function treeFromGraph({ nodes, links }, properties = {}) {
 // editor builds it, and the settings the editor gives it; else Babylon's serialization of a node material.
 BlenderNodeMaterial.Parse = function Parse(source, scene, rootUrl) {
   if (!source.blenderTree) return NodeMaterial.Parse(source, scene, rootUrl);
-  const { material } = nodeMaterialFromTree(source.name, scene, source.blenderTree);
+  const { material } = nodeMaterialFromTree(source.name, scene, source.blenderTree, source.blenderVolumeOutput ? ShaderNodeOutputVolume : null);
   return Object.assign(material, { id: source.id }, source.settings);
 };
 RegisterClass('BABYLON.BlenderNodeMaterial', BlenderNodeMaterial);

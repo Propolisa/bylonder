@@ -12,7 +12,7 @@ import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { gplFiles } from '../src/io_scene_babylon/runtime-files.js';
 import { current } from '../scripts/modifiers-polyfill.mjs';
 
-const EXAMPLES = { volumes: ['Dust', 'node_volume_principled'], 'hair-dynamics': [null, 'node_volume_scatter'] };
+const EXAMPLES = { volumes: ['Dust', 'ShaderNodeVolumePrincipled'], 'hair-dynamics': [null, 'ShaderNodeVolumeScatter'] };
 const example = process.argv[2];
 // One example per process: a second example opened in the same one does not settle.
 if (!example) {
@@ -30,13 +30,13 @@ if (!example) {
   assert.deepEqual(config.domains.map(([id]) => id), [domain], `${example}: its volume is ${domain ?? "the world's"}`);
   assert.ok(gplFiles(files).some(([path]) => path === 'bylonder-volumes/volumes.js') && gplFiles(files).some(([path]) => path === 'bylonder-volumes/LICENSE.md'),
     `${example}: the package ships the volume passes beside GPL's notice`);
-  assert.ok(Object.keys(JSON.parse(files['bylonder-nodes/nodes.js'].replace(/^[^]*export default /, '').replace(/;\s*$/, '')).graphs).some((key) => key.endsWith('/volume')),
-    `${example}: the volume's nodes are kernels of its graph`);
+  const entry = Object.values(JSON.parse(files['scene.js'].match(/const MATERIALS = (.*);/)[1])).find((m) => m.name.startsWith('__volume'));
+  assert.ok(entry?.blenderVolumeOutput && entry.blenderGraph, `${example}: the volume's material is its graph, which the page builds with the app's blocks`);
   const written = writePackage(files);
   const blend = await (await import(written.url)).load(new NullEngine());
   const volume = blend.scene.materials.find((m) => m.name.startsWith('__volume'));
-  assert.ok(volume?.getBlockByPredicate((b) => b.getClassName() === 'BlenderVolumeOutputBlock'), `${example}: the page parses the volume material`);
-  assert.ok(volume.getBlockByName('blender:nodes').options.code.join('\n').includes(node), `${example}: its nodes are Blender's, made from the IR`);
+  assert.ok(volume?.attachedBlocks.some((b) => b.getInputByName?.('blLocal')), `${example}: the page builds the volume material with the app's Volume output (its froxel point)`);
+  assert.ok(volume.attachedBlocks.some((b) => b.idname === node), `${example}: its nodes are Blender's, built from the IR`);
   // Without a GPU the page draws no volumes, and renders.
   blend.scene.render();
   blend.dispose();
