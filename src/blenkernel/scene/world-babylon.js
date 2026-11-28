@@ -1,12 +1,9 @@
-import { BackgroundMaterial, Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, HDRFiltering, Matrix, MeshBuilder, BaseTexture, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
-import { RAY_TYPE, setRayType } from '../../nodes/blender/shader-nodes.js';
+import { BackgroundMaterial, Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, Matrix, MeshBuilder, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
+import { worldNodesView } from '../../draw/world-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
 import { aimLight } from '../../runtime/object-transform.js';
 import { StudioLightTexture, firstBand } from './world-sun.js';
-import { cubeSun } from '../../overrides/babylon/world-sun.js';
-import { uprightProbe } from '../../overrides/babylon/world-probe.js';
 import { setProbeWorld } from '../../draw/light-probes.js';
-import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
 import { PrefilteredEXRCubeTexture } from '../../overrides/webgpu/prefiltered-ready.js';
 import { WORLD_CUBE_TYPE } from '../../overrides/webgpu/float-world-cube.js';
 
@@ -259,88 +256,6 @@ function worldProbe(scene) {
     },
   };
 }
-
-// A world's node tree as EEVEE draws it: its material on a box around the eye, behind all the view draws, shown where a
-// view is rendered; and its world probe (eevee_view.cc CaptureView): the box drawn into a cubemap that surfaces reflect,
-// with the spherical harmonics of the diffuse rays' drawing lighting them. A tree with a Light Path node draws the
-// two kinds of rays apart; others draw both alike, as glossy rays. The probe is drawn while a view draws scene linear
-// colors (the material's display encoding left to the view), once the material is ready for it.
-const SHOWN = 0x0fffffff;
-function worldNodesView(scene, onTexture, onSun) {
-  let box = null, baking = null, bakes = 0;
-  // What the scene's materials read: one texture for every bake, so a rebake rebuilds none of them.
-  const texture = Object.assign(new BaseTexture(scene), { name: '__worldNodesProbe', isCube: true, gammaSpace: false, coordinatesMode: Texture.CUBIC_MODE });
-  // Babylon's GGX filtering of the mips (HDRFiltering, as for .env files), as EEVEE's sphere probe filters its own. It
-  // filters into the probe's texture, which it keeps: each bake draws with a probe of its own, whose texture the
-  // scene's then takes.
-  const bake = async () => {
-    baking = null;
-    const { material } = box, id = ++bakes;
-    if (!scene.imageProcessingConfiguration.applyByPostProcess || !box.subMeshes.every((subMesh) => material.isReadyForSubMesh(box, subMesh))) return;
-    const probe = newProbe(scene), drawn = probe.cubeTexture;
-    probe.renderList.push(box);
-    probe.position.copyFrom(scene.activeCamera?.globalPosition ?? probe.position);
-    while (!readyInPasses(drawn, box)) await new Promise((resolve) => setTimeout(resolve, 16));
-    if (id !== bakes || !box) { probe.dispose(); return; }
-    // The box follows the active camera (infiniteDistance), whose matrix this frame may have been placed for another view.
-    box.computeWorldMatrix(true);
-    const render = (type) => { setRayType(scene, type); try { drawn.render(); } finally { setRayType(scene, RAY_TYPE.CAMERA); } };
-    const lightPath = material.attachedBlocks.some((block) => block.idname === 'ShaderNodeLightPath');
-    // The world unclamped first, for the sun EEVEE takes out of it above its Sun Threshold (overrides/babylon/world-sun.js).
-    render(RAY_TYPE.CAMERA);
-    // Read in this frame, before the probe's own draws: a frame between them changes what it draws.
-    const sun = cubeSun(drawn, material.blenderProbeClamp?.[0]);
-    render(lightPath ? RAY_TYPE.DIFFUSE : RAY_TYPE.GLOSSY);
-    const sh = cubeHarmonics(drawn);
-    if (lightPath) render(RAY_TYPE.GLOSSY);
-    box.metadata.baked = true;
-    const polynomial = await sh;
-    if (id === bakes) onSun(await sun, material.blenderWorldSun);
-    await new HDRFiltering(scene.getEngine()).prefilter(drawn);
-    if (id === bakes) {
-      const filtered = drawn.getInternalTexture();
-      filtered.incrementReferences();
-      texture._texture?.dispose();
-      Object.assign(texture, { _texture: filtered, lodGenerationScale: drawn.lodGenerationScale, lodGenerationOffset: drawn.lodGenerationOffset, _prefiltered: true });
-      texture.sphericalPolynomial = polynomial;
-      onTexture(texture);
-    }
-    probe.dispose();
-  };
-  return {
-    texture,
-    get baked() { return !!texture.getInternalTexture(); },
-    set(material) {
-      if (box?.material === material) return;
-      box?.dispose(false, false);
-      box = null;
-      onSun(null);
-      if (!material) return;
-      box = MeshBuilder.CreateBox('__worldNodes', { size: 2 }, scene);
-      Object.assign(box, { material, infiniteDistance: true, isPickable: false, applyFog: false, doNotSerialize: true, alwaysSelectAsActiveMesh: true, layerMask: 0,
-        metadata: { editable: false, baked: false } });
-    },
-    // Per view: shown where it is rendered; the probe drawn before the next frame of one in scene linear colors.
-    show(rendered, linear) {
-      if (!box) return;
-      box.layerMask = rendered ? SHOWN : 0;
-      if (rendered && linear && !box.metadata.baked && !baking) baking = scene.onBeforeRenderObservable.addOnce(() => { if (box) bake(); else baking = null; });
-    },
-    dispose() { box?.dispose(false, false); texture.dispose(); if (baking) scene.onBeforeRenderObservable.remove(baking); },
-  };
-}
-// Whether a render target's passes have the shaders to draw `mesh`: a probe draws in render passes of its own, whose
-// shaders compile apart from the views'; drawn before they are ready, it holds only its clear color.
-export function readyInPasses(target, mesh) {
-  const engine = mesh.getEngine(), current = engine.currentRenderPassId;
-  try {
-    return target.renderPassIds.every((pass) => {
-      engine.currentRenderPassId = pass;
-      return mesh.subMeshes.every((subMesh) => mesh.material.isReadyForSubMesh(mesh, subMesh));
-    });
-  } finally { engine.currentRenderPassId = current; }
-}
-const newProbe = (scene) => uprightProbe('__worldNodesProbe', 256, scene);
 
 // A studio light's image as a sky box around the view, in Babylon's background material (its blur sampling the
 // image's filtered mips), the image read in the sky box's own mode (a copy).
