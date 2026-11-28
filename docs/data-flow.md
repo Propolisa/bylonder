@@ -45,15 +45,15 @@ export from evaluated data. Live: changes per frame or per run.
 | Particles, instances | 6 thin-instance sets (street 5 particle settings) | Static matrices; particles live | scene.bin, `PARTICLE_SYSTEMS` | Matrices per run (Babylon owns them) |
 | The IR itself | 11.6 MB JSON: IDs 6.8 MB, properties 2 MB, entities 1.6 MB | Static | `scene.ir.json` | Read, validated and frozen once per version; in the app, the export's object, frozen, never read again |
 
-In the app, the Game area runs the package in-process (`space_game/game-run.js`), on an engine of its own made by
+In the app, the Export editor's Game mode runs the package in-process (`space_export/game-run.js`), on an engine of its own made by
 scene.js's createEngine, so Babylon's per-engine state (effects, input, size) stays the app's or the game's; the app's
 Babylon-wide extensions (material plugins, prototype overrides) skip a game's scenes (`runtime/app-scene.js`
 `isAppScene`). A full export's scene.js is linked to
-the app's own modules (`space_game/package-link.js`, by `runtime-files.js` `appSource`, the table packaging copies from),
+the app's own modules (`space_export/package-link.js`, by `runtime-files.js` `appSource`, the table packaging copies from),
 so Babylon and the page runtime are the app's, one of each by construction, and an import it cannot map throws. The
 run is given the export's IR and arrays by reference, frozen (`sharedPackage`), with no JSON, parse or schema; an edit's
 patch reaches it as the new version's entries. The schema (`readSceneIR`, `readPatch`) runs only where data comes from
-outside: a package's files and the Package View's messages. A patch the run does not take, or one that asks to load the
+outside: a package's files and the Export editor's Package mode's messages. A patch the run does not take, or one that asks to load the
 package again, drops the run and loads it fresh at the live version; the header says so. Next step: scene.js becomes
 imports plus data, its template body a runtime module, and the linker goes away.
 

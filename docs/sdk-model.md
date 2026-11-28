@@ -1,7 +1,7 @@
 # SDK model
 
 How a project's own code shapes a scene and makes it behave, so that what it does in the app also happens in an
-exported page and in Node. Approved by the owner on 2026-11-11. Built so far: the Package View's core (Previews,
+exported page and in Node. Approved by the owner on 2026-11-11. Built so far: the Export editor's Package mode's core (Previews,
 below): it loads the package in a frame and takes each change as a patch (docs/data-flow.md); and game code (Packaging, Game code). Runtime scripts are not.
 
 ## The problem
@@ -22,7 +22,7 @@ A project's code lives in **scripts**: JS or TS files in the project, each with 
   SDK, or build a Babylon object with Babylon's API and transfer it explicitly (Transfer, below). Entry point:
   `author(ctx)`.
 - **Runtime scripts** are what runs as the scene plays: gameplay, input, per-frame motion, and the Babylon scene's own
-  settings. They run the same way in the app, in the Package View, in an exported page and in Node. Entry points:
+  settings. They run the same way in the app, in the Export editor's Package mode, in an exported page and in Node. Entry points:
   `init(ctx)` once, returning the script's state; `tick(ctx, state, time)` once per drawn frame; `dispose(ctx, state)`
   once at the end.
 
@@ -158,7 +158,7 @@ add one state, not a mode:
   (Viewport Runtime) turns it off, running `dispose`. Its writes outside a playtest are held as an evaluated layer,
   as the app holds animated values, and discarded when the playhead stops, so the file stays clean. It is quick and
   shows runtime scripts and editing together, but it is the app's implementation of the SDK.
-- **Package View**: a Bylonder editor that writes the package as File > Export > JavaScript would, in memory, and loads
+- **Export editor**: a Bylonder editor that writes the package as File > Export > JavaScript would, in memory, and loads
   it in a frame with plain Babylon, the page's own `load()` and the bundled runtime scripts. It is the authoritative
   check: what it shows is what a page shows. It reloads on demand and after each change once idle, and lists where it
   differs from the viewport (missing controls, units not live in the page, script errors).
@@ -202,10 +202,10 @@ same way. Built: `io_scene_babylon/game-export.js`.
   shares Babylon's chunks with `scene.js`.
 - The project's `content/` (an Ink story) ships under the same paths; `assets.url` and `assets.text` resolve against
   `scene.js`'s URL.
-- `load(engine)` plays the game as the Game area does, through one module, `bylonder/game/run.js`: input from the
+- `load(engine)` plays the game as the Export editor's Game mode does, through one module, `bylonder/game/run.js`: input from the
   canvas's keys (load gives the canvas a tab index, so a click focuses it), a step before each frame, gone with
   `blend.dispose()`. `load(engine, { game: false })` loads the scene alone and `{ seed }` seeds the game's random. The
-  Package View plays it too; the Game area runs the project's code itself, for its hot swap.
+  Export editor plays it too; the Export editor's Game mode runs the project's code itself, for its hot swap.
 - Tests run what ships: `tests/game-test.js` exports the example, builds its `game.js` and runs it through the
   package's `run.js` on a NullEngine.
 
@@ -287,7 +287,7 @@ time; Bylonder's choice of Blender or Babylon code per feature is called evaluat
 | `ctx.host` | Not "environment", which in Babylon is the environment texture and in Blender the World's environment |
 | `ctx.app` | Replaces the global `workbench`: Workbench is Blender's render engine |
 | **Playtest** | Not "Play mode": "mode" is Blender's interaction mode (`object.mode_set`), and "play" is the playhead's playback. Unused in the code today |
-| **Viewport Runtime**, **Package View** | Each names where the runtime scripts run: the 3D Viewport on Blender data, or the real package. Not "preview": Blender's Material Preview shading, preview range, the Sequencer's Preview and ID previews own it. Not "live", which the export docs use for values computed in the page |
+| **Viewport Runtime**, **Export editor** | Each names where the runtime scripts run: the 3D Viewport on Blender data, or the real package. Not "preview": Blender's Material Preview shading, preview range, the Sequencer's Preview and ID previews own it. Not "live", which the export docs use for values computed in the page |
 | **Package** | What File > Export > JavaScript writes. "Export" alone means the act or the File > Export menu |
 | **SDK** | The package's code in `bylonder/` and its app counterpart |
 | **Evaluation** | Which code computes a feature: Blender, Babylon (mapped) or Babylon (native). Blender's own word for computing data (the depsgraph's evaluated data); frees "runtime" for runtime scripts |
@@ -337,7 +337,7 @@ stay as they are.
 - **Mode**: Blender's interaction mode only.
 - **Object**: Blender's Object. Babylon's are nodes (meshes, transform nodes, lights, cameras).
 - **Package**: the files File > Export > JavaScript writes.
-- **Package View**: the editor that runs the real package in the app.
+- **Export editor**: the editor that runs the real package in the app.
 - **Play**: playback by the playhead (Blender's Play Animation), or a clip's `play`; never a playtest.
 - **Playhead**: the scene's one clock (`runtime/playhead.js`).
 - **Playtest**: runtime scripts running with input in the 3D Viewport, reverted on Stop.
@@ -357,15 +357,15 @@ stay as they are.
 
 ## Stages
 
-Each stage lands as one commit with its tests, checked in the Package View and in Node.
+Each stage lands as one commit with its tests, checked in the Export editor's Package mode and in Node.
 
-1. **Runtime scripts and ID refs, with the Package View.** `defineScript`, the context in the app, a page and Node;
+1. **Runtime scripts and ID refs, with the Export editor's Package mode.** `defineScript`, the context in the app, a page and Node;
    `uid` in the IR (version 2, migrating version 1); ID refs with stand-ins; `scripts.js` bundled into packages;
-   recorded input in Node; the Package View. Lumen moves its per-frame code into `tick` and its scene settings (fog,
+   recorded input in Node; the Export editor's Package mode. Lumen moves its per-frame code into `tick` and its scene settings (fog,
    image processing, the lens pipeline) into `init`, and the noodle shop's game becomes a script in a project holding
    the lane and her, its page reduced to `load()`. Checks: the Lumen package's neon pulses frame for frame as in the
    app (headless, compared by value), with the same fog and exposure; the noodle shop walks, sits and sips in the
-   Package View, in a page and in Node from recorded input.
+   Export editor, in a page and in Node from recorded input.
 2. **Live types that follow the scene.** The generator, the TS worker in the app, the dev server endpoint and
    `bylonder types`. Checks: completing `ctx.data.` lists the scene's datablocks; a wrong value type is an error; a
    path not live in the package is an error; a rename in the Outliner renames uses in scripts; a deletion is a type

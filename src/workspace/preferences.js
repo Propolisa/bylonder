@@ -13,13 +13,13 @@ const props = () => globalThis.__py_modules['_bpy.props'];
 // Each setting: [name, label, description, default], booleans.
 const SETTINGS = [
   ['prepare_shaders', 'Prepare Shaders Ahead', 'On WebGPU, once the views settle after shaders change, every object draws once so it shows without a stall when it comes into view', true],
-  ['play_fullscreen', 'Play in Focus Mode', "The Game area's Play takes the area into Focus Mode, fullscreen in the browser; Esc, Back or its corner button go back", true],
+  ['play_fullscreen', 'Play in Focus Mode', "The Export editor's Game mode's Play takes the area into Focus Mode, fullscreen in the browser; Esc, Back or its corner button go back", true],
   ['keep_scenes_loaded', 'Keep Scenes Loaded', 'Scenes stay loaded after switching away, so switching back is instant. Uses more memory and graphics contexts', true],
   ['ask_sequencer_setup', 'Ask to Set Up for Video Editing', 'When the Video Sequencer opens on an empty edit, offer to render video and add the scene; off uses the remembered choice', true],
   ['sequencer_setup_video', 'Video Output', 'Remembered choice: render the edit as MPEG-4 video', true],
   ['sequencer_setup_scene', 'Scene Strip', 'Remembered choice: add the active scene as a strip', true],
   ['sequencer_setup_audio', 'Scene Audio', "Remembered choice: add the scene's sound beside its strip", true],
-  ['inspector_key', 'Babylon Inspector: Shift Ctrl I', "Shift Ctrl I over a Babylon view (a 3D Viewport, the Game area, the Package View) opens Babylon's Inspector on its scene, where Blender binds nothing to it; elsewhere the browser keeps the key (its developer tools)", false],
+  ['inspector_key', 'Babylon Inspector: Shift Ctrl I', "Shift Ctrl I over a Babylon view (a 3D Viewport, the Export editor's game or page) opens Babylon's Inspector on its scene, where Blender binds nothing to it; elsewhere the browser keeps the key (its developer tools)", false],
 ];
 
 // Bylonder's AddonPreferences ('bylonder') and its panel, once Blender's Python is loaded; `icon` is the Bylonder

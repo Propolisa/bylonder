@@ -212,7 +212,7 @@ All of it is Blender's:
   and the area's corner button (Blender's fullscreen action zone, always shown since a finger has no hover) give the
   layout back. Where the browser has no fullscreen for a page (an iPhone), Focus Mode still fills the page.
 - **Hidden areas draw nothing.** An area folded into a closed drawer, or hidden by a maximized area or one in Focus
-  Mode, stops drawing: its 3D Viewports leave the frame, and the Game area and the Package View stop their render loops
+  Mode, stops drawing: its 3D Viewports leave the frame, and the Export editor's Game mode and the Export editor's Package mode stop their render loops
   until it shows again (`src/editors/screen/area-shown.js`).
 - **Switching an area's editor** is the header's editor type menu.
 - **Switching workspaces** is the topbar's workspace tabs. The topbar scrolls sideways when the tabs do not fit; it is

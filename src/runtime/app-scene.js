@@ -1,4 +1,4 @@
-// The app's scenes against a game run's (editors/space_game): the app's Babylon-wide extensions (material plugins,
+// The app's scenes against a game run's (editors/space_export): the app's Babylon-wide extensions (material plugins,
 // prototype overrides) apply to the app's scenes alone, so a game plays as its exported page does.
 const gameEngines = new WeakSet();
 

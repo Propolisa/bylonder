@@ -1,7 +1,7 @@
 // @ts-check
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The modules of a package's own folders that runtime files load as they need them (bylonder-curves/curves.js): from
-// beside the page, or from the host's module graph when a host runs the package in its own (the app's Game area), so
+// beside the page, or from the host's module graph when a host runs the package in its own (the app's Export area), so
 // that they share its Babylon.
 
 /** @type {{ module?: (path: string) => Promise<any> }} */

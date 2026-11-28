@@ -1,10 +1,10 @@
-// The Package View's core (editors/space_package/package-preview.js): Reload exports the scene and loads its page; each
+// The Package View's core (editors/space_export/package-preview.js): Reload exports the scene and loads its page; each
 // change after (an edit, then its undo) reaches the page as a patch once idle, with no reload, and the page shows what
 // a new export would.
 import assert from 'node:assert/strict';
 import { NullEngine } from '@babylonjs/core';
 import { blendData } from '../src/python/bpy_rna.js';
-import { createPackagePreview } from '../src/editors/space_package/package-preview.js';
+import { createPackagePreview } from '../src/editors/space_export/package-preview.js';
 import { writePackage } from './export-package.js';
 import { openExample } from './open-example.js';
 

@@ -56,11 +56,13 @@ async function redSpread(size) {
 
 // An area of Bylonder's own editors that shows the exported scene, in its page's frame (`title`) or on a canvas of its
 // own: shown, started, and drawing it (not blank).
-async function previewDraws(area, start, status, title) {
-  await app.bylonder((b, id) => b.dock.show(id), area);
+// The Export area shown in a mode (PACKAGE or GAME, export-view.js).
+const showExport = (mode) => app.bylonder((b, mode) => { b.dock.show("export"); b.exports.area("export").actions.mode(mode); }, mode);
+async function previewDraws(mode, start, status, title) {
+  await showExport(mode);
   await start();
-  await app.frame().locator(`[data-section="${area}"]`).getByText(status).waitFor({ timeout: 120000 });
-  const view = app.frame().locator(`#${area}-section ${title ? `iframe[title="${title}"]` : "canvas"}`), size = await view.boundingBox();
+  await app.frame().locator('[data-section="export"]').getByText(status).waitFor({ timeout: 120000 });
+  const view = app.frame().locator(`#export-section ${title ? `iframe[title="${title}"]` : "canvas"}`), size = await view.boundingBox();
   assert.ok(size.width > 100 && size.height > 50, `the page has a size: ${JSON.stringify(size)}`);
   if (title) await view.contentFrame().locator("canvas").waitFor({ timeout: 60000 });
   await app.page.waitForTimeout(3000);
@@ -216,16 +218,54 @@ const checks = {
   },
 
   // The page runs in a frame of the isolated app, served by the service worker, so it must be isolated too or it stays blank.
-  async "the Package View draws the exported scene in its area"() {
-    await previewDraws("package", () => app.frame().getByRole("button", { name: "Reload" }).click(), "Loaded", "Package View");
+  async "the Export editor's Package mode draws the exported scene in its area"() {
+    await previewDraws("PACKAGE", async () => {}, "Loaded", "Export");
+  },
+
+  // The Export editor's header (export-view.js): Controls exports the page with its control panel, Static holds the page
+  // through an edit until Regenerate, the mode menu switches to Game, and Window pulls the area out into a window of its
+  // own, which closing docks back.
+  async "the Export editor's header: Controls, Static and Regenerate, Game mode, pull out and dock"() {
+    await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
+    await showExport("PACKAGE");
+    const area = app.frame().locator('[data-section="export"]'), header = app.locator('[data-blender="EXPORT_mode"]').locator("xpath=..");
+    const button = (name) => header.getByRole("button", { name, exact: true });
+    const page = () => area.locator('iframe[title="Export"]').getAttribute("src");
+    await area.getByText("Loaded").waitFor({ timeout: 120000 });
+    const plain = await page();
+    await button("Controls").click();
+    // Exported again with the control panel, as long as Regenerate takes, then loaded.
+    await app.until((b, src) => b.exports.area("export").area.controls && document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src, plain, 300000);
+    await area.locator('iframe[title="Export"]').contentFrame().locator('[data-bylonder="control-panel"]').waitFor({ state: "attached", timeout: 120000 });
+    await button("Static").click();
+    const held = await page();
+    await app.bylonder((b) => b.runOperator("transform.translate", { value: [1, 0, 0] }));
+    await app.page.waitForTimeout(3000);
+    assert.equal(await page(), held, "a Static page is not loaded again by an edit");
+    await button("Regenerate").click();
+    await app.until((b, src) => document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src, held, 300000);
+    assert.notEqual(await page(), held, "Regenerate exports and loads the page again");
+    await app.locator('[data-blender="EXPORT_mode"]').click();
+    await app.frame().getByRole("menuitem", { name: "Game", exact: true }).click();
+    await app.bylonder((b) => b.runOperator("bylonder.game_play"));
+    await app.until((b) => b.game?.drawing, null, 120000);
+    const opened = app.page.waitForEvent("popup");
+    await button("Window").click();
+    const win = await opened;
+    await area.getByText("The page is in a window of its own.").waitFor();
+    assert.equal(await win.evaluate(() => document.querySelectorAll("canvas").length), 1, "the game's canvas is in the window");
+    await win.close();
+    await area.getByText("The page is in a window of its own.").waitFor({ state: "detached" });
+    await app.until((b) => b.game?.drawing && b.game.engine.getRenderingCanvas().ownerDocument === document);
+    await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
   },
 
   // The Game plays on an engine of its own, of the app's one Babylon; input over the 3D View never reaches the game, over
   // the Game it does; Reset after Reset leaves the 3D View drawing.
-  async "the Game area plays the exported scene in its area, apart from the app's views"() {
+  async "the Export editor's Game mode plays the exported scene in its area, apart from the app's views"() {
     // Beside the 3D View, not in Focus Mode.
     await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
-    const game = await previewDraws("game", () => app.bylonder((b) => b.runOperator("bylonder.game_play")), "Playing");
+    const game = await previewDraws("GAME", () => app.bylonder((b) => b.runOperator("bylonder.game_play")), "Playing");
     assert.ok(await app.bylonder((b) => { const game = b.game.blend.scene, app = b.world.scene; return game instanceof app.constructor && game.getEngine() !== app.getEngine(); }),
       "the game runs on its own engine, of the app's one Babylon");
     const area = await app.frame().locator("#viewport-section canvas").first().boundingBox();
@@ -264,24 +304,24 @@ const checks = {
   // while its area shows; Stop ends it, its engine disposed.
   async "Play goes fullscreen in Focus Mode, Esc returns the area, Stop frees the game"() {
     const fullscreen = () => app.frame().evaluate(() => !!document.fullscreenElement);
-    await app.bylonder(async (b) => { b.bylonderPreferences().play_fullscreen = true; if (b.game.engine) await b.runOperator("bylonder.game_stop"); b.dock.show("game"); });
+    await app.bylonder(async (b) => { b.bylonderPreferences().play_fullscreen = true; b.dock.show("export"); b.exports.area("export").actions.mode("GAME"); if (b.game.engine) await b.runOperator("bylonder.game_stop"); });
     await app.until((b) => !b.game.engine);
     await app.frame().locator('button[title^="Play the scene"]').click();
-    await app.until((b) => b.dock.focusMode && b.dock.focused === "game" && b.game.drawing, null, 120000);
+    await app.until((b) => b.dock.focusMode && b.dock.focused === "export" && b.game.drawing, null, 120000);
     assert.ok(await fullscreen(), "the page is fullscreen");
-    assert.equal(await app.frame().locator('[data-section="game"] .dock-heading').isVisible(), false, "Focus Mode hides the header");
+    assert.equal(await app.frame().locator('[data-section="export"] .dock-heading').isVisible(), false, "Focus Mode hides the header");
     // Esc leaves the browser's fullscreen (Playwright's Esc does not), which leaves Focus Mode.
     await app.frame().evaluate(() => document.exitFullscreen());
     await app.until((b) => !b.dock.focused);
     assert.equal(await fullscreen(), false);
-    assert.ok(await app.frame().locator('[data-section="game"] .dock-heading').isVisible(), "the area is back in the layout");
+    assert.ok(await app.frame().locator('[data-section="export"] .dock-heading').isVisible(), "the area is back in the layout");
     await app.bylonder((b) => b.dock.maximize("viewport"));
     await app.until((b) => !b.game.drawing);
     await app.bylonder((b) => b.dock.maximize("viewport"));
     await app.until((b) => b.game.drawing);
     await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
     await app.until((b) => !b.game.engine && !b.game.drawing && !b.game.blend);
-    assert.equal(await app.frame().locator("#game-section canvas").count(), 1, "one canvas, the next run's");
+    assert.equal(await app.frame().locator("#export-section canvas").count(), 1, "one canvas, the next run's");
   },
 
   // A failed export says why in its dialog, which stays open to try again, and in Info; it never just downloads nothing.

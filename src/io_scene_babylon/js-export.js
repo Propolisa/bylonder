@@ -662,7 +662,7 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
   return blend;
 }
 
-${game ? `// The project's game (game.js: its own code, under its own licence), run as the Game area runs it, gone with the scene.
+${game ? `// The project's game (game.js: its own code, under its own licence), run as the Export editor's Game mode runs it, gone with the scene.
 async function playGame(blend, seed) {
   const [{ runGame }, { default: code }] = await Promise.all([import('./bylonder/game/run.js'), import('./game.js')]);
   const assets = { url: (path) => new URL(path, ROOT).href, text: async (path) => (await fetch(new URL(path, ROOT))).text() };

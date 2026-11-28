@@ -1,4 +1,4 @@
-// The project's game code for the Game area: its modules under src/, imported from the run's files with `bylonder`
+// The project's game code for the Export editor's Game mode: its modules under src/, imported from the run's files with `bylonder`
 // mapped to this window's framework (runtime/world.js), and their definitions by name: the behaviours objects carry,
 // the game's composition (src/game.js). A file edited while playing is published again and imported anew as a
 // candidate; the definitions change only once the run took it (accept), so a version that does not parse or whose

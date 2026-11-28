@@ -5,7 +5,7 @@ owner for what comes next.
 
 ## What landed
 
-- The Game area plays the scene in the app on an engine of its own (`src/editors/space_game/game-run.js`,
+- The Game area plays the scene in the app on an engine of its own (`src/editors/space_export/game-run.js`,
   `game-view.js`), made by the package's own `createEngine`, of the app's engine kind (WebGPU or WebGL 2).
 - One Babylon by construction: the package's scene.js is linked to the app's own modules (`package-link.js`), by the
   table packaging copies from (`runtime-files.js` `appSource`); an import it cannot map throws. Runtime files that load
