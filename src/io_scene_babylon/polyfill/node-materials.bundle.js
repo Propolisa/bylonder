@@ -3376,6 +3376,10 @@ var mapped = (value, map) => Array.isArray(value) ? value.map(map) : value && ty
 var decoded = (value) => Array.isArray(value?.float32) ? Float32Array.from(value.float32) : mapped(value, decoded);
 var recordedTables = (record) => Object.fromEntries(TABLES.map((name) => [name, (...args) => decoded(record[name]?.[argsKey(args)] ?? null)]));
 
+// src/io_scene_babylon/polyfill/node-materials.js
+import { DirectionalLight, Vector3 as Vector33 } from "@babylonjs/core";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js";
+
 // src/draw/world-nodes.js
 import { BaseTexture, HDRFiltering, MeshBuilder, Texture as Texture3 } from "@babylonjs/core";
 import { RAY_TYPE as RAY_TYPE2, setRayType } from "../bylonder/node-materials.js";
@@ -3493,6 +3497,19 @@ async function cubeSun(texture2, threshold) {
     }
   });
   return sum[0] + sum[1] + sum[2] > 0 ? { color: Color3.FromArray(sum), direction: mean.normalize() } : null;
+}
+function worldSunLight(make, apply) {
+  let light = null;
+  return (sun, { angle = 0, shadow = true } = {}) => {
+    if (!sun) {
+      light?.dispose();
+      light = null;
+      return;
+    }
+    const energy = Math.max(sun.color.r, sun.color.g, sun.color.b);
+    light ??= make();
+    apply(light, { type: "SUN", energy, color: sun.color.asArray().map((c) => c / energy), angle, use_shadow: shadow }, sun.direction.scale(-1));
+  };
 }
 
 // src/overrides/babylon/world-probe.js
@@ -3616,7 +3633,57 @@ function readyInPasses(target2, mesh) {
 }
 var newProbe = (scene) => uprightProbe("__worldNodesProbe", 256, scene);
 
+// src/blenkernel/light/light-babylon.js
+import { Light } from "@babylonjs/core";
+
+// src/blenkernel/light/light-influence.js
+var LIGHT_THRESHOLD = 0.01;
+function influenceRadius(record) {
+  const power = Math.max(...record.color) * Math.abs(record.energy * 2 ** (record.exposure ?? 0) / 100);
+  const radius = (factor) => record.use_custom_distance ? record.cutoff_distance : Math.sqrt(factor * power / LIGHT_THRESHOLD);
+  const surface = radius(Math.max(record.diffuse_factor ?? 1, record.specular_factor ?? 1)), volume = radius(record.volume_factor ?? 1);
+  return { surface, volume, max: Math.max(surface, volume) };
+}
+
+// src/blenkernel/light/light-babylon.js
+var PBR_WATTS_TO_LUMENS = 683;
+var lightingMode = (scene) => scene?.metadata?.wbLightingMode ?? "COMPAT";
+function intensityOf(type, watts, mode, area = 1) {
+  if (mode === "RAW") return watts;
+  const luminous = type === "SUN" ? watts : type === "AREA" ? watts / (Math.PI * area) : watts / (4 * Math.PI);
+  return mode === "SPEC" ? luminous * PBR_WATTS_TO_LUMENS : luminous;
+}
+var areaOf = (record) => {
+  const rectangle = ["RECTANGLE", "ELLIPSE"].includes(record.shape), area = record.size * (rectangle ? record.size_y : record.size);
+  return ["DISK", "ELLIPSE"].includes(record.shape) ? area * Math.PI / 4 : area;
+};
+function deriveLight(light, record) {
+  light.diffuse.copyFromFloats(...record.color).scaleInPlace(record.diffuse_factor ?? 1);
+  light.specular.copyFromFloats(...record.color).scaleInPlace(record.specular_factor ?? 1);
+  light.intensity = intensityOf(record.type, record.energy * 2 ** (record.exposure ?? 0), lightingMode(light.getScene()), record.type === "AREA" ? areaOf(record) : 1);
+  if (record.type !== "SUN") light.falloffType = Light.FALLOFF_GLTF;
+  if (record.type !== "AREA") light.radius = shapeRadius(record);
+  light.shadowEnabled = record.use_shadow;
+  if (record.type !== "SUN") light.range = influenceRadius(record).surface;
+  if (record.type === "SPOT") {
+    light.angle = record.spot_size;
+    light.innerAngle = spotInnerAngle(record.spot_size, record.spot_blend);
+  }
+  if (record.type === "AREA") {
+    light.width = record.size;
+    light.height = ["RECTANGLE", "ELLIPSE"].includes(record.shape) ? record.size_y : record.size;
+    light.ellipse = ["DISK", "ELLIPSE"].includes(record.shape);
+  }
+}
+var spotInnerAngle = (size, blend) => {
+  const edge = Math.cos(size / 2);
+  return 2 * Math.acos(Math.min(1, edge + blend * (1 - edge)));
+};
+var SUN_MAX_ANGLE = 179.9 * Math.PI / 180;
+var shapeRadius = (record) => record.type === "SUN" ? Math.min(Math.max(Math.tan(Math.min(record.angle, SUN_MAX_ANGLE) / 2), 1e-3), 20) : Math.max(1e-3, record.shadow_soft_size);
+
 // src/io_scene_babylon/polyfill/node-materials.js
+import { drawnOnPage, pageShadowMaps } from "../bylonder/shadow-maps.js";
 import { readNodeMaterials } from "../bylonder/page-materials.js";
 import { setShaderHost as setShaderHost2 } from "../bylonder/shader-host.js";
 var tables = {};
@@ -3627,11 +3694,27 @@ readNodeMaterials((entries, ir, scene) => {
   setEeveeLightShapes(scene, render.use_eevee_light_shapes ?? true);
   for (const entry of entries) for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
 });
+var pageWorldSun = (scene) => worldSunLight(() => {
+  const light = new DirectionalLight("__worldSun", Vector33.Down(), scene);
+  light.onDisposeObservable.add(() => pageShadowMaps(scene).remove(light));
+  return light;
+}, (light, record, direction2) => {
+  deriveLight(light, record);
+  light.direction.copyFrom(direction2);
+  const shadows = pageShadowMaps(scene), casting = shadows.maps.has(light);
+  if (!record.use_shadow) {
+    if (casting) shadows.remove(light);
+    return;
+  }
+  if (casting) return;
+  const meshes = scene.meshes.filter(drawnOnPage);
+  shadows.add(light, "SUN").getShadowMap().renderList = meshes;
+  for (const mesh of meshes) mesh.receiveShadows = true;
+});
 function nodeWorld(scene, material) {
   const view = worldNodesView(scene, (baked) => {
     scene.environmentTexture = baked;
-  }, () => {
-  });
+  }, pageWorldSun(scene));
   scene.environmentTexture = view.texture;
   view.set(material);
   const observer = scene.onBeforeRenderObservable.add(() => view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true));

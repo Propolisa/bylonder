@@ -3,6 +3,7 @@ import { worldNodesView } from '../../draw/world-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
 import { aimLight } from '../../runtime/object-transform.js';
 import { StudioLightTexture, firstBand } from './world-sun.js';
+import { worldSunLight } from '../../overrides/babylon/world-sun.js';
 import { setProbeWorld } from '../../draw/light-probes.js';
 import { PrefilteredEXRCubeTexture } from '../../overrides/webgpu/prefiltered-ready.js';
 import { WORLD_CUBE_TYPE } from '../../overrides/webgpu/float-world-cube.js';
@@ -43,18 +44,13 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
   let skybox = null, skyboxKey = '', rendered = false, sceneLinear = false, useAuthored = false, backgroundColor = new Color3();
   const probe = worldProbe(scene);
   // A baked probe of the world's nodes lights the scene in place of the one before it.
-  const nodes = worldNodesView(scene, (baked) => { if (scene.environmentTexture === probe.texture) scene.environmentTexture = baked; }, (sun, settings) => setWorldSun(sun, settings));
-  // EEVEE's world sun: the light above the world's Sun Threshold as a sun of its Sun Angle, casting shadows by its
-  // Shadow setting (World > Settings > Sun); none where nothing is above it.
-  let worldSun = null;
-  const setWorldSun = (sun, { angle = 0, shadow = true } = {}) => {
-    if (!sun) { worldSun?.dispose(); worldSun = null; return; }
-    const strength = Math.max(sun.color.r, sun.color.g, sun.color.b);
-    worldSun ??= createLight('__worldSun', 'SUN', { energy: 0, angle, use_shadow: shadow }, scene);
-    Object.assign(lightRecord(worldSun), { energy: strength, color: sun.color.asArray().map((c) => c / strength), angle, use_shadow: shadow });
-    deriveBabylonLight(worldSun);
-    aimLight(worldSun, sun.direction.scale(-1));
-  };
+  // EEVEE's world sun, a Blender light of the editor's.
+  const setWorldSun = worldSunLight(() => createLight('__worldSun', 'SUN', {}, scene), (light, record, direction) => {
+    Object.assign(lightRecord(light), record);
+    deriveBabylonLight(light);
+    aimLight(light, direction);
+  });
+  const nodes = worldNodesView(scene, (baked) => { if (scene.environmentTexture === probe.texture) scene.environmentTexture = baked; }, setWorldSun);
   const texture = key => {
     if (!key) return null;
     if (!textures.has(key)) {

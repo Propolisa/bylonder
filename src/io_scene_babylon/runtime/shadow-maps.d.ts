@@ -47,6 +47,7 @@ export function shadowFilter(generator: ShadowGenerator): {
 };
 export function softensBySize(generator: ShadowGenerator): boolean;
 export function fitShadowBias(light: Light, generator: ShadowGenerator): void;
+export function drawnOnPage(mesh: AbstractMesh): boolean;
 export type AbstractMesh = import("@babylonjs/core").AbstractMesh;
 export type LightType = "POINT" | "SUN" | "SPOT" | "AREA";
 export type ShadowMap = {

@@ -241,7 +241,7 @@ export function shadowMaps(scene, { sample, shaded, placement = POSITIONED, acti
 /** @type {WeakMap<import('@babylonjs/core').Scene, ReturnType<typeof shadowMaps>>} */
 const pages = new WeakMap();
 /** A mesh a page draws: not a helper of its own, nor one without vertices. @param {AbstractMesh} mesh */
-const drawnOnPage = (mesh) => !mesh.name.startsWith('__') && mesh.getTotalVertices() > 0;
+export const drawnOnPage = (mesh) => !mesh.name.startsWith('__') && mesh.getTotalVertices() > 0;
 /**
  * A page's shadow maps, one set per scene.
  * @param {import('@babylonjs/core').Scene} scene @param {(scene: any) => number | null} [sample]
