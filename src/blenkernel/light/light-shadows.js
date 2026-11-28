@@ -12,7 +12,7 @@ import { filmSample } from '../../render/film.js';
 import { halton } from '../../render/sampling.js';
 import { BLENDER_FORWARD, evaluatedMatrix, setEvaluatedMatrix } from '../../runtime/object-transform.js';
 import { setRenderList } from '../../overrides/babylon/render-list.js';
-import { BIAS_PER_METER, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
+import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
 
 const MAP_SIZE = 2048;
 // A soft sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
@@ -23,6 +23,9 @@ const DEPTH_BIAS = 0.005;
 // How far, per meter from a point or spot light, a caster moves along its normal: a few texels of its map there, as EEVEE
 // offsets by a share of a texel, so that a caster beside the light (a lamp's housing) stays where it is.
 const NORMAL_BIAS_PER_METER = 4 * (2 / MAP_SIZE);
+// A sun's casters move by a share of a texel of the map they are drawn into, as EEVEE offsets by a texel's radius: a
+// fixed distance swells a thin caster's shadow (a 6 cm bar's by a third).
+const sunNormalBias = (size) => 2 * (2 / size);
 
 // blender-port: eevee_light.cc Light::shape_parameters_set: a local light's shadow spans its influence, its near clip
 // 1/4000 of that.
@@ -89,8 +92,10 @@ function createGenerator(light, type) {
   else if (type === 'SUN') softSun(light, generator);
   else Object.assign(generator, { usePercentageCloserFiltering: true, filteringQuality: ShadowGenerator.QUALITY_HIGH });
   // An area light's shadow, drawn from its center without its shape's softness, keeps a fixed normal bias.
-  const perMeter = type === 'POINT' || type === 'SPOT';
-  Object.assign(generator, { bias: 0.002, normalBias: perMeter ? NORMAL_BIAS_PER_METER : 0.02, customShaderOptions: { shaderName: SHADOW_MAP, defines: perMeter ? [BIAS_PER_METER] : [] } });
+  const perMeter = type === 'POINT' || type === 'SPOT', perTexel = type === 'SUN';
+  const normalBias = perMeter ? NORMAL_BIAS_PER_METER : perTexel ? sunNormalBias(generator.getShadowMap().getSize().width) : 0.02;
+  const defines = perMeter ? [BIAS_PER_METER] : perTexel ? [BIAS_PER_TEXEL] : [];
+  Object.assign(generator, { bias: 0.002, normalBias, customShaderOptions: { shaderName: SHADOW_MAP, defines } });
   drawAgainUntilComplete(generator);
   return generator;
 }
@@ -171,13 +176,33 @@ function shadowState(light, casters, sample) {
   return parts.join();
 }
 
+// An orthographic view's sun cascades span the depths where the scene's objects are, not its whole clip range: their
+// split by distance, made for perspective, otherwise spreads the first over a top view's 25 m of depth, in centimeter
+// texels that swell a thin caster's shadow. EEVEE too lays its sun's maps out evenly along an orthographic view.
+const orthographic = (camera) => camera.getProjectionMatrix().m[15] === 1;
+function fitCascadeDepths(camera, generator) {
+  const range = camera.maxZ - camera.minZ;
+  if (!orthographic(camera) || !(range > 0)) return generator.setMinMaxDistance(0, 1);
+  const view = camera.getViewMatrix(), center = new Vector3();
+  let near = Infinity, far = -Infinity;
+  for (const mesh of camera.getScene().meshes) {
+    if (!shadedObject(mesh) || !mesh.isEnabled()) continue;
+    const { centerWorld, radiusWorld } = mesh.getBoundingInfo().boundingSphere;
+    const depth = Vector3.TransformCoordinatesToRef(centerWorld, view, center).z;
+    near = Math.min(near, depth - radiusWorld);
+    far = Math.max(far, depth + radiusWorld);
+  }
+  generator.setMinMaxDistance(...(near < far ? [(near - camera.minZ) / range, (far - camera.minZ) / range] : [0, 1]));
+}
+
 // What a sun's cascades are fitted to: the camera's view, its film's jitter left out, and the casters' bounds.
 function cascadeState(scene, generator) {
   const camera = scene.activeCamera, engine = scene.getEngine();
   if (!camera || !(generator instanceof CascadedShadowGenerator)) return '';
+  fitCascadeDepths(camera, generator);
   const { fov, minZ, maxZ, mode, orthoLeft, orthoRight, orthoTop, orthoBottom, viewport } = camera, box = generator.shadowCastersBoundingInfo.boundingBox;
   return [camera.uniqueId, camera.getViewMatrix().m.join(), fov, minZ, maxZ, mode, orthoLeft, orthoRight, orthoTop, orthoBottom, viewport.width, viewport.height,
-    engine.getRenderWidth(), engine.getRenderHeight(), box.minimumWorld.asArray().join(), box.maximumWorld.asArray().join()].join();
+    engine.getRenderWidth(), engine.getRenderHeight(), box.minimumWorld.asArray().join(), box.maximumWorld.asArray().join(), generator.minDistance, generator.maxDistance].join();
 }
 
 // warn(message): a Warning report, for a mesh more lights reach than its material takes (overrides/babylon/light-reach.js).
@@ -213,7 +238,12 @@ export function createLightShadows(scene, { warn } = {}) {
       const map = entry.generator.getShadowMap(), sun = entry.type === 'SUN';
       // A map without casters is drawn empty once.
       const state = !map.renderList?.length ? 'empty' : `${evaluated}:${cascadeState(scene, entry.generator)}:${shadowState(light, map.renderList, sun ? 0 : filmSample(scene))}`;
-      if (state !== entry.state) { entry.state = state; map.resetRefreshCounter(); }
+      if (state === entry.state) continue;
+      entry.state = state;
+      map.resetRefreshCounter();
+      // Babylon splits a sun's cascades by the camera's clip range only when told: a view through a camera of another
+      // Clip End otherwise picks cascades by the old depths and reads an empty one.
+      if (entry.generator instanceof CascadedShadowGenerator) entry.generator.splitFrustum();
     }
   });
   return {

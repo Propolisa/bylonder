@@ -7,9 +7,9 @@ import { createLight } from '../src/blenkernel/light/light-home.js';
 import { createLightShadows, shadowJitter, shadowRange } from '../src/blenkernel/light/light-shadows.js';
 import { createFilm, filmJitter } from '../src/render/film.js';
 import { evaluatedMatrix, setEvaluatedMatrix } from '../src/runtime/object-transform.js';
-import { Matrix, ShadowGenerator } from '@babylonjs/core';
+import { Camera, Matrix, ShadowGenerator } from '@babylonjs/core';
 import { areaLightShadows } from '../src/blenkernel/light/area-light.js';
-import { BIAS_PER_METER } from '../src/overrides/babylon/lit-side-normal-bias.js';
+import { BIAS_PER_METER, BIAS_PER_TEXEL } from '../src/overrides/babylon/lit-side-normal-bias.js';
 
 const engine = new NullEngine();
 // A NullEngine compiles no shader: every caster's shadow shader counts as ready.
@@ -38,6 +38,14 @@ assert.deepEqual(shadows.generators.map((g) => g.getLight().name), ['Sun'], 'non
 const [generator] = shadows.generators;
 assert.equal(generator.getLight(), sun);
 assert.equal(generator.getClassName(), 'CascadedShadowGenerator', "a sun's shadow spans the view in cascades, fine near the eye, as EEVEE's clipmaps");
+assert.ok(generator.customShaderOptions.defines.includes(BIAS_PER_TEXEL), "a sun's normal bias is a share of its cascade's texel");
+const fitted = (mode) => {
+  Object.assign(scene.activeCamera, { mode, orthoLeft: -4, orthoRight: 4, orthoTop: 3, orthoBottom: -3 });
+  scene.onBeforeActiveMeshesEvaluationObservable.notifyObservers(scene);
+  return generator.maxDistance;
+};
+assert.ok(fitted(Camera.ORTHOGRAPHIC_CAMERA) < 0.01, "an orthographic view's cascades span its depths where the objects are, not its whole clip range");
+assert.equal(fitted(Camera.PERSPECTIVE_CAMERA), 1, "a perspective view's span its clip range");
 const map = generator.getShadowMap();
 const casters = () => map.renderList.map((mesh) => mesh.name);
 assert.deepEqual(casters(), ['Floor', 'Ball'], "objects cast but those whose Visibility > Shadow is off and Bylonder's helpers");
