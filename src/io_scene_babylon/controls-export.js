@@ -212,6 +212,7 @@ export const SYNCED = {
     use_backface_culling_shadow: drawn(REBUILD),
     use_backface_culling_lightprobe_volume: drawn(REBUILD),
     thickness_mode: drawn(REBUILD),
+    use_thickness_from_shadow: drawn(REBUILD),
     use_raytrace_refraction: drawn(REBUILD),
     displacement_method: drawn(REBUILD),
     max_vertex_displacement: drawn(REBUILD),

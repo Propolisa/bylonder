@@ -26,6 +26,8 @@ import { LIGHT_CONTRIBUTION_UNIFORMS, lightContribution, scaleLightContribution 
 import { RECEIVER_FUNCTIONS, RECEIVER_NORMAL, receiverOffsetIncludes, shadowReceiverOffset } from '../../overrides/babylon/shadow-receiver-offset.js';
 import { refractionTexture } from '../../draw/screen-refraction.js';
 import { subsurfaceProfile } from '../../draw/subsurface.js';
+import { TRANSLUCENCY_DEFINE, TRANSLUCENCY_UNIFORMS, translucency, translucencyUniforms } from '../../draw/translucency.js';
+import { THICKNESS_INCLUDE, TRANSMIT_INCLUDE, translucencyFunctions } from '../../draw/translucency-shaders.js';
 import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
 import { readsSceneDepth, sceneDepth } from '../../render/scene-depth.js';
 import { BlenderFroxelPositionBlock, bindVolumeBounds, FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE, VOLUME_BOUNDS, VOLUME_MATERIAL, VOLUME_TARGETS, volumeWrite } from '../../draw/volume-blocks.js';
@@ -155,7 +157,7 @@ export const SHADER_NODES = {
     'Subsurface Scale', randomWalkScale(p.subsurface_method)], ['@BSDF']]],
   ShaderNodeBsdfDiffuse: (p, decl, { connected }) => [G_DATA, ['bl_node_bsdf_diffuse', ['Color', normal(connected)], ['@BSDF']]],
   ShaderNodeBsdfSheen: (p, decl, { connected }) => [G_DATA, ['bl_node_bsdf_diffuse', ['Color', normal(connected)], ['@BSDF']]],
-  ShaderNodeBsdfTranslucent: (p, decl, { connected }) => [G_DATA, ['bl_node_bsdf_diffuse', ['Color', normal(connected)], ['@BSDF']]],
+  ShaderNodeBsdfTranslucent: (p, decl, { connected }) => [G_DATA, ['bl_node_bsdf_translucent', ['Color', normal(connected)], ['@BSDF']]],
   ShaderNodeSubsurfaceScattering: (p, decl, { connected }) => [G_DATA, ['bl_node_subsurface_scattering', ['Color', 'Scale', 'Radius', normal(connected),
     randomWalkScale(p.falloff)], ['@BSSRDF']]],
   ShaderNodeBsdfHair: () => [G_DATA, ['bl_node_bsdf_diffuse', ['Color', WORLD_NORMAL], ['@BSDF']]],
@@ -434,34 +436,38 @@ void bl_engine(mat4 model, mat4 model_inverse, mat4 viewmat, mat4 viewinv, mat4 
   // A closure as EEVEE gathers a material's closures into its bins before lighting them (eevee_nodetree_lib.bsl.hh
   // closure_eval): a base lobe, each kind of reflection's color with its weight (dielectric, metal, transmission), its
   // roughness, IOR and normal summed as they weigh, and two lobes of reflection only (BlLobe, EEVEE's reflection bins),
-  // with its emission and its transparency, and its subsurface scattering (EEVEE's ClosureSubsurface: its color, the
-  // weight of the dielectric that scatters and its largest radius as they weigh). Mixing and adding closures weighs and
+  // with its emission and its transparency, its subsurface scattering (EEVEE's ClosureSubsurface: its color, the weight
+  // of the dielectric that scatters and its radius as they weigh) and its Translucent BSDF (its color and weight, lit from
+  // behind: draw/translucency.js). Mixing and adding closures weighs and
   // sums them; the material's surface lights each lobe once (BlenderSurfaceBlock), as EEVEE merges the closures of one bin.
   bl_closure: `struct BlLobe { vec3 color; float weight; float roughness; vec3 normal; };
 struct BlClosure { vec3 dielectric; float dielectric_weight; vec3 metal; float metal_weight; vec3 transmission; float transmission_weight;
   float roughness; float ior; vec3 normal; vec3 emission; float transparency; BlLobe lobe1; BlLobe lobe2;
-  vec3 volume_scattering; vec3 volume_absorption; float volume_anisotropy; vec3 subsurface; float subsurface_weight; float subsurface_radius; };
+  vec3 volume_scattering; vec3 volume_absorption; float volume_anisotropy; vec3 subsurface; float subsurface_weight; vec3 subsurface_radius;
+  vec3 translucent; float translucent_weight; };
 BlLobe bl_lobe_weigh(BlLobe l, float w) { return BlLobe(l.color * w, l.weight * w, l.roughness * w, l.normal * w); }
 BlLobe bl_lobe_add(BlLobe a, BlLobe b) { return BlLobe(a.color + b.color, a.weight + b.weight, a.roughness + b.roughness, a.normal + b.normal); }
 const BlLobe bl_lobe_empty = BlLobe(vec3(0.0), 0.0, 0.0, vec3(0.0));
-BlClosure bl_closure_empty() { return BlClosure(vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0, 0.0, vec3(0.0), vec3(0.0), 0.0, bl_lobe_empty, bl_lobe_empty, vec3(0.0), vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0); }
+BlClosure bl_closure_empty() { return BlClosure(vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0, 0.0, vec3(0.0), vec3(0.0), 0.0, bl_lobe_empty, bl_lobe_empty, vec3(0.0), vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), vec3(0.0), 0.0); }
 BlClosure bl_closure_weigh(BlClosure c, float w) {
   return BlClosure(c.dielectric * w, c.dielectric_weight * w, c.metal * w, c.metal_weight * w, c.transmission * w, c.transmission_weight * w,
     c.roughness * w, c.ior * w, c.normal * w, c.emission * w, c.transparency * w, bl_lobe_weigh(c.lobe1, w), bl_lobe_weigh(c.lobe2, w),
-    c.volume_scattering * w, c.volume_absorption * w, c.volume_anisotropy * w, c.subsurface * w, c.subsurface_weight * w, c.subsurface_radius * w);
+    c.volume_scattering * w, c.volume_absorption * w, c.volume_anisotropy * w, c.subsurface * w, c.subsurface_weight * w, c.subsurface_radius * w,
+    c.translucent * w, c.translucent_weight * w);
 }
 BlClosure bl_closure_add(BlClosure a, BlClosure b) {
   return BlClosure(a.dielectric + b.dielectric, a.dielectric_weight + b.dielectric_weight, a.metal + b.metal, a.metal_weight + b.metal_weight,
     a.transmission + b.transmission, a.transmission_weight + b.transmission_weight, a.roughness + b.roughness, a.ior + b.ior, a.normal + b.normal,
     a.emission + b.emission, a.transparency + b.transparency, bl_lobe_add(a.lobe1, b.lobe1), bl_lobe_add(a.lobe2, b.lobe2),
     a.volume_scattering + b.volume_scattering, a.volume_absorption + b.volume_absorption, a.volume_anisotropy + b.volume_anisotropy,
-    a.subsurface + b.subsurface, a.subsurface_weight + b.subsurface_weight, a.subsurface_radius + b.subsurface_radius);
+    a.subsurface + b.subsurface, a.subsurface_weight + b.subsurface_weight, a.subsurface_radius + b.subsurface_radius,
+    a.translucent + b.translucent, a.translucent_weight + b.translucent_weight);
 }
 // A reflection of weight 1, its color split among the kinds by their weights.
 BlClosure bl_closure_bsdf(vec3 color, float dielectric, float metal, float transmission, float roughness, float ior, vec3 N) {
   color = max(color, vec3(0.0));
   return BlClosure(color * dielectric, dielectric, color * metal, metal, color * transmission, transmission, roughness, ior, normalize(N), vec3(0.0), 0.0,
-    bl_lobe_empty, bl_lobe_empty, vec3(0.0), vec3(0.0), 0.0, vec3(0.0), 0.0, 0.0);
+    bl_lobe_empty, bl_lobe_empty, vec3(0.0), vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), vec3(0.0), 0.0);
 }
 // A reflection of weight 1 in a lobe: the base's metal (0), or a lobe of its own (1, 2).
 BlClosure bl_closure_reflection(vec3 color, float roughness, vec3 N, float lobe) {
@@ -482,12 +488,12 @@ BlLobe bl_closure_lobe(BlClosure c, int lobe) { if (lobe == 1) return c.lobe1; r
 vec3 bl_lobe_color(BlLobe l) { return l.weight > 0.0 ? l.color / l.weight : vec3(0.0); }
 float bl_lobe_roughness(BlLobe l) { return l.weight > 0.0 ? l.roughness / l.weight : 0.5; }
 vec3 bl_lobe_normal(BlLobe l) { return dot(l.normal, l.normal) > 0.0 ? normalize(l.normal) : vec3(0.0, 0.0, 1.0); }
-float bl_closure_weight(BlClosure c) { return c.dielectric_weight + c.metal_weight + c.transmission_weight; }
+float bl_closure_weight(BlClosure c) { return c.dielectric_weight + c.metal_weight + c.transmission_weight + c.translucent_weight; }
 // A parameter summed as the reflections weigh, as one reflection's (its fallback where none reflects).
 float bl_closure_parameter(BlClosure c, float sum, float fallback) { float w = bl_closure_weight(c); return w > 0.0 ? sum / w : fallback; }
 vec3 bl_closure_base_color(BlClosure c) {
   float w = c.dielectric_weight + c.metal_weight;
-  return w > 0.0 ? (c.dielectric + c.metal) / w : vec3(0.0);
+  return w > 0.0 ? (c.dielectric + c.metal) / (w + c.translucent_weight) : vec3(0.0);
 }
 float bl_closure_metallic(BlClosure c) { float w = c.dielectric_weight + c.metal_weight; return w > 0.0 ? c.metal_weight / w : 0.0; }
 float bl_closure_transmission(BlClosure c) { return bl_closure_parameter(c, c.transmission_weight, 0.0); }
@@ -495,12 +501,13 @@ vec3 bl_closure_transmission_tint(BlClosure c) { return c.transmission_weight > 
 vec3 bl_closure_normal(BlClosure c) { return dot(c.normal, c.normal) > 0.0 ? normalize(c.normal) : vec3(0.0, 0.0, 1.0); }
 // The share of the dielectric's diffuse light that scatters, and the scattering's largest radius in scene units.
 float bl_closure_subsurface_share(BlClosure c) { return c.dielectric_weight > 0.0 ? clamp(c.subsurface_weight / c.dielectric_weight, 0.0, 1.0) : 0.0; }
-float bl_closure_subsurface_radius(BlClosure c) { return c.subsurface_weight > 0.0 ? c.subsurface_radius / c.subsurface_weight : 0.0; }
-// blender-port: eevee_closure_lib.bsl.hh ClosureSubsurface: a diffuse that scatters, its color and its largest radius.
+vec3 bl_closure_subsurface_radii(BlClosure c) { return c.subsurface_weight > 0.0 ? c.subsurface_radius / c.subsurface_weight : vec3(0.0); }
+float bl_closure_subsurface_radius(BlClosure c) { vec3 r = bl_closure_subsurface_radii(c); return max(r.x, max(r.y, r.z)); }
+// blender-port: eevee_closure_lib.bsl.hh ClosureSubsurface: a diffuse that scatters, its color and its radius.
 BlClosure bl_closure_subsurface(BlClosure c, vec3 color, float weight, vec3 radius) {
   c.subsurface = clamp(color, 0.0, 1.0) * weight;
   c.subsurface_weight = weight;
-  c.subsurface_radius = max(max(radius.x, max(radius.y, radius.z)), 0.0) * weight;
+  c.subsurface_radius = max(radius, vec3(0.0)) * weight;
   return c;
 }
 // The light the surface sends toward the view, premultiplied by its coverage, and that coverage.
@@ -513,9 +520,20 @@ vec4 bl_closure_radiance(BlClosure c, vec3 lit) {
   shader = bl_closure_add(bl_closure_weigh(shader1, 1.0 - fac), bl_closure_weigh(shader2, fac));
 }`,
   bl_node_add_shader: 'void bl_node_add_shader(BlClosure shader1, BlClosure shader2, inout BlClosure shader) { shader = bl_closure_add(shader1, shader2); }',
-  // node_bsdf_diffuse and the BSDFs EEVEE shades as diffuse (Sheen, Translucent, the hair
+  // node_bsdf_diffuse and the BSDFs EEVEE shades as diffuse (Sheen, the hair
   // BSDFs: gpu_shader_material_sheen.glsl, gpu_shader_material_hair.glsl): no specular reflection (IOR 1).
   bl_node_bsdf_diffuse: 'void bl_node_bsdf_diffuse(vec4 color, vec3 N, inout BlClosure result) { result = bl_closure_bsdf(color.rgb, 1.0, 0.0, 0.0, 1.0, 1.0, N); }',
+  // node_bsdf_translucent: light from behind, of the color, with no reflection (IOR 1); a diffuse of the color without
+  // EEVEE Parity's Translucency.
+  bl_node_bsdf_translucent: `void bl_node_bsdf_translucent(vec4 color, vec3 N, inout BlClosure result) {
+#ifdef ${TRANSLUCENCY_DEFINE}
+  result = bl_closure_bsdf(vec3(0.0), 0.0, 0.0, 0.0, 1.0, 1.0, N);
+  result.translucent = max(color.rgb, vec3(0.0));
+  result.translucent_weight = 1.0;
+#else
+  result = bl_closure_bsdf(color.rgb, 1.0, 0.0, 0.0, 1.0, 1.0, N);
+#endif
+}`,
   // blender-port: gpu_shader_material_subsurface_scattering.glsl node_subsurface_scattering: a diffuse of the color that
   // scatters over the radius times the scale.
   bl_node_subsurface_scattering: `void bl_node_subsurface_scattering(vec4 color, float scale, vec3 radius, vec3 N, float random_walk_scale, inout BlClosure result) {
@@ -891,6 +909,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
     defines.setValue('AREALIGHTNOROUGHTNESS', true, true);
     defines.setValue('AREALIGHTUSED', usesAreaLights(mesh, nodeMaterial), true);
     defines.setValue(nodeFastGI.define, nodeFastGI.on(nodeMaterial.getScene()), true);
+    defines.setValue(TRANSLUCENCY_DEFINE, eeveeParity(nodeMaterial.getScene()) && translucency(nodeMaterial.getScene()), true);
   }
   serialize() { return { ...super.serialize(), lobe: this.lobe }; }
   _deserialize(serializationObject, scene, rootUrl) { super._deserialize(serializationObject, scene, rootUrl); this.lobe = serializationObject.lobe ?? 0; }
@@ -985,6 +1004,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
         this._dielectricReflectance(state, start, closure);
         this._fastGI(state, start);
         this._shadowReceiver(state, start, 'fragment');
+        this._translucency(state, start, closure);
         this._lightContribution(state, start);
       };
       let lit = 'finalColor.rgb';
@@ -1096,6 +1116,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, 'thickness_mode') === 'SLAB' ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
     if (nodeFastGI.on(nodeMaterial.getScene())) nodeFastGI.bind(effect, nodeMaterial.getScene());
+    if (this._translucent && mesh) for (const [name, value] of Object.entries(translucencyUniforms(nodeMaterial, mesh))) effect.setFloat(name, value);
     for (const [name, value] of Object.entries(lightContribution(nodeMaterial.getScene()))) effect.setFloat(name, value);
     const camera = nodeMaterial.getScene().activeCamera;
     if (camera) effect.setVector3(SHADOW_EYE, camera.globalPosition);
@@ -1147,6 +1168,30 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     state._emit2DSampler(nodeFastGI.sampler, nodeFastGI.define);
     state._emitUniformFromString(nodeFastGI.viewport, T.Vector4, nodeFastGI.define);
     state.compilationString = state.compilationString.slice(0, start) + occludeIrradiance(state.compilationString.slice(start));
+  }
+
+  // With EEVEE Parity's Translucency, the light through the surface from behind (draw/translucency.js): each light's
+  // after Babylon's lights, its Translucent BSDF's (tinted twice through a thickness, in and out, as EEVEE's
+  // deferred_combine does) and its subsurface scattering's (through its transmittance profile).
+  _translucency(state, start, closure) {
+    this._translucent = eeveeParity(state.sharedData.scene) && translucency(state.sharedData.scene);
+    if (!this._translucent) return;
+    state._emitFunction('blShadowReceiver', RECEIVER_FUNCTIONS, '');
+    for (const [key, code] of translucencyFunctions()) state._emitFunction(key, code, '');
+    for (const name of TRANSLUCENCY_UNIFORMS) state._emitUniformFromString(name, T.Float);
+    const code = state.compilationString.slice(start).replace(LIGHTS_INCLUDE, (line, vars = '') => `${line}
+vec2 blThicknessAccum = vec2(0.0);
+#include<${THICKNESS_INCLUDE}>${vars}[0..maxSimultaneousLights]
+Thickness blThicknessShape = Thickness_from(blThicknessFromShadow > 0.5 && blThicknessAccum.y > 0.0 ? blThicknessAccum.x / blThicknessAccum.y : blThickness,
+  blThicknessSphere > 0.5);
+vec3 blTranslucentLight = vec3(0.0), blSubsurfaceLight = vec3(0.0);
+#include<${TRANSMIT_INCLUDE}>${vars}[0..maxSimultaneousLights]
+`).replace('vec4 finalColor=vec4(', `#ifndef UNLIT
+finalDiffuse += (blTranslucentLight * ${closure}.translucent * (_value(blThicknessShape) != 0.0 ? ${closure}.translucent : vec3(1.0)) + blSubsurfaceLight * ${closure}.subsurface
+  * subsurface_transmission(UtilityTexture(0), bl_closure_subsurface_radii(${closure}), _value(blThicknessShape))) / max(bl_closure_weight(${closure}), 1e-6);
+#endif
+vec4 finalColor=vec4(`);
+    state.compilationString = state.compilationString.slice(0, start) + code;
   }
 
   // EEVEE's direct light clamp and its direct and indirect light strengths (draw/light-contribution.js), as on a PBR material.
@@ -1348,6 +1393,8 @@ RegisterClass('BABYLON.BlenderDisplayBlock', BlenderDisplayBlock);
 
 const LIGHT_FRAGMENT = 'blenderLightFragment', LIGHT_FRAGMENT_LTC = 'blenderLightFragmentLtc';
 const THICKNESS_SLAB = 'blThicknessSlab';
+// Babylon's lights in a node material, with what they substitute (Bylonder's copy where shadow lookups are offset).
+const LIGHTS_INCLUDE = /#include<(?:bl)?lightFragment>(\([^)]*\))?\[0\.\.maxSimultaneousLights\]/;
 // The light that refracts through the object passes its surface twice, as EEVEE's thickness models it: what leaves it
 // is also what the dielectric's Fresnel lets out at the exit, at the entry's angle for a sphere or a slab (measured
 // against EEVEE: its refraction is Babylon's times 1 - F, 4% at the center to 20% near the silhouette).

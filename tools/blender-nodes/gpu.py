@@ -140,14 +140,20 @@ DRAW = ['overlay_particle_vert.glsl', 'overlay_particle_frag.glsl', 'overlay_par
         # Solid shading's Outline (src/draw/workbench.js).
         'source/blender/draw/engines/workbench/shaders/workbench_effect_outline_frag.glsl']
 # Draw engines' shaders in Blender's shader language the view runs, as Blender's shader tool lowers them to GLSL at
-# build time: Solid shading's Shadow (src/draw/workbench-shadow.js), and EEVEE's Fast GI horizon scan
-# (src/draw/fast-gi.js) with the shared structs and libraries it calls.
+# build time: Solid shading's Shadow (src/draw/workbench-shadow.js), EEVEE's Fast GI horizon scan (src/draw/fast-gi.js)
+# with the shared structs and libraries it calls, and EEVEE's translucency.
 PREPROCESSED = ['source/blender/draw/engines/workbench/shaders/workbench_shadow.bsl.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_fast_gi.bsl.hh', 'source/blender/draw/intern/draw_shader_shared.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_ray_types_lib.bsl.hh', 'source/blender/draw/engines/eevee/eevee_raytrace_shared.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_sampling_lib.bsl.hh',
                 'source/blender/draw/engines/eevee/shaders/eevee_spherical_harmonics.bsl.hh',
-                'source/blender/draw/engines/eevee/shaders/eevee_filter.bsl.hh']
+                'source/blender/draw/engines/eevee/shaders/eevee_filter.bsl.hh',
+                # EEVEE's translucency (src/draw/translucency-shaders.js): the thickness model, the Translucent BSDF, the
+                # subsurface transmission profile and the shadow offsets its thickness from shadow takes.
+                'source/blender/draw/engines/eevee/shaders/eevee_thickness_lib.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_bxdf_diffuse.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_subsurface_lib.bsl.hh',
+                'source/blender/draw/engines/eevee/shaders/eevee_shadow_tracing.bsl.hh']
 SHADER_TOOL_INCLUDES = ['gpu', 'gpu/intern', 'gpu/shaders', 'gpu/shaders/common', 'gpu/shaders/infos'] + [
     f'draw/engines/{engine}{sub}' for engine in ['gpencil', 'workbench', 'eevee', 'overlay', 'select', 'image'] for sub in ['', '/shaders', '/shaders/infos']] + [
     'draw/intern', 'draw/intern/shaders']

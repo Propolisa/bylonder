@@ -336,13 +336,18 @@ export function reachable(code, roots) {
 // A whole shader as glslShader gives it, with the library's functions, structs and constants it uses but does not
 // declare itself (the includes its shader tool left out) prefixed, after their GLSL ES definitions, each once.
 export function withLibrary(code) {
+  const { definitions, body } = libraryParts(code);
+  return [...definitions.values(), body].join('\n');
+}
+// The same apart: the library's definitions by key (as a node material emits each once) and the code calling them.
+export function libraryParts(code) {
   const own = new Set(declarations(code).map(([name]) => name)), isSymbol = symbolAt(code), definitions = new Map();
   const body = code.replace(NAMES, (name, at) => {
     if (own.has(name) || !isSymbol(name, at)) return name;
     for (const [key, glsl] of glslFunction(name)) definitions.set(key, glsl);
     return glslName(name);
   });
-  return [...definitions.values(), body].join('\n');
+  return { definitions, body };
 }
 
 // A whole shader of Blender's (a draw engine's, gpu-library.js `draw`) as GLSL ES for its stage: its includes and
