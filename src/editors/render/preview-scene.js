@@ -13,7 +13,7 @@ import { nodeMaterialFromTree } from '../../nodes/blender/shader-nodes.js';
 import { createLight } from '../../blenkernel/light/light-home.js';
 import { lightFields } from '../../blenkernel/light/light-fields.js';
 import { setEvaluatedMatrix } from '../../runtime/object-transform.js';
-import { readyInPasses } from '../../blenkernel/scene/world-babylon.js';
+import { readyInPasses } from '../../draw/world-nodes.js';
 import { uprightProbe } from '../../overrides/babylon/world-probe.js';
 import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
 import { idStruct } from '../../python/bpy_rna.js';

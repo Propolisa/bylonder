@@ -39,30 +39,10 @@ import { AREA_PRE_LIGHTING } from '../../overrides/webgpu/samplers.js';
 import '../../overrides/babylon/graph-roots.js';
 import { AreaLitPBRBlock } from '../../overrides/babylon/pbr-block-area-lights.js';
 import { SharedShadowDepthWrapper } from '../../overrides/babylon/shared-shadow-depth.js';
+import { setting, shaderHost } from './shader-host.js';
 import { ATLAS, CAPTURE, DEFINE as VOLUME_PROBES, GRIDS, SAMPLERS as PROBE_SAMPLERS, volumeProbeFunctions, volumeProbeLambert, volumeProbeSample } from '../../draw/volume-probe-shader.js';
 
-// What the nodes read of Blender beyond their tree, given by whoever builds them: the editor from Blender's data and
-// module (shader-nodes.js), an exported page from its IR (io_scene_babylon/polyfill/node-materials.js). Without a
-// host, a node samples no image and the scene has no light probes.
-export const shaderHost = {
-  // The Image an Image or Environment Texture node samples, as RNA reads it (alpha_mode, colorspace_settings, is_float,
-  // source), by name; its texture for a scene, as the node `block` samples it, and a UDIM image's tile textures.
-  image: (name) => null,
-  imageTexture: (image, scene, sampling, block) => null,
-  tiledImageTextures: (image, scene, options) => null,
-  // The tables Blender's module makes (colorband.js, colortools.js, sky.js).
-  colorRampTable: (ramp) => null,
-  curveMappingGPU: (mapping) => null,
-  blackbodyTable: () => null,
-  wavelengthTable: () => null,
-  skyTexture: (sky) => null,
-  // The scene's light probes (draw/light-probes.js).
-  sphereProbeAt: (scene, P) => null,
-  probeCapture: (scene) => null,
-  volumeProbeTextures: (scene, capture) => null,
-  probeAmbient: (scene, texture) => 1,
-};
-export const setShaderHost = (host) => Object.assign(shaderHost, host);
+export { SETTINGS, setShaderHost, setting, shaderHost } from './shader-host.js';
 
 // A NodeMaterial of Blender's nodes. Babylon's walks a block's inputs again for each path that reaches the block as it
 // prepares a build, which is exponential in a chain of shared values (an unrolled repeat zone's): this one prepares each
@@ -100,13 +80,15 @@ export class BlenderNodeMaterial extends NodeMaterial {
     if (!this.blenderTree) return super.clone(name);
     const { material } = nodeMaterialFromTree(name, this.getScene(), this.blenderTree);
     for (const key of NODE_MATERIAL_SETTINGS) if (this[key] !== undefined) material[key] = this[key];
+    // Its Blender settings are the original's (shader-host.js setting).
+    material.blenderCopyOf = this.blenderCopyOf ?? this;
     return material;
   }
 }
 
-// What the app sets on a node material beyond its tree, from Blender's Material and World (main-view.js drawShading).
-export const NODE_MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha',
-  'blenderThicknessSlab', 'blenderProbeBackfaceCulling', 'blenderScreenRefraction', 'blenderProbeClamp', 'blenderTransparentShadow'];
+// Babylon's own settings the app gives a node material beyond its tree (main-view.js drawShading, Blender's Blend Mode
+// and Backface Culling); what else the blocks read of Blender they read through shader-host.js setting.
+export const NODE_MATERIAL_SETTINGS = ['alphaMode', 'backFaceCulling', 'separateCullingPass', 'transparencyMode', 'needDepthPrePass', 'forceDepthWrite', 'alpha'];
 
 const DIMENSIONS = ['1D', '2D', '3D', '4D'];
 // The outputs whose socket holds the node's value ('=identifier' in its values), drawn on the node (custom_draw).
@@ -1586,7 +1568,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
   }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
-    if (this._thickness) effect.setFloat(THICKNESS_SLAB, nodeMaterial.blenderThicknessSlab ? 1 : 0);
+    if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, 'thickness_mode') === 'SLAB' ? 1 : 0);
     if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
   }
 
@@ -1924,9 +1906,9 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     // average a shadow as dense as its coverage. Babylon's shadow maps draw it with the material's own shader.
     // Babylon's shadow includes name the world position worldPos; the material's own shader names it as its block did in
     // the last build, whose shader a depth program is made from while the next build runs.
-    // A Blended surface, or one with Transparent Shadows off (blenderTransparentShadow false), casts with Babylon's own
-    // depth program: a blended material's own shader breaks the map its transparent casters draw into.
-    if (material.blenderDithered && (material.transparencyMode != null || material.blenderTransparentShadow === false)) material.shadowDepthWrapper = null;
+    // A Blended surface, or one with Transparent Shadows off, casts with Babylon's own depth program: a blended
+    // material's own shader breaks the map its transparent casters draw into.
+    if (material.blenderDithered && (material.transparencyMode != null || setting(material, 'use_transparent_shadow') === false)) material.shadowDepthWrapper = null;
     else if (material.blenderDithered && !material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => { worldPos = worldPosition(material).output.associatedVariableName; });
@@ -1944,7 +1926,7 @@ export class ShaderNodeOutputMaterial extends blenderShader(FragmentOutputBlock)
     super.prepareDefines(defines, nodeMaterial, ...rest);
     defines.setValue(DITHERED, nodeMaterial.transparencyMode == null, true);
     defines.setValue(CAPTURE, !!shaderHost.probeCapture(nodeMaterial.getScene()), true);
-    defines.setValue(PROBE_SINGLE_SIDED, nodeMaterial.blenderProbeBackfaceCulling ?? true, true);
+    defines.setValue(PROBE_SINGLE_SIDED, setting(nodeMaterial, 'use_backface_culling_lightprobe_volume') ?? true, true);
   }
 
   // A volume probe's capture (draw/light-probes.js) reads the surface's scene linear radiance and, in alpha, the
@@ -2008,7 +1990,9 @@ gl_FragColor = vec4(gl_FragColor.rgb / ${rgba}.a, 1.0);
 
 // blender-port: eevee_lightprobe_sphere_bake.bsl.hh, eevee_colorspace_lib.bsl.hh brightness_clamp_max: the world probe
 // keeps the world's light up to its Sun Threshold (EEVEE lights the rest as a sun) and the scene's indirect light clamp;
-// the view sees the world unclamped. The material's limits (blenderProbeClamp: sun, indirect) are its world's; 0 is none.
+// the view sees the world unclamped. The limits are the world's Sun Threshold and the scene's indirect clamp; 0 is none.
+// A world's limits as its probe takes it: its Sun Threshold and the scene's Clamp Surface Indirect.
+export const probeClamp = (material) => [setting(material, 'sun_threshold'), setting(material.getScene(), 'eevee.clamp_surface_indirect')];
 export class BlenderWorldProbeClampBlock extends NodeMaterialBlock {
   constructor(name) {
     super(name, Targets.Fragment);
@@ -2019,7 +2003,7 @@ export class BlenderWorldProbeClampBlock extends NodeMaterialBlock {
   get radiance() { return this._inputs[0]; }
   get output() { return this._outputs[0]; }
   bind(effect, nodeMaterial, mesh) {
-    const limit = (value) => (value > 0 ? value : 1e20), [sun = 0, indirect = 0] = nodeMaterial.blenderProbeClamp ?? [];
+    const limit = (value) => (value > 0 ? value : 1e20), [sun = 0, indirect = 0] = probeClamp(nodeMaterial);
     effect.setFloat3(this._limits, mesh ? meshValue('$ray_type')[1](mesh) : RAY_TYPE.CAMERA, limit(sun), limit(indirect));
   }
   _buildBlock(state) {

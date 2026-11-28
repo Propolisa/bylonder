@@ -10,8 +10,17 @@ import { setShaderHost, treeFromGraph } from '../../nodes/blender/shader-blocks.
 import { recordedTables } from '../../nodes/blender/shader-host-record.js';
 import { setEeveeLightShapes, setEeveeParity } from '../../draw/eevee-parity.js';
 import { ADDRESS, ADDRESS_UV, SAMPLING } from '../../imbuf/image-sampling.js';
+import { worldNodesView } from '../../draw/world-nodes.js';
 
 const tables = {}, images = {}, textures = new Map();
+// Each built material's Blender ID in the IR (by the material's id), and each scene's IR.
+const idKeys = new Map(), irs = new WeakMap();
+// A setting of the ID a material or scene draws, from the IR's ids (ir-export.js carries each SETTINGS one).
+function setting(owner, path) {
+  const isMaterial = typeof owner?.getScene === 'function', ir = irs.get(isMaterial ? owner.getScene() : owner);
+  const key = isMaterial ? idKeys.get(owner.id) : ir?.scene.id;
+  return path.split('.').reduce((value, name) => value?.[name], ir?.ids[key]?.data);
+}
 let root = '';
 
 // An image's file as a texture of a scene, sampled as a node asks; its rows top first, its bytes sRGB unless data. A
@@ -31,7 +40,22 @@ setShaderHost({
   ...recordedTables(tables),
   image: (name) => images[name] ?? null,
   imageTexture,
+  setting,
 });
+
+/**
+ * A world of nodes, drawn and baked as the app draws it (draw/world-nodes.js): its box around the eye and its probe,
+ * whose texture lights the scene from the start, as the materials made after it take only an environment present then.
+ * @returns {{ box: import('@babylonjs/core').Mesh }} as runtime/world.js gives a world
+ */
+export function nodeWorld(scene, material) {
+  const view = worldNodesView(scene, (baked) => { scene.environmentTexture = baked; }, () => {});
+  scene.environmentTexture = view.texture;
+  view.set(material);
+  // Asked again before each frame until baked: a bake waits for the material's shader.
+  const observer = scene.onBeforeRenderObservable.add(() => (view.baked ? scene.onBeforeRenderObservable.remove(observer) : view.show(true, true)));
+  return { box: view.box };
+}
 
 /**
  * Readies the package's node materials (their `blenderGraph`) to parse in `scene`: each takes its graph's tree and its
@@ -39,11 +63,13 @@ setShaderHost({
  */
 export function nodeMaterials(entries, ir, scene, base) {
   root = base;
+  irs.set(scene, ir);
   const render = ir.scene.render ?? {};
   setEeveeParity(scene, render.use_eevee_parity ?? true);
   setEeveeLightShapes(scene, render.use_eevee_light_shapes ?? true);
   for (const entry of entries.filter((e) => e.blenderGraph)) {
     entry.blenderTree = treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties);
+    idKeys.set(entry.id, entry.blenderGraph.replace(/\/node_tree$/, ''));
     for (const [name, record] of Object.entries(entry.blenderHost?.tables ?? {})) Object.assign(tables[name] ??= {}, record);
     for (const image of entry.blenderHost?.images ?? []) images[image.image] = image;
   }
