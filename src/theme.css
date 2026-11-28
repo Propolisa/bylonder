@@ -11,8 +11,9 @@
 /* Blender's own interface fonts (datafiles/fonts): Inter for the UI, DejaVu Sans Mono for text and the console. */
 @font-face{font-family:"Inter";src:url("/fonts/Inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"DejaVu Sans Mono";src:url("/fonts/DejaVuSansMono.woff2") format("woff2");font-display:swap}
-/* Blender places glyphs at subpixel positions: unhinted advances, also where the system hints fonts (Linux). */
-html{text-rendering:geometricPrecision}
+/* Blender places glyphs at subpixel positions: unhinted advances, also where the system hints fonts (Linux). Form
+   controls take it too: the browser sets theirs to auto. */
+html,button,input,select,textarea{text-rendering:geometricPrecision}
 /* Bylonder's wordmark on the splash: Poppins Medium, cut to the letters of "bylonder". */
 @font-face{font-family:"Poppins";src:url("/fonts/Poppins-Medium-bylonder.woff2") format("woff2");font-weight:500;font-display:block}
 :root{
