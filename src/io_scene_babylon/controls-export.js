@@ -195,13 +195,12 @@ export const SYNCED = {
     // Shadows switched on the light; a light exported without them takes its shadow map from the export's patch.
     use_shadow: ({ base, light, node }) => [knob(`${base}.use_shadow`, !!light.use_shadow, {}, { node: node.id, property: 'shadowEnabled' })],
   },
-  // A material's culling and alpha cutoff are its Babylon material's; its render method (blended or dithered) and
-  // Transparent Shadows make its shader again.
+  // A material's culling and alpha cutoff are its Babylon material's; its render method (blended or dithered) makes
+  // its shader again.
   Material: {
     use_backface_culling: ({ base, ma, entry }) => [knob(`${base}.use_backface_culling`, !!ma.use_backface_culling, {}, { material: entry.id, property: 'backFaceCulling' })],
     alpha_threshold: ({ base, ma, entry }) => [knob(`${base}.alpha_threshold`, ma.alpha_threshold, { type: 'FLOAT', subtype: 'FACTOR' }, { material: entry.id, property: 'alphaCutOff' })],
     surface_render_method: REBUILD,
-    use_transparent_shadow: REBUILD,
   },
   // The scene's settings: a page draws them from the scene's own table and clock, which a patch does not reach, so an
   // edit loads the run fresh; the playhead and preview range are the editor's (a run plays its own clock).

@@ -13,7 +13,6 @@ import { halton } from '../../render/sampling.js';
 import { BLENDER_FORWARD, evaluatedMatrix, setEvaluatedMatrix } from '../../runtime/object-transform.js';
 import { setRenderList } from '../../overrides/babylon/render-list.js';
 import { BIAS_PER_METER, BIAS_PER_TEXEL, SHADOW_MAP } from '../../overrides/babylon/lit-side-normal-bias.js';
-import { castsTransparentShadow, transparentShadows } from '../../overrides/babylon/transparent-shadow.js';
 
 const MAP_SIZE = 2048;
 // A soft sun's filter samples by the scene's shadow Rays: 1, 2, 3 or more.
@@ -98,7 +97,7 @@ function createGenerator(light, type) {
   const defines = perMeter ? [BIAS_PER_METER] : perTexel ? [BIAS_PER_TEXEL] : [];
   Object.assign(generator, { bias: 0.002, normalBias, customShaderOptions: { shaderName: SHADOW_MAP, defines } });
   drawAgainUntilComplete(generator);
-  return transparentShadows(generator);
+  return generator;
 }
 
 // EEVEE's sun casts the soft shadow of its disk (Angle): Babylon's contact hardening filter (PCSS), whose penumbra widens
@@ -161,7 +160,7 @@ function jitterPerSample(scene) {
 }
 
 // What a light's map shows, which no camera changes: the light where it draws (a film sample's jitter included), its
-// casters, where they are, how their bones and shape keys pose them and whether their shadows let light through; a baked vertex animation changes always.
+// casters, where they are and how their bones and shape keys pose them; a baked vertex animation changes always.
 const ids = new WeakMap();
 let nextId = 0;
 const idOf = (object) => (object ? ids.get(object) ?? ids.set(object, ++nextId).get(object) : 0);
@@ -172,7 +171,7 @@ function shadowState(light, casters, sample) {
   for (const mesh of casters) {
     if (mesh.bakedVertexAnimationManager) return ++nextId;
     parts.push(mesh.uniqueId, mesh.getWorldMatrix().updateFlag, idOf(mesh.getVertexBuffer('position')), mesh.thinInstanceCount, mesh.metadata?.instancesVersion,
-      poseOf(mesh.skeleton), mesh.morphTargetManager?.influences.join(' '), castsTransparentShadow(mesh.material));
+      poseOf(mesh.skeleton), mesh.morphTargetManager?.influences.join(' '));
   }
   return parts.join();
 }

@@ -2,19 +2,15 @@
 // the opaque pass, kept where its alpha passes the pixel's noise for the film's sample (render/dither.js), as a node
 // material's Material Output does (nodes/blender/shader-nodes.js). Babylon's alpha test is the hashed test, through a
 // material plugin's code replacement, and the shadow draws with the material's own shader (Babylon's
-// ShadowDepthWrapper), so its samples average a shadow as dense as its coverage; with Transparent Shadows off it keeps
-// every texel there (OPAQUE_SHADOW).
+// ShadowDepthWrapper), so its samples average a shadow as dense as its coverage.
 import { Material, MaterialPluginBase } from '@babylonjs/core';
 import { SharedShadowDepthWrapper } from '../../overrides/babylon/shared-shadow-depth.js';
-import { OPAQUE_SHADOW } from '../../overrides/babylon/transparent-shadow.js';
 import { DITHER_NOISE, ditherOffset } from '../../render/dither.js';
 
 const NAME = 'BlenderDitheredPBR', DEFINE = 'BL_DITHERED_PBR', OFFSET = 'bl_dither_offset';
 const CODE = {
   CUSTOM_FRAGMENT_DEFINITIONS: `${DITHER_NOISE}
-#if defined(${OPAQUE_SHADOW})
-#define BL_ALPHA_DISCARDS(a) false
-#elif defined(${DEFINE})
+#ifdef ${DEFINE}
 #define BL_ALPHA_DISCARDS(a) ((a) <= bl_dither(vPositionW, ${OFFSET}))
 #else
 #define BL_ALPHA_DISCARDS(a) ((a) < ALPHATESTVALUE)
@@ -48,13 +44,4 @@ export function blenderDitheredPBR(material) {
   if (!material.pluginManager?.getPlugin(NAME)) new BlenderDitheredPBRPlugin(material);
   if (isDithered(material)) material.shadowDepthWrapper ??= new SharedShadowDepthWrapper(material, material.getScene());
   return material;
-}
-
-// A material's Transparent Shadows: a PBR material's shadow follows it at once (OPAQUE_SHADOW), a Dithered node material
-// picks its shadow's program as it builds.
-export function setTransparentShadow(material, value) {
-  if (material.blenderTransparentShadow === value) return;
-  material.blenderTransparentShadow = value;
-  if (!material.blenderDithered) return;
-  if (typeof material.build === 'function') material.build();
 }
