@@ -36,7 +36,7 @@ import { DITHER_FUNCTIONS, ditherOffset } from '../../render/dither.js';
 import { readsSceneDepth, sceneDepth } from '../../render/scene-depth.js';
 import { BlenderFroxelPositionBlock, bindVolumeBounds, FROXEL_CLIP, FROXEL_CORNER, FROXEL_SLICE, VOLUME_BOUNDS, VOLUME_MATERIAL, VOLUME_TARGETS, volumeWrite } from '../../draw/volume-blocks.js';
 import { AREA_SPECULAR, CLUSTERED_SPECULAR, LIGHT_SPECULAR } from '../../blenkernel/light/area-specular.js';
-import { LIGHT_LTC_FUNCTIONS, LIGHT_LUT, lightLut, shapeLights } from '../../blenkernel/light/light-ltc.js';
+import { BSDF_LUT_FUNCTIONS, LIGHT_LTC_FUNCTIONS, LIGHT_LUT, LUT_SAMPLE, lightLut, shapeLights } from '../../blenkernel/light/light-ltc.js';
 import { debugTermCode, debugTermDefines, debugViewCode, debugViewDefines } from './debug-view.js';
 import { usesAreaLights } from '../../overrides/babylon/area-light-used.js';
 import { AREA_PRE_LIGHTING } from '../../overrides/webgpu/samplers.js';
@@ -1470,7 +1470,7 @@ export class BlenderSurfaceBlock extends AreaLitPBRBlock {
         this._viewTargets(state, closure, lit);
       }
       state.compilationString += `${state._declareOutput(this.radiance)} = bl_closure_radiance(${closure}, ${lit});\n`;
-      this._thicknessRefraction(state);
+      this._thicknessRefraction(state, closure);
       return this._areaSpecular(state);
     }
     const lit = state._getFreeVariableName('lobeLit');
@@ -1535,7 +1535,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
 
   // With EEVEE Parity, the refracted light leaves the object again through the shape its Thickness Mode models
   // (THICKNESS_REFRACTION), where Babylon's refraction bends it once.
-  _thicknessRefraction(state) {
+  _thicknessRefraction(state, closure) {
     const key = 'pbrBlockSubSurface', search = 'vec3 refractionVector=refract(-viewDirectionW,normalW,ior);';
     this._thickness = !!this._helpers.refraction && eeveeParity(state.sharedData.scene) && !!state.functions[key]?.includes(search);
     if (!this._thickness) return;
@@ -1545,11 +1545,18 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     // Declared before Babylon's code that calls it, which is emitted before this block's.
     state.functions[key] = THICKNESS_REFRACTION + state.functions[key].replace(search, `vec3 refractionVector=bl_thickness_refract(-viewDirectionW,normalW,ior);${parallax}`)
       .replace(THICKNESS_EXIT.search, THICKNESS_EXIT.replace);
+    // Its reflection weighed by EEVEE's reflectance for what it transmits, mixed with Babylon's for the rest.
+    const ior = `bl_closure_parameter(${closure}, ${closure}.ior, 1.5)`;
+    state.compilationString = state.compilationString.replace(BSDF_REFLECTANCE, (line) => line.replace(/=(.*);$/,
+      `=mix($1, vec3(bl_eevee_bsdf(NdotV, roughness, ${ior}, 1.0).x), bl_closure_transmission(${closure}));`));
+    state._emit2DSampler(LIGHT_LUT);
+    state._emitFunction('bl_ltc_lut', LUT_SAMPLE, '');
+    state._emitFunction('bl_eevee_bsdf', BSDF_LUT_FUNCTIONS, '');
   }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, nodeMaterial.blenderThicknessSlab ? 1 : 0);
-    if (this._lightShapes) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
+    if (this._lightShapes || this._thickness) effect.setTexture(LIGHT_LUT, lightLut(nodeMaterial.getScene()));
   }
 
   // The light specular of the lighting Babylon's block emitted, as EEVEE's
@@ -1572,6 +1579,7 @@ bl_probe_capture_front = dot(${fragment(this.worldNormal)}.xyz, ${PROBE_EYE} - $
     state.compilationString = state.compilationString.replaceAll('#include<lightFragment>', `#include<${fragment}>`).replace(LIGHT_SPECULAR.search, LIGHT_SPECULAR.replace);
     if (this._lightShapes) {
       state._emit2DSampler(LIGHT_LUT);
+      state._emitFunction('bl_ltc_lut', LUT_SAMPLE, '');
       state._emitFunction('bl_light_ltc_specular', LIGHT_LTC_FUNCTIONS, '');
       state.compilationString = shapeLights(state.compilationString);
     }
@@ -1785,6 +1793,10 @@ const THICKNESS_EXIT = {
 if (g>0.0) {g=sqrt(g);float A=(g-c)/(g+c),B=(c*(g+c)-1.0)/(c*(g-c)+1.0);f=0.5*A*A*(1.0+B*B);}
 outParams.finalRefraction*=(vec3(1.0)-vSpecularEnvironmentReflectance)*(1.0-f);}`,
 };
+// blender-port: eevee_nodetree_lib.bsl.hh bsdf_lut: a refracting surface's reflectance from EEVEE's GGX tables at the
+// view's angle, its roughness and IOR (light-ltc.js BSDF_LUT_FUNCTIONS), where Babylon's environment BRDF reflects more
+// near the silhouette.
+const BSDF_REFLECTANCE = /vec3 colorSpecularEnvironmentReflectance=getReflectanceFromBRDFLookup\([^;]*\);/;
 // blender-port: eevee_thickness_lib.bsl.hh Thickness::sphere_intersect and plane_intersect, eevee_bxdf_microfacet.bsl.hh
 // bxdf_ggx_context_amend_transmission and bxdf_ggx_lightprobe_transmission: the ray refracted into the object leaves it
 // through a sphere tangent to the point (Thickness Mode Sphere) or a slab parallel to it (Slab), refracted again there,
@@ -1792,6 +1804,7 @@ outParams.finalRefraction*=(vec3(1.0)-vSpecularEnvironmentReflectance)*(1.0-f);}
 const THICKNESS_REFRACTION = `#ifdef ${SPHERE_PARALLAX}
 vec3 bl_sphere_parallax(vec3 P, vec3 L);
 #endif
+vec2 bl_eevee_bsdf(float cos_theta, float roughness, float ior, float multiscatter);
 vec3 bl_thickness_refract(vec3 I, vec3 N, float eta) {
   vec3 L = refract(I, N, eta);
   vec3 exitN = ${THICKNESS_SLAB} > 0.5 ? -N : normalize(N + L * (dot(L, -N) * 2.0));

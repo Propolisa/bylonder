@@ -11,10 +11,13 @@ export const LIGHT_LUT = 'blLightLut';
 
 // blender-port: eevee_ltc_lib.bsl.hh evaluate_disk and detail::*, eevee_light_lib.bsl.hh light_shape_corners and
 // light_sphere_disk_radius, eevee_light.cc Light::shape_radiance_get, eevee_bxdf_lut_lib.bsl.hh GGXBrdfData.
-export const LIGHT_LTC_FUNCTIONS = `
-vec4 bl_ltc_lut(vec2 uv, float layer) {
-  return texture(blLightLut, vec2(uv.x * (63.0 / 64.0) + 0.5 / 64.0, (layer * 64.0 + uv.y * 63.0 + 0.5) / 192.0));
+// A table of the texture (0 LTC matrix, 1 split sum, 2 disk integral, 3 to 6 transmission) at uv, as EEVEE's
+// UTIL_TEX_UV_SCALE and UTIL_TEX_UV_BIAS sample it.
+export const LUT_SAMPLE = `vec4 bl_ltc_lut(vec2 uv, float layer) {
+  return texture(blLightLut, vec2(uv.x * (63.0 / 64.0) + 0.5 / 64.0, (layer * 64.0 + uv.y * 63.0 + 0.5) / 448.0));
 }
+`;
+export const LIGHT_LTC_FUNCTIONS = `
 float bl_ltc_sphere_integral(float avg_dir_z, float form_factor) {
   return bl_ltc_lut(vec2(avg_dir_z * 0.5 + 0.5, form_factor), 2.0).r;
 }
@@ -161,12 +164,36 @@ const pluginCalls = (define) => Object.fromEntries(CALLS.map(({ search, places, 
   `!${search.replace('{i}', `${'(?=(\\d+))'.repeat(places - 1)}(\\d+)`)}`,
   `\n#ifdef ${define}\n${build(Array.from({ length: places }, (_, n) => `$${n + 1}`))}\n#else\n$0\n#endif\n`]));
 
+// blender-port: eevee_nodetree_lib.bsl.hh bsdf_lut (IOR above 1) with eevee_bxdf_lut_lib.bsl.hh GGXBrdfData and
+// GGXBtdfGt1Data: a refracting surface's reflectance (x) and transmittance (y) at the view's cosine, from EEVEE's split
+// sum and transmission tables, with its multiple scattering (multiscatter 1).
+export const BSDF_LUT_FUNCTIONS = `
+float bl_btdf_layer(vec2 uv, float layer) {
+  vec4 v = bl_ltc_lut(uv, 3.0 + floor(layer / 4.0));
+  float c = mod(layer, 4.0);
+  return c < 0.5 ? v.x : c < 1.5 ? v.y : c < 2.5 ? v.z : v.w;
+}
+vec2 bl_eevee_bsdf(float cos_theta, float roughness, float ior, float multiscatter) {
+  if (ior <= 1.0) return vec2(0.0, 1.0);
+  float f0 = (ior - 1.0) / (ior + 1.0), F0 = f0 * f0, F90 = clamp(2.33 / 0.33 * f0, 0.0, 1.0);
+  vec2 coords = vec2(roughness, sqrt(clamp(1.0 - cos_theta, 0.0, 1.0)));
+  vec4 brdf = bl_ltc_lut(coords, 1.0);
+  vec2 btdf_uv = vec2(sqrt(f0), coords.y);
+  float layer = clamp(roughness, 0.0, 1.0) * 15.0, below = floor(layer);
+  float transmission = mix(bl_btdf_layer(btdf_uv, below), bl_btdf_layer(btdf_uv, min(below + 1.0, 15.0)), layer - below);
+  vec2 bsdf = vec2(F0 * brdf.x + F90 * brdf.y, (1.0 - F0) * transmission);
+  // The energy single scattering loses, given back as EEVEE does for a transmitting tint (taken as white).
+  if (multiscatter > 0.5) bsdf /= max(F0 * brdf.x + brdf.y + (1.0 - F0) * transmission, 1e-4);
+  return bsdf;
+}
+`;
+
 const textures = new WeakMap();
-// EEVEE's LTC matrix, GGX split sum and disk integral tables, one 64 x 192 half-float texture per scene.
+// EEVEE's GGX tables (LTC matrix, split sum, disk integral, transmission factor), one 64 x 448 half-float texture per scene.
 export function lightLut(scene) {
   if (!textures.has(scene)) {
     const bytes = Uint8Array.from(atob(LTC_LUT), (c) => c.charCodeAt(0));
-    const texture = new RawTexture(new Uint16Array(bytes.buffer), 64, 192, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
+    const texture = new RawTexture(new Uint16Array(bytes.buffer), 64, 448, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
       Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
     Object.assign(texture, { name: '__lightLtcLut', wrapU: Constants.TEXTURE_CLAMP_ADDRESSMODE, wrapV: Constants.TEXTURE_CLAMP_ADDRESSMODE });
     textures.set(scene, texture);
@@ -189,7 +216,7 @@ class BlenderLightShapesPlugin extends MaterialPluginBase {
   // GLSL: Bylonder's PBR materials compile from it on WebGPU too (overrides/webgpu/pbr-from-glsl.js).
   getCustomCode(shaderType, shaderLanguage = 0) {
     if (shaderType !== 'fragment' || shaderLanguage !== 0) return null;
-    return { CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef ${DEFINE}\nuniform sampler2D ${LIGHT_LUT};\n${LIGHT_LTC_FUNCTIONS}#endif\n`, ...pluginCalls(DEFINE) };
+    return { CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef ${DEFINE}\nuniform sampler2D ${LIGHT_LUT};\n${LUT_SAMPLE}${LIGHT_LTC_FUNCTIONS}#endif\n`, ...pluginCalls(DEFINE) };
   }
 }
 export function blenderLightShapes(material) {
