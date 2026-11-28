@@ -48,6 +48,7 @@ code:
   - src/draw/workbench-shadow.js
   - src/blenkernel/scene/render-babylon.js
   - src/draw/screen-refraction.js
+  - src/draw/transparency-overlap.js
   - src/draw/view-targets.js
   - src/draw/subsurface.js
   - src/render/live.js
@@ -57,6 +58,7 @@ tests:
   - tests/render.test.js
   - tests/subsurface.test.js
   - tests/transparent-shadow.test.js
+  - tests/transparency-overlap.test.js
   - tests/world-sun.test.js
   - tests/view-transform.test.js
   - tests/workbench-cavity.test.js
