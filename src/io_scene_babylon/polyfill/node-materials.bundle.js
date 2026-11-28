@@ -1913,6 +1913,7 @@ import {
   blenderShader,
   BlenderShaderBlock,
   buildMaterial,
+  displacesMesh,
   geometryBlock,
   helper,
   meshValue,
@@ -1920,6 +1921,7 @@ import {
   POINT,
   RAY_TYPE,
   setNodeLibrary,
+  setShadingNormal,
   transformed,
   wire,
   worldPosition
@@ -3381,6 +3383,67 @@ var REVERSED_FACES = "bl_reversed_faces";
 var DITHERED = "BL_DITHERED";
 var DITHER_OFFSET = "bl_dither_offset";
 var frontPass = /* @__PURE__ */ new WeakSet();
+var DISPLACEMENT_BUMP = `vec3 bl_displacement_bump(vec3 displacement, vec3 normal, mat4 world, vec3 position) {
+  const float bump_filter_width = 0.1;
+  float facing = FrontFacing ? 1.0 : -1.0;
+  vec3 N = facing * normalize((world * vec4(normal, 0.0)).xyz).xzy;
+  vec3 P = position.xzy;
+  float height = dot(displacement, N);
+  vec2 dHd = bump_filter_width * vec2(dFdx(height), dFdy(height));
+  vec3 dPdx = dFdx(P), dPdy = dFdy(P);
+  vec3 Rx = cross(dPdy, N), Ry = cross(N, dPdx);
+  float det = dot(dPdx, Rx);
+  vec3 surfgrad = dHd.x * Rx + dHd.y * Ry;
+  vec3 bumped = facing * normalize(bump_filter_width * abs(det) * N - facing * sign(det) * surfgrad);
+  // The world matrix's inverse times it, by its rows (cross products of its columns over its determinant): WGSL has no inverse().
+  vec3 x = world[0].xyz, y = world[1].xyz, z = world[2].xyz, n = bumped.xzy;
+  return normalize(vec3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)) / dot(x, cross(y, z)));
+}
+`;
+var BlenderDisplacementBumpBlock = class extends NodeMaterialBlock4 {
+  constructor(name) {
+    super(name, Targets4.Fragment);
+    this.registerInput("displacement", T7.Vector3);
+    this.registerInput("normal", T7.Vector3);
+    this.registerInput("world", T7.Matrix);
+    this.registerInput("position", T7.Vector4);
+    this.registerOutput("output", T7.Vector3);
+  }
+  getClassName() {
+    return "BlenderDisplacementBumpBlock";
+  }
+  get output() {
+    return this._outputs[0];
+  }
+  _buildBlock(state) {
+    super._buildBlock(state);
+    state._emitUniformFromString(REVERSED_FACES, T7.Float);
+    state._emitFunction("bl_g_data", STAND_INS.bl_g_data, "");
+    state._emitFunction("bl_displacement_bump", DISPLACEMENT_BUMP, "");
+    const [displacement, normal2, world, position] = this._inputs.map((input) => input.associatedVariableName);
+    state.compilationString += `${state._declareOutput(this.output)} = bl_displacement_bump(${displacement}, ${normal2}, ${world}, ${position}.xyz);
+`;
+    return this;
+  }
+};
+RegisterClass5("BABYLON.BlenderDisplacementBumpBlock", BlenderDisplacementBumpBlock);
+function displacementBump(material, displacement) {
+  const method = setting3(material, "displacement_method") ?? "BUMP";
+  if (!displacement?.isConnected || !["BUMP", "BOTH"].includes(method)) return setShadingNormal(material, null);
+  const upstream = /* @__PURE__ */ new Set(), visit = (block2) => {
+    if (!block2 || upstream.has(block2)) return;
+    upstream.add(block2);
+    for (const input of block2.inputs) visit(input.connectedPoint?.ownerBlock);
+  };
+  visit(displacement.connectedPoint.ownerBlock);
+  const block = helper(material, "__displacementBump", (name) => new BlenderDisplacementBumpBlock(name));
+  wire(displacement.connectedPoint, block.getInputByName("displacement"));
+  wire(geometryBlock(material, "__normal").output, block.getInputByName("normal"));
+  wire(geometryBlock(material, "__world").output, block.getInputByName("world"));
+  wire(worldPosition(material).output, block.getInputByName("position"));
+  setShadingNormal(material, (reader) => upstream.has(reader) ? null : block);
+}
+var vertexGlobals = (code) => code.replace("#define FrontFacing (gl_FrontFacing != (bl_reversed_faces > 0.5))", "#define FrontFacing true").replace("normalize(cross(dFdx(P), dFdy(P)))", "g_data.N");
 var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) {
   constructor(name, idname = "ShaderNodeOutputMaterial") {
     super(name || "Material Output", idname);
@@ -3419,6 +3482,7 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     material.alphaMode = Constants12.ALPHA_PREMULTIPLIED_PORTERDUFF;
     const closure = this.getInputByName("Surface").connectedPoint;
     material.separateCullingPass = true;
+    displacementBump(material, this.getInputByName("Displacement"));
     const processing = helper(material, `__display ${this.uniqueId}`, (name) => new BlenderDisplayBlock(name));
     if (closure) {
       const lit = closureHas(closure.ownerBlock, reflects), Surface = lit ? BlenderSurfaceBlock : BlenderUnlitSurfaceBlock;
@@ -3442,8 +3506,10 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     if (material.blenderDithered) wire(worldPosition(material).output, position);
     else position.connectedPoint?.disconnectFrom(position);
     material.blenderNoSurface = this._noSurface = !closure && !!this.blenderVolume;
-    if (material.blenderDithered && (material.transparencyMode != null || setting3(material, "use_transparent_shadow") === false)) material.shadowDepthWrapper = null;
-    else if (material.blenderDithered && !material.shadowDepthWrapper) {
+    const displaced = this.getInputByName("Displacement").isConnected && displacesMesh(material);
+    const ownShadow = material.transparencyMode == null && (material.blenderDithered ? setting3(material, "use_transparent_shadow") !== false : displaced);
+    if (!ownShadow) material.shadowDepthWrapper = null;
+    else if (!material.shadowDepthWrapper) {
       let worldPos;
       material.onBuildObservable.add(() => {
         worldPos = worldPosition(material).output.associatedVariableName;
@@ -3686,6 +3752,7 @@ setNodeLibrary({
   emitted: (state, key) => {
     if (key === "bl_g_data") state._emitUniformFromString(REVERSED_FACES, T7.Float);
   },
+  vertexCode: vertexGlobals,
   point,
   // The film's sample: its noise offset (render/dither.js), as EEVEE's sampling shifts its noise per sample.
   meshValues: { $sample_offset: [T7.Float, (mesh) => ditherOffset(mesh.getScene())] },
