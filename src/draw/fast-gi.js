@@ -179,7 +179,22 @@ const Vector3TransformCoordinates = (m, x, y, z) => {
 const fastGITargets = new WeakMap();
 const viewSize = (camera) => { const engine = camera.getScene().getEngine(); return camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()); };
 const NAME = 'BlenderFastGI', DEFINE = 'BL_FAST_GI', SAMPLER = 'bl_fast_gi', VIEWPORT = 'bl_fast_gi_viewport';
+const VISIBILITY = `texture2D(${SAMPLER},(gl_FragCoord.xy-${VIEWPORT}.xy)/${VIEWPORT}.zw).r`;
 let unoccluded = null;
+const fastGIOn = (scene) => scene.cameras.some((camera) => fastGITargets.has(camera));
+// The active camera's visibility (white where none is drawn) and its view's region of the canvas, which it spans whole
+// (as the geometry buffer does).
+function fastGIInputs(scene) {
+  const texture = fastGITargets.get(scene.activeCamera)?.() ?? (unoccluded ??= RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene));
+  const { x, y, width, height } = scene.activeCamera ? viewSize(scene.activeCamera) : { x: 0, y: 0, width: 1, height: 1 };
+  return { texture, viewport: [x, y, width, height] };
+}
+// Babylon's PBR code (a PBR material's or a node material's PBR block) with the environment's diffuse light alone
+// occluded: Babylon's ambient occlusion would darken the lights' diffuse too.
+const AO_LINE = /finalIrradiance\*=aoOut\.ambientOcclusionColor;/;
+const occluded = (line) => `${line}\n#ifdef ${DEFINE}\nfinalIrradiance*=${VISIBILITY};\n#endif\n`;
+export const occludeIrradiance = (code) => code.replace(AO_LINE, occluded('$&'));
+
 class BlenderFastGIPlugin extends MaterialPluginBase {
   constructor(material) {
     super(material, NAME, 320, { [DEFINE]: false }, true, false);
@@ -190,24 +205,31 @@ class BlenderFastGIPlugin extends MaterialPluginBase {
   prepareDefines(defines, scene) { defines[DEFINE] = fastGIOn(scene); }
   getSamplers(samplers) { samplers.push(SAMPLER); }
   getUniforms(shaderLanguage = 0) { return shaderLanguage === 0 ? { ubo: [{ name: VIEWPORT, size: 4, type: 'vec4' }], fragment: `uniform vec4 ${VIEWPORT};` } : {}; }
-  hardBindForSubMesh(uniformBuffer, scene, engine) {
+  hardBindForSubMesh(uniformBuffer, scene) {
     if (this._material.shaderLanguage !== 0) return;
-    const texture = fastGITargets.get(scene.activeCamera)?.() ?? (unoccluded ??= RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene));
+    const { texture, viewport } = fastGIInputs(scene);
     uniformBuffer.setTexture(SAMPLER, texture);
-    // The view's region of the canvas, which its Fast GI spans whole (as the geometry buffer does).
-    const { x, y, width, height } = scene.activeCamera ? viewSize(scene.activeCamera) : { x: 0, y: 0, width: 1, height: 1 };
-    uniformBuffer.updateFloat4(VIEWPORT, x, y, width, height);
+    uniformBuffer.updateFloat4(VIEWPORT, ...viewport);
   }
   getCustomCode(shaderType, shaderLanguage = 0) {
     if (shaderType !== 'fragment' || shaderLanguage !== 0) return null;
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef ${DEFINE}\nuniform sampler2D ${SAMPLER};\n#define BL_FAST_GI_VISIBILITY texture2D(${SAMPLER},(gl_FragCoord.xy-${VIEWPORT}.xy)/${VIEWPORT}.zw).r\n#endif\n`,
-      // The environment's diffuse light only: Babylon's ambient occlusion would darken the lights' diffuse too.
-      '!(finalIrradiance\\*=aoOut\\.ambientOcclusionColor;)': `$1\n#ifdef ${DEFINE}\nfinalIrradiance*=BL_FAST_GI_VISIBILITY;\n#endif\n`,
+      CUSTOM_FRAGMENT_DEFINITIONS: `#ifdef ${DEFINE}\nuniform sampler2D ${SAMPLER};\n#endif\n`,
+      [`!(${AO_LINE.source})`]: occluded('$1'),
     };
   }
 }
-const fastGIOn = (scene) => scene.cameras.some((camera) => fastGITargets.has(camera));
+
+/** A node material's PBR block's Fast GI (shader-nodes.js): its define, its sampler and viewport, and their binding. */
+export const nodeFastGI = {
+  define: DEFINE, sampler: SAMPLER, viewport: VIEWPORT,
+  on: fastGIOn,
+  bind(effect, scene) {
+    const { texture, viewport } = fastGIInputs(scene);
+    effect.setTexture(SAMPLER, texture);
+    effect.setFloat4(VIEWPORT, ...viewport);
+  },
+};
 
 // Gives a PBR material of Blender's data EEVEE's Fast GI occlusion of its indirect light where a camera draws one.
 export function blenderFastGI(material) {
