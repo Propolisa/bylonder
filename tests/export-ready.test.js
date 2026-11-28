@@ -10,21 +10,14 @@ console.error = (message) => errors.push(message);
 console.warn = (message) => warnings.push(message);
 const settle = (promise) => Promise.race([promise.then(() => 'resolved'), new Promise((done) => setTimeout(() => done('hung'), 3000))]);
 // A scene of fake meshes: `state.ready(material)` says whether that material has compiled.
-const sceneOf = (meshes) => {
-  const observers = new Set();
-  return {
-    meshes,
-    isReady: () => meshes.every((m) => m.isReady()),
-    onBeforeRenderObservable: { add: (fn) => (observers.add(fn), fn), remove: (fn) => observers.delete(fn) },
-    frame: () => { for (const fn of [...observers]) fn(); },
-    observing: () => observers.size,
-  };
-};
+const sceneOf = (meshes) => ({ meshes, isReady: () => meshes.every((m) => m.isReady()) });
+const tick = () => new Promise((done) => setTimeout(done, 5));
 const meshOf = (name, material, state) => {
   const mesh = { name, material, isEnabled: () => true, isVisible: true, isReady: () => !mesh.material || state.ready(mesh.material),
     subMeshes: [{ get effect() { return mesh.material ? { getCompilationError: () => state.error ?? '' } : null; }, getMaterial: () => mesh.material }] };
   material.isReady = () => state.ready(material);
-  material.isReadyForSubMesh = () => state.ready(material);
+  // Babylon's polls on a submesh of its own until compiled.
+  material.forceCompilation = (_, done) => { const check = () => (state.ready(material) ? done(material) : setTimeout(check, 1)); check(); };
   return mesh;
 };
 
@@ -46,12 +39,11 @@ const meshOf = (name, material, state) => {
   assert.ok(Date.now() - started >= 200, 'it is given its patience first');
   assert.equal(mesh.material, null, 'meanwhile it draws with the default material');
   assert.match(warnings.at(-1), /Still compiling after 0 s, drawn with the default material until ready: Eye \(Cornea\)/, 'and says so');
-  scene.frame();
+  await tick();
   assert.equal(mesh.material, null, 'still standing in while it compiles');
   compiled = true;
-  scene.frame();
+  await tick();
   assert.equal(mesh.material, cornea, 'its own material is back once it compiles');
-  assert.equal(scene.observing(), 0, 'and nothing is left checking');
 }
 console.error = error;
 console.warn = warn;

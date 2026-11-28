@@ -147,15 +147,16 @@ export function createFilm(scene, camera) {
     return [...camera.getViewMatrix().m, ...projection, engine.getRenderWidth(), engine.getRenderHeight(), shaders].join();
   };
   // The effect each of the camera's submeshes drew with in its own pass: a count that grows when one draws with another
-  // (or for the first time). Not the set of meshes drawn, which a sample's jitter can change at the view's edge.
+  // (or for the first time), counted once compiled. Not the set of meshes drawn, which a sample's jitter can change at
+  // the view's edge.
   const drew = new WeakMap();
   const drawnShaders = () => {
     const meshes = scene.getActiveMeshes();
     let changed = shaders;
     for (let i = 0; i < meshes.length; i++) {
       for (const subMesh of meshes.data[i].subMeshes ?? []) {
-        const effect = /** @type {any} */ (subMesh)._drawWrappers?.[camera.renderPassId]?.effect?.uniqueId;
-        if (effect !== undefined && drew.get(subMesh) !== effect) { drew.set(subMesh, effect); changed = shaders + 1; }
+        const effect = /** @type {any} */ (subMesh)._drawWrappers?.[camera.renderPassId]?.effect;
+        if (effect?.isReady() && drew.get(subMesh) !== effect.uniqueId) { drew.set(subMesh, effect.uniqueId); changed = shaders + 1; }
       }
     }
     return changed;
