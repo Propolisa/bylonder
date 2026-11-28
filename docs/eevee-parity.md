@@ -1,0 +1,42 @@
+# EEVEE Parity
+
+EEVEE Parity (Properties > Render, a Bylonder setting saved as `scene.bylonder_render.use_eevee_parity`, on by default)
+draws Blender's materials and effects as EEVEE does, through extensions of Babylon (`src/draw/eevee-parity.js`). Off,
+a view gets only what Babylon does out of the box: the look and cost of an exported page loaded without Bylonder's
+extensions.
+
+## How parity works
+
+Materials shade forward, as Babylon's do: lights and shadows stay in the materials. With parity on they also write
+EEVEE's surface data (view depth, normal, albedo, subsurface light and profile, later closure data) to targets of each
+view, in Babylon's pre-pass layout, during the view's own pass. Screen passes read those targets, as EEVEE's passes read
+its G-buffer. Babylon's scene-wide pre-pass renderer is not used, since views of different shading share one scene.
+
+Objects that project code makes take part only as far as their material can:
+
+- Babylon's StandardMaterial and PBRMaterial write the targets themselves, through their own pre-pass support.
+- Other materials (ShaderMaterial, other node materials, plugins) draw their color only. Each screen pass compares a
+  pixel's target depth with the view's depth buffer and leaves a pixel it does not match untouched, so an object in
+  front of a scattering surface is never scattered over.
+
+Parity needs WebGL 2 only. A step that needs WebGPU (compute shaders, storage buffers, atomics) has a fragment version
+on WebGL 2, or is left out of that view with its off behaviour, and the Info editor says so once.
+
+## Features
+
+On WebGPU every feature runs its WebGL 2 version today; compute versions come where Blender computes
+(`docs/webgpu.md`, Compute shaders). Planned rows say so.
+
+| Feature | Parity on | Parity off | WebGL 2 | WebGPU |
+|---|---|---|---|---|
+| Reflection lobes (Glossy, Metallic, Anisotropic over the base) | Each lit on its own, as EEVEE's closure bins | Merged into the base, as Babylon's PBR | Same | Same |
+| View direction | EEVEE's (an orthographic view's direction) | Babylon's eye position | Same | Same |
+| Per-view surface targets | Written in each view's pass | None, no extra shader outputs | Up to the device's draw buffers; fewer drop the least needed targets first | Same as WebGL 2 |
+| Subsurface Scattering (Principled Subsurface, Subsurface Scattering node) | Planned: Babylon's SSS pass over the targets, EEVEE's Burley profile per material | Diffuse of its color | Fragment pass | Same as WebGL 2 |
+| Translucent BSDF | Planned: Babylon's SubSurfaceBlock translucency | Same as on (plain Babylon) | Same | Same |
+| Raytraced Transmission (refraction of what lies behind) | Opaque scene drawn per view and sampled on screen, straight through; planned: traced along the ray over the targets | Same as on today (Babylon's glTF transmission technique); the traced version is parity only | Same | Same |
+| Screen-Trace reflections (Raytracing) | Babylon's SSR pipeline; planned: every closure over the targets | Babylon's SSR pipeline | Same | Same |
+| Fast GI and the Ambient Occlusion node | Babylon's SSAO2 and Bylonder's AO node | Same | Same | Same |
+| Soft shadows (a sun's Angle, a light's Radius) | Babylon's contact hardening filter and the film's samples | Same | Same | Same |
+| Volumes | Bylonder's froxel volumes | Same | Fragment passes | Same as WebGL 2 |
+| Light probes (sphere, volume) | Bylonder's probe bake and sampling | Same | Fragment passes | Same as WebGL 2 |
