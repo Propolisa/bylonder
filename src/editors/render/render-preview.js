@@ -15,6 +15,7 @@ import { loadPreviewScene, SIMPLE_WORLD } from './preview-scene.js';
 import { lightFields } from '../../blenkernel/light/light-fields.js';
 import { setDitherOffset } from '../../render/dither.js';
 import { createPreviewCache } from './preview-cache.js';
+import { studioLights } from '../../bmesh/bmesh-wasm.js';
 
 // A panel's preview at most this size (an icon is drawn at the size it shows).
 const MAX_SIZE = 512;
@@ -26,6 +27,8 @@ const DITHERED_SAMPLES = 8;
 const SUPERSAMPLE = 2;
 // A preview whose shaders are not ready by then draws as it is.
 const COMPILE_MS = 10000;
+// What studio light icons may take of a frame.
+const ICON_BUDGET_MS = 8;
 
 // cyrb53: a fast 53-bit hash of a string.
 export function hash(text, seed = 0) {
@@ -182,8 +185,34 @@ export function createPreviewRenderer({ engine, world }) {
     preview.camera.outputRenderTarget = target;
   }
 
+  // A studio light's icon (a world's sphere, a studio light's lit sphere, a MatCap) as Blender draws it on the CPU
+  // (studiolight.cc), as an image URL, drawn once (null until drawn): as many a frame as fit in its budget.
+  const studioIcons = new Map(), studioQueue = [];
+  const studioLightIcon = (icon) => {
+    if (studioIcons.has(icon)) return studioIcons.get(icon);
+    studioIcons.set(icon, null);
+    if (studioQueue.push(icon) === 1) requestAnimationFrame(drawStudioIcons);
+    return null;
+  };
+  const studioIconURL = async ({ size, data }) => {
+    const image = new ImageData(size, size), row = size * 4;
+    for (let y = 0; y < size; y++) image.data.set(data.subarray((size - 1 - y) * row, (size - y) * row), y * row);
+    const canvas = new OffscreenCanvas(size, size);
+    canvas.getContext('2d').putImageData(image, 0, 0);
+    return URL.createObjectURL(await canvas.convertToBlob({ type: 'image/png' }));
+  };
+  function drawStudioIcons() {
+    const start = performance.now();
+    while (studioQueue.length && performance.now() - start < ICON_BUDGET_MS) {
+      const icon = studioQueue.shift(), drawn = studioLights.icon(icon);
+      if (drawn) studioIconURL(drawn).then((url) => { studioIcons.set(icon, url); cache.notify(); });
+    }
+    if (studioQueue.length) requestAnimationFrame(drawStudioIcons);
+  }
+
   return {
     request,
+    studioLightIcon,
     subscribe: cache.subscribe,
     stats,
     // The preview scene, once loaded (checks).

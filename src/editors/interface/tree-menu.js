@@ -7,7 +7,7 @@ import { pointerStruct } from '../../python/bpy_rna.js';
 import { takeOperatorPopup, newOperator, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { runsOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { toolIconName } from './icon.js';
-import { previewIconElement } from './preview-image.js';
+import { iconSource, isRendered, previewIconElement } from './preview-image.js';
 import { BYLONDER_ICON } from '../../python/bpy_icons.js';
 
 export const press = (b, ui, value = -1) => {
@@ -76,6 +76,8 @@ export function treeMenu(tree, ui, editorTypeOwner) {
     // A menu's entry shows its shortcut after UI_SEP_CHAR (ui_menu_block_set_keymaps).
     const [text, shortcut] = (node.text || node.display || '').split('|');
     const iconName = node.icon && node.icon !== 'NONE' ? node.icon : toolIconName(node.icon_value) === BYLONDER_ICON ? 'BYLONDER' : undefined;
+    // A rendered icon (an ID's preview, a studio light's: template_icon_view's items) as the row's image.
+    const rendered = isRendered(iconSource(node)) ? { imageEl: () => previewIconElement(iconSource(node)) } : {};
     switch (node.type) {
       case 'SEPR': case 'SEPR_LINE': items.push('-'); break;
       case 'SEPR_SPACER': break;
@@ -90,7 +92,7 @@ export function treeMenu(tree, ui, editorTypeOwner) {
         }
         const unavailable = () => node.operator && unavailableReason(node.operator);
         items.push({
-          label: text, icon: iconName, title: () => unavailable() || node.tip, blender: node.operator,
+          label: text, icon: iconName, ...rendered, title: () => unavailable() || node.tip, blender: node.operator,
           enabled: () => !node.disabled && !unavailable(),
           ...(['TOGGLE', 'TOGGLE_N', 'ICON_TOGGLE', 'ICON_TOGGLE_N', 'CHECKBOX', 'CHECKBOX_N', 'ROW'].includes(node.type) && { checked: () => !!node.selected }),
           ...(node.operator && { keys: shortcut ?? ui.keys?.(node.operator, node.properties ?? {}) }),
@@ -111,7 +113,7 @@ export function treeSearch(tree, ui) {
   if (!search) return null;
   return (query) => ui.inContext((C) => buttonSearch(C, search, query)).map((item, index) => ({
     label: item.name.split('|')[0], icon: item.icon && item.icon !== 'NONE' ? item.icon : undefined, active: item.active,
-    imageEl: item.icon_id && (() => previewIconElement(item.icon_id)),
+    imageEl: item.icon_id && (() => previewIconElement({ preview: item.icon_id })),
     enabled: () => !item.disabled,
     run: () => {
       ui.inContext((C) => buttonSearchApply(C, search, query, index));

@@ -15,6 +15,9 @@ import { rnaProperty } from '../../makesrna/rna.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
 import { createToolOverlay } from '../../draw/overlay-tool.js';
 import { outputSize } from '../../blenkernel/scene/render.js';
+import { studioLightURL } from '../../blenkernel/scene/world.js';
+import { studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
+import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
 // Blender's axes as Babylon directions (Babylon's (x, y, z) is Blender's (x, z, y)) and the view each axis's ball
 // aligns to (the opposite view for its negative ball).
 const axes = [
@@ -38,6 +41,8 @@ function selectModeLayout(selectmode) {
 const KEYMAPS = ['Object Mode', 'Object Non-modal', '3D View', '3D View Generic', 'Frames', 'Screen', 'Window'];
 
 const background = new Color4(...view_3d.background), CLEAR = new Color4(0, 0, 0, 0);
+// V3D_LIGHTING_MATCAP.
+const LIGHTING_MATCAP = 2;
 // Blender's startup 3D View (startup.blend: region_3d view_rotation, view_distance and view_location) as an orbit
 // around its location, and its lens (LENS_HALF_TAN).
 const STARTUP_VIEW = { alpha: -0.415918, beta: 1.108752, radius: 18.388048, target: new Vector3(-0.020693, 0.000669, -0.046025) };
@@ -67,7 +72,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   if (from) { editorCamera.upVector = from.upVector.clone(); editorCamera.setTarget(from.target.clone()); editorCamera.setPosition(from.position.clone()); editorCamera.mode = from.mode; }
   // The view's own state, and its regions' as SpaceView3D's show_region_* (Blender's startup: no sidebar), and the
   // overlay's Bones and Weight Paint settings (View3DOverlay's defaults).
-  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: false, studiolight_rotate_z: 0, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
+  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: false, studiolight_rotate_z: 0, studiolight_intensity: 1, studiolight_background_alpha: 0, studiolight_background_blur: 0.5, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
     show_region_ui: false, weight_paint_mode_opacity: 1, show_wpaint_contours: false };
   const view = {
     id: headerId, section, canvas, editorCamera, state, active: true, wantsCompositor: false,
@@ -214,6 +219,15 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     const text = state.cameraView ? (view.camera.mode === 1 ? 'Camera Orthographic' : 'Camera Perspective') : nav.viewName + (editorCamera.mode === 0 ? ' Perspective' : ' Orthographic');
     if (name.textContent !== text) name.textContent = text;
   };
+  // Solid's Lighting as Blender's space has it (Studio, MatCap or Flat), the MatCap's images read when it changes.
+  let matcapShown = null;
+  const solidLighting = () => {
+    const value = world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, (C) => workbenchWorld(C));
+    if (!value) return;
+    const name = value.lighting === LIGHTING_MATCAP ? state.studio_light : null;
+    if (name !== matcapShown?.name) matcapShown = name && { name, diffuse: studioLights.image(name, 'MATCAP'), specular: studioLights.image(name, 'MATCAP', true) };
+    world.workbench.setLighting(view.camera, { ...value, worldSpace: state.use_world_space_lighting, rotateZ: state.studiolight_rotate_z }, matcapShown);
+  };
   const sync = () => {
     nameView();
     section.classList.toggle('overlays-off', !state.overlays);
@@ -221,6 +235,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     section.classList.toggle('camera-view', state.cameraView);
     if (shadedCamera !== view.camera) { world.workbench.setShading(shadedCamera, null); shadedCamera = view.camera; }
     world.workbench.setShading(shadedCamera, view.rendered || view.preview ? null : state.shading === 'solid' && state.xray ? 'xray' : state.shading, state.color_type);
+    if (state.shading === 'solid') solidLighting();
     toolbar.el.hidden = !state.show_region_toolbar;
     if (state.show_region_toolbar) toolbar.draw();
     section.classList.toggle('toolbar-shown', state.show_region_toolbar);
@@ -261,7 +276,9 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       cameraBorder.classList.toggle('passepartout', frame.passepartout > 0);
       cameraBorder.classList.toggle('guides', !!state.overlays);
     }
-    world.beforeViewRender({ rendered, preview: !!film && view.preview, background, compositor: view.wantsCompositor, frame, studio: { viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z } });
+    world.beforeViewRender({ rendered, preview: !!film && view.preview, background, compositor: view.wantsCompositor, frame, studio: {
+      viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
+      intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: state.shading === 'material' } });
     // Rendered and Material Preview draw the overlays after the film (and the compositor), as Blender does; a compositor graph of Babylon's own
     // that draws the scene has no pass for them.
     ctx.overlays.setEnabled(state.overlays && (!rendered || !!film), state);

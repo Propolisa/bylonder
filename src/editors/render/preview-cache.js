@@ -10,7 +10,7 @@
 //     settingsKey(): what every preview shows besides its ID (the view transform)
 //     startJob(slot, done(url)): a job drawing the slot ({ record, icon, width, height }), { step() } once a frame
 //   gives { request({ pointer, icon, width, height }): the slot's image (its last while a new one draws, null before),
-//     changed(addresses): IDs that changed (null: any may have), subscribe(fn), dispose() }
+//     changed(addresses): IDs that changed (null: any may have), subscribe(fn), notify(), dispose() }
 // A pointer is an ID's RNA pointer, [type, ID address, data].
 
 // Updates within this time make one key, so one draw.
@@ -99,6 +99,8 @@ export function createPreviewCache({ engine, kindOf, contentKey, settingsKey = (
       changed.forEach(touch);
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    // Tells the subscribers of an image drawn elsewhere.
+    notify: () => listeners.forEach((fn) => fn()),
     dispose() {
       disposed = true;
       if (ticking) engine.onEndFrameObservable.remove(ticking);

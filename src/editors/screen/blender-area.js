@@ -80,6 +80,8 @@ export function mountBlenderArea(section, { spacetype, name, operators, keymaps,
   };
   const ui = (type) => markRaw({
     inContext: (fn) => area.inContext(type, fn),
+    // Read while drawing, it draws again after an edit.
+    get edits() { return state.revision; },
     refresh,
     undoPush: refresh,
     run,

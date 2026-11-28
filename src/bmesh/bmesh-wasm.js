@@ -708,5 +708,37 @@ export const previewMain = {
   matrix: (ob) => { const p = x.preview_object_matrix(ob) >>> 0; return p ? Array.from(new Float32Array(x.memory.buffer, p >>> 0, 16)) : null; },
 };
 
+// Blender's studio lights (studiolight.cc, ui-tree.cc): a world's or MatCap's image as Blender reads it (`type`
+// STUDIO_LIGHT_TYPES; a MatCap's specular with `specular`), float RGBA rows bottom first, a copy; and a studio light icon
+// as Blender draws it, RGBA bytes rows bottom first. Null where there is none.
+export const STUDIO_LIGHT_TYPES = { STUDIO: 1 << 2, WORLD: 1 << 3, MATCAP: 1 << 4 };
+export const studioLights = {
+  image(name, type, specular = false) {
+    return withArrays([new Int32Array(2)], ([size]) => {
+      const find = () => withString(name, (p) => x.studiolight_image(p, STUDIO_LIGHT_TYPES[type], specular, size) >>> 0);
+      // Listed again where Blender has not listed it yet: it lists them from its datafiles, which a file read can find
+      // before the page has put them in place.
+      let pixels = find();
+      if (!pixels) { x.studiolights_refresh(); pixels = find(); }
+      if (!pixels) return null;
+      const [width, height] = new Int32Array(x.memory.buffer, size >>> 0, 2);
+      return { width, height, data: new Float32Array(x.memory.buffer, pixels >>> 0, width * height * 4).slice() };
+    });
+  },
+  icon(icon) {
+    const pixels = x.studiolight_icon_pixels(icon) >>> 0, size = x.studiolight_icon_size();
+    return pixels ? { size, data: new Uint8ClampedArray(x.memory.buffer, pixels >>> 0, size * size * 4).slice() } : null;
+  },
+};
+
+// Solid shading's lighting in the context's 3D View, as Blender's Workbench sets up its world (ui-tree.cc
+// workbench_world): { lighting: V3D_LIGHTING_* (0 Flat, 1 Studio, 2 MatCap), specular, flipped, lights: 4 lights'
+// direction, diffuse color and wrap, specular color (vec4 each), ambient }, or null without a 3D View.
+export const workbenchWorld = (C) => withArrays([new Float32Array(54)], ([out]) => {
+  if (!x.workbench_world(C, out)) return null;
+  const data = new Float32Array(x.memory.buffer, out >>> 0, 54);
+  return { lighting: data[0], specular: !!data[1], flipped: !!data[2], lights: data.slice(3, 51), ambient: Array.from(data.slice(51, 54)) };
+});
+
 // What subsystems with exports of their own (blenkernel/curve) reach the module through.
 export const moduleAccess = { x, withArrays, withString, cString, extractedMesh, ownedMesh, runOperator, pollOperator, operatorEnumItems, operatorMenuProperty };

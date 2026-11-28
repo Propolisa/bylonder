@@ -34,6 +34,10 @@ const SPACE_STATE = [
   ['use_compositor', ['shading', 'use_compositor']],
   ['shading', ['shading', 'type'], (value) => SHADING[value], (type) => Object.keys(SHADING).find((id) => SHADING[id] === type)],
   ['weight_paint_mode_opacity', ['overlay', 'weight_paint_mode_opacity']],
+  // Material Preview's studio light (its own studio light in Solid) and its Strength, World Opacity, Blur and Rotation,
+  // and Solid's World Space Lighting.
+  ...['studio_light', 'studiolight_intensity', 'studiolight_background_alpha', 'studiolight_background_blur', 'studiolight_rotate_z',
+    'use_studiolight_view_rotation', 'use_world_space_lighting'].map((name) => [name, ['shading', name]]),
   ['show_wpaint_contours', ['overlay', 'show_wpaint_contours']],
 ];
 // A value Blender's enum does not list now is left as the space has it, as Python's `except TypeError` would: Rendered
@@ -66,7 +70,7 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
   // Shown as the view's state says from the first draw (draw() keeps them so).
   toolHeader.hidden = !view.state.show_region_tool_header;
   sidebar.hidden = !view.state.show_region_ui;
-  const state = reactive({ category: null, open: {}, revision: 0, ready: false });
+  const state = reactive({ category: null, open: {}, revision: 0, edits: 0, ready: false });
   const panels = panelState(state);
   const regionTypes = {};
   const types = (region) => (regionTypes[region] ??= panelTypes(MODULES, { space: 'VIEW_3D', region }));
@@ -75,13 +79,13 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
   // What the renderer needs; popovers draw a panel of any of the view's regions over the region's context.
   const layoutUI = (region) => markRaw({
     get revision() { return state.revision; },
-    undoPush: (name) => { undoPush(name); changed(); state.revision++; },
+    undoPush: (name) => { undoPush(name); changed(); state.revision++; state.edits++; },
     report: (error) => console.warn(error),
     run: (idname, props, event) => ui.run(idname, props, event),
     supported: (idname, props) => ui.supported(idname, props),
     poll: (idname, props) => ui.poll(idname, props),
     isOpen: panels.isOpen,
-    toggle: (id, event, closed) => { panels.toggle(id, event, closed); state.revision++; },
+    toggle: (id, event, closed) => { panels.toggle(id, event, closed); state.revision++; state.edits++; },
     ids: () => [],
     drawMenu: menu,
     menuLabel: (idname) => menus[idname]?.bl_label,
@@ -110,7 +114,8 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
     laidOut = Object.fromEntries(REGION_STATE.map((key) => [key, data[key]]));
     for (const [key, path, out = (v) => v] of SPACE_STATE) {
       const owner = path.slice(0, -1).reduce((o, name) => o[name], data), value = out(view.state[key]);
-      if (owner[path.at(-1)] !== value) assign(owner, path.at(-1), value);
+      // A setting the view has not taken from the space yet is the space's.
+      if (value !== undefined && owner[path.at(-1)] !== value) assign(owner, path.at(-1), value);
     }
   };
   const fromSpace = () => {
@@ -125,13 +130,15 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
 
   // What block-view.js needs to draw a region of the view's area: Main and the view made current before Blender reads
   // them, the scene and the view after a button changed them.
-  const after = () => { scene.view(); fromSpace(); changed(); state.revision++; };
+  const after = () => { scene.view(); fromSpace(); changed(); state.revision++; state.edits++; };
   const blenderUI = (type) => markRaw({
     inContext: (fn) => { scene.flush(); toSpace(); return area().inContext(type, fn); },
+    // Read while drawing, it draws again after an edit (a press, an operator), not after Blender only redrew.
+    get edits() { return state.edits; },
     refresh: after,
     undoPush: (name) => { after(); undoPush(name); },
     report: (error) => console.warn(error),
-    run: (idname, props, event) => { ui.run(idname, props, event); fromSpace(); state.revision++; },
+    run: (idname, props, event) => { ui.run(idname, props, event); fromSpace(); state.revision++; state.edits++; },
     keys: (idname, props) => ui.keys(idname, props),
     panelClosed: (id, closed) => area().inContext(type, (C) => panelClosedSet(C, id, closed)),
   });

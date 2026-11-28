@@ -25,7 +25,7 @@ media:
 ui:
   - VIEW_3D
   - PROPERTIES
-  - VIEW3D_PT_shading
+  - VIEW3D_PT_shading*
   - DATA_PT_EEVEE_light*
   - DATA_PT_camera
   - EEVEE_MATERIAL_PT_surface
@@ -35,12 +35,15 @@ ui:
   - TOPBAR_MT_render
 operators:
   - view3d.toggle_shading
+  - view3d.toggle_matcap_flip
   - view3d.view_camera
   - render.render
   - render.view_show
 code:
   - src/blenkernel/light/light-shadows.js
   - src/blenkernel/scene/world-babylon.js
+  - src/blenkernel/scene/world-sun.js
+  - src/draw/workbench.js
   - src/blenkernel/scene/render-babylon.js
   - src/draw/screen-refraction.js
   - src/draw/view-targets.js
@@ -62,6 +65,7 @@ limits:
   - Subsurface scattering (EEVEE Parity on) is drawn in screen space over each view's own targets: a Babylon object whose material draws its color only (a ShaderMaterial) keeps its pixels unscattered.
   - Khronos PBR Neutral's darkest tones (its toe) can differ from Blender's by up to three 8-bit steps; other view transforms and looks are within one in Rendered shading and Render Image, and within two or three in Solid and Material Preview.
   - The 3D Viewport's camera view frames tighter than the camera when the viewport's aspect differs from the render's; Render Image frames as Blender does.
+  - The Viewport Shading popover's Lighting works as Blender's: Solid lights by its Studio light, MatCap (flipped or not) or Flat, World Space Lighting turning its lights, and Material Preview by its HDRI with its Rotation, Strength, World Opacity and Blur over Blender's own studio lights. Material Preview's HDRI background is less blurred than Blender's at the same Blur, and the view draws coarser than Blender's (its resolution not yet matched). Solid's Object, Random, Single and Custom colors, its Background choices and its Options (Backface Culling, Outline, Shadow, Cavity, Depth of Field) are not drawn yet; the popover's sub-panel headers show flat, without their disclosure.
   - On WebGPU (Preferences > System > Bylonder > GPU Backend), a file's first open takes longer to settle than on WebGL 2 while its shaders convert (docs/webgpu.md lists what differs).
 ---
 # Rendering

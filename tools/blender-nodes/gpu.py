@@ -23,7 +23,7 @@ COMPUTE_OUT = os.path.join(REPO, 'src', 'compositor', 'compositor-shaders.js')
 COMPUTE = 'source/blender/compositor/shaders'
 # Where Blender's shader includes are found, in order.
 DIRS = ['source/blender/gpu/shaders/common', 'source/blender/gpu/shaders/material', 'source/blender/compositor/shaders/library',
-        'source/blender/gpu/shaders', 'source/blender/draw/intern/shaders', COMPUTE]
+        'source/blender/gpu/shaders', 'source/blender/draw/intern/shaders', COMPUTE, 'source/blender/draw/engines/workbench/shaders']
 ROOTS = [
     'gpu_shader_compat_glsl.glsl',
     'gpu_shader_common_math.glsl',
@@ -97,6 +97,9 @@ ROOTS = [
     'draw_math_geom_lib.glsl',
     'gpu_shader_common_hash.glsl',
     'gpu_shader_utildefines_lib.glsl',
+    # Solid shading's lighting (src/draw/workbench.js): the studio lights' and the MatCap's.
+    'workbench_world_light_lib.glsl',
+    'workbench_matcap_lib.glsl',
 ]
 # Every GLSL library of Blender's compositor: the functions its pixel nodes' GPU code links (node_gpu_material).
 COMPOSITOR_LIBRARY = 'source/blender/compositor/shaders/library'

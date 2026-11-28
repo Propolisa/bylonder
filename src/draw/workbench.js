@@ -1,6 +1,7 @@
-// Blender's Workbench engine for Solid and Wireframe shading (draw/engines/workbench): Solid lights every object with
-// the "Default" studio light in view space (workbench_world_light_lib.glsl) in its material's color, never the scene's
-// lights, and with X-ray see-through at the X-ray alpha; Wireframe draws unlit edges in the theme's wire colors through
+// Blender's Workbench engine for Solid and Wireframe shading (draw/engines/workbench): Solid lights every object by its
+// view's Lighting (Studio, MatCap or Flat) with Blender's own functions (workbench_world_light_lib.glsl,
+// workbench_matcap_lib.glsl) in its material's color, never the scene's lights, and with X-ray see-through at the X-ray
+// alpha; Wireframe draws unlit edges in the theme's wire colors through
 // everything (X-ray). Each view's camera has its own render pass, so a view in Solid or Wireframe gives every object a
 // Workbench material for its pass only, and views in Material Preview or Rendered keep the scene's materials and lights.
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
@@ -19,14 +20,36 @@ import { CURVES_VERTEX_GLSL, CURVES_UNIFORMS, CURVES_SAMPLERS, curvesDefines, bi
 import { view_3d as theme } from '../editors/interface/userdef-default-theme.js';
 import { imagePremultiplied } from '../imbuf/image-textures.js';
 import { meshHidden } from '../blenkernel/scene/mesh-hiding.js';
+import { glslFunction } from '../nodes/blender/glsl.js';
+import { toBlenderView } from '../editors/space_view3d/view3d-project.js';
 
-// BKE_studiolight_default (studiolight.cc): direction, diffuse color with wrap (smooth), specular color.
+// BKE_studiolight_default (studiolight.cc), a view's lighting until the module gives its own (workbench_world): each
+// light's direction, diffuse color with wrap (smooth) and specular color.
 const STUDIO_LIGHT_DEFAULT = [
   [[-0.352546, 0.170931, -0.920051], [0.033103, 0.033103, 0.033103, 0.52662], [0.266761, 0.266761, 0.266761]],
   [[-0.408163, 0.346939, 0.844415], [0.521083, 0.538226, 0.538226, 0], [0.59903, 0.59903, 0.59903]],
   [[0.521739, 0.826087, 0.212999], [0.038403, 0.034357, 0.04953, 0.478261], [0.106102, 0.125981, 0.158523]],
   [[0.624519, -0.562067, -0.542269], [0.090838, 0.08208, 0.072255, 0.2], [0.106535, 0.084771, 0.06608]],
 ];
+const DEFAULT_LIGHTING = {
+  lighting: 1, specular: true, flipped: false, ambient: [0, 0, 0],
+  lights: Float32Array.from(STUDIO_LIGHT_DEFAULT.flatMap(([d, c, sp]) => [...d, 0, ...c, ...sp, 0])),
+};
+// blender-port: workbench_resources.cc get_world_shading_rotation_matrix and get_light_data_from_studio_solidlight: World
+// Space Lighting's lights (`lights` as workbench_world gives them) turned with the view (`viewmat`, RegionView3D.viewmat
+// column-major) and by its Rotation `rotZ`.
+function worldSpaceLights(lights, viewmat, rotZ) {
+  const c = Math.cos(-rotZ), s = Math.sin(-rotZ), column = (i) => viewmat.slice(i * 4, i * 4 + 3);
+  const [v0, v1, v2] = [column(0), column(1), column(2)];
+  const axes = [v0.map((x, k) => c * x + s * v1[k]), v2, v0.map((x, k) => s * x - c * v1[k])];
+  const out = Float32Array.from(lights);
+  for (let i = 0; i < 4; i++) {
+    for (let k = 0; k < 3; k++) out[i * 12 + k] = axes.reduce((sum, axis, j) => sum + lights[i * 12 + j] * axis[k], 0);
+  }
+  return out;
+}
+// Blender's lighting functions with what they call, each once.
+const LIGHTING_GLSL = [...new Map([...glslFunction('get_world_lighting'), ...glslFunction('get_matcap_lighting')]).values()].join('\n');
 // View3DShading.xray_alpha's default.
 const XRAY_ALPHA = 0.5;
 // Blender's default surface: the startup cube's material (base color 0.8, roughness 0.5, not metallic).
@@ -106,6 +129,7 @@ void main() {
 
 // Babylon's view space looks down +Z; Blender's down -Z, so Z flips.
 const LIGHTING = `precision highp float;
+precision highp sampler2DArray;
 varying vec3 vNormalView;
 varying vec3 vPositionView;
 uniform mat4 projection;
@@ -121,59 +145,25 @@ uniform vec3 baseColor;
 uniform float roughness;
 uniform float metallic;
 #endif
-uniform vec4 lightDirection[4];
-uniform vec4 lightDiffuseWrap[4];
-uniform vec4 lightSpecular[4];
-
-vec4 fast_rcp(vec4 v) { return intBitsToFloat(0x7eef370b - floatBitsToInt(v)); }
-vec3 brdf_approx(vec3 spec_color, float roughness, float NV) {
-  float fresnel = exp2(-8.35 * NV) * (1.0 - roughness);
-  return mix(spec_color, vec3(1.0), fresnel);
+// What workbench_shader_shared.hh's WorldData holds that Blender's functions read, from the view's uniforms
+// (workbench_world: 4 lights of direction, diffuse color and wrap, specular color).
+uniform vec4 lights[12];
+uniform vec3 ambientColor;
+uniform int lighting;
+uniform int useSpecular;
+uniform int matcapFlipped;
+uniform sampler2D matcapDiffuse;
+uniform sampler2D matcapSpecular;
+struct LightData { vec4 direction; vec4 specular_color; vec4 diffuse_color_wrap; };
+struct WorldData { LightData lights[4]; vec4 ambient_color; bool use_specular; int matcap_orientation; };
+WorldData world_data;
+void world_data_load() {
+  for (int i = 0; i < 4; i++) world_data.lights[i] = LightData(lights[i * 3], lights[i * 3 + 2], lights[i * 3 + 1]);
+  world_data.ambient_color = vec4(ambientColor, 0.0);
+  world_data.use_specular = useSpecular != 0;
+  world_data.matcap_orientation = matcapFlipped;
 }
-void prep_specular(vec3 L, vec3 I, vec3 N, vec3 R, out float NL, out float wrapped_NL, out float spec_angle) {
-  wrapped_NL = dot(L, R);
-  vec3 half_dir = normalize(L + I);
-  spec_angle = clamp(dot(half_dir, N), 0.0, 1.0);
-  NL = clamp(dot(L, N), 0.0, 1.0);
-}
-vec4 blinn_specular(vec4 shininess, vec4 spec_angle, vec4 NL) {
-  vec4 normalization_factor = shininess * 0.125 + 1.0;
-  return pow(spec_angle, shininess) * NL * normalization_factor;
-}
-vec4 wrapped_lighting(vec4 NL, vec4 w) {
-  vec4 w_1 = w + 1.0;
-  return clamp((NL + w) * fast_rcp(w_1 * w_1), 0.0, 1.0);
-}
-vec3 get_world_lighting(vec3 base_color, float roughness, float metallic, vec3 N, vec3 I) {
-  vec3 diffuse_color = mix(base_color, vec3(0.0), metallic);
-  vec3 specular_color = mix(vec3(0.05), base_color, metallic);
-  vec3 specular_light = vec3(0.0);
-  vec3 diffuse_light = vec3(0.0);
-  vec4 wrap = vec4(lightDiffuseWrap[0].a, lightDiffuseWrap[1].a, lightDiffuseWrap[2].a, lightDiffuseWrap[3].a);
-  vec3 R = -reflect(I, N);
-  vec4 spec_angle, spec_NL, wrap_NL;
-  for (int i = 0; i < 4; i++) {
-    float a, b, c;
-    prep_specular(lightDirection[i].xyz, I, N, R, a, b, c);
-    spec_NL[i] = a; wrap_NL[i] = b; spec_angle[i] = c;
-  }
-  vec4 gloss = vec4(1.0 - roughness) * (1.0 - wrap);
-  vec4 shininess = exp2(10.0 * gloss + 1.0);
-  vec4 spec_light = blinn_specular(shininess, spec_angle, spec_NL);
-  vec4 spec_env = wrapped_lighting(wrap_NL, mix(wrap, vec4(1.0), roughness));
-  spec_light = mix(spec_light, spec_env, wrap * wrap);
-  vec4 diff_NL;
-  for (int i = 0; i < 4; i++) {
-    specular_light += spec_light[i] * lightSpecular[i].rgb;
-    diff_NL[i] = dot(lightDirection[i].xyz, N);
-  }
-  specular_color = brdf_approx(specular_color, roughness, clamp(dot(N, I), 0.0, 1.0));
-  specular_light *= specular_color;
-  vec4 diff_light = wrapped_lighting(diff_NL, wrap);
-  for (int i = 0; i < 4; i++) diffuse_light += diff_light[i] * lightDiffuseWrap[i].rgb;
-  diffuse_light *= diffuse_color * (1.0 - dot(specular_color, vec3(0.33333)));
-  return diffuse_light + specular_light;
-}
+${LIGHTING_GLSL}
 vec3 linear_to_srgb(vec3 c) {
   c = clamp(c, 0.0, 1.0);
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -202,7 +192,11 @@ vec3 shaded_color() {
   vec3 P = vec3(vPositionView.xy, -vPositionView.z);
   vec3 I = projection[3][3] == 0.0 ? normalize(-P) : vec3(0.0, 0.0, 1.0);
   if (dot(N, I) < 0.0) N = -N;
-  return get_world_lighting(BASE_COLOR, roughness, metallic, N, I);
+  world_data_load();
+  // V3D_LIGHTING_*, as workbench_composite.bsl.hh picks them.
+  if (lighting == 2) return bl_get_matcap_lighting(matcapDiffuse, matcapSpecular, BASE_COLOR, N, I);
+  if (lighting == 0) return BASE_COLOR;
+  return bl_get_world_lighting(BASE_COLOR, roughness, metallic, N, I);
 }`;
 const FRAGMENT = `${LIGHTING}
 void main() { gl_FragColor = vec4(linear_to_srgb(shaded_color()), 1.0); }`;
@@ -271,6 +265,8 @@ void main() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 const HIDDEN_FRAGMENT = `precision highp float;
 void main() { gl_FragColor = vec4(0.0); }`;
 
+const LIGHTING_UNIFORMS = ['lights', 'ambientColor', 'lighting', 'useSpecular', 'matcapFlipped'];
+const LIGHTING_SAMPLERS = ['matcapDiffuse', 'matcapSpecular'];
 const UNIFORMS = ['world', 'view', 'viewProjection', 'projection', 'mBones', 'morphTargetInfluences', 'morphTargetCount', 'morphTargetTextureInfo', 'morphTargetTextureIndices', 'bakedVertexAnimationSettings', 'bakedVertexAnimationTextureSizeInverted', 'bakedVertexAnimationTime'];
 const SAMPLERS = ['boneSampler', 'morphTargets', 'bakedVertexAnimationTexture'];
 
@@ -308,19 +304,38 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
   const shaded = new Map(); // camera -> 'solid' | 'xray' | 'wire'
   const colorTypes = new Map(); // camera -> View3DShading.color_type
   const current = { color: [0, 0, 0], roughness: 0, metallic: 0 };
+  // Each view's Solid lighting (workbench_world, with its MatCap's images), set on every lit material before it renders.
+  const lightings = new Map(), lightMaterials = new Set();
+  let black = null;
+  const matcapTexture = (image) => (image ? Object.assign(new RawTexture(image.data, image.width, image.height, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
+    Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT), { wrapU: Constants.TEXTURE_CLAMP_ADDRESSMODE, wrapV: Constants.TEXTURE_CLAMP_ADDRESSMODE })
+    : (black ??= new RawTexture(new Uint8Array(4), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene)));
+  const light = (material, value) => {
+    material.setArray4('lights', value.lights);
+    material.setVector3('ambientColor', { x: value.ambient[0], y: value.ambient[1], z: value.ambient[2] });
+    material.setInt('lighting', value.lighting);
+    material.setInt('useSpecular', value.specular ? 1 : 0);
+    material.setInt('matcapFlipped', value.flipped ? 1 : 0);
+    material.setTexture('matcapDiffuse', value.matcap?.diffuse ?? matcapTexture(null));
+    material.setTexture('matcapSpecular', value.matcap?.specular ?? matcapTexture(null));
+  };
+  const lightViews = scene.onBeforeCameraRenderObservable.add((camera) => {
+    let value = lightings.get(camera) ?? DEFAULT_LIGHTING;
+    if (value.worldSpace) value = { ...value, lights: worldSpaceLights(value.lights, toBlenderView(camera.getViewMatrix()), value.rotateZ) };
+    for (const material of lightMaterials) light(material, value);
+  });
   // A lit material: of meshes, or of curves of a Hair shape (`curves`: its mesh, for its defines).
   // `colorType`: the color type's attribute ('uv' for the paint slot's image, 'color' for the color attribute), if not the
   // material's.
   const lit = (name, fragmentSource, uniforms = [], curves = null, colorType = null) => {
     const material = new ShaderMaterial(name, scene, { vertexSource: curves ? CURVES_VERTEX : VERTEX, fragmentSource }, curves
-      ? { attributes: ['position'], uniforms: ['view', 'viewProjection', 'projection', 'baseColor', 'roughness', 'metallic', 'lightDirection', 'lightDiffuseWrap', 'lightSpecular', ...CURVES_UNIFORMS, ...uniforms],
-        samplers: CURVES_SAMPLERS, defines: ['#define CURVES', ...curvesDefines(curves.metadata.curves.faces)] }
-      : { attributes: ['position', 'normal', ...(colorType ? [colorType] : [])], uniforms: [...UNIFORMS, 'baseColor', 'roughness', 'metallic', 'lightDirection', 'lightDiffuseWrap', 'lightSpecular', ...uniforms, ...(colorType === 'uv' ? ['imagePremultiplied'] : [])],
-        samplers: [...SAMPLERS, ...(colorType === 'uv' ? ['colorTexture'] : [])], defines: { uv: ['#define TEXTURE_COLOR'], color: ['#define ATTRIBUTE_COLOR'] }[colorType] ?? [] });
+      ? { attributes: ['position'], uniforms: ['view', 'viewProjection', 'projection', 'baseColor', 'roughness', 'metallic', ...LIGHTING_UNIFORMS, ...CURVES_UNIFORMS, ...uniforms],
+        samplers: [...CURVES_SAMPLERS, ...LIGHTING_SAMPLERS], defines: ['#define CURVES', ...curvesDefines(curves.metadata.curves.faces)] }
+      : { attributes: ['position', 'normal', ...(colorType ? [colorType] : [])], uniforms: [...UNIFORMS, 'baseColor', 'roughness', 'metallic', ...LIGHTING_UNIFORMS, ...uniforms, ...(colorType === 'uv' ? ['imagePremultiplied'] : [])],
+        samplers: [...SAMPLERS, ...LIGHTING_SAMPLERS, ...(colorType === 'uv' ? ['colorTexture'] : [])], defines: { uv: ['#define TEXTURE_COLOR'], color: ['#define ATTRIBUTE_COLOR'] }[colorType] ?? [] });
     material.backFaceCulling = false;
-    material.setArray4('lightDirection', STUDIO_LIGHT_DEFAULT.flatMap(([d]) => [...d, 0]));
-    material.setArray4('lightDiffuseWrap', STUDIO_LIGHT_DEFAULT.flatMap(([, c]) => c));
-    material.setArray4('lightSpecular', STUDIO_LIGHT_DEFAULT.flatMap(([, , s]) => [...s, 0]));
+    lightMaterials.add(material);
+    light(material, DEFAULT_LIGHTING);
     // Each material slot shows its own color (workbench_material.cc): the part being drawn's slot of a MultiMaterial.
     let part = null;
     const bindForSubMesh = material.bindForSubMesh.bind(material);
@@ -473,6 +488,16 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     refresh(mesh) { if (mesh.getTotalVertices && shadedMesh(mesh)) for (const camera of shaded.keys()) assign(mesh, camera); },
     // Display As > Wire for `mesh`: its edges drawn in every shading while its surface is hidden (main-view.js).
     displayAsWire(mesh, on) { if (on) displayedAsWire.add(mesh); else displayedAsWire.delete(mesh); },
+    // `camera`'s Solid lighting as workbenchWorld (bmesh-wasm.js) gives it, with World Space Lighting (`worldSpace`,
+    // `rotateZ`), and its MatCap's images ({ name, diffuse, specular } as studioLights.image gives them) where it shows
+    // one; null for Blender's default.
+    setLighting(camera, value, matcap = null) {
+      const old = lightings.get(camera);
+      const kept = old?.matcap && old.matcap.name === matcap?.name ? old.matcap : null;
+      if (old?.matcap && !kept) { old.matcap.diffuse.dispose(); old.matcap.specular?.dispose(); }
+      if (!value) { lightings.delete(camera); return; }
+      lightings.set(camera, { ...value, matcap: kept ?? (matcap?.diffuse ? { name: matcap.name, diffuse: matcapTexture(matcap.diffuse), specular: matcap.specular && matcapTexture(matcap.specular) } : null) });
+    },
     // What `camera` renders: 'solid', 'xray', 'wire', or undefined for the scene's materials.
     shading: (camera) => shaded.get(camera),
     // Solid ('solid'), Solid with X-ray ('xray'), Wireframe ('wire') or the scene's materials (null) for what `camera`
@@ -489,6 +514,9 @@ export function createWorkbench(scene, { wireColor = () => theme.wire, paintText
     dispose() {
       scene.onNewMeshAddedObservable.remove(added);
       scene.onBeforeCameraRenderObservable.remove(showWires);
+      scene.onBeforeCameraRenderObservable.remove(lightViews);
+      for (const camera of [...lightings.keys()]) this.setLighting(camera, null);
+      black?.dispose();
       scene.onBeforeRenderingGroupObservable.remove(resolved);
       transparent.onBeforeBindObservable.remove(fitted);
       for (const lines of wires.values()) lines.dispose();

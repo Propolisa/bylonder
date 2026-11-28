@@ -1,4 +1,4 @@
-import { Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, HDRFiltering, Matrix, MeshBuilder, BaseTexture, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
+import { BackgroundMaterial, Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, HDRFiltering, Matrix, MeshBuilder, BaseTexture, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
 import { RAY_TYPE, setRayType } from '../../nodes/blender/shader-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
 import { StudioLightTexture, firstBand } from './world-sun.js';
@@ -35,7 +35,9 @@ export function readAuthoredWorld(scene, defaults) {
 // light above the threshold as a sun with shadows (world-sun.js), the rest from the probe.
 const LOOKDEV = { threshold: 10, angle: (0.526 * Math.PI) / 180 };
 
-export function createWorldRenderer(scene, { asset = path => path, studioLight } = {}) {
+// `studioLight`: Material Preview's default studio light (its image's URL); `studioImage(url)`: a studio light's pixels
+// as Blender reads them (a function giving a promise of them), null for another image.
+export function createWorldRenderer(scene, { asset = path => path, studioLight, studioImage = () => null } = {}) {
   const authoredTexture = scene.environmentTexture;
   const authoredSkyboxes = scene.meshes.filter(m => m.infiniteDistance && !m.name.startsWith('__'));
   const textures = new Map(authoredTexture ? [['scene', authoredTexture]] : []);
@@ -47,7 +49,8 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
     if (!key) return null;
     if (!textures.has(key)) {
       const url = /^(https?|file):/.test(key) ? key : asset(key);
-      const tex = key === studioLight && /\.exr$/i.test(key) ? new StudioLightTexture(url, scene, 256, LOOKDEV.threshold)
+      const read = studioImage(key);
+      const tex = read ? new StudioLightTexture(url, scene, 256, LOOKDEV.threshold, read)
         : /\.hdr$/i.test(key) ? new HDRCubeTexture(url, scene, 256)
         : /\.exr$/i.test(key) ? new PrefilteredEXRCubeTexture(url, scene, 256)
         : CubeTexture.CreateFromPrefilteredData(url, scene);
@@ -82,27 +85,29 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
     skybox.material.reflectionTexture.rotationY = background.rotation;
     skybox.material.environmentIntensity = background.strength;
   };
-  // Material Preview as Blender's defaults show it: its studio light (forest.exr, at intensity 1) lighting the scene, with
-  // neither the scene's lights nor its world, and no background (opacity 0: the view's own). Set when shading changes,
-  // not per view: switching the environment or lights recompiles materials. The scene's lights are left out by a layer
-  // no mesh is on, which leaves their settings as they are.
+  // Material Preview: its studio light (the shading's, forest.exr by default, at its Strength) lighting the scene, with
+  // neither the scene's lights nor its world, behind the scene at its World Opacity and Blur. Set when shading or the
+  // studio light changes, not per view: switching the environment or lights recompiles materials. The scene's lights
+  // are left out by a layer no mesh is on, which leaves their settings as they are.
   const NO_MESH_LAYER = 0x10000000;
-  let preview = null;
+  let preview = null, lookdev = studioLight, lookdevSky = null;
   // blender-port: eevee_lookdev.cc LookdevModule::rotate_world: the studio light (its probe and sun) turned by the
   // view's Rotation (studiolight_rotate_z), fixed in the world unless it turns with the view
   // (use_studiolight_view_rotation: viewinv * basis * rotation), per view.
   // STUDIO_YAW: Blender's equirectangular image as Babylon lays it out on the cube, turned about the vertical.
   const STUDIO_YAW = -Math.PI / 2, studioRotation = new Matrix(), studioYaw = new Matrix();
-  let studio = { viewRotation: false, rotateZ: 0 };
+  let studio = { viewRotation: false, rotateZ: 0, light: studioLight, intensity: 1, opacity: 0, blur: 0.5 };
   const orientStudio = (camera) => {
     Matrix.RotationYToRef(STUDIO_YAW - studio.rotateZ, studioYaw);
     if (studio.viewRotation) camera.getViewMatrix().getRotationMatrixToRef(studioRotation).multiplyToRef(studioYaw, studioRotation);
     else studioRotation.copyFrom(studioYaw);
-    texture(studioLight).setReflectionTextureMatrix(studioRotation);
+    texture(lookdev).setReflectionTextureMatrix(studioRotation);
+    lookdevSky?.material.reflectionTexture.setReflectionTextureMatrix(studioRotation);
     // Its sun from the cube's direction, through the inverse of the turn.
     if (lookdevSun) Vector3.TransformNormalToRef(lookdevSun.cubeDirection, studioRotation.clone().invert(), lookdevSun.light.direction).scaleInPlace(-1);
   };
-  let lookdevSun = null, firstBandOnly = false;
+  let lookdevSun = null;
+  const firstBandOnly = new WeakSet();
   // The sun is made dark at the switch, before the studio light's image has loaded, so the materials' first compile
   // already lights them with it (a light's defines); its image then gives it its strength, color and direction, which
   // are uniforms. An image without a sun takes it away again.
@@ -114,9 +119,10 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
   };
   const studioSun = async (studio) => {
     if (!studio.isReady()) await new Promise((resolve) => studio.onLoadObservable.addOnce(resolve));
-    if (!firstBandOnly && studio.sphericalPolynomial) { studio.sphericalPolynomial = firstBand(studio.sphericalPolynomial); firstBandOnly = true; }
+    if (!firstBandOnly.has(studio) && studio.sphericalPolynomial) { studio.sphericalPolynomial = firstBand(studio.sphericalPolynomial); firstBandOnly.add(studio); }
     const { sun } = studio;
-    if (!preview || !lookdevSun) return;
+    if (!preview || studio !== texture(lookdev)) return;
+    if (!lookdevSun) makeLookdevSun();
     if (!sun) { lookdevSun.light.dispose(); lookdevSun = null; return; }
     const strength = Math.max(sun.color.r, sun.color.g, sun.color.b);
     Object.assign(lightRecord(lookdevSun.light), { energy: strength, color: sun.color.asArray().map((c) => c / strength) });
@@ -125,13 +131,27 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
   };
   let orienting = null;
   const applyPreview = () => {
-    scene.environmentTexture = texture(studioLight);
+    scene.environmentTexture = texture(lookdev);
     orienting ??= scene.onBeforeCameraRenderObservable.add(orientStudio);
-    scene.environmentIntensity = 1;
+    scene.environmentIntensity = studio.intensity ?? 1;
     for (const light of scene.lights) if (!preview.lights.has(light) && light !== lookdevSun?.light) { preview.lights.set(light, light.includeOnlyWithLayerMask); light.includeOnlyWithLayerMask = NO_MESH_LAYER; }
     if (lookdevSun) lookdevSun.light.setEnabled(true);
     else makeLookdevSun();
-    studioSun(texture(studioLight));
+    studioSun(texture(lookdev));
+    showLookdevSky();
+  };
+  // blender-port: eevee_lookdev.cc LookdevWorld and eevee_film.cc background_opacity: the studio light behind the
+  // scene, blurred by its mips (studiolight_background_blur) and as opaque as World Opacity
+  // (studiolight_background_alpha), over the view's own background; per view.
+  const showLookdevSky = () => {
+    const light = texture(lookdev), shown = !!preview && studio.preview && studio.opacity > 0 && light.isReady();
+    if (!shown) return lookdevSky?.setEnabled(false);
+    if (lookdevSky?.metadata.light !== light) {
+      lookdevSky?.dispose(false, true);
+      lookdevSky = skyOf(scene, light);
+    }
+    lookdevSky.setEnabled(true);
+    Object.assign(lookdevSky.material, { alpha: studio.opacity, reflectionBlur: studio.blur, reflectionAmount: studio.intensity ?? 1 });
   };
   const setPreview = (value) => {
     if (!!preview === value) return;
@@ -142,6 +162,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
     }
     scene.environmentTexture = preview.env;
     scene.environmentIntensity = preview.intensity;
+    lookdevSky?.setEnabled(false);
     for (const [light, mask] of preview.lights) light.includeOnlyWithLayerMask = mask;
     preview = null;
     // Kept, off: its shadow generator's depth programs stay valid for the materials that drew with it.
@@ -151,8 +172,16 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight }
   };
   return {
     hasAuthoredTexture: !!authoredTexture,
-    // The studio light's orientation for the view about to render ({ viewRotation, rotateZ }). Cheap; per view.
-    setStudio(value) { studio = value; },
+    // Material Preview's studio light for the view about to render ({ viewRotation, rotateZ, light: its image's URL,
+    // intensity, opacity, blur, preview: whether the view shows Material Preview }). Cheap unless the light or its
+    // Strength changes; per view.
+    setStudio(value) {
+      const light = value.light ?? studioLight, relit = light !== lookdev || (value.intensity ?? 1) !== (studio.intensity ?? 1);
+      studio = value;
+      lookdev = light;
+      if (preview && relit) applyPreview();
+      else showLookdevSky();
+    },
     // Material Preview's lighting for the scene, while a view shows it.
     setPreview,
     // Rebuilds the world's Babylon state. Solid and Wireframe views show no world background or volume, as in Blender.
@@ -292,3 +321,12 @@ export function readyInPasses(target, mesh) {
   } finally { engine.currentRenderPassId = current; }
 }
 const newProbe = (scene) => uprightProbe('__worldNodesProbe', 256, scene);
+
+// A studio light's image as a sky box around the view, in Babylon's background material (its blur sampling the
+// image's filtered mips), the image read in the sky box's own mode (a copy).
+function skyOf(scene, light) {
+  const reflectionTexture = Object.assign(light.clone(), { coordinatesMode: Texture.SKYBOX_MODE });
+  const material = Object.assign(new BackgroundMaterial('__lookdevSky', scene), { reflectionTexture, backFaceCulling: false, enableNoise: false });
+  const box = MeshBuilder.CreateBox('__lookdevSky', { size: 1000 }, scene);
+  return Object.assign(box, { material, infiniteDistance: true, ignoreCameraMaxZ: true, isPickable: false, applyFog: false, doNotSerialize: true, metadata: { editable: false, light } });
+}

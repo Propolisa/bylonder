@@ -34,16 +34,22 @@ export function extractSun(data, width, height, threshold) {
   return sum[0] + sum[1] + sum[2] > 0 ? { color: Color3.FromArray(sum), direction: mean.normalize() } : null;
 }
 
-// A studio light's image with its sun taken out (`sun`, once loaded), as EEVEE's lookdev world holds it.
+// A studio light's image with its sun taken out (`sun`, once loaded), as EEVEE's lookdev world holds it. `read()`, where
+// given, gives (a promise of) its pixels ({ width, height, data: RGBA rows top first }) as Blender read them, else its
+// file is decoded.
 export class StudioLightTexture extends PrefilteredEXRCubeTexture {
-  constructor(url, scene, size, threshold) {
+  constructor(url, scene, size, threshold, read = null) {
     super(url, scene, size);
     this.threshold = threshold;
+    this.read = read;
     this.sun = null;
   }
 
+  // A copy (a sky box's, which reads it in its own mode): the same image, read again.
+  clone() { return new StudioLightTexture(this.url, this.getScene(), this._size, this.threshold, this.read); }
+
   async _getCubeMapTextureDataAsync(buffer, size, supersample) {
-    const { width, height, data } = await ReadExrDataAsync(buffer);
+    const { width, height, data } = await (this.read ? this.read() : ReadExrDataAsync(buffer));
     if (!data) throw new Error('EXR data could not be decoded.');
     this.sun = extractSun(data, width, height, this.threshold);
     return PanoramaToCubeMapTools.ConvertPanoramaToCubemap(data, width, height, size, supersample, false);

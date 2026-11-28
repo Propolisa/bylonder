@@ -19,7 +19,7 @@ import { openMenu } from './menu.js';
 import { icon, label, button, checkbox, textField, menuButton, pulldown, colorSwatch, displayValue, itemChar } from './layout-view.js';
 import { rnaProperty } from '../../makesrna/rna.js';
 import { pointerStruct } from '../../python/bpy_rna.js';
-import { buttonMenu, buttonApplied, buttonValueSet, buttonTextSet, buttonRename, viewItemContextMenu, regionPanels, categorySet } from './ui-tree.js';
+import { buttonMenu, buttonApplied, buttonValueSet, buttonTextSet, buttonRename, viewItemContextMenu, regionHeader, regionPanels, categorySet } from './ui-tree.js';
 import { WM_DRAG_THRESHOLD_MOUSE } from '../../windowmanager/wm-event-system.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
 import { onBack } from '../../windowmanager/wm-back.js';
@@ -27,7 +27,7 @@ import { treeMenu, treeSearch, propSearchItems, press, runOperator } from './tre
 import { parse as parseUnit, editText as unitText } from '../../blenkernel/unit.js';
 import { hoverButton, leaveButton } from '../animation/keyframing-button.js';
 import { operatorTip } from '../../windowmanager/wm-operators.js';
-import { PreviewImage } from './preview-image.js';
+import { PreviewImage, iconSource, isRendered } from './preview-image.js';
 
 const W = 'bl-widget';
 const struct = ({ pointer }) => pointerStruct(...pointer);
@@ -86,9 +86,11 @@ function captureKey(b, ui, target) {
 
 // What a button opens, laid out by the module: a popover's panel below the button, else a menu.
 function open(b, ui, event) {
-  const tree = ui.inContext((C) => buttonMenu(C, b));
+  const load = () => ui.inContext((C) => buttonMenu(C, b) ?? buttonMenu(C, relocated(C, b) ?? b)), tree = load();
   if (!tree) return;
-  if (b.popover || b.type === 'POPOVER') return openPopover(tree, ui, event.currentTarget);
+  if (b.popover || b.type === 'POPOVER') return openPopover(load, ui, event.currentTarget);
+  const placed = (tree) => tree && { ...tree, children: [{ kind: 'placed', children: buttonsOf(tree) }] };
+  if (placedGrid(tree)) return openPopover(() => placed(load()), ui, event.currentTarget, true);
   const find = treeSearch(tree, ui);
   if (find) return openMenu([], event.currentTarget, undefined, { find });
   const editorType = b.rna?.owner === 'Area' && b.rna.prop === 'ui_type';
@@ -96,17 +98,46 @@ function open(b, ui, event) {
 }
 
 
-// A popover's panel, below the button that opened it; a press outside closes it.
-function openPopover(tree, ui, owner) {
-  const r = owner.getBoundingClientRect(), host = document.createElement('div');
+// The button drawn again in place of `b` once its region redrew (Blender's blocks are new each draw): the one in the
+// region's header or panels that shows the same thing.
+const sameButton = (a, b) => ['type', 'popover', 'menu', 'operator', 'text'].every((key) => a[key] === b[key]) && a.rna?.prop === b.rna?.prop;
+function relocated(C, b) {
+  const find = (node) => (node?.kind === 'button' ? (sameButton(node, b) ? node : null)
+    : node && typeof node === 'object' ? Object.values(node).reduce((found, child) => found ?? find(child), null) : null);
+  return find(regionHeader(C)) ?? find(regionPanels(C));
+}
+
+const buttonsOf = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttonsOf));
+// A block whose buttons Blender placed itself in a grid (uiDefBut's rects, as template_icon_view's popup lays its icons).
+const placedGrid = (tree) => {
+  const buttons = buttonsOf(tree);
+  return buttons.length > 1 && buttons.every((b) => b.x !== undefined) && new Set(buttons.map((b) => b.x)).size > 1;
+};
+
+// A popover's panel, below the button that opened it, its tree loaded again after each edit in its region (Blender
+// redraws an open popup); a press outside closes it, and one of its buttons when it is a menu's block (`closeOnPress`).
+function openPopover(load, ui, owner, closeOnPress = false) {
+  const tree = load(), r = owner.getBoundingClientRect(), host = document.createElement('div');
   host.className = 'bl-ui bl-popover-block flex flex-col';
-  Object.assign(host.style, { left: `${r.left}px`, top: `${r.bottom + 2}px`, width: `calc(var(--bl-row) * ${Math.max(10, tree.children?.[0]?.w ?? 10)})` });
+  const width = tree.children?.[0]?.kind === 'placed' ? 'max-content' : `calc(var(--bl-row) * ${Math.max(10, tree.children?.[0]?.w ?? 10)})`;
+  Object.assign(host.style, { left: `${r.left}px`, top: `${r.bottom + 2}px`, width });
   document.body.append(host);
   const dismiss = () => { host.remove(); removeEventListener('pointerdown', close, true); releaseBack(); return true; };
-  const close = (e) => { if (!host.contains(e.target)) dismiss(); };
+  // A press in a popover opened from it (a sub-menu's block) keeps it open.
+  const close = (e) => { if (!host.contains(e.target) && !e.target.closest?.('.bl-popover-block')) dismiss(); };
   const releaseBack = onBack(dismiss);
   addEventListener('pointerdown', close, true);
-  import('vue').then(({ createApp }) => createApp({ render: () => h(BlockView, { tree, ui }) }).mount(host));
+  if (closeOnPress) host.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(dismiss); });
+  import('vue').then(({ createApp }) => {
+    let shown = ui.edits, current = tree;
+    createApp({ render: () => {
+      if (ui.edits !== shown) { shown = ui.edits; current = load() ?? current; }
+      return h(BlockView, { tree: current, ui });
+    } }).mount(host);
+    // Inside the window, as Blender keeps a popup (ui_popup_block_position).
+    const { right, width } = host.getBoundingClientRect();
+    if (right > innerWidth) host.style.left = `${Math.max(0, innerWidth - width)}px`;
+  });
 }
 
 // The RNA property a number button edits, as the interface shows it: its type, subtype, unit and precision as Blender
@@ -135,7 +166,9 @@ const TOGGLES = new Set(['TOGGLE', 'TOGGLE_N', 'ICON_TOGGLE', 'ICON_TOGGLE_N', '
 // A property button is the region's active button while the pointer is over it, and its right click opens Blender's
 // context menu of it.
 function buttonNode(b, env) {
-  const vnode = widgetNode(b, env);
+  let vnode = widgetNode(b, env);
+  // A rendered icon (template_icon_view's) as large as a button taller than a row.
+  if (vnode && b.h > 1.5 && isRendered(iconSource(b))) vnode = cloneVNode(vnode, { class: 'bl-icon-view' });
   if (!vnode || !b.rna || !env.ui.button) return vnode;
   const button = env.ui.button(b);
   return cloneVNode(vnode, { onPointerenter: () => hoverButton(button), onPointerleave: () => leaveButton(button),
@@ -144,7 +177,7 @@ function buttonNode(b, env) {
 
 
 function widgetNode(b, env) {
-  const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = b.icon_id ? { preview: b.icon_id } : b.icon;
+  const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
   // A scaled layout's buttons (scale_y), and a tree view's spacer labels, keep the height Blender gave them.
   const style = { ...corners(b.aligned), ...((b.h > 1 || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
   const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active, title: (b.operator && operatorTip(b.operator, b.properties)) || b.tip };
@@ -180,7 +213,7 @@ function widgetNode(b, env) {
     case 'LISTBOX': return null;
     // template_preview's preview of its ID (ED_preview_draw).
     case 'EXTRA': return b.preview ? h('div', { class: 'bl-preview min-w-0 overflow-hidden rounded-md', style: { ...style, height: `calc(var(--bl-row) * ${b.h})` }, 'data-blender': 'template_preview' },
-      h(PreviewImage, { pointer: b.preview })) : null;
+      h(PreviewImage, { source: { preview: b.preview } })) : null;
     // A preview the module cannot render (no GPU) shows its item's name in its place.
     case 'PREVIEW_TILE': return previewTile(b, shown || (b.icon === 'NONE' ? env.tileLabel : ''), style);
     case 'TAB': {
@@ -269,6 +302,7 @@ function layoutNode(node, env) {
   delete inner.root;
   if (node.kind === 'overlap' && node.children[0]?.type === 'VIEW_ITEM') inner.tileLabel = node.children[0].label;
   if (node.kind === 'header' && env.layoutPanels) return layoutPanelHeader(node, inner);
+  if (node.kind === 'placed') return placedNode(node, inner);
   const horizontal = HORIZONTAL.has(node.kind);
   let before = null, placed = false;
   const children = node.children.map((child) => {
@@ -287,6 +321,20 @@ function layoutNode(node, env) {
       (node.emboss === 'NONE' || node.emboss === 'NONE_OR_STATUS') && 'bl-emboss-none'],
     style: node.kind.endsWith('_flow') && node.kind !== 'row_flow' ? { gridTemplateColumns: 'repeat(auto-fill, minmax(calc(var(--bl-row) * 6), 1fr))' } : {},
   }, children);
+}
+
+// Buttons at the places Blender gave them, from the top left of their extent.
+const extent = (node) => {
+  const x = Math.min(...node.children.map((b) => b.x)), y = Math.min(...node.children.map((b) => b.y));
+  return { x, y, w: Math.max(...node.children.map((b) => b.x + b.w)) - x, h: Math.max(...node.children.map((b) => b.y + b.h)) - y };
+};
+function placedNode(node, env) {
+  const { x, y, w, h: height } = extent(node), units = (n) => `calc(var(--bl-row) * ${n})`;
+  return h('div', { class: 'relative min-w-0', style: { width: units(w), height: units(height) } }, node.children.map((b) => {
+    const drawn = layoutNode(b, env);
+    if (drawn) drawn.props = { ...drawn.props, style: { ...drawn.props?.style, position: 'absolute', left: units(b.x - x), top: units(b.y - y), width: units(b.w), height: units(b.h) } };
+    return drawn;
+  }));
 }
 
 // A layout panel's header (UILayout.panel), its disclosure arrow Blender's own: a click opens or closes it through the

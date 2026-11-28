@@ -1,6 +1,21 @@
 import { BLENDER } from '../light/light-home.js';
 import { createWorldRenderer, readAuthoredWorld, worldNodes } from './world-babylon.js';
-import { STUDIO_LIGHT } from '../../bmesh/datafiles.js';
+import { DATAFILES, STUDIO_LIGHT } from '../../bmesh/datafiles.js';
+
+// Material Preview's studio lights (Blender's world studio lights) by their image's URL, and the URL of one by name.
+const STUDIO_WORLDS = new Map(DATAFILES.filter(([name]) => name.startsWith('studiolights/world/')).map(([name, url]) => [url.href, name.split('/').pop()]));
+export const studioLightURL = (name) => [...STUDIO_WORLDS].find(([, other]) => other === name)?.[0] ?? null;
+// A studio light's pixels as Blender's code reads them (studiolight.cc, in the module once its datafiles are in place),
+// rows top first.
+const studioImage = (url) => STUDIO_WORLDS.has(url) && (async () => {
+  const { datafiles, studioLights } = await import('../../bmesh/bmesh-wasm.js');
+  await datafiles;
+  const image = studioLights.image(STUDIO_WORLDS.get(url), 'WORLD');
+  if (!image) return { data: null };
+  const { width, height, data } = image, row = width * 4, flipped = new Float32Array(data.length);
+  for (let y = 0; y < height; y++) flipped.set(data.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+  return { width, height, data: flipped };
+});
 
 // World datablocks (Blender's bpy.data.worlds plus scene.world). Shaped like Blender's World:
 //   home:       BLENDER (its color lights the scene) or BABYLON (a code scene's clear color: background only)
@@ -37,7 +52,7 @@ export function createWorlds(world, { commit = () => {}, asset } = {}) {
   const { scene, animation } = world;
   const listeners = new Set();
   const emit = () => listeners.forEach(fn => fn());
-  const renderer = createWorldRenderer(scene, { asset, studioLight: STUDIO_LIGHT.href });
+  const renderer = createWorldRenderer(scene, { asset, studioLight: STUDIO_LIGHT.href, studioImage });
   const authored = { id: 'world', name: 'World', ...readAuthoredWorld(scene, worldDefaults) };
   const baseline = { worlds: [authored], active: 'world' };
   let state = clone(baseline);

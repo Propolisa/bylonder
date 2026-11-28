@@ -789,20 +789,24 @@ const primary = mountView({ section: document.querySelector("#viewport-section")
 // Each screen's 3D Viewport keeps its own shading and its Node Editor its own tree type, as each of Blender's screens
 // has its own: Shading's starts in Material Preview over the Shader Editor, Geometry Nodes' in the Geometry Node Editor,
 // Compositing's in the Compositor. Each workspace keeps its 3D Viewport's overlay settings, from those it starts with
-// (examples.js GENERAL).
-const screenShading = { shading: "material" };
+// (examples.js GENERAL). Shading's Material Preview shows its studio light behind the scene (World Opacity), as
+// startup.blend's does.
+const SCREEN_SHADING = ["shading", "studiolight_background_alpha"];
+const screenShading = { shading: { shading: "material", studiolight_background_alpha: 1 } };
 const screenNodeTree = { shading: "shader", "geometry-nodes": "geometry", compositing: "compositor" };
 const workspaceOverlay = {};
 let currentWorkspace = null;
 function setScreen(name, { id: workspace, overlay } = {}) {
   const previous = viewportDock.screen ?? "layout";
   viewportDock.setScreen(name);
-  screenShading[previous] = primary.state.shading;
+  screenShading[previous] = Object.fromEntries(SCREEN_SHADING.map((key) => [key, primary.state[key]]));
   screenNodeTree[previous] = nodeEditor.type;
   if (currentWorkspace) workspaceOverlay[currentWorkspace] = { show_bones: primary.state.show_bones };
   currentWorkspace = workspace;
   Object.assign(primary.state, { show_bones: true, ...overlay, ...workspaceOverlay[workspace] });
-  primary.setShading(screenShading[name] ?? "solid");
+  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...screenShading[name] };
+  Object.assign(primary.state, studio);
+  primary.setShading(shading);
   if (screenNodeTree[name] && screenNodeTree[name] !== nodeEditor.type) nodeEditor.setType(screenNodeTree[name]);
 }
 viewportDock.setFactory("viewport", (host, id) => mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera }));

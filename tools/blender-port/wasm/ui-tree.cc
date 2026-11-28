@@ -15,18 +15,22 @@
 
 #include "BKE_context.hh"
 #include "BKE_icons.hh"
+#include "BKE_studiolight.h"
+#include "IMB_imbuf_types.hh"
 #include "BKE_idprop.hh"
 #include "BKE_modifier.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
 #include "BKE_screen.hh"
 #include "BLI_listbase.h"
+#include "BLI_math_vector.h"
 #include "BLI_rect.h"
 #include "BLI_string.h"
 #include "DNA_modifier_types.h"
 #include "DNA_node_types.h"
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_view3d_types.h"
 #include "ED_screen.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_enum_types.hh"
@@ -243,8 +247,9 @@ static void rect_json(std::ostringstream &out, const rctf &rect)
 /* A number JSON can hold: an infinite range (a property without bounds) as the largest double, NaN as 0. */
 static double json_number(const double value) { return std::isnan(value) ? 0.0 : std::clamp(value, -DBL_MAX, DBL_MAX); }
 
-/* The ID an icon previews (id_icon_get: a material's, world's, light's, texture's or image's), which the page renders
- * (editors/render/preview-icons.js) where Blender renders it on the GPU. */
+/* What an icon previews: the ID (id_icon_get: a material's, world's, light's, texture's or image's), which the page
+ * renders (editors/render/render-preview.js) where Blender renders it on the GPU, or a studio light (its icon drawn by
+ * studiolight_icon_pixels). */
 static void icon_id_json(std::ostringstream &out, const int icon)
 {
   const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
@@ -252,6 +257,84 @@ static void icon_id_json(std::ostringstream &out, const int icon)
     key(out, "icon_id");
     pointer_json(out, RNA_id_pointer_create(static_cast<ID *>(data->obj)));
   }
+  else if (data && data->obj_type == ICON_DATA_STUDIOLIGHT) {
+    key(out, "icon_studiolight");
+    out << icon;
+  }
+}
+
+/* A studio light's icon as Blender draws it on the CPU (studiolight_icon_job_exec's BKE_studiolight_preview: a world's
+ * sphere, a studio light's lit sphere, a MatCap), STUDIOLIGHT_ICON_SIZE pixels square, RGBA bytes bottom row first;
+ * null for another icon. */
+EXPORT(studiolight_icon_pixels) const uint *studiolight_icon_pixels(const int icon)
+{
+  static std::vector<uint> pixels(STUDIOLIGHT_ICON_SIZE * STUDIOLIGHT_ICON_SIZE);
+  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  if (!data || data->obj_type != ICON_DATA_STUDIOLIGHT) {
+    return nullptr;
+  }
+  BKE_studiolight_preview(pixels.data(), static_cast<StudioLight *>(data->obj), data->id_type);
+  return pixels.data();
+}
+EXPORT(studiolight_icon_size) int studiolight_icon_size() { return STUDIOLIGHT_ICON_SIZE; }
+/* Blender's studio lights listed again (BKE_studiolight_refresh) once the page has put their datafiles in place: the
+ * module lists them as it starts, before it has them. */
+EXPORT(studiolights_refresh) void studiolights_refresh() { BKE_studiolight_refresh(); }
+/* A world's or MatCap's studio light image as Blender reads it (its equirectangular radiance, a MatCap's diffuse or,
+ * with `specular`, its specular), float RGBA in the working color space, rows bottom first, its width and height in
+ * `r_size`; null where it has none. By the light's name and type (STUDIOLIGHT_TYPE_WORLD, STUDIOLIGHT_TYPE_MATCAP). */
+EXPORT(studiolight_image)
+const float *studiolight_image(const char *name, const int type, const bool specular, int *r_size)
+{
+  StudioLight *sl = BKE_studiolight_find(name, type);
+  if (!sl) {
+    return nullptr;
+  }
+  BKE_studiolight_ensure_flag(sl, STUDIOLIGHT_EXTERNAL_IMAGE_LOADED);
+  const ImBuf *ibuf = !(sl->flag & STUDIOLIGHT_TYPE_MATCAP) ? sl->equirect_radiance_buffer :
+                      specular                              ? sl->matcap_specular.ibuf :
+                                                              sl->matcap_diffuse.ibuf;
+  if (!ibuf || !ibuf->float_buffer.data) {
+    return nullptr;
+  }
+  r_size[0] = ibuf->x;
+  r_size[1] = ibuf->y;
+  return ibuf->float_buffer.data;
+}
+
+/* Solid shading's lighting in the 3D View of the context, as workbench_resources.cc SceneResources::init fills its
+ * world data: its lighting (V3D_LIGHTING_*), whether specular highlights show, whether the MatCap is flipped, then each
+ * of 4 lights' direction (view space, before World Space Lighting's rotation), diffuse color and wrap, and specular
+ * color (4 floats each), then the ambient color (3). */
+EXPORT(workbench_world) bool workbench_world(bContext *C, float *out)
+{
+  const View3D *v3d = CTX_wm_view3d(C);
+  if (!v3d) {
+    return false;
+  }
+  const View3DShading &shading = v3d->shading;
+  StudioLight *sl = shading.light == V3D_LIGHTING_MATCAP ? BKE_studiolight_find(shading.matcap, STUDIOLIGHT_TYPE_MATCAP) :
+                                                           nullptr;
+  if (!sl) {
+    sl = BKE_studiolight_find(shading.studio_light, STUDIOLIGHT_TYPE_STUDIO);
+  }
+  out[0] = shading.light;
+  out[1] = sl && (shading.flag & V3D_SHADING_SPECULAR_HIGHLIGHT) && (sl->flag & STUDIOLIGHT_SPECULAR_HIGHLIGHT_PASS);
+  out[2] = (shading.flag & V3D_SHADING_MATCAP_FLIP_X) != 0;
+  for (int i = 0; i < 4; i++) {
+    float *light = out + 3 + i * 12;
+    const SolidLight *solid = sl ? &sl->light[i] : nullptr;
+    const bool on = solid && solid->flag;
+    const float off[3] = {1.0f, 0.0f, 0.0f}, black[3] = {0.0f, 0.0f, 0.0f};
+    copy_v3_v3(light, on ? solid->vec : off);
+    copy_v3_v3(light + 4, on ? solid->col : black);
+    light[7] = on ? solid->smooth : 0.0f;
+    copy_v3_v3(light + 8, on ? solid->spec : black);
+    light[3] = light[11] = 0.0f;
+  }
+  const float white[3] = {1.0f, 1.0f, 1.0f};
+  copy_v3_v3(out + 51, sl ? sl->light_ambient : white);
+  return true;
 }
 
 static void button_json(std::ostringstream &out, Button *but)
@@ -910,13 +993,11 @@ EXPORT(ui_button_menu) const char *ui_button_menu(bContext *C, Button *but)
     Block *block = menu_block_new(C, pt->idname, EmbossType::Emboss, root);
     Layout &layout = block_layout(block, LayoutDirection::Vertical, LayoutType::Panel, 0, 0, UI_POPOVER_WIDTH_UNITS * UI_UNIT_X, 0,
                                   0, style_get_dpi());
-    Panel panel = {};
-    panel.type = pt;
-    panel.layout = &layout;
     if (but->context) {
       layout.context_copy(but->context);
     }
-    menu_draw_context(C, [&] { pt->draw(C, &panel); });
+    /* Its sub-panels too (Viewport Shading's Lighting, Color, Background and Options), as Blender's popover draws it. */
+    menu_draw_context(C, [&] { UI_paneltype_draw(C, pt, &layout); });
     block_layout_resolve(block);
     json = menu_json(C, block);
   }

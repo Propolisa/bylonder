@@ -78,7 +78,7 @@ tests:
   - tools/blender-reference/shader-gallery-diff.py
 limits:
   - Material Preview's background is the view's own color, not the studio light's image behind the scene.
-  - Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as rectangles, so a highlight is wider and brighter than EEVEE's; a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.
+  - Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as rectangles, so a highlight is wider and brighter than EEVEE's; a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the preview floor shows no contact shadow from preview.blend's area lights and its checker sits about a pixel off Blender's; a diffuse sphere's shadow side is lighter than in Blender; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.
   - Bump takes the height's screen derivatives (Blender's fast path), not the height again at offset points.
   - Principled BSDF's sockets are one list, without Blender's collapsible panels.
   - The Texture tab's preview is empty.
