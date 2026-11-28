@@ -435,14 +435,14 @@ try {
       }
     });
   }
-  // The café played on the exported page in the Package View, as the step below says.
+  // The café played on the exported page in the Export editor's Package mode, as the step below says.
   async function playCafe(opened) {
-    await opened.bylonder((b) => b.dock.show("package"));
-    // The Package View alone, as large as the café's camera frames it.
-    await opened.bylonder((b) => b.dock.maximize("package"));
+    await opened.bylonder((b) => { b.dock.show("export"); b.exports.area("export").actions.mode("PACKAGE"); });
+    // The Export area alone, as large as the café's camera frames it.
+    await opened.bylonder((b) => b.dock.maximize("export"));
     await opened.frame().getByRole("button", { name: "Reload" }).click();
-    await opened.frame().locator('[data-section="package"]').getByText("Loaded").waitFor({ timeout: 300000 });
-    const view = opened.frame().locator('#package-section iframe[title="Package View"]'), page = view.contentFrame();
+    await opened.frame().locator('[data-section="export"]').getByText("Loaded").waitFor({ timeout: 300000 });
+    const view = opened.frame().locator('#export-section iframe[title="Export"]'), page = view.contentFrame();
     await page.locator("canvas").waitFor();
     await page.locator("canvas").evaluate((canvas) => new Promise((resolve) => { const wait = () => (window.blend?.game ? resolve() : setTimeout(wait, 100)); wait(); }));
     const box = await view.boundingBox();
@@ -502,7 +502,7 @@ try {
     });
     await opened.page.mouse.up();
   }
-  // An exported page plays the project's game as the Game area does (docs/sdk-model.md, Game code): the Package View's
+  // An exported page plays the project's game as Game mode does (docs/sdk-model.md, Game code): Package mode's
   // page, written by the app's own export with game.js built in the browser, takes the café's mouse; the barista's hand
   // slaps the machine's button, takes the mug it brews onto its tray and sets it down on the waiting rock, which the
   // shift counts.
@@ -549,7 +549,7 @@ try {
       const touch = fingers(opened.page);
       const center = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
       // Play tapped in the Game area's header, as the owner does: the game in Focus Mode.
-      await opened.bylonder((b) => b.dock.show("game"));
+      await opened.bylonder((b) => { b.dock.show("export"); b.exports.area("export").actions.mode("GAME"); });
       await touch.tap(await center(opened.frame().locator('button[title^="Play the scene"]')));
       await opened.until((b) => b.game.drawing && !!b.game.world, null, 240000);
       const game = () => opened.bylonder((b) => {
@@ -557,7 +557,7 @@ try {
         const barista = [...b.game.world.instances.values()].find((i) => i.definition.name === "Barista").handlers;
         return { lit: grab?.background, palm: barista.palm.getAbsolutePosition().asArray() };
       });
-      const canvas = () => opened.frame().locator("#game-section canvas").boundingBox();
+      const canvas = () => opened.frame().locator("#export-section canvas").boundingBox();
       // The game's own fingers, with no "Click to play" step on a touch screen: a hold on the left half lights Grab,
       // a drag on the right half moves the hand.
       const plays = async (where) => {

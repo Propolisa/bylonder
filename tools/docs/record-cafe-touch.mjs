@@ -9,7 +9,7 @@ const PHONE = { width: 412, height: 915 };
 
 await record("game-code", { example: "rock-hard-cafe", node: "Rock", size: PHONE, touch: true }, async (r) => {
   const { app, fingers } = r;
-  await app.bylonder((b) => b.dock.show("game"));
+  await app.bylonder((b) => { b.dock.show("export"); b.exports.area("export").actions.mode("GAME"); });
   await app.settled();
   await app.bylonder((b) => b.runOperator("bylonder.game_play"));
   await app.until((b) => b.game.drawing && !!b.game.world, null, 240000);
@@ -39,7 +39,7 @@ await record("game-code", { example: "rock-hard-cafe", node: "Rock", size: PHONE
     return [p.x / w, p.y / h];
   }, [what, dx, dz]).then(async (at) => {
     if (!at) return null;
-    const canvas = await app.locator("#game-section canvas").boundingBox();
+    const canvas = await app.locator("#export-section canvas").boundingBox();
     return [canvas.x + canvas.width * at[0], canvas.y + canvas.height * at[1]];
   });
   const rest = [PHONE.width * 0.72, PHONE.height * 0.8], grab = [PHONE.width * 0.16, PHONE.height * 0.88];

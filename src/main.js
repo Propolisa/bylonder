@@ -40,8 +40,7 @@ import "@babylonjs/core/Debug/debugLayer";
 
 import { createEditor } from "./editors/object/editor";
 import { createHistory, restoreChannels } from "./editors/undo/storage";
-import { mountPackageView } from "./editors/space_package/package-view.js";
-import { mountGameView } from "./editors/space_game/game-view.js";
+import { createExportEditor } from "./editors/space_export/export-view.js";
 import { projectState, projectStateInWorker } from "./runtime/project-state.js";
 import { createWorld } from "./runtime/world.js";
 import { createRenderHost } from "./editors/render/host.js";
@@ -77,7 +76,7 @@ import { registerExportSettings } from "./io_scene_babylon/export-settings.js";
 import { registerBehaviorTypes } from "./editors/space_buttons/behaviors-panel.js";
 import { registerBakeLightmaps } from "./render/bake-lightmaps.js";
 import { cancelJob } from "./windowmanager/wm-jobs.js";
-import { blendNames } from "./editors/space_game/game-types.js";
+import { blendNames } from "./editors/space_export/game-types.js";
 import { repairBehaviors } from "./blenkernel/behaviors.js";
 import { restorePreferences, readPreferences, onPreferencesChanged, preferencesChanged, preferences, inputPreferences, savedPreferences, savePreferences } from "./windowmanager/wm-userdef.js";
 import { touchKeyconfig } from "./windowmanager/input/wm-touch.js";
@@ -215,7 +214,7 @@ const engine = await createEngine(workCanvas, { stencil: true });
 applyRenderSettings(engine);
 sizeToCanvas(engine, canvas);
 let saveOverrides = () => {};
-let history, packageView, gameView;
+let history, exportEditor;
 const commit = () => history?.commit();
 let views;
 // The 3D Viewports among the engine views (the compositor backdrop is the other kind).
@@ -341,8 +340,9 @@ const settled = async () => {
   await world.modifiers.settled();
 };
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock,
-  // The Game area's play mode, for tests.
-  get game() { return gameView; },
+  // The Export editor's Game mode's play mode, for tests.
+  get game() { return exportEditor?.game ?? null; },
+  get exports() { return exportEditor; },
   // The volume probes' baked caches, by object name.
   lightProbeCaches: (name) => volumeProbeCaches(world.scene, name),
   // The Preferences and the key configurations, for tests.
@@ -430,7 +430,10 @@ window.addEventListener("message", (e) => {
     compositorLosses(world).forEach((loss) => report("WARNING", loss));
     const { format, title } = e.data.payload;
     const failed = (error) => report("ERROR", `Export failed: ${error.message}`);
-    const run = (options) => exportScene(world, { format, selected: editor.selection.nodes, ...options }).catch((error) => { failed(error); throw error; });
+    // Live: the page in an Export area, with the dialog's options; else the files.
+    const live = (options) => { const id = exportEditor.live(options); if (id) viewportDock.show(id); };
+    const run = ({ destination, ...options }) => (destination === 'LIVE' ? live(options)
+      : exportScene(world, { format, selected: editor.selection.nodes, ...options }).catch((error) => { failed(error); throw error; }));
     exportDialog(world, format, title, run).catch(failed);
   }
   if (e.data.type === "save-blend") {
@@ -461,13 +464,12 @@ window.addEventListener("message", (e) => {
     const has = mode && (mode === "OBJECT" || world.mainModes.modes.includes(mode)) && world.mainSync.blender.enumItems("object.mode_set", "mode").some(([id]) => id === mode);
     if (has) runOperator("object.mode_set", { mode });
   }
-  if (e.data.type === "text") { world.texts.load(e.data.payload.name, e.data.payload.content); gameView?.codeChanged(e.data.payload.name, e.data.payload.content); }
+  if (e.data.type === "text") { world.texts.load(e.data.payload.name, e.data.payload.content); exportEditor?.codeChanged(e.data.payload.name, e.data.payload.content); }
 });
 let ui;
 let sceneChanged = () => {};
 history = createHistory(world.objects, () => {
-  packageView?.changed();
-  gameView?.changed();
+  exportEditor?.changed();
   saveOverrides();
   world.particles.refresh();
   registerObjects(animation, objects);
@@ -606,7 +608,7 @@ registerRuntimeTypes(bylonderIcon());
 registerEeveeParityTypes(bylonderIcon());
 registerRenderExtensions(bylonderIcon());
 registerExportSettings();
-// The .blend's names for the project's types/blend.d.ts (space_game/game-types.js), sent when they change.
+// The .blend's names for the project's types/blend.d.ts (space_export/game-types.js), sent when they change.
 let sentNames = "";
 const sendNames = () => {
   const names = blendNames(bpyRna.blendData()), text = JSON.stringify(names);
@@ -615,9 +617,9 @@ const sendNames = () => {
 };
 world.mainSync.onEvaluated(sendNames);
 sendNames();
-// Object properties > Behaviors, over the project's game code (the Game area's, space_game/game-code.js).
+// Object properties > Behaviors, over the project's game code (the Export editor's Game mode's, space_export/game-code.js).
 registerBehaviorTypes({
-  icon: bylonderIcon(), code: () => gameView?.code, editSource: (path, name) => send("edit-source", { path, name }),
+  icon: bylonderIcon(), code: () => exportEditor?.code, editSource: (path, name) => send("edit-source", { path, name }),
   select: (ob) => { const node = world.objects.find((n) => n.name === ob.name); if (node) { editor.selection.replace([node]); editor.reconcile(); } },
   changed: () => { world.mainSync.view(); commit(); refreshUI(); },
 });
@@ -737,16 +739,17 @@ world.project = (() => {
     },
   };
 })();
-// Play takes the Game area into Focus Mode, as a game takes the screen (Preferences > System > Bylonder).
-const playFullscreen = () => {
+// Play takes its Export area into Focus Mode, as a game takes the screen (Preferences > System > Bylonder).
+const playFullscreen = (id) => {
   if (bylonderPreferences()?.play_fullscreen === false || viewportDock.focusMode) return;
   if (viewportDock.focused) viewportDock.maximize(viewportDock.focused);
-  viewportDock.maximize("game", { hidePanels: true });
+  viewportDock.maximize(id, { hidePanels: true });
 };
-packageView = mountPackageView(document.querySelector("#package-section"), { world });
-gameView = mountGameView(document.querySelector("#game-section"), { world, header: viewportDock.header("game"), run: { root: location.origin + input.base, files: input.files ?? [] }, codeError: (error) => send("code-error", error), fullscreen: playFullscreen });
+exportEditor = createExportEditor({ world, header: (id) => viewportDock.header(id), run: { root: location.origin + input.base, files: input.files ?? [] },
+  codeError: (error) => send("code-error", error), fullscreen: playFullscreen });
+viewportDock.setFactory("export", (host, id) => exportEditor.mount(host, id));
 // The .blend's behaviours follow their code as the project opens (a prop added in code, a script's kinds).
-gameView.codeReady?.then(() => { if (gameView.code && repairBehaviors(new Map(gameView.code.behaviors.map((b) => [b.name, b])))) world.mainSync.view(); refreshUI(); });
+exportEditor.codeReady?.then(() => { if (exportEditor.code && repairBehaviors(new Map(exportEditor.code.behaviors.map((b) => [b.name, b])))) world.mainSync.view(); refreshUI(); });
 const imageEditor = mountImageEditor(document.querySelector("#image-section"), { header: viewportDock.header("image"), engine, views, sync: world.mainSync, editObject });
 let inspectorBusy = false;
 async function inspector(scene = world.scene) {
@@ -932,6 +935,8 @@ registerOperators({
   "screen.screen_full_area": { run: ({ use_hide_panels }) => viewportDock.maximize(screenArea(), { hidePanels: !!use_hide_panels }) },
   "screen.area_split": { run: ({ direction }) => viewportDock.split(screenArea(), direction === "HORIZONTAL") },
   "screen.area_close": { run: () => viewportDock.close(screenArea()) },
+  // An Export area in a window of its own (export-view.js); Blender's duplicates any area.
+  "screen.area_dupli": { poll: () => !!exportEditor?.area(screenArea()), run: () => exportEditor.popOut(screenArea()) },
   "screen.area_options": { poll: () => !!areaEdge, run: (props, event) => openEdgeMenu(areaEdge, event) },
   "screen.area_swap": { poll: () => !!areaEdge, run: () => viewportDock.swap(...areaEdge.areas) },
   "screen.area_join": { poll: () => !!areaEdge?.keep, run: () => viewportDock.join(areaEdge.keep, areaEdge.remove) },
@@ -1026,12 +1031,12 @@ function openEdgeMenu({ areas: [first, second], vertical, joinable }, event) {
 }
 viewportDock.onEdgeMenu((edge, event) => { areaEdge = edge; try { invokeOperator("screen.area_options", {}, event); } finally { areaEdge = null; } });
 viewportDock.onSwap((a, b) => onEdge({ areas: [a, b] }, "screen.area_swap")());
-// The scene of the Babylon view under the pointer: a 3D Viewport's, the playing game's, the Package View page's when
+// The scene of the Babylon view under the pointer: a 3D Viewport's, the playing game's, the Export page's when
 // its Babylon has the debug layer.
 const hoveredScene = () => {
   if (viewports().some((view) => view.canvas.matches(":hover"))) return world.scene;
-  const scene = document.querySelector("#game-section canvas:hover") ? gameView?.blend?.scene
-    : document.querySelector("#package-section iframe:hover")?.contentWindow?.blend?.scene;
+  const scene = exportEditor?.game && document.querySelector("[data-game-input] canvas:hover") ? exportEditor.game.blend?.scene
+    : document.querySelector(".dock-content iframe[title='Export']:hover")?.contentWindow?.blend?.scene;
   return scene?.debugLayer ? scene : null;
 };
 const inspectorKey = () => !!bylonderPreferences()?.inspector_key;
@@ -1102,7 +1107,7 @@ function dispose() {
   world.texts.flush();
   scriptingEditors.forEach((area) => area.dispose());
   imageEditor.dispose();
-  gameView?.dispose();
+  exportEditor?.dispose();
   engine.onBeginFrameObservable.remove(perFrame);
   for (const view of viewports()) view.dispose();
   views.dispose();

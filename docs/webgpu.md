@@ -90,7 +90,7 @@ feature still runs its WebGL 2 version on WebGPU.
 ## GPU profiling
 
 `tools/perf/gpu-profile.mjs` measures where a page's GPU time goes on WebGPU: per render pass, per compute dispatch and
-per shader. It opens an example in the dev server with WebGPU, lets it settle (or plays it in the Game area), records
+per shader. It opens an example in the dev server with WebGPU, lets it settle (or plays it in the Export editor's Game mode), records
 frames and prints a table sorted by GPU time per frame; every frame also goes to a JSON file as it comes, so a stopped
 run still leaves its data.
 

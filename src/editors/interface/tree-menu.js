@@ -59,7 +59,7 @@ function editorType(owner, label, choose) {
   return detail.available;
 }
 
-// The page's own editors Blender has none of (the Package View, the Game), by label, which the screen adds to the menu.
+// The page's own editors Blender has none of (the Export editor), by label, which the screen adds to the menu.
 function ownEditors(owner) {
   const detail = { own: [] };
   owner.dispatchEvent(new CustomEvent('editor-type', { bubbles: true, detail }));

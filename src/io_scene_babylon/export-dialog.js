@@ -136,6 +136,8 @@ const bundleTree = (values) => setting(values, 'bundle', { label: 'Bundle', icon
 
 const PANEL_ITEMS = [[true, 'On', "The page shows a panel of the scene's controls behind a button at its canvas's top right corner, loaded when first opened"],
   [false, 'Off', 'No panel: the page sets its controls from its own code']];
+// Where a JavaScript export goes: written as files, or shown live in an Export area (export-view.js).
+const DESTINATIONS = [['FILES', 'Files', 'Writes the package as a .zip'], ['LIVE', 'Live', 'Shows the page in an Export area, edits reaching it as you make them']];
 const OFFER_ITEMS = [[true, 'Offered', 'The panel offers this navigation'], [false, 'Not Offered', 'The panel leaves this navigation out']];
 // The navigation the page opens with, and those the panel offers.
 function navigationTree(values) {
@@ -169,9 +171,10 @@ function settingsTree(values, js, branches, world, license) {
   const animations = setting(values, 'animations', { label: 'Animations', icon: 'BYLONDER', items: ANIMATIONS, inherited: DEFAULT('TIMELINE'),
     children: [setting(values, 'clipCompression', { label: 'Clip Compression', icon: 'BYLONDER', items: CLIP_COMPRESSION.map(([id, label, note]) => [id, label, note]), inherited: DEFAULT('STANDARD'),
       issue: (value) => (value !== 'OFF' && values.animations === 'TIMELINE' ? 'Only clips are compressed' : null) })] });
-  // The scene's own setting (export-settings.js), which the Game area's header shows too.
+  const destination = setting(values, 'destination', { label: 'Destination', icon: 'BYLONDER', items: DESTINATIONS, inherited: DEFAULT('FILES') });
+  // The scene's own setting (export-settings.js), which the Export area's Game mode shows too.
   const evaluation = setting(values, 'evaluation', { label: 'Modifier Stack', icon: 'BYLONDER', items: EVALUATIONS, inherited: DEFAULT('RENDER') });
-  return [...(license ? [license] : []), ...(js ? [scope, target, evaluation, bundleTree(values), panelTree(values), branchesTree(values, branches)] : []), animations, sampleRateTree(values, world), runtimesTree(values), ...(js ? [unitsTree(values)] : [])].filter(Boolean);
+  return [...(license ? [license] : []), ...(js ? [destination, scope, target, evaluation, bundleTree(values), panelTree(values), branchesTree(values, branches)] : []), animations, sampleRateTree(values, world), runtimesTree(values), ...(js ? [unitsTree(values)] : [])].filter(Boolean);
 }
 
 // The dialog's values as export options: unset settings left out, the Units tree as the type keys replaced.
@@ -187,7 +190,7 @@ export async function exportDialog(world, format, title, run) {
     import('../editors/interface/components/tailwind.css'),
   ]);
   const js = format !== 'babylon';
-  const values = reactive({ eeveeParity: false, hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, controlPanel: null, devTools: null, navigation: null });
+  const values = reactive({ eeveeParity: false, hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), destination: null, scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, controlPanel: null, devTools: null, navigation: null });
   const fields = [{ name: 'eeveeParity', label: 'EEVEE Parity', note: PARITY_NOTE },
     ...(js ? [{ name: 'hostCompression', label: 'Host Compresses Geometry', note: HOST_NOTE }, { name: 'bakeAnimation', label: 'Bake Animation', note: BAKE_NOTE }] : [])];
   const branches = js ? sceneBranches(world, { live: format === 'js-live' }) : {};

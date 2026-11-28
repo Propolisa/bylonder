@@ -1,5 +1,6 @@
 import { mountDock } from './dock.js';
 import { RUNTIME_LAYOUT_KEY } from './model.js';
+import { saveArea } from '../space_export/export-view.js';
 import { treeTypes } from '../space_node/node-editor.js';
 // Split positions of the Layout screen in Blender's startup.blend, from its area vertices in pixels (1920 x 1080
 // window, vertex ranges 1919 and 1033): Blender scales them with the window, so they are fractions here.
@@ -28,10 +29,10 @@ const GEOMETRY_NODES_AREAS=['spreadsheet','viewport','nodes','timeline','objects
 // header and a row, as in Geometry Nodes': an area's minimum here).
 const COMPOSITING_SPLITS={root:share(477,553),top:LAYOUT_SPLITS.root,rest:GEOMETRY_NODES_SPLITS.lower};
 const COMPOSITING_AREAS=['image','properties','nodes','timeline'];
-// Bylonder's Game screen, for a project with game code: the 3D Viewport beside a large Game area, and the Outliner over
+// Bylonder's Game screen, for a project with game code: the 3D Viewport beside a large Export area, and the Outliner over
 // the Properties editor (where Object properties > Behaviors is) as in Layout.
 const GAME_SPLITS={root:LAYOUT_SPLITS.root,main:share(42,58),inspector:LAYOUT_SPLITS.inspector};
-const GAME_AREAS=['viewport','game','objects','properties'];
+const GAME_AREAS=['viewport','export','objects','properties'];
 // The 2D Animation template's screens (bl_app_templates_system/2D_Animation/startup.blend): 2D Animation's 3D Viewport
 // over the Dope Sheet beside the Outliner over the Properties editor, and 2D Full Canvas's 3D Viewport over the Dope Sheet.
 const ANIMATION_2D_SPLITS={root:share(1583,330),main:share(856,172),inspector:share(179,849)};
@@ -58,11 +59,11 @@ export function mountRuntimeLayout(){
   const spreadsheet=document.createElement('section');spreadsheet.id='spreadsheet-section';
   const sequencer=document.createElement('section');sequencer.id='sequencer-section';
   const files=document.createElement('section');files.id='files-section';
-  const [text,pythonConsole,info,image,preferences,packageView,game]=['text','console','info','image','preferences','package','game'].map(id=>Object.assign(document.createElement('section'),{id:id+'-section'}));
+  const [text,pythonConsole,info,image,preferences,exportArea]=['text','console','info','image','preferences','export'].map(id=>Object.assign(document.createElement('section'),{id:id+'-section'}));
   // Blender's SpaceImage is the Image Editor and the UV Editor (its editor type menu's two entries, Area.ui_type).
   const imageModes=[['Image Editor','image','VIEW'],['UV Editor','uv','UV']].map(([label,icon,mode])=>({label,icon,run:()=>image.dispatchEvent(new CustomEvent('image-mode',{detail:mode}))}));
   const variants=Object.entries(treeTypes).map(([id,t])=>({label:t.label,icon:t.icon,run:()=>nodes.dispatchEvent(new CustomEvent('node-tree',{detail:id}))}));
-  const items=[{id:'viewport',blenderHeader:true,title:'3D Viewport',icon:'view3d',element:viewport,overlap:true},{id:'objects',blenderHeader:true,title:'Outliner',icon:'outliner',element:panel},{id:'properties',blenderHeader:true,title:'Properties',icon:'properties',element:properties},{id:'timeline',blenderHeader:true,title:'Timeline',icon:'time',element:timeline},{id:'dopesheet',blenderHeader:true,title:'Dope Sheet',icon:'action',element:dopesheet},{id:'graph',blenderHeader:true,title:'Graph Editor',icon:'graph',element:graph},{id:'drivers',blenderHeader:true,title:'Drivers',icon:'driver',element:drivers},{id:'nla',blenderHeader:true,title:'Nonlinear Animation',icon:'nla',element:nla},{id:'nodes',title:'Node Editor',icon:'nodetree',element:nodes,variants},{id:'spreadsheet',blenderHeader:true,title:'Spreadsheet',icon:'spreadsheet',element:spreadsheet},{id:'sequencer',title:'Video Sequencer',icon:'sequence',element:sequencer},{id:'files',title:'File Browser',icon:'filebrowser',element:files},{id:'text',blenderHeader:true,title:'Text Editor',icon:'text',element:text},{id:'image',blenderHeader:true,title:'Image Editor',icon:'image',element:image,variants:imageModes},{id:'console',blenderHeader:true,title:'Python Console',icon:'console',element:pythonConsole},{id:'info',blenderHeader:true,title:'Info',icon:'info',element:info},{id:'preferences',blenderHeader:true,title:'Preferences',icon:'preferences',element:preferences},{id:'package',title:'Package View',icon:'BYLONDER',element:packageView},{id:'game',title:'Game',icon:'BYLONDER',element:game}];
+  const items=[{id:'viewport',blenderHeader:true,title:'3D Viewport',icon:'view3d',element:viewport,overlap:true},{id:'objects',blenderHeader:true,title:'Outliner',icon:'outliner',element:panel},{id:'properties',blenderHeader:true,title:'Properties',icon:'properties',element:properties},{id:'timeline',blenderHeader:true,title:'Timeline',icon:'time',element:timeline},{id:'dopesheet',blenderHeader:true,title:'Dope Sheet',icon:'action',element:dopesheet},{id:'graph',blenderHeader:true,title:'Graph Editor',icon:'graph',element:graph},{id:'drivers',blenderHeader:true,title:'Drivers',icon:'driver',element:drivers},{id:'nla',blenderHeader:true,title:'Nonlinear Animation',icon:'nla',element:nla},{id:'nodes',title:'Node Editor',icon:'nodetree',element:nodes,variants},{id:'spreadsheet',blenderHeader:true,title:'Spreadsheet',icon:'spreadsheet',element:spreadsheet},{id:'sequencer',title:'Video Sequencer',icon:'sequence',element:sequencer},{id:'files',title:'File Browser',icon:'filebrowser',element:files},{id:'text',blenderHeader:true,title:'Text Editor',icon:'text',element:text},{id:'image',blenderHeader:true,title:'Image Editor',icon:'image',element:image,variants:imageModes},{id:'console',blenderHeader:true,title:'Python Console',icon:'console',element:pythonConsole},{id:'info',blenderHeader:true,title:'Info',icon:'info',element:info},{id:'preferences',blenderHeader:true,title:'Preferences',icon:'preferences',element:preferences},{id:'export',type:'export',title:'Export',icon:'BYLONDER',element:exportArea}];
   const scripting={
     tree:{id:'root',children:[{id:'left',children:[0,{id:'console',children:[1,2]}]},{id:'rest',children:[3,{id:'side',children:[4,5]}]}]},
     defaults:()=>({order:areaOrder(items,SCRIPTING_AREAS),hidden:hiddenBut(items,SCRIPTING_AREAS),sizes:structuredClone(SCRIPTING_SPLITS),horizontal:{root:false,left:true,console:true,rest:false,side:true}}),
@@ -100,6 +101,27 @@ export function mountRuntimeLayout(){
     tree:{id:'root',children:[{id:'main',children:[0,1]},{id:'inspector',children:[2,3]}]},
     defaults:()=>({order:areaOrder(items,GAME_AREAS),hidden:hiddenBut(items,GAME_AREAS),sizes:structuredClone(GAME_SPLITS),horizontal:{root:false,main:false,inspector:true}}),
   };
-  const dock = mountDock({host,items,storageKey:RUNTIME_LAYOUT_KEY,tree:{id:'root',children:[{id:'animation',children:[0,3]},{id:'inspector',children:[1,2]}]},defaults:()=>({order:items.map(x=>x.id),hidden:['dopesheet','graph','drivers','nla','nodes','spreadsheet','sequencer','files','text','image','console','info','preferences','package','game'],sizes:structuredClone(LAYOUT_SPLITS),horizontal:{animation:true,root:false,inspector:true}}),screens:{scripting,shading,modeling,'geometry-nodes':geometryNodes,compositing,'uv-editing':imageScreen,'texture-paint':imageScreen,'2d-animation':animation2d,'2d-full-canvas':fullCanvas,game:gameScreen}});
+  migrateExportAreas(RUNTIME_LAYOUT_KEY);
+  const dock = mountDock({host,items,storageKey:RUNTIME_LAYOUT_KEY,tree:{id:'root',children:[{id:'animation',children:[0,3]},{id:'inspector',children:[1,2]}]},defaults:()=>({order:items.map(x=>x.id),hidden:['dopesheet','graph','drivers','nla','nodes','spreadsheet','sequencer','files','text','image','console','info','preferences','export'],sizes:structuredClone(LAYOUT_SPLITS),horizontal:{animation:true,root:false,inspector:true}}),screens:{scripting,shading,modeling,'geometry-nodes':geometryNodes,compositing,'uv-editing':imageScreen,'texture-paint':imageScreen,'2d-animation':animation2d,'2d-full-canvas':fullCanvas,game:gameScreen}});
   return dock;
+}
+
+// A layout saved before the Export editor: its Package View area becomes the Export area in Package mode, its Game area
+// an Export area of its own in Game mode, wherever each was in each screen.
+const GAME_AREA = 'area:export-game';
+function migrateExportAreas(key) {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { return; }
+  const layouts = Object.values(saved ?? {}).filter((layout) => Array.isArray(layout?.order));
+  if (!layouts.some((layout) => layout.order.includes('package') || layout.order.includes('game'))) return;
+  const renamed = (id) => (id === 'package' ? 'export' : id === 'game' ? GAME_AREA : id);
+  for (const layout of layouts) {
+    layout.order = layout.order.map(renamed);
+    if (Array.isArray(layout.hidden)) layout.hidden = layout.hidden.map(renamed);
+    if (typeof layout.focus === 'string') layout.focus = renamed(layout.focus);
+  }
+  saved.extras = [...(Array.isArray(saved.extras) ? saved.extras : []).filter((extra) => extra?.id !== GAME_AREA), { id: GAME_AREA, type: 'export' }];
+  saveArea('export', { mode: 'PACKAGE' });
+  saveArea(GAME_AREA, { mode: 'GAME' });
+  try { localStorage.setItem(key, JSON.stringify(saved)); } catch { /* private window */ }
 }

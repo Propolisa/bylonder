@@ -1,4 +1,4 @@
-// The Package View's and the Game area's core (docs/sdk-model.md, Previews; docs/data-flow.md): the scene written as
+// The Export editor's core, for both its modes (docs/sdk-model.md, Previews; docs/data-flow.md): the scene written as
 // File > Export > JavaScript writes it, remembered as its last export's tables. A value edit reaches the runs on the
 // next frame: each ID Blender's depsgraph updates gives its controls' values, read by their RNA paths, which the runs
 // set where they differ (the binds the package carries do the rest). Behind it, once idle, what the depsgraph updated is
@@ -137,7 +137,7 @@ export function createPackagePreview({ world, options = {}, publish, post, set =
   };
 }
 
-/** The page a package shows in the Package View: its scene, patched and set from the app by `channel`'s messages. */
+/** The page a package shows in the Export editor's Package mode: its scene, patched and set from the app by `channel`'s messages. */
 export const previewPage = (channel) => `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html, body, canvas { margin: 0; width: 100%; height: 100%; display: block; overflow: hidden; background: #000; }</style></head>
@@ -148,7 +148,7 @@ const canvas = document.getElementById('view'), engine = await createEngine(canv
 // At the resolution the app's 3D View is set to (Viewport resolution), when one is set.
 try { const { mode, ratio } = JSON.parse(localStorage.getItem('workbench:render-resolution:v1')) ?? {}; if (mode === 'custom') engine.setHardwareScalingLevel(ratio); } catch {}
 let blend = await load(engine);
-// Drawn while the app shows the Package View's area (\`shown\` messages).
+// Drawn while the app shows the Export area (\`shown\` messages).
 const draw = () => blend.scene.render();
 let shown = true;
 engine.runRenderLoop(draw);

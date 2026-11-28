@@ -29,9 +29,9 @@ import { installBack } from "../windowmanager/wm-back.js";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { createApp, h, reactive, ref } from "vue";
 import FileTree from "./explorer/FileTree.vue";
-import { definitionAt } from "../editors/space_game/game-code.js";
+import { definitionAt } from "../editors/space_export/game-code.js";
 import { babylonImportIssues } from "../io_scene_babylon/game-export.js";
-import { gameTypes, projectKnots, TYPES_PATH } from "../editors/space_game/game-types.js";
+import { gameTypes, projectKnots, TYPES_PATH } from "../editors/space_export/game-types.js";
 import "@/editors/interface/components/tailwind.css";
 performance.mark("bl:workspace-imported");
 await preloadIcons();
@@ -715,7 +715,7 @@ window.addEventListener("message", (e) => {
     log(payload.message, "error");
   }
   if (type === "console") log(payload.text, payload.level);
-  // Game code the Game area did not take (game-code.js): its error on its line, until a version of the file runs.
+  // Game code the Export editor's Game mode did not take (game-code.js): its error on its line, until a version of the file runs.
   if (type === "code-error") gameCodeError(payload);
   if (type === "edit-source") editSource(payload).catch(failure);
   if (type === "names") { blendNamesNow = payload; writeGameTypes(); }
@@ -730,7 +730,7 @@ window.addEventListener("message", (e) => {
   if (type === "remember") setRemember(payload, false);
   if (type === "status") topbar.status(payload);
 });
-// types/blend.d.ts (space_game/game-types.js): the .blend's names, as the scene sends them, and the project's Ink knots;
+// types/blend.d.ts (space_export/game-types.js): the .blend's names, as the scene sends them, and the project's Ink knots;
 // written where it changed, for a project with game code.
 let blendNamesNow = null;
 function writeGameTypes() {

@@ -1,13 +1,13 @@
 // tags: live
-// The Game area's run in the app's realm (src/editors/space_game/game-run.js): the package's scene.js linked to the
+// The Game area's run in the app's realm (src/editors/space_export/game-run.js): the package's scene.js linked to the
 // app's own modules, so the run's objects are of the app's one Babylon; its IR is the live package's object, frozen,
 // never written as text, parsed or validated; an edit reaches the run as a patch of references; Reset gives a fresh run
 // sharing the same IR; a patch in doubt loads it fresh, by a new export where no patch reaches.
 import assert from 'node:assert/strict';
 import * as core from '@babylonjs/core';
 import { blendData } from '../src/python/bpy_rna.js';
-import { createPackagePreview } from '../src/editors/space_package/package-preview.js';
-import { createGameRun } from '../src/editors/space_game/game-run.js';
+import { createPackagePreview } from '../src/editors/space_export/package-preview.js';
+import { createGameRun } from '../src/editors/space_export/game-run.js';
 import { packageState } from '../src/io_scene_babylon/scene-patch.js';
 import '../src/draw/draw-view.js';
 import { writePackage } from './export-package.js';

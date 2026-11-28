@@ -1,5 +1,5 @@
 // tags: live
-// Value edits reach the Game area on the next frame (src/editors/space_package/package-preview.js): the IDs Blender's
+// Value edits reach the Game area on the next frame (src/editors/space_export/package-preview.js): the IDs Blender's
 // depsgraph updates give their controls' values, which every run and every copy of it sets through the binds the
 // package carries, with no export in between. The scoped export behind them reconciles: its patch leaves the run as a
 // fresh load of a full export shows it, and one that disagrees with a value set fast loads the run fresh.
@@ -7,8 +7,8 @@
 import assert from 'node:assert/strict';
 import * as core from '@babylonjs/core';
 import { blendData } from '../src/python/bpy_rna.js';
-import { createPackagePreview } from '../src/editors/space_package/package-preview.js';
-import { createGameRun, setControls } from '../src/editors/space_game/game-run.js';
+import { createPackagePreview } from '../src/editors/space_export/package-preview.js';
+import { createGameRun, setControls } from '../src/editors/space_export/game-run.js';
 import { exportPackage } from '../src/io_scene_babylon/js-export.js';
 import { packageState } from '../src/io_scene_babylon/scene-patch.js';
 import '../src/draw/draw-view.js';

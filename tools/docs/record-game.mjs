@@ -1,4 +1,4 @@
-// Records docs/features/game.md's media: Play taking the Game area into Focus Mode, Back giving the layout back, the
+// Records docs/features/game.md's media: Play taking the Export area in Game mode into Focus Mode, Back giving the layout back, the
 // running game following an edit made in the app, its modifier stack switched from Render to Viewport in its header,
 // and Stop.
 // usage: node tools/docs/record-game.mjs
@@ -6,12 +6,13 @@ import { record } from "./record.mjs";
 
 await record("game", { example: "rigged-character", node: "Body" }, async (r) => {
   const { app } = r;
-  // The 3D View above, the Game below: the editor and the page side by side.
-  await r.area("game");
+  // The 3D View above, the Export area in Game mode below: the editor and the game side by side.
+  await r.area("export");
+  await app.bylonder((b) => b.exports.area("export").actions.mode("GAME"));
   // The Game's header (its buttons are in the area's header) and the game under it.
   const play = app.locator('button[title^="Play the scene"]'), header = play.locator("xpath=..");
   const game = async () => {
-    const top = await header.boundingBox(), area = await app.locator("#game-section").boundingBox();
+    const top = await header.boundingBox(), area = await app.locator("#export-section").boundingBox();
     return { x: area.x, y: top.y, width: area.width, height: area.y + area.height - top.y };
   };
   await r.gif("play", undefined, async () => {

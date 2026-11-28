@@ -1,4 +1,4 @@
-// The Game area's run (docs/data-flow.md, From .blend to the game views): the live package played
+// The Export editor's Game mode's run (docs/data-flow.md, From .blend to the game views): the live package played
 // by the page runtime of the app's own module graph (package-link.js). A full export's scene.js is linked once; its IR
 // and arrays are the export's own objects, frozen, handed to the run by reference (shared-resources.js sharedPackage),
 // never written as text or read again. An edit's patch reaches the run as the new version's entries. A run in any doubt

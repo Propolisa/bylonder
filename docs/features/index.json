@@ -407,8 +407,8 @@
   "example_title": "Steam Engine",
   "coverage": {
    "operators": {
-    "supported": 70,
-    "partial": 1,
+    "supported": 71,
+    "partial": 0,
     "total": 106
    },
    "ui": {
@@ -419,10 +419,81 @@
   }
  },
  {
+  "id": "export",
+  "title": "Export Editor",
+  "summary": "Bylonder's own editor that shows the scene as File > Export > JavaScript ships it, live as you edit, as the exported page (Package mode) or as the page's runtime playing the project's game (Game mode), in its area or in a window of its own.",
+  "expect": "Package mode writes the package in memory and shows its page as an exported page draws it; Live, each edit, undo or redo reaches the page as a patch once the app is idle, and Static holds it until Regenerate; Controls shows the page's control panel; Window pulls the area out into a window of its own, which the same patches reach, and closing it or Dock brings it back; a change exports the objects it reaches again, and the whole scene when it reaches the scene's own settings, so a large scene's Regenerate takes as long as its export.",
+  "blender_version": "5.2.3",
+  "blender_manual": [
+   "https://docs.blender.org/manual/en/5.2/files/import_export.html",
+   "https://docs.blender.org/manual/en/5.2/interface/window_system/areas.html"
+  ],
+  "example": "rigged-character",
+  "thumbnail": "export/thumbnail.png",
+  "media": [
+   "export/open.gif",
+   "export/follow.gif",
+   "export/controls.gif",
+   "export/static.gif",
+   "export/game.gif",
+   "export/window.gif"
+  ],
+  "ui": [
+   "TOPBAR_MT_file_export"
+  ],
+  "operators": [
+   "screen.area_dupli",
+   "ed.undo",
+   "ed.redo"
+  ],
+  "code": [
+   "src/editors/space_export/export-view.js",
+   "src/editors/space_export/ExportView.vue",
+   "src/editors/space_export/package-mode.js",
+   "src/editors/space_export/package-preview.js",
+   "src/editors/screen/runtime.js",
+   "src/io_scene_babylon/export-dialog.js",
+   "src/io_scene_babylon/scoped-export.js",
+   "src/io_scene_babylon/scene-patch.js",
+   "src/io_scene_babylon/runtime/scene-tables.js"
+  ],
+  "tests": [
+   "tests/package-preview-wasm.test.js",
+   "tests/export-scoped-wasm.test.js",
+   "tests/live-package-wasm.test.js",
+   "tests/export-patch-wasm.test.js",
+   "tests/export-patch-apply-wasm.test.js",
+   "tests/export-patch-integrity-wasm.test.js",
+   "tests/e2e/smoke.mjs"
+  ],
+  "limits": [
+   "A change exports again the objects it reaches (per datablock); a change of the scene, its world, a node group or a collection exports the whole scene.",
+   "Package mode draws with WebGL 2 for now, not WebGPU.",
+   "The scene's own settings (world, render pipelines, post-processes, compositor, its frame range and rate) load the page again instead of patching it.",
+   "Controls starts off in each area; File > Export > JavaScript does not keep its options in the project yet, so its Live destination hands its Control Panel to the area.",
+   "Window works for Export areas only; Blender's Duplicate Area into New Window duplicates any area."
+  ],
+  "page": "docs/features/export.md",
+  "open": "https://propolisa.github.io/bylonder/#example=rigged-character",
+  "example_title": "Rigged Character",
+  "coverage": {
+   "operators": {
+    "supported": 3,
+    "partial": 10,
+    "total": 13
+   },
+   "ui": {
+    "supported": 0,
+    "partial": 1,
+    "total": 1
+   }
+  }
+ },
+ {
   "id": "game",
   "title": "Game",
-  "summary": "Bylonder's own editor that plays the scene as File > Export > JavaScript ships it, run by the exported page's runtime, while edits, undo and redo made in the app reach the running game.",
-  "expect": "Play exports the scene in memory and runs it in the area on an engine of its own, as its page does; a value edit (a move, a material colour, backface culling or alpha cutoff, a light's power, exposure, colour or spot cone, a camera's lens, sensor or orthographic scale, the scene camera's place, which game code that moves the camera builds on, the view's exposure or gamma, visibility, a shape key, a custom property) shows in the game on the next frame, and the scoped export behind it checks it once the app is idle, loading the game fresh if they disagree; other edits reach it as a patch after that export (about a second on Rigged Character); the game's own state never writes back to the scene; Reset starts the game again from the scene as it is now; Play takes as long as an export, and takes the area into Focus Mode with the page fullscreen, which Esc, Back or the corner button leave; Stop ends the game and frees its engine, scene, physics and sound; a Game area hidden by the layout draws nothing.",
+  "summary": "The Export editor's Game mode, which plays the scene as File > Export > JavaScript ships it, run by the exported page's runtime, while edits, undo and redo made in the app reach the running game.",
+  "expect": "Play exports the scene in memory and runs it in the area on an engine of its own, as its page does; a value edit (a move, a material colour, backface culling or alpha cutoff, a light's power, exposure, colour or spot cone, a camera's lens, sensor or orthographic scale, the scene camera's place, which game code that moves the camera builds on, the view's exposure or gamma, visibility, a shape key, a custom property) shows in the game on the next frame, and the scoped export behind it checks it once the app is idle, loading the game fresh if they disagree; other edits reach it as a patch after that export (about a second on Rigged Character); the game's own state never writes back to the scene; Reset starts the game again from the scene as it is now; Play takes as long as an export, and takes the area into Focus Mode with the page fullscreen, which Esc, Back or the corner button leave; Stop ends the game and frees its engine, scene, physics and sound; an Export area in Game mode hidden by the layout draws nothing.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/files/import_export.html"
@@ -446,12 +517,13 @@
    "ed.redo"
   ],
   "code": [
-   "src/editors/space_game/game-view.js",
-   "src/editors/space_game/GameView.vue",
-   "src/editors/space_game/game-run.js",
-   "src/editors/space_game/package-link.js",
+   "src/editors/space_export/game-mode.js",
+   "src/editors/space_export/export-view.js",
+   "src/editors/space_export/ExportView.vue",
+   "src/editors/space_export/game-run.js",
+   "src/editors/space_export/package-link.js",
    "src/editors/screen/area-shown.js",
-   "src/editors/space_package/package-preview.js",
+   "src/editors/space_export/package-preview.js",
    "src/io_scene_babylon/controls-export.js",
    "src/io_scene_babylon/export-settings.js",
    "src/io_scene_babylon/scoped-export.js",
@@ -468,7 +540,6 @@
    "tests/export-scoped-wasm.test.js"
   ],
   "limits": [
-   "A separate window is not built yet.",
    "A change of the scene, its world, a node group or a collection exports the whole scene, so on a large scene it reaches the game after an export's time.",
    "The scene's frame range, frame rate, gravity, motion blur, render engine and EEVEE settings load the game fresh after the export (tests/controls-coverage-wasm.test.js lists them); a light's type, shape, area size and influence radius, and a camera's type and sensor fit, remake that object through an export of it alone, started at once (about 0.1 s on Rigged Character, a light's type about 1 s).",
    "Exported pages do not draw a light's color temperature, transmission, power normalization, soft falloff, spread, or Blender's shadow resolution, filter, jitter and cascade settings yet (their shadows have a fixed bias, map size and filter per light type), so editing those changes nothing in the game. tests/controls-coverage-wasm.test.js lists them.",
@@ -495,8 +566,8 @@
  {
   "id": "game-code",
   "title": "Game Code",
-  "summary": "Game code as behaviours added to objects in Object properties > Behaviors, systems and a game file, written in the project's src/ and run in the Game area with live props, events, waits and hot swap.",
-  "expect": "A behaviour's props are custom properties of its object, edited as Blender properties and read live by the playing game; saving a file swaps its code in keeping each behaviour's state, and a version that does not load keeps the last good one running; the Game area plays it, and File > Export > JavaScript ships it as game.js, which the page plays the same way; the editor completes the .blend's names. Sounds play, not yet placed in the scene, and there is no game UI layer.",
+  "summary": "Game code as behaviours added to objects in Object properties > Behaviors, systems and a game file, written in the project's src/ and run in the Export editor's Game mode with live props, events, waits and hot swap.",
+  "expect": "A behaviour's props are custom properties of its object, edited as Blender properties and read live by the playing game; saving a file swaps its code in keeping each behaviour's state, and a version that does not load keeps the last good one running; the Export editor's Game mode plays it, and File > Export > JavaScript ships it as game.js, which the page plays the same way; the editor completes the .blend's names. Sounds play, not yet placed in the scene, and there is no game UI layer.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/files/custom_properties.html"
@@ -524,8 +595,8 @@
    "src/io_scene_babylon/runtime/game/physics.js",
    "src/io_scene_babylon/runtime/game/run.js",
    "src/io_scene_babylon/game-export.js",
-   "src/editors/space_game/game-code.js",
-   "src/editors/space_game/game-types.js",
+   "src/editors/space_export/game-code.js",
+   "src/editors/space_export/game-types.js",
    "src/editors/space_buttons/behaviors-panel.js",
    "src/blenkernel/behaviors.js"
   ],
@@ -630,8 +701,8 @@
   "example_title": "Sunflowers",
   "coverage": {
    "operators": {
-    "supported": 371,
-    "partial": 3,
+    "supported": 372,
+    "partial": 2,
     "total": 401
    },
    "ui": {
@@ -879,8 +950,8 @@
   "example_title": "Sea Anemone",
   "coverage": {
    "operators": {
-    "supported": 35,
-    "partial": 1,
+    "supported": 36,
+    "partial": 0,
     "total": 66
    },
    "ui": {
@@ -1023,8 +1094,8 @@
   "example_title": "Framed Print",
   "coverage": {
    "operators": {
-    "supported": 18,
-    "partial": 1,
+    "supported": 19,
+    "partial": 0,
     "total": 19
    },
    "ui": {
@@ -1294,8 +1365,8 @@
   "example_title": "Newton's Cradle",
   "coverage": {
    "operators": {
-    "supported": 73,
-    "partial": 1,
+    "supported": 74,
+    "partial": 0,
     "total": 112
    },
    "ui": {
@@ -1746,74 +1817,14 @@
   "example_title": "Carousel",
   "coverage": {
    "operators": {
-    "supported": 61,
-    "partial": 1,
+    "supported": 62,
+    "partial": 0,
     "total": 72
    },
    "ui": {
     "supported": 15,
     "partial": 0,
     "total": 22
-   }
-  }
- },
- {
-  "id": "package-view",
-  "title": "Package View",
-  "summary": "Bylonder's own editor that shows the scene as File > Export > JavaScript writes it, loaded in a frame with plain Babylon.js, and keeps it current as you edit, undo and redo.",
-  "expect": "Reload writes the package in memory and shows its page as an exported page draws it; after each edit, undo or redo the page takes a patch of what changed once the app is idle, keeping its controls and playing clips; a change exports the objects it reaches again, and the whole scene when it reaches the scene's own settings, so a large scene's Reload takes as long as its export.",
-  "blender_version": "5.2.3",
-  "blender_manual": [
-   "https://docs.blender.org/manual/en/5.2/files/import_export.html"
-  ],
-  "example": "rigged-character",
-  "thumbnail": "package-view/thumbnail.png",
-  "media": [
-   "package-view/open.gif",
-   "package-view/follow.gif"
-  ],
-  "ui": [
-   "TOPBAR_MT_file_export"
-  ],
-  "operators": [
-   "ed.undo",
-   "ed.redo"
-  ],
-  "code": [
-   "src/editors/space_package/package-view.js",
-   "src/editors/space_package/package-preview.js",
-   "src/editors/space_package/PackageView.vue",
-   "src/io_scene_babylon/scoped-export.js",
-   "src/io_scene_babylon/scene-patch.js",
-   "src/io_scene_babylon/runtime/scene-tables.js"
-  ],
-  "tests": [
-   "tests/package-preview-wasm.test.js",
-   "tests/export-scoped-wasm.test.js",
-   "tests/live-package-wasm.test.js",
-   "tests/export-patch-wasm.test.js",
-   "tests/export-patch-apply-wasm.test.js",
-   "tests/export-patch-integrity-wasm.test.js"
-  ],
-  "limits": [
-   "A change exports again the objects it reaches (per datablock); a change of the scene, its world, a node group or a collection exports the whole scene.",
-   "The page draws with WebGL 2 for now, not WebGPU.",
-   "The scene's own settings (world, render pipelines, post-processes, compositor, its frame range and rate) load the page again instead of patching it.",
-   "Runtime scripts (docs/sdk-model.md) do not run in it yet."
-  ],
-  "page": "docs/features/package-view.md",
-  "open": "https://propolisa.github.io/bylonder/#example=rigged-character",
-  "example_title": "Rigged Character",
-  "coverage": {
-   "operators": {
-    "supported": 2,
-    "partial": 10,
-    "total": 12
-   },
-   "ui": {
-    "supported": 0,
-    "partial": 1,
-    "total": 1
    }
   }
  },
@@ -2327,8 +2338,8 @@
   "example_title": "Desk Lamp",
   "coverage": {
    "operators": {
-    "supported": 139,
-    "partial": 1,
+    "supported": 140,
+    "partial": 0,
     "total": 167
    },
    "ui": {

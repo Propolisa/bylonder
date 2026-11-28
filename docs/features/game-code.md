@@ -1,8 +1,8 @@
 ---
 id: game-code
 title: Game Code
-summary: Game code as behaviours added to objects in Object properties > Behaviors, systems and a game file, written in the project's src/ and run in the Game area with live props, events, waits and hot swap.
-expect: A behaviour's props are custom properties of its object, edited as Blender properties and read live by the playing game; saving a file swaps its code in keeping each behaviour's state, and a version that does not load keeps the last good one running; the Game area plays it, and File > Export > JavaScript ships it as game.js, which the page plays the same way; the editor completes the .blend's names. Sounds play, not yet placed in the scene, and there is no game UI layer.
+summary: Game code as behaviours added to objects in Object properties > Behaviors, systems and a game file, written in the project's src/ and run in the Export editor's Game mode with live props, events, waits and hot swap.
+expect: A behaviour's props are custom properties of its object, edited as Blender properties and read live by the playing game; saving a file swaps its code in keeping each behaviour's state, and a version that does not load keeps the last good one running; the Export editor's Game mode plays it, and File > Export > JavaScript ships it as game.js, which the page plays the same way; the editor completes the .blend's names. Sounds play, not yet placed in the scene, and there is no game UI layer.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/files/custom_properties.html
@@ -26,8 +26,8 @@ code:
   - src/io_scene_babylon/runtime/game/physics.js
   - src/io_scene_babylon/runtime/game/run.js
   - src/io_scene_babylon/game-export.js
-  - src/editors/space_game/game-code.js
-  - src/editors/space_game/game-types.js
+  - src/editors/space_export/game-code.js
+  - src/editors/space_export/game-types.js
   - src/editors/space_buttons/behaviors-panel.js
   - src/blenkernel/behaviors.js
 tests:
@@ -58,7 +58,7 @@ limits:
 Game code is plain JavaScript in the project's `src/`, written with three definers from `bylonder`:
 `defineBehavior` for logic on an object (one instance per object it is added to), `defineSystem` for game-wide
 logic, and `defineGame` for the composition. A behaviour's props are custom properties of its object, so artists set
-them in Object properties > Behaviors as Blender properties, and the playing game reads them live. The Game area plays
+them in Object properties > Behaviors as Blender properties, and the playing game reads them live. The Export editor's Game mode plays
 it all; saving a file swaps its code into the running game, keeping each behaviour's `state`.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=rock-hard-cafe)
@@ -71,7 +71,7 @@ and rolls back down, stained. A jar or a mug knocked off the counter angers the 
 Blender's IK on the barista's rig (an arm and a spine constraint, set in `cafe.py`), solved live in the page; the cups
 and jars are Blender rigid bodies that the game runs on Havok. Each rock's path, shiver, spill and noise come from the
 run's seeded random and the physics, so every serve plays out differently and a replay plays the same. The example
-opens on the Game workspace, the 3D View beside the Game area.
+opens on the Game workspace, the 3D View beside the Export editor's Game mode.
 
 ## Steps
 
@@ -87,14 +87,14 @@ opens on the Game workspace, the 3D View beside the Game area.
 
    ![Edit Source opens rock.js at defineBehavior](../media/features/game-code/edit-source.png)
 
-3. **Play.** The Game area's Play runs the scene with its game code and gives it the keys (a click on the game takes
+3. **Play.** The Export editor's Game mode's Play runs the scene with its game code and gives it the keys (a click on the game takes
    them back after you work elsewhere): the mouse moves the hand over the counter, a slap on the orange button brews a
    mug, holding Space or the left button closes the hand on a mug under the palm and letting go sets it down; WASD walks
    the barista, M mutes the music. On a phone or tablet, drag on the right half of the screen to move the hand (a ring
    on the wrist shows it; dragged past its reach the barista walks after it) and hold the left half to grab. Drag Patience while it plays and the waiting rocks change at once; save `rock.js` and its code is
    swapped in without restarting.
 
-   ![The café playing in the Game area](../media/features/game-code/play.gif)
+   ![The café playing in the Export editor's Game mode](../media/features/game-code/play.gif)
 
    The camera looks down at the barista from above and behind him, the way he faces, toward the rocks: up the screen
    is always away from the player, upright or sideways, and W walks toward the rocks. The Framing system starts each

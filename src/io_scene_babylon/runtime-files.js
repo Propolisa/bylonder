@@ -120,7 +120,7 @@ export const packageRuntime = (files) => [...RUNTIME_FILES, ...evaluatorsOf(file
   ...(text(files).includes("from './bylonder/materials.js'") ? MATERIAL_FILES : []), ...(text(files).includes("from './bylonder/character/api.js'") || hasGameRun(files) ? CHARACTER_FILES : []), ...(text(files).includes("from './bylonder/game/world.js'") || hasGameRun(files) ? GAME_FILES : []), ...(text(files).includes("from './bylonder/control-panel.js'") ? PANEL_FILES : [])].map((name) => [`bylonder/${name}`, name])
   .concat(Object.entries(BLOCK_FILES).filter(([path]) => text(files).includes(`from './${path}'`)));
 // The app's own module (its src/ path) each Bylonder module a package ships is a copy of, for a package run in the
-// app's module graph (space_game/package-link.js); undefined for what the export writes.
+// app's module graph (space_export/package-link.js); undefined for what the export writes.
 // The volume passes are their bundle's source, which the app imports itself.
 const SOURCES = { [AREA_SPECULAR]: 'blenkernel/light/area-specular.js', [FOG_GLOW]: 'compositor/fog-glow.js', [PANEL_ICONS]: 'io_scene_babylon/panel-icons.js',
   [`${VOLUMES.folder}/volumes.js`]: 'io_scene_babylon/polyfill/volumes.js', ...Object.fromEntries(folderPaths(EVALUATOR_FILES.curves)), ...Object.fromEntries(folderPaths(EVALUATOR_FILES.pointcloud)) };

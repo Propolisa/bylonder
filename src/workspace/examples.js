@@ -23,7 +23,7 @@ const characterWorkspaces = GENERAL.map(([name, mode]) => (name === "Layout" ? [
 
 export const examples = [
   // Newest first, as the splash lists them.
-  // Opens on Bylonder's Game workspace: the 3D View beside a large Game area.
+  // Opens on Bylonder's Game workspace: the 3D View beside a large Export area in Game mode.
   { id: "meditation", title: "Meditation", workspaces: characterWorkspaces },
   { id: "rock-hard-cafe", title: "Rock Hard Café", template: true, workspaces: [["Game", "OBJECT", NO_BONES], ["Layout", "OBJECT", NO_BONES], ["Modeling", "EDIT"], ["Shading", "OBJECT"], ["Animation", "POSE"], ["Scripting", "OBJECT"]] },
   { id: "project-files", title: "Project Files" },
