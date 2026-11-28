@@ -1971,6 +1971,10 @@ var BlenderNodeMaterial = class _BlenderNodeMaterial extends NodeMaterial3 {
   _resetDualBlocks(node, id) {
     if (_BlenderNodeMaterial.#first(this.#reset, this._fragmentCompilationState, node)) super._resetDualBlocks(node, id);
   }
+  // Material > Settings > Transparent Shadows, as the shadow maps read it (overrides/babylon/transparent-shadow.js).
+  get blenderTransparentShadow() {
+    return setting(this, "use_transparent_shadow");
+  }
   // On WebGPU, Blender's functions sample the images they are given in copies of their own (overrides/webgpu/samplers.js).
   constructor(...args) {
     super(...args);
