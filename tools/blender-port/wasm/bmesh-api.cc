@@ -7,6 +7,7 @@
 #include "BLI_math_rotation.h"
 #include "BLI_math_geom.h"
 #include "BLI_math_vector.h"
+#include "BLI_task.hh"
 #include "BKE_customdata.hh"
 #include "DNA_scene_types.h"
 #include "bmesh.hh"
@@ -103,6 +104,18 @@ template<typename T> static T *sized(Vector<T> &buffer, int size)
   return buffer.data();
 }
 
+/* fn(i) for each element of a type by index (the BMesh's element table), in parallel as Blender's draw extractors
+ * fill their buffers. */
+template<typename Fn> static void for_elements(BMesh *bm, char htype, int num, const Fn &fn)
+{
+  BM_mesh_elem_table_ensure(bm, htype);
+  threading::parallel_for(IndexRange(num), 4096, [&](const IndexRange range) {
+    for (const int i : range) {
+      fn(i);
+    }
+  });
+}
+
 /* BM_mesh_bm_to_me's arrays and order, with the normals and triangles Blender's edit mode draws (the BMesh's own,
  * and BM_mesh_calc_tessellation's as BKE_editmesh_looptris_calc has them). */
 void blender::extraction_update(BMesh *bm, Extraction &ex, int what, Span<std::array<BMLoop *, 3>> looptris)
@@ -113,7 +126,6 @@ void blender::extraction_update(BMesh *bm, Extraction &ex, int what, Span<std::a
   }
   BM_mesh_elem_index_ensure(bm, BM_VERT | BM_EDGE | BM_FACE | BM_LOOP);
   BMIter iter;
-  BMVert *v;
   BMEdge *e;
   BMFace *f;
   int i;
@@ -149,25 +161,25 @@ void blender::extraction_update(BMesh *bm, Extraction &ex, int what, Span<std::a
     h.face_normals = reinterpret_cast<float(*)[3]>(sized(ex.face_normals, h.faces_num));
     h.corner_tris = reinterpret_cast<int(*)[3]>(sized(ex.corner_tris, h.tris_num));
     h.tri_faces = sized(ex.tri_faces, h.tris_num);
-    BM_ITER_MESH_INDEX (v, &iter, bm, BM_VERTS_OF_MESH, i) {
-      copy_v3_v3(h.positions[i], v->co);
-      copy_v3_v3(h.vert_normals[i], v->no);
-    }
-    BM_ITER_MESH_INDEX (f, &iter, bm, BM_FACES_OF_MESH, i) {
-      copy_v3_v3(h.face_normals[i], f->no);
-    }
+    for_elements(bm, BM_VERT, h.verts_num, [&](const int i) {
+      copy_v3_v3(h.positions[i], bm->vtable[i]->co);
+      copy_v3_v3(h.vert_normals[i], bm->vtable[i]->no);
+    });
+    for_elements(bm, BM_FACE, h.faces_num, [&](const int i) { copy_v3_v3(h.face_normals[i], bm->ftable[i]->no); });
     Array<std::array<BMLoop *, 3>> tessellated;
     if (looptris.size() != h.tris_num) {
       tessellated.reinitialize(h.tris_num);
       BM_mesh_calc_tessellation(bm, tessellated);
       looptris = tessellated;
     }
-    for (i = 0; i < h.tris_num; i++) {
-      for (int j = 0; j < 3; j++) {
-        h.corner_tris[i][j] = BM_elem_index_get(looptris[i][j]);
+    threading::parallel_for(IndexRange(h.tris_num), 4096, [&](const IndexRange range) {
+      for (const int t : range) {
+        for (int j = 0; j < 3; j++) {
+          h.corner_tris[t][j] = BM_elem_index_get(looptris[t][j]);
+        }
+        h.tri_faces[t] = BM_elem_index_get(looptris[t][0]->f);
       }
-      h.tri_faces[i] = BM_elem_index_get(looptris[i][0]->f);
-    }
+    });
   }
   if (what & EXTRACT_FLAGS) {
     const int sizes[FLAGS_NUM] = {h.verts_num, h.verts_num, h.edges_num, h.edges_num, h.edges_num, h.edges_num,
@@ -176,21 +188,24 @@ void blender::extraction_update(BMesh *bm, Extraction &ex, int what, Span<std::a
       h.flags[flag] = sized(ex.flags[flag], sizes[flag]);
     }
     auto set = [&](MeshFlag flag, int i, const BMHeader &head, char hflag) { h.flags[flag][i] = (head.hflag & hflag) != 0; };
-    BM_ITER_MESH_INDEX (v, &iter, bm, BM_VERTS_OF_MESH, i) {
+    for_elements(bm, BM_VERT, h.verts_num, [&](const int i) {
+      const BMVert *v = bm->vtable[i];
       set(SELECT_VERT, i, v->head, BM_ELEM_SELECT);
       set(HIDE_VERT, i, v->head, BM_ELEM_HIDDEN);
-    }
-    BM_ITER_MESH_INDEX (e, &iter, bm, BM_EDGES_OF_MESH, i) {
+    });
+    for_elements(bm, BM_EDGE, h.edges_num, [&](const int i) {
+      const BMEdge *e = bm->etable[i];
       set(SELECT_EDGE, i, e->head, BM_ELEM_SELECT);
       set(HIDE_EDGE, i, e->head, BM_ELEM_HIDDEN);
       set(UV_SEAM, i, e->head, BM_ELEM_SEAM);
       h.flags[SHARP_EDGE][i] = !BM_elem_flag_test(e, BM_ELEM_SMOOTH);
-    }
-    BM_ITER_MESH_INDEX (f, &iter, bm, BM_FACES_OF_MESH, i) {
+    });
+    for_elements(bm, BM_FACE, h.faces_num, [&](const int i) {
+      const BMFace *f = bm->ftable[i];
       set(SELECT_POLY, i, f->head, BM_ELEM_SELECT);
       set(HIDE_POLY, i, f->head, BM_ELEM_HIDDEN);
       h.flags[SHARP_FACE][i] = !BM_elem_flag_test(f, BM_ELEM_SMOOTH);
-    }
+    });
   }
   if (what & EXTRACT_UV) {
     const int cd_uv = CustomData_get_offset_named(&bm->ldata, CD_PROP_FLOAT2, "UVMap");
