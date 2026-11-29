@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { checkIR } from '../tools/cycles-webgpu/check-ir.mjs';
 import { legalizeI64 } from '../tools/cycles-webgpu/legalize-i64.mjs';
 import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
+import { chooseInlining } from '../tools/cycles-webgpu/inlining.mjs';
 import { constantGlobals, globalKernelArguments, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
 import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
@@ -96,6 +97,17 @@ const sized = workgroupSizes(lines(
 assert.doesNotMatch(sized, /llvm\.metadata/);
 assert.match(sized, /@kernel_gpu_k\(ptr noundef %0\) #0 !reqd_work_group_size (!\d+) \{[\s\S]*\1 = !\{i32 256, i32 1, i32 1\}/);
 
+const body = (lines, call) => [...Array(lines).keys()].map((i) => (i ? `  %${i} = add i32 %0, ${i}` : `  ${call}`)).join('\n');
+const inlining = chooseInlining([
+  `define void @kernel_gpu_k(ptr %0) {\n${body(2, 'call void @p(ptr %0)')}\n}`,
+  `define internal void @p(ptr %0) {\n${body(3, Array(50).fill('call i32 @h(i32 1)').join('\n  '))}\n}`,
+  `define internal i32 @h(i32 %0) {\n${body(80, '%x = add i32 0, 0')}\n}`,
+  `define internal i32 @t(i32 %0) {\n${body(5, '%x = add i32 0, 0')}\n}`,
+].join('\n'));
+assert.match(inlining, /define internal void @p\(ptr %0\) alwaysinline \{/);
+assert.match(inlining, /define internal i32 @h\(i32 %0\) noinline \{/);
+assert.match(inlining, /define internal i32 @t\(i32 %0\) \{/);
+
 const tables = constantGlobals('@t = internal constant [2 x i32] [i32 1, i32 2]\n@t.1 = internal constant i32 0\n  %1 = getelementptr [2 x i32], ptr @t, i32 0');
 assert.match(tables, /@t = internal addrspace\(4\) constant/);
 assert.match(tables, /ptr addrspacecast \(ptr addrspace\(4\) @t to ptr\), i32 0/);
@@ -105,7 +117,7 @@ assert.deepEqual(kernelLayout(lines(
   '%w = OpExtInst %void %r PropertyRequiredWorkgroupSize %k %uint_256 %uint_1 %uint_1',
   '%b = OpExtInst %void %r ArgumentStorageBuffer %k %uint_0 %uint_0 %uint_0 %i',
   '%p = OpExtInst %void %r ArgumentPodUniform %k %uint_2 %uint_0 %uint_1 %uint_4 %uint_4 %j',
-)), { workgroupSize: [256, 1, 1], buffers: { 0: 0 }, pods: { 2: [1, 4, 4] } });
+)), { workgroupSize: [256, 1, 1], buffers: { 0: 0 }, pods: { 2: [1, 4, 4] }, textures: {}, samplers: {} });
 
 const spirv = forWGSL(lines(
   '%uint = OpTypeInt 32 0',

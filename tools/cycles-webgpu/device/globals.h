@@ -80,6 +80,8 @@ ccl_device_inline void kernel_params_fill(ccl_private KernelParamsWebGPU &launch
 #define KERNEL_STRUCT_BEGIN(name)
 #define KERNEL_STRUCT_MEMBER(parent_struct, type, name, feature) \
   s.parent_struct.name = pool_array<type>(state_pool, state->parent_struct.name);
+#define KERNEL_STRUCT_BEGIN_PACKED(parent_struct, feature)
+#define KERNEL_STRUCT_MEMBER_PACKED KERNEL_STRUCT_MEMBER
 #define KERNEL_STRUCT_ARRAY_MEMBER(parent_struct, type, name, feature)
 #define KERNEL_STRUCT_END(name)
 #define KERNEL_STRUCT_END_ARRAY(name, cpu_size, gpu_size)
@@ -87,6 +89,8 @@ ccl_device_inline void kernel_params_fill(ccl_private KernelParamsWebGPU &launch
 #include "kernel/integrator/state_template.h"
 #undef KERNEL_STRUCT_BEGIN
 #undef KERNEL_STRUCT_MEMBER
+#undef KERNEL_STRUCT_BEGIN_PACKED
+#undef KERNEL_STRUCT_MEMBER_PACKED
 #undef KERNEL_STRUCT_ARRAY_MEMBER
 #undef KERNEL_STRUCT_END
 #undef KERNEL_STRUCT_END_ARRAY
@@ -99,5 +103,16 @@ ccl_device_inline void kernel_params_fill(ccl_private KernelParamsWebGPU &launch
   s.sort_partition_key_offsets = pool_array<int>(counters, state->sort_partition_key_offsets);
   s.sort_partition_divisor = state->sort_partition_divisor;
 }
+
+/* Placeholders the tool replaces with a sample of the format's array, with the nearest or the linear sampler, at a
+ * normalized position and a layer (coordinate x, y, layer). */
+#define WEBGPU_TEXTURE_READS(format) \
+  extern "C" float4 webgpu_texture_read_##format##_nearest(float4 coordinate); \
+  extern "C" float4 webgpu_texture_read_##format##_linear(float4 coordinate);
+WEBGPU_TEXTURE_READS(0)
+WEBGPU_TEXTURE_READS(1)
+WEBGPU_TEXTURE_READS(2)
+WEBGPU_TEXTURE_READS(3)
+#undef WEBGPU_TEXTURE_READS
 
 CCL_NAMESPACE_END

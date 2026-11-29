@@ -164,11 +164,46 @@ class WebGPUDevice : public GPUDevice {
     return BVH_LAYOUT_BVH2;
   }
 
-  bool load_kernels(const uint /*kernel_features*/) override
+  /* The kernels the scene's features use, as Cycles' adaptive compilation leaves out the rest: compiling a kernel is
+   * the costly part of a WebGPU pipeline. */
+  static bool kernel_used(const DeviceKernel kernel, const uint features)
+  {
+    switch (kernel) {
+      case DEVICE_KERNEL_INTEGRATOR_INTERSECT_MNEE:
+      case DEVICE_KERNEL_INTEGRATOR_SHADOW_PATH_MNEE_PENDING:
+        return features & KERNEL_FEATURE_MNEE;
+      case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SUBSURFACE:
+        return features & KERNEL_FEATURE_SUBSURFACE;
+      case DEVICE_KERNEL_INTEGRATOR_INTERSECT_VOLUME_STACK:
+      case DEVICE_KERNEL_INTEGRATOR_SHADE_VOLUME:
+      case DEVICE_KERNEL_INTEGRATOR_SHADE_VOLUME_RAY_MARCHING:
+      case DEVICE_KERNEL_SHADER_EVAL_VOLUME_DENSITY:
+      case DEVICE_KERNEL_VOLUME_GUIDING_FILTER_X:
+      case DEVICE_KERNEL_VOLUME_GUIDING_FILTER_Y:
+        return features & KERNEL_FEATURE_VOLUME;
+      case DEVICE_KERNEL_INTEGRATOR_SHADE_SURFACE_RAYTRACE:
+        return features & KERNEL_FEATURE_NODE_RAYTRACE;
+      case DEVICE_KERNEL_INTEGRATOR_INTERSECT_DEDICATED_LIGHT:
+      case DEVICE_KERNEL_INTEGRATOR_SHADE_DEDICATED_LIGHT:
+        return features & KERNEL_FEATURE_SHADOW_LINKING;
+      case DEVICE_KERNEL_INTEGRATOR_INIT_FROM_BAKE:
+        return features & KERNEL_FEATURE_BAKING;
+      case DEVICE_KERNEL_INTEGRATOR_SHADOW_CATCHER_COUNT_POSSIBLE_SPLITS:
+        return features & KERNEL_FEATURE_SHADOW_CATCHER;
+      case DEVICE_KERNEL_SHADER_EVAL_CURVE_SHADOW_TRANSPARENCY:
+        return features & KERNEL_FEATURE_HAIR;
+      default:
+        return true;
+    }
+  }
+
+  bool load_kernels(const uint kernel_features) override
   {
     string names;
     for (int kernel = 0; kernel < DEVICE_KERNEL_NUM; kernel++) {
-      names += string_printf("%s\"%s\"", kernel ? "," : "", device_kernel_as_string(DeviceKernel(kernel)));
+      if (kernel_used(DeviceKernel(kernel), kernel_features)) {
+        names += string_printf("%s\"%s\"", names.empty() ? "" : ",", device_kernel_as_string(DeviceKernel(kernel)));
+      }
     }
     return check(post(string_printf("{\"op\":\"load\",\"kernels\":[%s]}", names.c_str())));
   }
