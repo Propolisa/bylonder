@@ -1,5 +1,6 @@
 /* What Blender's threads (TBB's workers, on wasi-threads) need from the page: the number of processors it gives them,
  * and waits the page's thread can make. Linked with --wrap (blender_build.py wrapped). */
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
@@ -8,6 +9,9 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include "BLI_array.hh"
+#include "BLI_mempool.h"
+#include "BLI_task.h"
 #include "BLI_task.hh"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
@@ -192,3 +196,70 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
   longest_wait = waited > longest_wait ? waited : longest_wait;
   return result;
 }
+
+namespace blender {
+/* port-override: BLI_task_parallel_mempool's task pool walks the pool with the thread-safe iterator, element by element
+ * on whichever threads take its tasks, and on the page's thread that walk alone costs most of a click's selection flush
+ * on a dense mesh (EDBM_selectmode_flush). Here the pool's elements are gathered in one plain walk, then split into
+ * contiguous ranges run by threading::parallel_for, each task with its copy of the settings' chunk (func_init), reduced
+ * and freed after as Blender's does; a small pool, or one not to thread, is walked in place as Blender's serial path. */
+void BLI_task_parallel_mempool(BLI_mempool *mempool, void *userdata, TaskParallelMempoolFunc func, const TaskParallelSettings *settings)
+{
+  constexpr int SEQUENTIAL_BELOW = 10000;
+  const int len = int(BLI_mempool_len(mempool));
+  if (len == 0) {
+    return;
+  }
+  void *chunk = settings->userdata_chunk;
+  const size_t chunk_size = settings->userdata_chunk_size;
+  const bool use_chunk = chunk_size != 0 && chunk != nullptr;
+  BLI_mempool_iter iter;
+  BLI_mempool_iternew(mempool, &iter);
+  if (!settings->use_threading || len < SEQUENTIAL_BELOW) {
+    TaskParallelTLS tls = {nullptr};
+    if (use_chunk) {
+      if (settings->func_init) {
+        settings->func_init(userdata, chunk);
+      }
+      tls.userdata_chunk = chunk;
+    }
+    while (void *item = BLI_mempool_iterstep(&iter)) {
+      func(userdata, static_cast<MempoolIterData *>(item), &tls);
+    }
+    if (use_chunk && settings->func_free) {
+      settings->func_free(userdata, chunk);
+    }
+    return;
+  }
+  Array<MempoolIterData *> items(len);
+  int count = 0;
+  while (void *item = BLI_mempool_iterstep(&iter)) {
+    items[count++] = static_cast<MempoolIterData *>(item);
+  }
+  const int tasks = std::max(1, std::min(BLI_task_scheduler_num_threads() * 2, count / 1024));
+  const int per_task = (count + tasks - 1) / tasks;
+  Array<char> locals(use_chunk ? chunk_size * tasks : 0);
+  for (int t = 0; use_chunk && t < tasks; t++) {
+    memcpy(&locals[chunk_size * t], chunk, chunk_size);
+    if (settings->func_init) {
+      settings->func_init(userdata, &locals[chunk_size * t]);
+    }
+  }
+  threading::parallel_for(IndexRange(tasks), 1, [&](const IndexRange range) {
+    for (const int t : range) {
+      TaskParallelTLS tls = {use_chunk ? &locals[chunk_size * t] : nullptr};
+      for (int i = t * per_task; i < std::min(count, (t + 1) * per_task); i++) {
+        func(userdata, items[i], &tls);
+      }
+    }
+  });
+  for (int t = 0; use_chunk && t < tasks; t++) {
+    if (settings->func_reduce) {
+      settings->func_reduce(userdata, chunk, &locals[chunk_size * t]);
+    }
+    if (settings->func_free) {
+      settings->func_free(userdata, &locals[chunk_size * t]);
+    }
+  }
+}
+}  // namespace blender
