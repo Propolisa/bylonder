@@ -100,7 +100,7 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
           setStatus(`Frame ${frames[index]} | ${stage ?? `catching up ${done} / ${total}`} | ${clock(started)}`);
           if (frames.length === 1 && !stage) setProgress(done / total);
         };
-        const image = await untilCancelled(source.renderFrame(frames[index], catchingUp), signal);
+        const image = await untilCancelled(source.renderFrame(frames[index], catchingUp, draw), signal);
         ctx.drawImage(image, 0, 0, size.width, size.height);
         image.close?.();
         draw(await createImageBitmap(out));

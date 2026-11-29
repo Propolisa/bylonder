@@ -17,6 +17,7 @@
 #include "MEM_guardedalloc.h"
 #include "extraction.hh"
 #include "DNA_scene_types.h"
+#include "IMB_colormanagement.hh"
 #include "RE_pipeline.h"
 #include "WM_api.hh"
 
@@ -70,6 +71,15 @@ EXPORT(render_result_size) bool render_result_size(const Scene *scene, int *r_si
 EXPORT(render_result_pixels) void render_result_pixels(const Scene *scene, uint8_t *dst)
 {
   RE_ResultGet32(RE_GetSceneRender(scene), dst);
+}
+
+/* Linear RGBA floats of a render in progress (Cycles' display updates, wasm/cycles-display.cc) as 8-bit RGBA through
+ * the scene's view transform, as its render result is (render_result_rect_get_pixels). */
+EXPORT(render_display_pixels)
+void render_display_pixels(const Scene *scene, const float *linear, int width, int height, uint8_t *dst)
+{
+  IMB_colormanagement_scene_linear_to_display_buffer(
+      dst, linear, width, height, &scene->view_settings, &scene->display_settings);
 }
 
 /* Blender's preview scene (preview.blend, which a headless build does not embed) from the datafile's bytes the page
