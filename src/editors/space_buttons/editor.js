@@ -7,7 +7,7 @@ import { createApp, h, reactive, Teleport, markRaw } from 'vue';
 import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { AnimArea, RGN_TYPE_WINDOW, RGN_TYPE_HEADER } from '../animation/anim-area.js';
 import { regionPanels, regionHeader, menuTree, panelClosedSet } from '../interface/ui-tree.js';
-import { BlockView, PanelsView, treeMenu } from '../interface/block-view.js';
+import { BlockView, keepDrawn, PanelsView, treeMenu } from '../interface/block-view.js';
 import { focusUnlessInside } from '../../overrides/browser/region-focus.js';
 import { panelState } from '../interface/layout-view.js';
 import { openMenu } from '../interface/menu.js';
@@ -106,6 +106,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
   const addonState = panelState(state);
   const addonUI = { isOpen: addonState.isOpen, toggle: (id, event, closed) => { addonState.toggle(id, event, closed); save(); }, undoPush: () => history.commit() };
 
+  const drawnHeader = {};
   const app = createApp({
     render() {
       void state.revision;
@@ -115,7 +116,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
       const nav = area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
       const main = area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C));
       tabs = navigationTabs(nav, space());
-      const headerView = h('div', { class: 'bl-ui bl-properties-header flex min-w-0 flex-1 items-center' }, header.map((tree) => h(BlockView, { tree, ui: ui[RGN_TYPE_HEADER], header: true })));
+      const headerView = h('div', { class: 'bl-ui bl-properties-header flex min-w-0 flex-1 items-center' }, keepDrawn(drawnHeader, header, (trees) => trees.map((tree) => h(BlockView, { tree, ui: ui[RGN_TYPE_HEADER], header: true }))));
       const tab = space().context;
       return h('section', { class: 'bl-ui bl-properties flex h-full flex-col overflow-hidden bg-region', 'data-blender': 'PROPERTIES', tabindex: -1, onKeydown,
         onPointerenter: focusUnlessInside }, [

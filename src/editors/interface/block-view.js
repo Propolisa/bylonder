@@ -363,6 +363,21 @@ const rootEnv = (ui, extra = {}) => ({ ui, active: true, enabled: true, root: tr
 
 export { treeMenu };
 
+// The `id`s (button addresses) of a layout tree set from an equal one's.
+function adoptAddresses(kept, drawn) {
+  if (!drawn || typeof drawn !== 'object') return;
+  if ('id' in drawn) kept.id = drawn.id;
+  for (const name in drawn) if (typeof drawn[name] === 'object') adoptAddresses(kept[name], drawn[name]);
+}
+// What draw(trees) made for Blender's layout trees, kept in `cache` while Blender lays them out the same again: Vue then
+// leaves the drawn nodes as they are, and the kept trees' buttons take the new layout's addresses, which pressing reads.
+export function keepDrawn(cache, trees, draw) {
+  const key = JSON.stringify(trees, (name, value) => (name === 'id' ? undefined : value));
+  if (cache.key === key) adoptAddresses(cache.trees, trees);
+  else Object.assign(cache, { key, trees, nodes: draw(trees) });
+  return cache.nodes;
+}
+
 export const BlockView = defineComponent({
   name: 'BlockView',
   // header: a header region's block, whose menus are pulldowns and whose buttons keep their widths.
