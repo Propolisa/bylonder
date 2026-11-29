@@ -185,6 +185,66 @@ export function workgroupSizes(text) {
   return `${annotated}\n${[...nodes].map(([threads, node]) => `${node} = !{i32 ${threads}, i32 1, i32 1}`).join('\n')}\n`;
 }
 
+/** A boolean spread to a vector's lanes (an insert then a shuffle of lane 0) as a comparison of the spread word, as
+ * clspv lowers a comparison's boolean vector but fails on an insert into one. */
+export function boolSplats(text) {
+  const inserted = new Map();
+  return text.split('\n').flatMap((line) => {
+    const insert = /^(\s*)(%[\w.]+) = insertelement <(\d+) x i1> poison, i1 (%[\w.]+|true|false), i(?:32|64) 0$/.exec(line);
+    if (insert) {
+      inserted.set(insert[2], insert[4]);
+      return [];
+    }
+    const splat = /^(\s*)(%[\w.]+) = shufflevector <(\d+) x i1> (%[\w.]+), <\d+ x i1> poison, <(\d+) x i32> zeroinitializer$/.exec(line);
+    if (!splat || !inserted.has(splat[4])) return [line];
+    const [, indent, name, from, source, count] = splat;
+    const word = suffixed(name, 'word'), lane = suffixed(name, 'lane'), spread = suffixed(name, 'spread');
+    return [
+      `${indent}${word} = zext i1 ${inserted.get(source)} to i32`,
+      `${indent}${lane} = insertelement <${from} x i32> poison, i32 ${word}, i64 0`,
+      `${indent}${spread} = shufflevector <${from} x i32> ${lane}, <${from} x i32> poison, <${count} x i32> zeroinitializer`,
+      `${indent}${name} = icmp ne <${count} x i32> ${spread}, zeroinitializer`,
+    ];
+  }).join('\n');
+}
+
+/** Inserts into and reads of a three-element vector at a lane known only at run time (Cycles' `v[axis]`) as a choice
+ * among the three lanes, as clspv lowers three-element vectors' lanes by constant index only. */
+export function dynamicLanes(text) {
+  return text.split('\n').flatMap((line) => {
+    const insert = /^(\s*)(%[\w.]+) = insertelement <3 x (\w+)> ([^,]+), \3 ([^,]+), i(32|64) (%[\w.]+)$/.exec(line);
+    const extract = /^(\s*)(%[\w.]+) = extractelement <3 x (\w+)> ([^,]+), i(32|64) (%[\w.]+)$/.exec(line);
+    if (!insert && !extract) return [line];
+    const [, indent, name, type] = insert ?? extract;
+    const index = insert ? insert[7] : extract[6], bits = insert ? insert[6] : extract[5], vector = insert ? insert[4] : extract[4];
+    const out = [];
+    const lane = (k) => {
+      const element = suffixed(name, `lane${k}`), is = suffixed(name, `is${k}`);
+      out.push(`${indent}${element} = extractelement <3 x ${type}> ${vector}, i32 ${k}`, `${indent}${is} = icmp eq i${bits} ${index}, ${k}`);
+      return { element, is };
+    };
+    const lanes = [0, 1, 2].map(lane);
+    if (extract) {
+      const first = suffixed(name, 'pick1');
+      out.push(`${indent}${first} = select i1 ${lanes[1].is}, ${type} ${lanes[1].element}, ${type} ${lanes[0].element}`);
+      out.push(`${indent}${name} = select i1 ${lanes[2].is}, ${type} ${lanes[2].element}, ${type} ${first}`);
+      return out;
+    }
+    let built = 'poison';
+    lanes.forEach(({ element, is }, k) => {
+      const chosen = suffixed(name, `set${k}`), next = k === 2 ? name : suffixed(name, `with${k}`);
+      out.push(`${indent}${chosen} = select i1 ${is}, ${type} ${insert[5]}, ${type} ${element}`);
+      out.push(`${indent}${next} = insertelement <3 x ${type}> ${built}, ${type} ${chosen}, i32 ${k}`);
+      built = next;
+    });
+    return out;
+  }).join('\n');
+}
+
+/** Locals of three-element vectors as four-element ones, of the same size: clspv turns a local's lane written at a run
+ * time index into an insert at that index, which it supports in four-element vectors only. */
+export const wideVectorLocals = (text) => text.replace(/^(\s*%[\w.]+ = alloca )<3 x (\w+)>/gm, '$1<4 x $2>');
+
 /** `pass` on each function's text alone (and the module's text before them), for passes that look names up: a
  * function's names are its own. */
 export const perFunction = (text, pass) => text.split(/(?=^define )/m).map(pass).join('');

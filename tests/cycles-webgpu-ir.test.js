@@ -7,7 +7,9 @@ import { checkIR } from '../tools/cycles-webgpu/check-ir.mjs';
 import { legalizeI64 } from '../tools/cycles-webgpu/legalize-i64.mjs';
 import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
 import { chooseInlining } from '../tools/cycles-webgpu/inlining.mjs';
-import { constantGlobals, globalKernelArguments, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
+import { bindTextures } from '../tools/cycles-webgpu/textures.mjs';
+import { wordGEPs } from '../tools/cycles-webgpu/word-geps.mjs';
+import { boolSplats, constantGlobals, dynamicLanes, globalKernelArguments, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
 import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
 const lines = (...text) => text.join('\n');
@@ -107,6 +109,30 @@ const inlining = chooseInlining([
 assert.match(inlining, /define internal void @p\(ptr %0\) alwaysinline \{/);
 assert.match(inlining, /define internal i32 @h\(i32 %0\) noinline \{/);
 assert.match(inlining, /define internal i32 @t\(i32 %0\) \{/);
+
+const typed = wordGEPs(lines('  %a = getelementptr inbounds i8, ptr %p, i32 32', '  %b = load <4 x float>, ptr %a, align 16', '  %c = getelementptr i8, ptr %p, i32 8', '  %d = getelementptr i8, ptr %p, i32 6'));
+assert.match(typed, /%a = getelementptr inbounds <4 x float>, ptr %p, i32 2/);
+assert.match(typed, /%c = getelementptr i32, ptr %p, i32 2/);
+assert.match(typed, /%d = getelementptr i8, ptr %p, i32 6/);
+
+const splat = boolSplats(lines('  %i = insertelement <3 x i1> poison, i1 %s, i64 0', '  %v = shufflevector <3 x i1> %i, <3 x i1> poison, <3 x i32> zeroinitializer'));
+assert.match(splat, /%v = icmp ne <3 x i32> %v\.spread, zeroinitializer/);
+assert.doesNotMatch(splat, /insertelement <3 x i1>/);
+
+const laned = dynamicLanes(lines('  %r = insertelement <3 x float> %v, float %x, i32 %i', '  %e = extractelement <3 x float> %v, i32 %j'));
+assert.match(laned, /%r = insertelement <3 x float> %r\.with1, float %r\.set2, i32 2/);
+assert.match(laned, /%e = select i1 %e\.is2, float %e\.lane2, float %e\.pick1/);
+
+const textured = bindTextures(lines(
+  'define void @kernel_gpu_k(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4, ptr %5, i32 %6) #0 {',
+  '  %c = tail call <4 x float> @webgpu_texture_read_1_linear(<4 x float> noundef %x) #5',
+  '  ret void',
+  '}',
+  'declare <4 x float> @webgpu_texture_read_1_linear(<4 x float>)',
+));
+assert.match(textured, /ptr %5, target\("spirv\.Image"[^)]*\) %"texture\.0"[\s\S]*target\("spirv\.Sampler"\) %"sampler\.linear", i32 %6\)/);
+assert.match(textured, /%c = call <4 x float> @_Z11read_imagef20ocl_image2d_array_ro11ocl_samplerDv4_f\([^)]*\) %"texture\.1", target\("spirv\.Sampler"\) %"sampler\.linear", <4 x float> %x\)/);
+assert.doesNotMatch(textured, /webgpu_texture_read/);
 
 const tables = constantGlobals('@t = internal constant [2 x i32] [i32 1, i32 2]\n@t.1 = internal constant i32 0\n  %1 = getelementptr [2 x i32], ptr @t, i32 0');
 assert.match(tables, /@t = internal addrspace\(4\) constant/);

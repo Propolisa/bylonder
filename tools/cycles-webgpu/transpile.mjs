@@ -21,7 +21,8 @@ import { legalizeI64 } from './legalize-i64.mjs';
 import { legalizeNarrow } from './legalize-narrow.mjs';
 import { chooseInlining } from './inlining.mjs';
 import { bindTextures } from './textures.mjs';
-import { constantGlobals, globalKernelArguments, perFunction, retarget, workgroupSizes } from './retarget.mjs';
+import { wordGEPs } from './word-geps.mjs';
+import { boolSplats, constantGlobals, dynamicLanes, wideVectorLocals, globalKernelArguments, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
 
@@ -109,7 +110,7 @@ function ir(kernel) {
   opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`]);
   writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
   opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
-  writeFileSync(file.ll, atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)));
+  writeFileSync(file.ll, perFunction(atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)), (text) => wideVectorLocals(dynamicLanes(boolSplats(wordGEPs(text))))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));

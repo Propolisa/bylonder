@@ -21,5 +21,5 @@ export function bindTextures(text) {
     return `${head}${list.join(', ')}${tail}${reads}}`;
   });
   if (/@webgpu_texture_read_\d_\w+\(/.test(kernels.replace(/^declare [^\n]*$/gm, ''))) throw Error('textures: an image read outside a kernel');
-  return kernels.replace(/^declare [^\n]*@webgpu_texture_read_[^\n]*\n/gm, '') + `\ndeclare <4 x float> @${READ}(${IMAGE}, ${SAMPLER}, <4 x float>)\n`;
+  return kernels.replace(/^declare [^\n]*@webgpu_texture_read_[^\n]*\n?/gm, '') + `\ndeclare <4 x float> @${READ}(${IMAGE}, ${SAMPLER}, <4 x float>)\n`;
 }
