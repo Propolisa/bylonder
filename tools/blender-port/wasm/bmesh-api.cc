@@ -105,7 +105,7 @@ template<typename T> static T *sized(Vector<T> &buffer, int size)
 
 /* BM_mesh_bm_to_me's arrays and order, with the normals and triangles Blender's edit mode draws (the BMesh's own,
  * and BM_mesh_calc_tessellation's as BKE_editmesh_looptris_calc has them). */
-void blender::extraction_update(BMesh *bm, Extraction &ex, int what)
+void blender::extraction_update(BMesh *bm, Extraction &ex, int what, Span<std::array<BMLoop *, 3>> looptris)
 {
   ExtractionHeader &h = ex.header;
   if (what & EXTRACT_TOPOLOGY) {
@@ -156,8 +156,12 @@ void blender::extraction_update(BMesh *bm, Extraction &ex, int what)
     BM_ITER_MESH_INDEX (f, &iter, bm, BM_FACES_OF_MESH, i) {
       copy_v3_v3(h.face_normals[i], f->no);
     }
-    Array<std::array<BMLoop *, 3>> looptris(h.tris_num);
-    BM_mesh_calc_tessellation(bm, looptris);
+    Array<std::array<BMLoop *, 3>> tessellated;
+    if (looptris.size() != h.tris_num) {
+      tessellated.reinitialize(h.tris_num);
+      BM_mesh_calc_tessellation(bm, tessellated);
+      looptris = tessellated;
+    }
     for (i = 0; i < h.tris_num; i++) {
       for (int j = 0; j < 3; j++) {
         h.corner_tris[i][j] = BM_elem_index_get(looptris[i][j]);
