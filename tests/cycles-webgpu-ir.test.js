@@ -113,11 +113,20 @@ const spirv = forWGSL(lines(
   '%bool = OpTypeBool',
   '%inf = OpConstant %float 0x1p+128',
   '%undef = OpUndef %float',
+  '%nan = OpConstant %float 0x1.8p+128',
   '%main = OpFunction %void None %fn',
   '%x = OpFOrdEqual %bool %y %inf',
+  '%m = OpExtInst %float %glsl FMin %y %inf',
+  '%s = OpSelect %float %c %y %nan',
+  '%d = OpFMul %float %y %nan',
 ));
 assert.ok(!spirv.includes('0x1p+128') && !spirv.includes('OpUndef'), spirv);
 assert.match(spirv, /%x = OpIEqual %bool %inf_bits_0 %uint_bits_7f800000/);
+assert.match(spirv, /%inf = OpConstant %float 0x1\.fffffep\+127/);
+assert.match(spirv, /%m = OpExtInst %float %glsl FMin %y %inf/);
+assert.match(spirv, /%nan = OpConstant %float 0x0p\+0/);
+assert.match(spirv, /%s = OpCopyObject %float %y/);
+assert.match(spirv, /%d = OpFMul %float %y %nan/);
 
 const problems = checkIR('define void @f() {\n  %x = add i64 1, 2\n  store ptr %y, ptr %z, align 4\n  ret void\n}\n');
 assert.deepEqual(problems, ['f: 64-bit integers', 'f: a pointer stored to memory']);

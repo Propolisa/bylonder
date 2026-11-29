@@ -1,8 +1,10 @@
 // The SPIR-V (disassembled) as Tint can turn it into WGSL:
 //   comparisons with an infinity as comparisons of bits: WGSL cannot write an infinity. LLVM turns Cycles' bit tests
 //   of a float's class into these comparisons (of scalars and of vectors); they go back to integer ones, and the
-//   infinity constants with them. A use of an infinity of another kind is an error, with its line.
+//   infinity constants with them. An infinity used as a value (a ray's open end, a minimum's start) is the largest
+//   float instead, which Cycles' code treats alike.
 //   a NaN clspv gives an operation out of its domain (sqrt of a negative) left to the operation: WGSL cannot write it;
+//   elsewhere a NaN is what LLVM made of an undefined value, so zero;
 //   undefined values among the constants as zeros, which Tint cannot leave undefined in a constant composite.
 const INFINITY = { '0x1p+128': 0x7f800000, '-0x1p+128': 0xff800000 };
 
@@ -43,11 +45,10 @@ export function replaceInfinities(text) {
   let fresh = 0;
   const out = lines.flatMap((line) => {
     const definition = /^\s*(%\w+) = OpConstant(?:Composite)? /.exec(line)?.[1];
-    if (definition && infinities.has(definition)) return [];
+    if (definition && infinities.has(definition)) return [line.replace(/(-?)0x1p\+128$/, '$10x1.fffffep+127')];
     const uses = [...infinities.keys()].filter((name) => new RegExp(`${name}\\b`).test(line));
-    if (!uses.length) return [line];
     const compare = /^(\s*)(%\w+) = OpF(?:Ord|Unord)(Equal|NotEqual) (%\w+) (%\w+) (%\w+)$/.exec(line);
-    if (!compare) throw Error(`spirv-infinity: ${line.trim()}`);
+    if (!uses.length || !compare || !uses.some((name) => [compare[5], compare[6]].includes(name))) return [line];
     const [, indent, result, kind, type, a, b] = compare;
     const [value, infinity] = infinities.has(a) ? [b, a] : [a, b];
     const bits = `%inf_bits_${fresh++}`;
@@ -71,11 +72,10 @@ export function replaceNaNs(text) {
   if (!nans.size) return text;
   return text.split('\n').flatMap((line) => {
     const definition = /^\s*(%\w+) = OpConstant /.exec(line)?.[1];
-    if (definition && nans.has(definition)) return [];
+    if (definition && nans.has(definition)) return [line.replace(/-?0x1\.[0-9a-f]+p\+128$/, '0x0p+0')];
     const uses = [...nans].filter((name) => new RegExp(`${name}\\b`).test(line));
-    if (!uses.length) return [line];
     const select = /^(\s*%\w+) = OpSelect (%\w+) %\w+ (%\w+) (%\w+)$/.exec(line);
-    if (!select) throw Error(`spirv-nan: ${line.trim()}`);
+    if (!uses.length || !select || !uses.some((name) => [select[3], select[4]].includes(name))) return [line];
     const [, head, type, a, b] = select;
     return [`${head} = OpCopyObject ${type} ${nans.has(a) ? b : a}`];
   }).join('\n');

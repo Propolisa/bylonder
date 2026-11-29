@@ -27,10 +27,11 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const tools = fileURLToPath(new URL('../../.tools/', import.meta.url));
 const out = join(tools, 'cycles-webgpu');
 const src = join(out, 'src');
-// Cycles' sources: its release for the tracked Blender's minor version (blender/cycles), in .tools/cycles-src; or a
-// folder given as CYCLES_SOURCE.
+// Cycles' sources: the tracked Blender's own (intern/cycles at the manifest's tag, whose KernelData the module's Cycles
+// has), its kernel/ and util/ in .tools/cycles-src/blender-<tag>; or a folder given as CYCLES_SOURCE.
 const wanted = process.argv.slice(2);
-const cycles = process.env.CYCLES_SOURCE ?? join(tools, 'cycles-src/cycles-5.2.0/src');
+const { blender: TAG } = JSON.parse(readFileSync(join(here, '../blender-port/manifest.json'), 'utf8'));
+const cycles = process.env.CYCLES_SOURCE ?? join(tools, `cycles-src/blender-${TAG}`);
 const steps = wanted.length ? wanted : ['sources', 'front', 'ir', 'spirv', 'wgsl', 'chrome'];
 const ENTRY = join(src, 'kernel/device/webgpu/kernel.cpp');
 const FRONT = join(out, 'kernels.front.ll');
@@ -53,7 +54,19 @@ function* files(dir) {
   }
 }
 
+// Blender's intern/cycles/{kernel,util} at the tag, fetched once (a shallow sparse clone, then just the two folders).
+function fetchCycles() {
+  const clone = `${cycles}.git`;
+  rmSync(clone, { recursive: true, force: true });
+  const git = (...args) => execFileSync('git', args, { stdio: 'inherit' });
+  git('clone', '--depth=1', '--filter=blob:none', '--sparse', `--branch=${TAG}`, 'https://projects.blender.org/blender/blender.git', clone);
+  git('-C', clone, 'sparse-checkout', 'set', 'intern/cycles/kernel', 'intern/cycles/util');
+  for (const part of ['kernel', 'util']) cpSync(join(clone, 'intern/cycles', part), join(cycles, part), { recursive: true });
+  rmSync(clone, { recursive: true, force: true });
+}
+
 function sources() {
+  if (!existsSync(cycles)) fetchCycles();
   rmSync(src, { recursive: true, force: true });
   for (const part of ['kernel', 'util']) {
     for (const path of files(join(cycles, part))) {
