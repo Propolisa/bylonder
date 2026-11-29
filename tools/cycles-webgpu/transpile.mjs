@@ -46,8 +46,9 @@ const ARGUMENTS = join(out, 'kernels.arguments.json');
 const FEATURES = process.env.CYCLES_FEATURES ? [`-D__KERNEL_FEATURES__=${BigInt(process.env.CYCLES_FEATURES)}ULL`] : [];
 const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-discard-value-names', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
   '-nostdinc', '-nostdinc++', '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, ...FEATURES];
-// LLVM's release build (.tools/llvm): clspv built from its main reads its IR.
-const llvm = (name) => join(tools, `llvm/bin/${name}.exe`);
+// LLVM's release build of the version versions.json pins (.tools/llvm, or CYCLES_LLVM's bin folder): clspv reads its IR.
+const WINDOWS = process.platform === 'win32';
+const llvm = (name) => join(process.env.CYCLES_LLVM ?? join(tools, 'llvm/bin'), WINDOWS ? `${name}.exe` : name);
 // Extra flags for a step, space-separated in an environment variable (CYCLES_OPT_FLAGS, CYCLES_CLSPV_FLAGS).
 const EXTRA = (name) => process.env[name]?.split(' ').filter(Boolean) ?? [];
 // The longest one tool may take on one kernel (CYCLES_STEP_SECONDS), so a slow kernel fails its step and the batch goes on.
@@ -131,15 +132,20 @@ function ir(kernel) {
   return readFileSync(file.ll).length;
 }
 
-// A Linux tool in WSL on Windows (one short run at a time): clspv from .tools/clspv-main, SPIRV-Tools from .tools/clspv.
+// A Linux tool (build-clspv.sh, build-tint.sh): run as it is on Linux, in WSL on Windows (one short run at a time).
 const wslPath = (path) => `/mnt/${path[0].toLowerCase()}${path.slice(2).replaceAll('\\', '/')}`;
 function linuxTool(path, args, libraries) {
-  const wslArgs = args.map((a) => (/^[A-Za-z]:/.test(a) ? wslPath(a) : a));
-  const command = [wslPath(path), ...wslArgs];
-  const run = ['timeout', String(STEP_SECONDS), ...(libraries ? ['env', `LD_LIBRARY_PATH=${wslPath(libraries)}`, ...command] : command)];
-  execFileSync('wsl', ['-d', process.env.CLSPV_WSL ?? 'bylonder-build', '--exec', ...run], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+  const local = (p) => (WINDOWS && /^[A-Za-z]:/.test(p) ? wslPath(p) : p);
+  const command = [local(path), ...args.map(local)];
+  const run = ['timeout', String(STEP_SECONDS), ...(libraries ? ['env', `LD_LIBRARY_PATH=${local(libraries)}`, ...command] : command)];
+  const options = { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30 };
+  if (WINDOWS) execFileSync('wsl', ['-d', process.env.CLSPV_WSL ?? 'bylonder-build', '--exec', ...run], { ...options, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+  else execFileSync(run[0], run.slice(1), options);
 }
-const spirvTool = (name, args) => linuxTool(join(tools, `clspv/env/bin/${name}`), args, join(tools, 'clspv/env/lib'));
+// SPIRV-Tools of clspv's build (build-clspv.sh), else of the conda environment in .tools/clspv.
+const spirvTool = (name, args) => (existsSync(join(tools, `clspv-main/bin/${name}`))
+  ? linuxTool(join(tools, `clspv-main/bin/${name}`), args)
+  : linuxTool(join(tools, `clspv/env/bin/${name}`), args, join(tools, 'clspv/env/lib')));
 
 // KernelData is a read-only storage buffer (a uniform one needs 16-byte array strides); the kernel's scalars a uniform
 // buffer, as WGSL has no push constants; no 8-bit integers, which WGSL lacks.
@@ -220,9 +226,17 @@ async function kernels() {
   // Those Chrome takes, with their launch layouts, where the app's WebGPU device loads them (src/render/cycles-webgpu).
   const ship = fileURLToPath(new URL('../../src/bmesh/cycles-webgpu/', import.meta.url));
   mkdirSync(ship, { recursive: true });
-  for (const row of [...merged.values()].filter((row) => row.reached === 'chrome')) {
+  const shipped = [...merged.values()].filter((row) => row.reached === 'chrome');
+  for (const row of shipped) {
     for (const ext of ['wgsl', 'json']) cpSync(files_(`kernel_gpu_${row.kernel}`)[ext], join(ship, `kernel_gpu_${row.kernel}.${ext}`));
   }
+  // What they were made from and with, and each one's size and Chrome's pipeline time.
+  writeFileSync(join(ship, 'manifest.json'), JSON.stringify({
+    blender: TAG,
+    features: process.env.CYCLES_FEATURES ?? 'all',
+    versions: JSON.parse(readFileSync(join(here, 'versions.json'), 'utf8')),
+    kernels: Object.fromEntries(shipped.map((row) => [row.kernel, { wgsl: row.wgsl?.bytes, pipelineMs: row.chrome?.pipelineMs }])),
+  }, null, 1));
 }
 
 if (steps.includes('sources')) sources();

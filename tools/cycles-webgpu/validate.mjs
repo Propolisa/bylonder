@@ -14,7 +14,8 @@ const REPEATS = Number(process.env.CYCLES_REPEATS ?? 3);
 /** Chrome's verdict on each WGSL file: module time and messages, and each entry point's pipeline time or error. */
 export async function validateWGSL(files) {
   const server = createServer((request, response) => response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>')).listen(0);
-  const browser = await chromium.launch({ args: GL_ARGS, executablePath: E2E_CHROME });
+  // CYCLES_CHROME_ARGS: more flags, space-separated (on a machine without a GPU: --use-webgpu-adapter=swiftshader).
+  const browser = await chromium.launch({ args: [...GL_ARGS, ...(process.env.CYCLES_CHROME_ARGS?.split(' ').filter(Boolean) ?? [])], executablePath: E2E_CHROME });
   const results = {};
   try {
     const page = await browser.newPage();

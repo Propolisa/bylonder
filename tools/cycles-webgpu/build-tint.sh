@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
 # Tint (Dawn's WGSL compiler) from its main, built in the bylonder-build WSL distro (its disk is .tools/wsl) and
 # installed to .tools/tint: the SPIR-V reader and WGSL writer Chrome's Tint matches, which Babylon's twgsl predates.
-#   wsl -d bylonder-build --exec bash tools/cycles-webgpu/build-tint.sh [jobs] [dawn branch] [install folder]
+#   bash tools/cycles-webgpu/build-tint.sh [jobs] [dawn branch] [install folder]   (DAWN_SRC: where its sources go)
+# The branch chromium/7000 is checked out at the commit versions.json pins.
 # A branch from before Dawn replaced its AST SPIR-V reader (chromium/7000) builds the older reader as .tools/tint-ast.
 # Release only, the tint command alone, `jobs` parallel compiles (default 6): the machine's builds share its memory.
 set -euo pipefail
 JOBS=${1:-6}
 BRANCH=${2:-main}
-SRC=/root/dawn-${BRANCH////-}
+SRC=${DAWN_SRC:-$HOME/dawn-${BRANCH////-}}
+HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(cd "$(dirname "$0")/../.." && pwd)/.tools/${3:-tint}
 log() { echo "[build-tint $(date +%T)] $*"; }
-export PATH=/root/cmake/bin:$PATH
+export PATH=$HOME/cmake/bin:$PATH
 
 if [ ! -d "$SRC/.git" ]; then
   log "cloning dawn"
   git clone --depth 1 --branch "$BRANCH" https://dawn.googlesource.com/dawn "$SRC"
 fi
 cd "$SRC"
+if [ "$BRANCH" = chromium/7000 ]; then
+  COMMIT=$(python3 -c "import json; print(json.load(open('$HERE/versions.json'))['dawn'])")
+  git fetch --depth 1 origin "$COMMIT" && git checkout -q "$COMMIT"
+fi
 log "fetching dependencies"
 python3 tools/fetch_dawn_dependencies.py --shallow
 mkdir -p build && cd build

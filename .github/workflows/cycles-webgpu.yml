@@ -1,0 +1,76 @@
+name: Cycles WebGPU kernels
+
+# Cycles' GPU kernels as WGSL (tools/cycles-webgpu/transpile.mjs): transpiled from the tracked Blender's own Cycles with
+# the LLVM, clspv and Tint that tools/cycles-webgpu/versions.json pins (clspv and Tint built once per pin and kept in
+# the Actions cache), each kernel checked in Chrome on SwiftShader with a real dispatch, and published as cycles-webgpu.zip
+# (the kernels, their launch layouts and a manifest) in the release cycles-webgpu-<key> (scripts/module.mjs fetches it).
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  kernels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Key
+        id: key
+        run: echo "key=$(node scripts/module.mjs cycles-webgpu-key)" >> "$GITHUB_OUTPUT"
+      - name: Published already
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "${{ steps.key.outputs.key }}" >/dev/null 2>&1 && echo "yes=1" >> "$GITHUB_OUTPUT" || true
+      - name: Versions
+        if: steps.published.outputs.yes != '1'
+        id: versions
+        run: |
+          for tool in clspv dawn llvm; do echo "$tool=$(python3 -c "import json; print(json.load(open('tools/cycles-webgpu/versions.json'))['$tool'])")" >> "$GITHUB_OUTPUT"; done
+      - name: LLVM
+        if: steps.published.outputs.yes != '1'
+        run: wget -q https://apt.llvm.org/llvm.sh && sudo bash llvm.sh ${{ steps.versions.outputs.llvm }} && sudo apt-get install -y -q ninja-build
+      - uses: actions/cache@v4
+        if: steps.published.outputs.yes != '1'
+        id: clspv
+        with:
+          path: .tools/clspv-main
+          key: clspv-${{ steps.versions.outputs.clspv }}
+      - name: clspv
+        if: steps.published.outputs.yes != '1' && steps.clspv.outputs.cache-hit != 'true'
+        run: CLSPV_SRC=$RUNNER_TEMP/clspv bash tools/cycles-webgpu/build-clspv.sh $(nproc)
+      - uses: actions/cache@v4
+        if: steps.published.outputs.yes != '1'
+        id: tint
+        with:
+          path: .tools/tint-ast
+          key: tint-${{ steps.versions.outputs.dawn }}
+      - name: Tint
+        if: steps.published.outputs.yes != '1' && steps.tint.outputs.cache-hit != 'true'
+        run: DAWN_SRC=$RUNNER_TEMP/dawn bash tools/cycles-webgpu/build-tint.sh $(nproc) chromium/7000 tint-ast
+      - name: Chrome
+        if: steps.published.outputs.yes != '1'
+        run: npm ci && PLAYWRIGHT_BROWSERS_PATH=.tools/playwright npx playwright install --with-deps chromium
+      - name: Transpile
+        if: steps.published.outputs.yes != '1'
+        env:
+          CYCLES_LLVM: /usr/lib/llvm-${{ steps.versions.outputs.llvm }}/bin
+          CYCLES_FEATURES: ${{ vars.CYCLES_WEBGPU_FEATURES || '2148011323' }}
+          CYCLES_STEP_SECONDS: 1800
+          CYCLES_CHROME_ARGS: --use-webgpu-adapter=swiftshader
+          PLAYWRIGHT_BROWSERS_PATH: .tools/playwright
+        run: node tools/cycles-webgpu/transpile.mjs
+      - name: Publish
+        if: steps.published.outputs.yes != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd src/bmesh/cycles-webgpu && zip -q -r ../../../cycles-webgpu.zip . && cd ../../..
+          gh release create "${{ steps.key.outputs.key }}" cycles-webgpu.zip --latest=false --title "${{ steps.key.outputs.key }}" \
+            --notes "Cycles' WebGPU kernels for this tree (tools/cycles-webgpu, tools/blender-port): see manifest.json inside."

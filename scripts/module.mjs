@@ -9,6 +9,10 @@
 // The live demos' exported packages (docs/demos/<demo>/world/) are release assets too, in the release demo-packages, one
 // zip per package named <demo>-<content hash>; docs/demos/packages.json names the one each demo wants, and this script
 // fetches them with the module (tools/docs/upload-demo-package.mjs publishes a package exported again).
+// Cycles' WebGPU kernels (src/bmesh/cycles-webgpu/) are the release cycles-webgpu-<key>, named by the trees of
+// tools/blender-port and tools/cycles-webgpu (.github/workflows/cycles-webgpu.yml); fetched when published, as the app
+// runs without them (Cycles then offers no WebGPU device).
+//   node scripts/module.mjs cycles-webgpu-key   prints their key
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,7 +21,10 @@ import { pathToFileURL } from 'node:url';
 export const REPO = 'Propolisa/bylonder', DEMO_RELEASE = 'demo-packages', DEMOS = 'docs/demos';
 const DIR = 'src/bmesh', FILES = ['bmesh.wasm', 'python313.zip', 'scripts.zip', 'addons.zip', 'cycles.wasm', 'cycles.zip'];
 const MODULE = `${DIR}/bmesh.wasm`, MARK = `${MODULE}.key`;
-const key = () => `module-${execFileSync('git', ['rev-parse', 'HEAD:tools/blender-port'], { encoding: 'utf8' }).trim()}`;
+const tree = (path) => execFileSync('git', ['rev-parse', `HEAD:${path}`], { encoding: 'utf8' }).trim();
+const key = () => `module-${tree('tools/blender-port')}`;
+const KERNELS = `${DIR}/cycles-webgpu`;
+const kernelsKey = () => `cycles-webgpu-${tree('tools/blender-port').slice(0, 16)}-${tree('tools/cycles-webgpu').slice(0, 16)}`;
 
 /** The installed module's key when it is a fetched one that this tree no longer wants, else null (a local build has none). */
 export function staleModule(mark = MARK) {
@@ -73,6 +80,15 @@ export async function installPackage(zip, dir, asset) {
   writeFileSync(join(dir, '.key'), asset);
 }
 
+async function fetchKernels() {
+  const wanted = kernelsKey(), mark = join(KERNELS, '.key');
+  if (existsSync(mark) && readFileSync(mark, 'utf8') === wanted) return console.log(`${KERNELS} is ${wanted}`);
+  const response = await fetchRetried(`https://github.com/${REPO}/releases/download/${wanted}/cycles-webgpu.zip`);
+  if (!response.ok) return console.log(`${KERNELS}: ${wanted} is not published yet (.github/workflows/cycles-webgpu.yml)`);
+  await installPackage(new Uint8Array(await response.arrayBuffer()), KERNELS, wanted);
+  console.log(`${KERNELS}: ${wanted}`);
+}
+
 async function fetchDemos() {
   for (const { demo, dir, asset } of demoPackages()) {
     if (existsSync(join(dir, '.key')) && readFileSync(join(dir, '.key'), 'utf8') === asset) { console.log(`${dir} is ${asset}`); continue; }
@@ -86,8 +102,10 @@ async function fetchDemos() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === 'key') console.log(key());
+  else if (process.argv[2] === 'cycles-webgpu-key') console.log(kernelsKey());
   else {
     await fetchModule(process.argv.includes('--force'));
+    await fetchKernels();
     await fetchDemos();
   }
 }
