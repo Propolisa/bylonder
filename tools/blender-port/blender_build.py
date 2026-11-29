@@ -443,7 +443,7 @@ SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_
 
 
 # The side module's own sources: its start, and Cycles' WebGPU device (whose kernels are tools/cycles-webgpu's).
-CYCLES_SEAMS = ('cycles-api.cc', 'cycles-webgpu.cc')
+CYCLES_SEAMS = ('cycles-api.cc', 'cycles-webgpu.cc', 'cycles-view.cc')
 
 
 def cycles_api(objects, sibling, extra, name):

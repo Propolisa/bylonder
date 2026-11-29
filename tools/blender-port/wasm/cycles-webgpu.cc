@@ -15,6 +15,7 @@
 #include "kernel/types.h"
 
 #include "util/log.h"
+#include "util/set.h"
 #include "util/string.h"
 
 #include "../../cycles-webgpu/device/offsets.h"
@@ -49,6 +50,31 @@ uint32_t head = 0;
 size_t unread = 0;
 /* A device pointer is never 0: the heap's first block is not handed out. */
 constexpr size_t HEAP_ALIGNMENT = 256;
+/* Memory the kernels change atomically lives in a buffer of its own (Tint makes every access of a buffer with an
+ * atomic in it atomic): its device pointers have this bit set, gpu-worker.js ATOMICS. */
+constexpr uintptr_t ATOMICS = uintptr_t(1) << 31;
+constexpr size_t ATOMICS_MIB = 256;
+/* Word offset of a device pointer in its buffer, as the kernels take it. */
+uint word_offset(const uintptr_t pointer)
+{
+  return uint((pointer & ~ATOMICS) / 4);
+}
+/* Cycles' memory that its GPU kernels change with atomics (counters, queues, the render buffers). */
+bool is_atomic(const string &name)
+{
+  static const set<string> names = {"integrator_queue_counter",
+                                    "integrator_shader_sort_counter",
+                                    "integrator_shader_raytrace_sort_counter",
+                                    "integrator_shader_mnee_sort_counter",
+                                    "integrator_shader_sort_prefix_sum",
+                                    "integrator_shader_sort_partition_key_offsets",
+                                    "integrator_next_main_path_index",
+                                    "integrator_next_shadow_path_index",
+                                    "num_queued_paths",
+                                    "num_active_pixels",
+                                    "RenderBuffers"};
+  return names.count(name) != 0;
+}
 constexpr uint32_t WRAP = 0xffffffffu;
 
 int wait_done(const int seq)
@@ -239,6 +265,7 @@ class WebGPUDevice : public GPUDevice {
   {
     if (check(post("{\"op\":\"init\"}"))) {
       heap_.reset(size_t(channel.heap_mib) << 20);
+      atomics_.reset(ATOMICS_MIB << 20);
     }
   }
 
@@ -302,7 +329,9 @@ class WebGPUDevice : public GPUDevice {
 
   void mem_alloc(device_memory &mem) override
   {
+    allocating_atomics_ = is_atomic(mem.log_name());
     generic_alloc(mem);
+    allocating_atomics_ = false;
   }
 
   void mem_copy_to(device_memory &mem) override
@@ -315,7 +344,7 @@ class WebGPUDevice : public GPUDevice {
     }
     else {
       if (!mem.device_pointer) {
-        generic_alloc(mem);
+        mem_alloc(mem);
       }
       generic_copy_to(mem);
     }
@@ -383,7 +412,7 @@ class WebGPUDevice : public GPUDevice {
     }
 #define KERNEL_DATA_ARRAY(type, data_name) \
   if (strcmp(name, #data_name) == 0) { \
-    data_offsets_.data_name = uint(*static_cast<const device_ptr *>(host) / 4); \
+    data_offsets_.data_name = word_offset(*static_cast<const device_ptr *>(host)); \
     write_buffer("offsets", &data_offsets_, sizeof(data_offsets_)); \
     return; \
   }
@@ -394,7 +423,7 @@ class WebGPUDevice : public GPUDevice {
   void global_copy_to(device_memory &mem)
   {
     if (!mem.device_pointer) {
-      generic_alloc(mem);
+      mem_alloc(mem);
     }
     generic_copy_to(mem);
     const_copy_to(mem.global_name(), &mem.device_pointer, sizeof(mem.device_pointer));
@@ -476,19 +505,20 @@ class WebGPUDevice : public GPUDevice {
 
   void get_device_memory_info(size_t &total, size_t &free) override
   {
-    total = heap_.size_;
-    free = heap_.size_ - heap_.used_;
+    total = heap_.size_ + atomics_.size_;
+    free = total - heap_.used_ - atomics_.used_;
   }
 
   bool alloc_device(void *&device_pointer, const size_t size) override
   {
-    device_pointer = reinterpret_cast<void *>(heap_.alloc(size));
+    device_pointer = reinterpret_cast<void *>(allocating_atomics_ ? atomics_.alloc(size) | ATOMICS : heap_.alloc(size));
     return device_pointer != nullptr;
   }
 
   void free_device(void *device_pointer) override
   {
-    heap_.free(uintptr_t(device_pointer));
+    const uintptr_t pointer = uintptr_t(device_pointer);
+    (pointer & ATOMICS ? atomics_ : heap_).free(pointer & ~ATOMICS);
   }
 
   bool shared_alloc(void *& /*shared_pointer*/, const size_t /*size*/) override
@@ -529,7 +559,7 @@ class WebGPUDevice : public GPUDevice {
   static IntegratorStateOffsets state_offsets(const IntegratorStateGPU &state)
   {
     IntegratorStateOffsets offsets = {};
-    const auto word = [](const void *pointer) { return uint(uintptr_t(pointer) / 4); };
+    const auto word = [](const void *pointer) { return word_offset(uintptr_t(pointer)); };
     /* As PathTraceWorkGPU::alloc_integrator_soa walks the state, arrays of structs one element at a time. */
 #define KERNEL_STRUCT_BEGIN(name) for (int array_index = 0;; array_index++) {
 #define KERNEL_STRUCT_BEGIN_PACKED(parent_struct, feature) KERNEL_STRUCT_BEGIN(parent_struct)
@@ -580,7 +610,8 @@ class WebGPUDevice : public GPUDevice {
     return low | (uint64_t(image.place.x | (image.place.y << 16)) << 32);
   }
 
-  HeapAllocator heap_;
+  HeapAllocator heap_, atomics_;
+  bool allocating_atomics_ = false;
   KernelDataOffsets data_offsets_ = {};
   TextureAtlas atlases_[4];
   map<uint, Placed> images_;

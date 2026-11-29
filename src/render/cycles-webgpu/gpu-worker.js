@@ -1,19 +1,17 @@
 // Cycles' WebGPU device (tools/blender-port/wasm/cycles-webgpu.cc) runs its kernels here: a worker with a WebGPU
 // device of its own, so a page busy waiting for Cycles' threads never holds up the GPU. It reads the device's commands
 // from their channel in the module's shared memory, in order, and answers each on the channel's words: how many are
-// done, the first that failed and why. Device memory is one buffer, the heap; the kernels' WGSL and launch layouts are
-// tools/cycles-webgpu's (generated once per Cycles version and shipped).
+// done, the first that failed and why. The kernels' WGSL and launch layouts are tools/cycles-webgpu's (generated once
+// per Cycles version and shipped).
 const WRITTEN = 0, DONE = 1, FAILED = 2, HEAP_MIB = 3, READY = 4, ERROR = 20, RING = 1044, WRAP = 0xffffffff;
-// The kernels' first arguments (kernel.cpp's WEBGPU_KERNEL_GLOBALS): KernelData, the heap as data pool, the data
-// arrays' offsets, the heap as state pool, the state arrays' offsets, the heap as atomic counters; then the image
-// textures' four arrays, by format class, and a nearest and a linear sampler (device/image.h); Cycles' own from 12.
-const GLOBALS = ['data', 'heap', 'offsets', 'heap', 'state', 'heap'];
-const TEXTURES = 6, SAMPLERS = 10, ARGUMENTS = 12;
+// Device memory is two buffers: the heap, and the memory the kernels change atomically (counters, queues, the render
+// buffers), whose device pointers have bit 31 set (cycles-webgpu.cc ATOMICS); a kernel takes a pointer as a word offset.
+const ATOMICS = 2 ** 31, ATOMICS_MIB = 256;
 // The image texture arrays' formats, by class (cycles-webgpu.cc format_class), with their channels and texel bytes.
 const FORMATS = [['rgba8unorm', 4, 4], ['rgba16float', 4, 8], ['r8unorm', 1, 1], ['r16float', 1, 2]];
 const ARGS_SIZE = 1 << 20, SLOT = 256;
 
-let memory, channel, kernels, device, heap, heapMiB;
+let memory, channel, kernels, device, heap, atomics, heapMiB;
 const buffers = {}, pipelines = new Map();
 let encoder = null, args = new Uint8Array(ARGS_SIZE), argsUsed = 0, argsBuffer, samplers;
 // Each format's texture array: { texture, view, size, layers }.
@@ -88,6 +86,9 @@ function flush() {
 
 const encode = () => (encoder ??= device.createCommandEncoder());
 
+// The buffer a device pointer is in, and its byte offset there.
+const located = (pointer) => (pointer >= ATOMICS ? [atomics, pointer - ATOMICS] : [heap, pointer]);
+
 // A buffer of its own for KernelData and the offsets, made again when a larger one is written.
 function named(name, size = 0) {
   if (!buffers[name] || buffers[name].size < size) {
@@ -161,7 +162,9 @@ const COMMANDS = {
   init() {
     device.addEventListener('uncapturederror', ({ error }) => fail(Atomics.load(words(), WRITTEN), error.message));
     device.lost.then(({ message }) => fail(Atomics.load(words(), WRITTEN), `device lost: ${message}`));
-    heap = device.createBuffer({ label: 'heap', size: heapMiB * 2 ** 20, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+    heap = device.createBuffer({ label: 'heap', size: heapMiB * 2 ** 20, usage });
+    atomics = device.createBuffer({ label: 'atomics', size: ATOMICS_MIB * 2 ** 20, usage });
     samplers = ['nearest', 'linear'].map((filter) => device.createSampler({ magFilter: filter, minFilter: filter }));
     argsBuffer = device.createBuffer({ label: 'arguments', size: ARGS_SIZE, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     Atomics.store(words(), HEAP_MIB, heapMiB);
@@ -187,7 +190,7 @@ const COMMANDS = {
     flush();
     const length = align(size, 4);
     if (buffer) device.queue.writeBuffer(named(buffer, length), 0, memory.buffer, from, length);
-    else device.queue.writeBuffer(heap, to, memory.buffer, from, length);
+    else device.queue.writeBuffer(...located(to), memory.buffer, from, length);
   },
 
   // An image's texels into its page, from the host's memory, before the device goes on.
@@ -200,7 +203,7 @@ const COMMANDS = {
   },
 
   zero({ at, size }) {
-    encode().clearBuffer(heap, at, align(size, 4));
+    encode().clearBuffer(...located(at), align(size, 4));
   },
 
   async read({ from, to, size }) {
@@ -208,43 +211,46 @@ const COMMANDS = {
     const length = align(size, 4);
     const staging = device.createBuffer({ size: length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const copy = device.createCommandEncoder();
-    copy.copyBufferToBuffer(heap, from, staging, 0, length);
+    copy.copyBufferToBuffer(...located(from), staging, 0, length);
     device.queue.submit([copy.finish()]);
     await staging.mapAsync(GPUMapMode.READ);
     bytes(to, size).set(new Uint8Array(staging.getMappedRange(), 0, size));
     staging.destroy();
   },
 
+  // A kernel on `size` work items with Cycles' arguments in order (cycles-webgpu.cc enqueue), bound as its launch
+  // layout says (tools/cycles-webgpu): the buffers once each, pointers as word offsets and scalars in its uniform block,
+  // structs in the uniform block or a slot of the arguments buffer of their own.
   dispatch({ kernel, size, args: values }) {
     const launch = pipelines.get(kernel);
     if (!launch) throw Error(`kernel ${kernel} is not on WebGPU yet`);
     const entries = [];
-    const bind = (binding, resource) => launch.bindings.has(binding) && entries.push({ binding, resource });
-    GLOBALS.forEach((name, ordinal) => {
-      if (ordinal in launch.buffers) bind(launch.buffers[ordinal], { buffer: name === 'heap' ? heap : named(name) });
-    });
-    // The kernel's scalars, at their offsets in its one uniform block.
-    const pods = Object.entries(launch.pods);
-    const block = new Uint8Array(align(Math.max(16, ...pods.map(([, [, offset, length]]) => offset + length)), 16));
-    const structs = values.map(([kind, value]) => (kind === 'b' ? hex(value) : null));
-    for (const [ordinal, binding] of Object.entries(launch.textures ?? {})) bind(binding, atlas(ordinal - TEXTURES).view);
-    for (const [ordinal, binding] of Object.entries(launch.samplers ?? {})) bind(binding, samplers[ordinal - SAMPLERS]);
+    const bind = (binding, resource) => binding != null && launch.bindings.has(binding) && entries.push({ binding, resource });
+    bind(launch.kernelData, { buffer: named('data') });
+    bind(launch.heap, { buffer: heap });
+    bind(launch.offsets, { buffer: named('offsets') });
+    bind(launch.atomics, { buffer: atomics });
+    bind(launch.stateOffsets, { buffer: named('state') });
+    launch.textures?.forEach((binding, format) => bind(binding, atlas(format).view));
+    launch.samplers?.forEach((binding, filter) => bind(binding, samplers[filter]));
+    const block = new Uint8Array(align(Math.max(16, ...launch.args.map(({ uniformOffset, kind }, i) =>
+      uniformOffset == null ? 0 : uniformOffset + (kind === 'struct' ? hex(values[i][1]).length : 4))), 16));
+    const view = new DataView(block.buffer), structs = values.map(([kind, value]) => (kind === 'b' ? hex(value) : null));
     if (argsUsed + slotSize(block) + structs.reduce((sum, data) => sum + (data ? slotSize(data) : 0), 0) > ARGS_SIZE) flush();
-    values.forEach(([kind, value], index) => {
-      const ordinal = ARGUMENTS + index;
-      if (kind === 'p' && ordinal in launch.buffers) {
-        if (value % 256) throw Error(`${kernel}: argument ${index} at ${value} is not 256-byte aligned`);
-        bind(launch.buffers[ordinal], { buffer: heap, offset: value });
-      } else if (kind === 'b' && ordinal in launch.buffers) {
-        bind(launch.buffers[ordinal], { buffer: argsBuffer, offset: argSlot(structs[index]), size: align(structs[index].length, 16) });
-      } else if (kind === 'w' && ordinal in launch.pods) {
-        new DataView(block.buffer).setUint32(launch.pods[ordinal][1], value, true);
-      } else if (kind === 'b' && ordinal in launch.pods) {
-        const [, offset, length] = launch.pods[ordinal];
-        block.set(structs[index].subarray(0, length), offset);
+    launch.args.forEach(({ name, kind, uniformOffset, binding }, index) => {
+      const [type, value] = values[index];
+      if (kind === 'heap' || kind === 'atomics') {
+        if ((value >= ATOMICS) !== (kind === 'atomics')) throw Error(`${kernel}: ${name} is not in the ${kind} buffer`);
+        view.setUint32(uniformOffset, (value % ATOMICS) / 4, true);
+      } else if (type === 'b' && uniformOffset == null) {
+        bind(binding, { buffer: argsBuffer, offset: argSlot(structs[index]), size: align(structs[index].length, 16) });
+      } else if (type === 'b') {
+        block.set(structs[index], uniformOffset);
+      } else {
+        view.setUint32(uniformOffset, value, true);
       }
     });
-    if (pods.length) bind(pods[0][1][0], { buffer: argsBuffer, offset: argSlot(block), size: block.length });
+    bind(launch.uniform, { buffer: argsBuffer, offset: argSlot(block), size: block.length });
     const pass = encode().beginComputePass({ label: kernel });
     pass.setPipeline(launch.pipeline);
     pass.setBindGroup(0, device.createBindGroup({ layout: launch.pipeline.getBindGroupLayout(0), entries }));
