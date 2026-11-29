@@ -274,7 +274,7 @@ const overlays = createViewportOverlays(scene, {
   },
   origins: { objects: () => world.objects, color: (node) => (editor && !deleted(node) ? originColor(node, { selected: editor.selection, active: editor.selection.active }) : null) },
   outlines: { outlined: () => [...(editor?.selection.outlined() ?? []), ...instancesOf((node) => editor.selection.has(node))],
-    isActive: (node) => [node, ...(node.metadata?.instancers ?? [])].includes(editor.selection.active), isTransform: () => !!world.wm?.modal },
+    isActive: (node) => [node, ...(node.metadata?.instancers ?? [])].includes(editor.selection.active), isTransform: objectsMoving },
   armatures: {
     sync: () => world.mainSync, objects: () => world.objects,
     visible: (node) => visible(node) && (world.collections?.status(node).visible ?? true),
@@ -535,6 +535,8 @@ const blenderRNA = createRNA({ world, selection: editor.selection, update: () =>
 world.blenderContext = (view, region) => createContext(blenderRNA, { space: view, region });
 // The mode the tool system and Blender's keymaps go by (context.mode).
 const contextMode = () => ({ MESH: "EDIT_MESH", CURVE: "EDIT_CURVE", FONT: "EDIT_TEXT" }[world.editMode.kind] ?? world.mainModes?.contextMode ?? "OBJECT");
+// Outlines take the transform color only while Blender transforms objects in Object Mode (G_TRANSFORM_OBJ).
+function objectsMoving() { return contextMode() === "OBJECT" && /^transform\./.test(view3dWindow?.modalOperator() ?? ""); }
 // Blender's tool system: the active tool's gizmo shows in Object Mode, and the views redraw their toolbars.
 const TOOL_GIZMOS = { "builtin.move": "move", "builtin.rotate": "rotate", "builtin.scale": "scale", "builtin.transform": "transform" };
 // Without a 3D View (the scene still loading, or one closing) there is no tool to apply.
