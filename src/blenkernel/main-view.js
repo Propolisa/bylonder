@@ -13,6 +13,7 @@ import { nodeId, deleted, setHidden } from '../editors/object/identity.js';
 import { hideFromCamera, hideMesh, meshHidden } from './scene/mesh-hiding.js';
 import { CurveObject } from './curve/curve.js';
 import { mesh_batch_cache_apply } from '../draw/mesh-batch-cache.js';
+import { editMeshSurface } from '../draw/edit-mesh-surface.js';
 import { asObject, setEvaluatedMatrix } from '../runtime/object-transform.js';
 import { ID_RECALC_GEOMETRY, ID_RECALC_SELECT, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_ALL, EXTRACT_ALL, EXTRACT_FLAGS, EXTRACT_POSITIONS, EXTRACT_TOPOLOGY } from '../bmesh/bmesh-wasm.js';
 import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRMaterial, RenderTargetTexture, StandardMaterial, SubMesh, TransformNode, Vector3 } from '@babylonjs/core';
@@ -215,6 +216,7 @@ export function createMainView(state) {
     if (!editing) {
       // Its extraction is freed.
       blender.editMesh(entry.ob, 0);
+      entry.editMesh = entry.editSurface = null;
       entry.overlay.dispose();
       editOverlays.delete(node);
       entry.overlay = null;
@@ -244,6 +246,7 @@ export function createMainView(state) {
     entry.extracted = { totals, selectmode };
     if (!what) return;
     const { mesh } = blender.editMesh(entry.ob, what);
+    entry.editMesh = mesh;
     entry.overlay.update(mesh, { selectmode, topology: !!(what & EXTRACT_TOPOLOGY), positions: !!(what & EXTRACT_POSITIONS), flags: !!(what & EXTRACT_FLAGS) });
   }
 
@@ -582,7 +585,7 @@ export function createMainView(state) {
         const matrix = babylonMatrix(blender.transform(entry.ob).matrix_world);
         if (entry.node.freezeWorldMatrix) entry.node.freezeWorldMatrix(matrix);
         else setEvaluatedMatrix(entry.node, matrix);
-        if ((recalc & ID_RECALC_GEOMETRY || sculpted(entry, recalc)) && drawsGeometry(entry) && !runtimes.evaluates(entry)) drawGeometry(entry);
+        if ((recalc & ID_RECALC_GEOMETRY || sculpted(entry, recalc)) && drawsGeometry(entry) && !runtimes.evaluates(entry) && !movedInPlace(entry)) drawGeometry(entry);
       }
       runtimes.evaluated({ ...runtimeView, updates });
       const shading = [...materials.values()].map((record) => record.ma).concat([...worlds.values()].map((record) => record.wo));
@@ -784,6 +787,9 @@ function redrawProbesDrawnOnce(scene) {
   // object whose evaluated geometry has no mesh (geometry nodes made points or curves of it) draws none; one Main did not
   // evaluate (hidden from the depsgraph) draws its own Mesh, never nothing.
   const unevaluated = (entry) => ([...idStruct(entry.ob).modifiers].some((m) => m.type === 'NODES' && m.show_viewport) ? emptyMesh() : blender.mesh(entry.ob));
+  // A transform's step moves the surface of a mesh in Edit Mode without modifiers in place (edit-mesh-surface.js), as
+  // Blender draws it from its edit mesh, instead of drawing its evaluated mesh again.
+  const movedInPlace = (entry) => !!(moving && entry.overlay && entry.editSurface?.move(entry.editMesh)) || (entry.editSurface = null);
   function drawGeometry(entry) {
     const evaluated = blender.evaluatedMesh(entry.ob), mesh = evaluated ?? (entry.type === 'MESH' ? unevaluated(entry) : null);
     if (!mesh) return;
@@ -791,8 +797,10 @@ function redrawProbesDrawnOnce(scene) {
     const mode = blender.mode(entry.ob);
     const weights = evaluated && mode === 'WEIGHT_PAINT' ? blender.paintWeights(entry.ob, mesh.verts_num) : null;
     const colors = evaluated ? blender.paintColors(mesh.corners_num) : null;
-    drawMesh(entry, mesh, blender.modifiers(entry.ob).map(({ error }) => error));
+    const modifiers = blender.modifiers(entry.ob);
+    drawMesh(entry, mesh, modifiers.map(({ error }) => error));
     drawEvaluatedSlots(entry);
+    entry.editSurface = entry.overlay && entry.editMesh ? editMeshSurface(entry.node, entry.editMesh, { modifiers: modifiers.length > 0, cornerNormals: !!mesh.corner_normals?.() }) : null;
     entry.paintWeight = paintWeightOverlay(entry.node, mesh, weights, entry.paintWeight);
     drawColors(entry.node, colors);
   }
