@@ -70,7 +70,7 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
   // Shown as the view's state says from the first draw (draw() keeps them so).
   toolHeader.hidden = !view.state.show_region_tool_header;
   sidebar.hidden = !view.state.show_region_ui;
-  const state = reactive({ category: null, open: {}, revision: 0, edits: 0, ready: false });
+  const state = reactive({ category: null, open: {}, revision: 0, tagged: { [RGN_TYPE_HEADER]: 0, [RGN_TYPE_TOOL_HEADER]: 0, [RGN_TYPE_UI]: 0 }, edits: 0, ready: false });
   const panels = panelState(state);
   const regionTypes = {};
   const types = (region) => (regionTypes[region] ??= panelTypes(MODULES, { space: 'VIEW_3D', region }));
@@ -172,8 +172,8 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
     return trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: type === RGN_TYPE_ASSET_SHELF_HEADER }));
   };
 
-  const mount = (el, render, blender) => {
-    const app = createApp({ render: () => { void state.revision; return blender && !legacy() ? blender() : state.ready ? render() : null; } });
+  const mount = (el, type, render, blender) => {
+    const app = createApp({ render: () => { void state.revision; void state.tagged[type]; return blender && !legacy() ? blender() : state.ready ? render() : null; } });
     app.mount(el);
     return app;
   };
@@ -201,20 +201,23 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
   // none on its first draw).
   const toolSettings = () => (view.canvas.clientWidth && toolHeader.isConnected && !toolHeader.hidden ? blenderHeader(RGN_TYPE_TOOL_HEADER) : []);
   const apps = [
-    mount(headerRegion, () => header('HEADER', drawHeaderType(headers.VIEW3D_HT_header)), () => blenderHeader(RGN_TYPE_HEADER)),
+    mount(headerRegion, RGN_TYPE_HEADER, () => header('HEADER', drawHeaderType(headers.VIEW3D_HT_header)), () => blenderHeader(RGN_TYPE_HEADER)),
     // The tool settings are the workspace's tools' (WorkSpace.tools) in every mode.
-    mount(toolHeader, () => toolSettings(), () => toolSettings()),
-    mount(sidebar, sidebarRegion, () => (sidebar.hidden ? null : sidebarView(blenderUIs[RGN_TYPE_UI]))),
-    mount(shelfHeader, () => null, () => shelfRegion(RGN_TYPE_ASSET_SHELF_HEADER, (C) => regionHeader(C))),
-    mount(shelfMain, () => null, () => shelfRegion(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C))),
+    mount(toolHeader, RGN_TYPE_TOOL_HEADER, () => toolSettings(), () => toolSettings()),
+    mount(sidebar, RGN_TYPE_UI, sidebarRegion, () => (sidebar.hidden ? null : sidebarView(blenderUIs[RGN_TYPE_UI]))),
+    mount(shelfHeader, RGN_TYPE_ASSET_SHELF_HEADER, () => null, () => shelfRegion(RGN_TYPE_ASSET_SHELF_HEADER, (C) => regionHeader(C))),
+    mount(shelfMain, RGN_TYPE_ASSET_SHELF, () => null, () => shelfRegion(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C))),
   ];
 
   loadRNAUI(() => import('../../makesrna/rna-ui.json')).then(() => { state.ready = true; draw(); });
-  function draw() {
+  // Draws every region again, or those of `tagged` (region types Blender's listeners tagged) that are not the shelf's,
+  // whose heights follow every redraw.
+  function draw(tagged = null) {
     const { state: regions } = view;
     toolHeader.hidden = !regions.show_region_tool_header;
     sidebar.hidden = !regions.show_region_ui;
-    state.revision++;
+    if (!tagged || tagged.some((type) => SHELF.includes(type))) state.revision++;
+    else for (const type of tagged) state.tagged[type]++;
   }
   // The regions' rectangles in the page, for the view's area (the regions not shown are hidden there).
   const rects = () => Object.fromEntries([[RGN_TYPE_HEADER, headerRegion], [RGN_TYPE_TOOL_HEADER, toolHeader], [RGN_TYPE_UI, sidebar], [RGN_TYPE_TOOLS, view.toolbar?.el],

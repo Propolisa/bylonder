@@ -222,9 +222,15 @@ const commit = () => history?.commit();
 let views;
 // The 3D Viewports among the engine views (the compositor backdrop is the other kind).
 const viewports = () => views?.all.filter((view) => view.nav) || [];
-// The Properties editor and the 3D Views' regions drawn from Blender's scripts show the data anew.
+// The Properties editor shows the data anew. The 3D Views' regions drawn from Blender's scripts draw again when Blender's
+// listeners tag them (view3d-window.js), as Blender's do, or when what they show of the page changed: the active object
+// and its mode.
+let regionsShow = "", activeObject = () => null;
 function refreshUI() {
   ui?.refresh();
+  const active = activeObject(), shows = `${active?.uniqueId}:${active?.metadata?.wbMode}`;
+  if (shows === regionsShow) return;
+  regionsShow = shows;
   for (const view of viewports()) view.regions?.draw();
 }
 let built, sequenceEdit = () => input.animation?.sequenceEditor ?? null;
@@ -507,6 +513,7 @@ const editor = createEditor(
   () => { refreshUI(); views.wake(); },
   capture,
 );
+activeObject = () => editor.selection.active;
 const activeView = () => views.input;
 // Object actions and menus act on the 3D Viewport under the pointer, as in Blender.
 const commands = createObjectCommands(world, editor, history, () =>

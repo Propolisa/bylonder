@@ -917,6 +917,31 @@ const checks = {
     await expectStats(({ Faces }) => Faces?.[0] === 1);
   },
 
+  // The header and tool settings draw again when Blender's listeners tag them: a mode switch, a tool change and a header
+  // toggle show at once, and a selection leaves them as they were.
+  async "the 3D View's header follows the mode, the tool and its toggles"() {
+    const header = app.locator(".bl-view3d-header").first(), toolHeader = app.locator(".bl-tool-header").first();
+    const shows = (locator, text) => app.until((b, [selector, text]) => document.querySelector(selector)?.innerText.includes(text), [locator, text]);
+    await app.hover();
+    await app.page.keyboard.press("Tab");
+    await shows(".bl-view3d-header", "Edit Mode");
+    await app.click();
+    assert.match(await header.innerText(), /Edit Mode/);
+    await app.bylonder((b) => b.runOperator("wm.tool_set_by_id", { name: "builtin.move" }));
+    await shows(".bl-tool-header", "Orientation");
+    await app.bylonder((b) => b.runOperator("wm.tool_set_by_id", { name: "builtin.select_box" }));
+    await app.until(() => !document.querySelector(".bl-tool-header")?.innerText.includes("Orientation"));
+    const proportional = header.locator('[data-blender="use_proportional_edit"]');
+    await proportional.click();
+    assert.equal(await proportional.getAttribute("aria-pressed"), "true");
+    await proportional.click();
+    assert.equal(await proportional.getAttribute("aria-pressed"), "false");
+    assert.ok(await toolHeader.isVisible());
+    await app.hover();
+    await app.page.keyboard.press("Tab");
+    await shows(".bl-view3d-header", "Object Mode");
+  },
+
   // The header's mode menu (object.mode_set's enum, by Blender's object_mode_set_itemf) lists a mesh's modes once.
   async "the mode menu lists each mode once, and its Edit Mode enters Edit Mode"() {
     await app.click();
