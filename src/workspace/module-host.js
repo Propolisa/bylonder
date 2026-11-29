@@ -12,24 +12,12 @@ export async function ensureModuleHost() {
     );
   const registration = await navigator.serviceWorker.register(APP_BASE + "workspace-sw.js", { scope: APP_BASE });
   await Promise.race([navigator.serviceWorker.ready, installFailure(registration)]);
-  if (!navigator.serviceWorker.controller)
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () =>
-          reject(
-            Error("Module host did not gain control. Reload this page once."),
-          ),
-        10000,
-      );
-      navigator.serviceWorker.addEventListener(
-        "controllerchange",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true },
-      );
-    });
+  if (navigator.serviceWorker.controller) return;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error("Module host did not gain control. Reload this page once.")), 10000);
+    navigator.serviceWorker.addEventListener("controllerchange", () => { clearTimeout(timer); resolve(); }, { once: true });
+    registration.active?.postMessage("claim");
+  });
 }
 const mime = (path) =>
   ({

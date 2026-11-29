@@ -5,6 +5,10 @@ self.addEventListener("install", (event) =>
 self.addEventListener("activate", (event) =>
   event.waitUntil(self.clients.claim()),
 );
+// A page loaded past the worker (a hard reload) asks for control.
+self.addEventListener("message", (event) => {
+  if (event.data === "claim") event.waitUntil(self.clients.claim());
+});
 // Cross-origin isolation, which Blender's threads need, where the host cannot send its headers (isolation.js): the
 // site's pages and workers are answered with COOP and COEP added; the other files go to the network untouched, as they
 // need neither. The docs viewer stays as served, for its embeds.
