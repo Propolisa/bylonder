@@ -240,5 +240,30 @@ export function kernelLayout(text, kinds = []) {
   };
 }
 
+/** A test of two words at once (clspv's own optimizations make one of "both words zero" by viewing them as a 64-bit
+ * integer, which WGSL lacks) as a test of their OR. Any other 64-bit integer is an error, with its line. */
+export function wordPairTests(text) {
+  const long = /^\s*(%\w+) = OpTypeInt 64 0$/m.exec(text)?.[1];
+  if (!long) return text;
+  const lines = text.split('\n');
+  const zero = new RegExp(`^\\s*(%\\w+) = OpConstant ${long} 0$`);
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  const uintZero = lines.map((line) => new RegExp(`^\\s*(%\\w+) = OpConstant ${uint} 0$`).exec(line)?.[1]).find(Boolean);
+  const pairs = new Map();
+  return lines.flatMap((line) => {
+    if (zero.test(line) || new RegExp(`^\\s*${long} = OpTypeInt 64`).test(line)) return [];
+    const cast = new RegExp(`^(\\s*)(%\\w+) = OpBitcast ${long} (%\\w+)$`).exec(line);
+    if (cast) {
+      const [, indent, name, pair] = cast;
+      pairs.set(name, name);
+      return [`${indent}${name}_lo = OpCompositeExtract ${uint} ${pair} 0`, `${indent}${name}_hi = OpCompositeExtract ${uint} ${pair} 1`, `${indent}${name} = OpBitwiseOr ${uint} ${name}_lo ${name}_hi`];
+    }
+    const test = /^(\s*%\w+ = OpI(?:Not)?Equal %\w+) (%\w+) (%\w+)$/.exec(line);
+    if (test && pairs.has(test[2]) && zero.test(`${test[3]} = OpConstant ${long} 0`)) return [`${test[1]} ${test[2]} ${uintZero}`];
+    if (line.includes(long)) throw Error(`spirv-64: ${line.trim()}`);
+    return [line];
+  }).join('\n');
+}
+
 /** The disassembled SPIR-V as Tint can convert it. */
-export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(text)))));
+export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(wordPairTests(text))))));
