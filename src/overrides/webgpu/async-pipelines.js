@@ -16,6 +16,8 @@ export function asyncPipelines(engine) {
   const cache = engine._cacheRenderPipeline, device = engine._device;
   let effect = null, told = false;
   engine.onPipelinesReadyObservable = new Observable();
+  // The pipelines asked for, and how many of them have arrived.
+  engine.pipelinesMade = { asked: 0, made: 0 };
   // What a draw now does while its pipeline is made (waitWhileMade's scenes say): null, it cannot wait (its pipeline is
   // made at once); else what makes it be drawn again (nothing for a view's own draws, which it redoes every frame).
   engine._waitFor = () => null;
@@ -38,12 +40,16 @@ export function asyncPipelines(engine) {
       made.pipeline = device.createRenderPipeline(descriptor);
       return made;
     }
+    engine.pipelinesMade.asked++;
     device.createRenderPipelineAsync(descriptor).then((pipeline) => { made.pipeline = pipeline; }, (error) => {
       if (!owner || owner._pipelineContext !== context || !context.stages) return;
       owner._processCompilationErrors(error);
       context.stages = null;
       owner._isReady = false;
-    }).finally(tell);
+    }).finally(() => {
+      engine.pipelinesMade.made++;
+      tell();
+    });
     return made;
   };
   cache._device = new Proxy(device, {
