@@ -11,6 +11,12 @@ Every modifier's unit takes all its inputs through the IR (other objects, its ow
 gives exact outputs, and can be replaced by a unit with the same interface. Not needed yet. Details:
 [roadmap/modifier-units.md](roadmap/modifier-units.md).
 
+### System Console
+
+Window > Toggle System Console (`wm.console_toggle`) opens an in-app console with Blender's text output (CLOG, render
+job lines, `printf`) and the page's and workers' console messages, each tagged by source and level. Details:
+[roadmap/system-console.md](roadmap/system-console.md).
+
 ### Load rarely used subsystems on demand
 
 Split Blender's module by subsystem (for example OpenVDB, Bullet, the image libraries, the compositor, the sequencer,
