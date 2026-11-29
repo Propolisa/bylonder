@@ -88,6 +88,7 @@ import { mountTouch, showScale, followPixelRatio } from "./editors/interface/tou
 import { applyTheme } from "./editors/interface/theme-tokens.js";
 import { registerBylonderPreferences, bylonderPreferences } from "./workspace/preferences.js";
 import { loadKeyconfig, setKeyconfigPreferences } from "./windowmanager/wm-window.js";
+import { frameDue } from "./windowmanager/frame-budget.js";
 import { mountPreferences } from "./editors/space_userpref/editor.js";
 import { registerUserprefOperators } from "./editors/space_userpref/userpref-operators.js";
 import "./runtimes/armature.js";
@@ -512,13 +513,16 @@ world.objectActions = createObjectActions({ world, editor, commands, creator });
 setContextPointer(blenderMain().C);
 // The Preferences as WM_init reads them (this browser's saved ones, else factory settings), Bylonder's own among them,
 // then Blender's key configuration with them, before any editor uses them.
+await frameDue();
 readPreferences();
 registerBylonderPreferences(bylonderIcon());
 registerCyclesPreferences();
+await frameDue();
 loadKeyconfig(blenderMain().C);
 // A touch device's own factory settings, where this browser has no saved Preferences (docs/mobile.md Density).
 const touchSettings = !savedPreferences() && touchKeyconfig(window);
 if (touchSettings) setKeyconfigPreferences(blenderMain().C, touchSettings);
+await frameDue();
 world.texts = createTextFiles({ files: input.texts, save: (name, content) => send("text", { name, content }) });
 const blenderRNA = createRNA({ world, selection: editor.selection, update: () => { refreshUI(); views.wake(); }, undoPush: commit, notify });
 // bpy.context for a 3D Viewport (blenkernel/context.js) and one of its regions, for what is drawn from Blender's scripts.
@@ -548,6 +552,7 @@ const tools = createView3DTools({
 });
 // Blender's Main, which owns the scene and its undo, drawn by Babylon (blenkernel/main-sync.js, main-view.js). As in
 // Blender, an edit is an undo step (the history's), not an evaluation, which drawing and selecting cause too.
+await frameDue();
 world.mainSync = createMainSync({ rna: blenderRNA, ids: animation.ids });
 engine.onContextRestoredObservable.add(() => world.mainSync.redrawAll());
 // The video edit is kept with the action, with the scene data, and in Main's scene
@@ -576,10 +581,14 @@ registerCurveAddOperators({ sync: world.mainSync, host: objectOperatorHost, edit
 registerLightProbeOperators(world, () => commit());
 registerPythonOperators((idname, props, event) => runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event }), () => world.mainSync.flush());
 registerPlaceOperators((path) => world.mainSync.writeBlend(path));
+await frameDue();
 // The runtimes' properties and panels (docs/runtimes.md), as an add-on registers its classes.
 registerRuntimeTypes(bylonderIcon());
+await frameDue();
 registerEeveeParityTypes(bylonderIcon());
+await frameDue();
 registerRenderExtensions(bylonderIcon());
+await frameDue();
 registerExportSettings();
 // The .blend's names for the project's types/blend.d.ts (space_export/game-types.js), sent when they change.
 let sentNames = "";
@@ -647,6 +656,7 @@ world.view3dInvoke = (view, idname, props, native) => view3dWindow.invoke(view, 
 world.mainModes = createMainModes({ sync: world.mainSync, selection: editor.selection, options: objectOperatorHost });
 registerAddOperators(creator);
 world.dock = viewportDock;
+await frameDue();
 world.outliner = createOutliner({ world, editor, commands, sync: world.mainSync, rna: blenderRNA, region: document.querySelector("#outliner"), header: world.dock?.header("objects") });
 // Like Blender, objects hidden or excluded through their collections drop out of the selection.
 world.collections.subscribe(() => {
@@ -655,6 +665,7 @@ world.collections.subscribe(() => {
 });
 const beginSelection = editor.selection.begin;
 editor.selection.begin = () => { animation.pause(); beginSelection(); };
+await frameDue();
 ui = createUI(world, editor, history, systems, sdk.properties, input.files || [], blenderRNA);
 // Blender's add operators leave the object they add selected and active alone, so a scene opens that way (startup.blend's cube).
 const added = world.objects.findLast((n) => n.metadata?.wbCreation?.operator);
@@ -679,6 +690,7 @@ viewportDock.setFactory('properties',(host,id)=>ui.create(host,id));
 registerAnimOperators(animation);
 const ANIM_EDITORS = { timeline: ['DOPESHEET_EDITOR', 'TIMELINE'], dopesheet: ['DOPESHEET_EDITOR', 'DOPESHEET'], graph: ['GRAPH_EDITOR', 'FCURVES'], drivers: ['GRAPH_EDITOR', 'DRIVERS'], nla: ['NLA_EDITOR', 'NLA_EDITOR'] };
 const mountAnim = (type, host, id) => mountAnimEditor(host, { header: viewportDock.header(id), space: ANIM_EDITORS[type][0], uiType: ANIM_EDITORS[type][1], animation, rna: blenderRNA, sync: world.mainSync, commit });
+await frameDue();
 const animEditors = Object.keys(ANIM_EDITORS).map((type) => mountAnim(type, document.querySelector(`#${type}-section`), type));
 for (const type of Object.keys(ANIM_EDITORS)) viewportDock.setFactory(type, (host, id) => mountAnim(type, host, id));
 const unsubscribeAnimation = animation.subscribe(() => { if (!world.wm?.modal) {editor.selection.sync();refreshUI();} });
@@ -773,6 +785,7 @@ const mountView = (options) => {
   return view;
 };
 shadingReady = true;
+await frameDue();
 const primary = mountView({ section: document.querySelector("#viewport-section"), canvas, headerId: "viewport", cameraName: "__editorCamera" });
 // Each screen's 3D Viewport keeps its own shading and its Node Editor its own tree type, as each of Blender's screens
 // has its own: Shading's starts in Material Preview over the Shader Editor, Geometry Nodes' in the Geometry Node Editor,
@@ -837,6 +850,7 @@ const updateRevision = async (id, state) => {
   sceneAudio.changed();
 };
 for (const record of sceneRecords()) if (record.id !== activeSceneId) updateRevision(record.id, sceneState(record));
+await frameDue();
 sceneChanged = (overrides = currentOverrides()) => updateRevision(activeSceneId, sceneState({ builder: input.scene?.builder, overrides, animation: animation.serialize() }));
 sceneChanged();
 const sequencerFormat = () => ({ ...outputSize(world.renderSettings.state.render), fps: frameRate(animation.time.state) });
@@ -1074,6 +1088,7 @@ const perFrame = engine.onBeginFrameObservable.add(() => {
 // Runs once per visible view per frame (engine views); the view manager applies per-view state around it.
 // The scene of the view being drawn: the 3D Views', or an editor's own (the Image Editor's).
 const renderScene = () => (engine.activeView?.camera?.getScene() ?? scene).render();
+await frameDue();
 engine.runRenderLoop(renderScene);
 
 function dispose() {

@@ -4,6 +4,7 @@ import { loadRNAUI } from '../makesrna/rna.js';
 import { invokeOperator, runOperator, pollOperator, hasOperator, runsOperator, ownsOperator, registerFallback, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
 import { hasOperator as blenderHasOperator, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
 import { set, bool, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
+import { frameDue } from '../windowmanager/frame-budget.js';
 import { registerClass, inPythonContext, contextPointer, setContextPointer, inClassCall, defineAssignedProperties } from './bpy_rna.js';
 
 const { exports: x, withString, cString } = blenderModule;
@@ -64,6 +65,7 @@ const { PropertyGroup, KeyingSetInfo } = globalThis.__py_modules['_bpy.types'];
 const isSubclass = (cls, base) => cls === base || (cls?.__bases__ ?? []).some((b) => isSubclass(b, base));
 for (const [idname, cls] of Object.entries(registered)) {
   if (!REGISTERED_TYPES.test(idname) && !isSubclass(cls, PropertyGroup) && !isSubclass(cls, KeyingSetInfo)) continue;
+  await frameDue();
   try {
     registerClass(cls);
   } catch (error) {

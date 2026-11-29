@@ -7,6 +7,7 @@ import { Constants, RawTexture3D } from '@babylonjs/core';
 import { halfFloats } from '../blenkernel/colorband.js';
 import { dnaGet, dnaProperty } from '../makesrna/dna-struct.js';
 import { colorManagementFiles } from '../imbuf/colormanagement.js';
+import { nextFrame } from '../windowmanager/frame-budget.js';
 
 // Sizes that keep the log lattice within an 8-bit step of Blender's processor and the color grading one within a few
 // (tests/display-lut-wasm.test.js); the log shaper spans STOPS below the view's white.
@@ -22,27 +23,40 @@ function lattice(scene, rgba, size) {
 
 // The scene's lattices of `blender` (bmesh-wasm.js BlenderMain): { log: { texture, range }, grading: { texture, range } },
 // or null until Blender's color management files are fetched, which the first call starts (its config reads its LUTs
-// from them).
-export function createDisplayLut(scene, blender) {
+// from them). Each lattice is a few hundred thousand evaluations of the processor: the first two are made a frame apart
+// while the view draws without them, and `made()` is called once they are ready; a settings change remakes them at once.
+export function createDisplayLut(scene, blender, made = () => {}) {
   let ready = null, key = '', current = null;
   const settingsKey = () => {
     const view = blender.scene + dnaProperty('Scene', 'view_settings').offset, display = blender.scene + dnaProperty('Scene', 'display_settings').offset;
     return [...VIEW.map((name) => dnaGet('ColorManagedViewSettings', view, name)), ...DISPLAY.map((name) => dnaGet('ColorManagedDisplaySettings', display, name))].join('|');
   };
   const make = (size, stops) => {
-    const made = blender.displayLut(size, stops);
-    return made && { texture: lattice(scene, made.rgba, size), range: made.range };
+    const lut = blender.displayLut(size, stops);
+    return lut && { texture: lattice(scene, lut.rgba, size), range: lut.range };
+  };
+  const replace = (log, grading) => {
+    if (current) { current.log.texture.dispose(); current.grading.texture.dispose(); }
+    current = log && grading ? { log, grading } : null;
+  };
+  const first = async () => {
+    await colorManagementFiles();
+    key = settingsKey();
+    const log = make(LOG_SIZE, STOPS);
+    await nextFrame();
+    replace(log, log && make(GRADING_SIZE, 0));
+    ready = true;
+    made();
   };
   return () => {
     if (!blender.scene) return null;
-    ready ??= colorManagementFiles().then(() => { ready = true; });
+    ready ??= first();
     if (ready !== true) return null;
     const now = settingsKey();
     if (now === key) return current;
     key = now;
-    if (current) { current.log.texture.dispose(); current.grading.texture.dispose(); }
-    const log = make(LOG_SIZE, STOPS), grading = log && make(GRADING_SIZE, 0);
-    current = log && grading ? { log, grading } : null;
+    const log = make(LOG_SIZE, STOPS);
+    replace(log, log && make(GRADING_SIZE, 0));
     return current;
   };
 }
