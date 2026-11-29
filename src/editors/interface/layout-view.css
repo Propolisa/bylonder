@@ -65,6 +65,9 @@
 .bl-row>.bl-fit{flex:0 0 auto}
 .bl-icon-only{flex:0 0 var(--bl-row)!important;width:var(--bl-row)}
 .bl-emboss-none .bl-widget{background:none;box-shadow:none}
+/* An icon menu without emboss (a panel header's presets) draws its icon alone, without the drop-down arrow. */
+.bl-emboss-none .bl-menu-icon{padding-right:0;justify-content:center}
+.bl-emboss-none .bl-menu-icon::after{display:none}
 /* An overlap layout (a list row's, a tree view item's): its items in one cell, the later on top; only their widgets take
    clicks, and a flat text or label over the row lets them reach it. */
 .bl-overlap>*{grid-area:1/1}
