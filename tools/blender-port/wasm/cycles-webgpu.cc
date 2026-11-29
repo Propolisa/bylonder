@@ -16,6 +16,7 @@
 
 #include "util/log.h"
 #include "util/set.h"
+#include "util/time.h"
 #include "util/string.h"
 
 #include "../../cycles-webgpu/device/offsets.h"
@@ -77,11 +78,22 @@ bool is_atomic(const string &name)
 }
 constexpr uint32_t WRAP = 0xffffffffu;
 
+/* Waits for command `seq`, at most `seconds` (no limit if negative); false if it timed out. */
+bool wait_done(const int seq, const double seconds)
+{
+  const double until = time_dt() + seconds;
+  for (int done; (done = __atomic_load_n(&channel.done, __ATOMIC_ACQUIRE)) < seq;) {
+    if (seconds >= 0.0 && time_dt() > until) {
+      return false;
+    }
+    __wrap___wasilibc_futex_wait(&channel.done, 0, done, seconds < 0.0 ? -1 : 100000000);
+  }
+  return true;
+}
+
 int wait_done(const int seq)
 {
-  for (int done; (done = __atomic_load_n(&channel.done, __ATOMIC_ACQUIRE)) < seq;) {
-    __wrap___wasilibc_futex_wait(&channel.done, 0, done, -1);
-  }
+  wait_done(seq, -1.0);
   if (seq == channel.written) {
     unread = 0;
   }
@@ -263,7 +275,12 @@ class WebGPUDevice : public GPUDevice {
   WebGPUDevice(const DeviceInfo &info, Stats &stats, Profiler &profiler, const bool headless)
       : GPUDevice(info, stats, profiler, headless)
   {
-    if (check(post("{\"op\":\"init\"}"))) {
+    /* The worker's GPU may still be on its way; a page blocked in a script's render never lets it arrive. */
+    const int init = post("{\"op\":\"init\"}");
+    if (!wait_done(init, 10.0)) {
+      set_error("WebGPU: the browser's GPU did not answer within 10 seconds (a script rendering on the page's thread holds it)");
+    }
+    else if (check(init)) {
       heap_.reset(size_t(channel.heap_mib) << 20);
       atomics_.reset(ATOMICS_MIB << 20);
     }

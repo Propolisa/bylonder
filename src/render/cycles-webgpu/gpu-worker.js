@@ -21,24 +21,31 @@ const words = () => new Int32Array(memory.buffer, channel, 5);
 const bytes = (at, size) => new Uint8Array(memory.buffer, at, size);
 const align = (value, to) => Math.ceil(value / to) * to;
 
-// The worker's WebGPU device, asked for as it starts: a page waiting on Cycles' render holds the adapter's answer, so
-// Cycles is offered the device only once it exists.
+// The worker's WebGPU device, asked for as it starts: a page waiting on Cycles' render holds the adapter's answer.
+// The page lists the device at once (device.js); commands queued meanwhile, a first render's, wait for it. Without
+// an adapter the device is withdrawn and its commands fail with why, so a render on it says so.
+let unavailable = null;
 addEventListener('message', async ({ data }) => {
   ({ memory, channel, kernels } = data);
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) return;
-  const { limits } = adapter;
-  device = await adapter.requestDevice({
-    label: 'Cycles',
-    requiredLimits: {
-      maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
-      maxBufferSize: limits.maxBufferSize,
-      maxStorageBuffersPerShaderStage: limits.maxStorageBuffersPerShaderStage,
-    },
-  });
-  heapMiB = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, 2 ** 31) / 2 ** 20);
-  Atomics.store(words(), READY, 1);
-  compileShipped();
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) throw Error('the browser offers no WebGPU adapter');
+    const { limits } = adapter;
+    device = await adapter.requestDevice({
+      label: 'Cycles',
+      requiredLimits: {
+        maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+        maxBufferSize: limits.maxBufferSize,
+        maxStorageBuffersPerShaderStage: limits.maxStorageBuffersPerShaderStage,
+      },
+    });
+    heapMiB = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, 2 ** 31) / 2 ** 20);
+    compileShipped();
+  } catch (error) {
+    unavailable = error.message ?? String(error);
+    Atomics.store(words(), READY, 0);
+    postMessage({ unavailable });
+  }
   serve();
 });
 
@@ -59,6 +66,7 @@ async function serve() {
     at += align(4 + size, 4);
     read++;
     try {
+      if (unavailable) throw Error(unavailable);
       await COMMANDS[command.op](command);
     } catch (error) {
       fail(read, error.message ?? String(error));
@@ -169,6 +177,22 @@ function atlas(format, size = 1, layers = 1) {
   return (atlases[format] = made);
 }
 
+// A big kernel's pipeline is compiled alone, the others after it: compiled together, the GPU process lost its device.
+const BIG = 1 << 20;
+let compilingBig = Promise.resolve();
+const compilingSmall = new Set();
+function alone(big, make) {
+  if (big) {
+    const made = Promise.all([compilingBig, ...compilingSmall]).then(make);
+    compilingBig = made.catch(() => {});
+    return made;
+  }
+  const made = compilingBig.then(make);
+  const settled = made.catch(() => {}).finally(() => compilingSmall.delete(settled));
+  compilingSmall.add(settled);
+  return made;
+}
+
 // A kernel that tools/cycles-webgpu made, compiled once into `pipelines`; one it has not made fails when launched.
 const compiling = new Map();
 const compile = (name) => {
@@ -180,19 +204,20 @@ const compile = (name) => {
     }));
     if (!code || !layout) return;
     const module = device.createShaderModule({ label: name, code });
-    const pipeline = await device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: `kernel_gpu_${name}` } });
+    const pipeline = await alone(code.length > BIG, () => device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: `kernel_gpu_${name}` } }));
     const bindings = new Set([...code.matchAll(/@binding\((\d+)\)/g)].map(([, binding]) => Number(binding)));
     pipelines.set(name, { pipeline, bindings, ...JSON.parse(layout) });
   })());
   return compiling.get(name);
 };
-// Every shipped kernel (the folder's index.json), compiled in parallel as soon as the device exists: compiling is
-// the slow part of a first render, and the browser keeps compiled pipelines for the next page load.
+// Every shipped kernel (the folder's index.json, in the order a first render dispatches them), compiled as soon as the
+// device exists: compiling is the slow part of a first render. The first render's own kernels go first, the rest after.
+const FIRST = 16;
 const compileShipped = () => fetch(new URL('index.json', kernels))
   .then((response) => (response.ok && !response.headers.get('content-type')?.includes('html') ? response.json() : []))
-  .then((names) => {
-    const started = performance.now();
-    return Promise.all(names.map(compile)).then(() => console.info(`Cycles WebGPU: ${names.length} kernels compiled in ${Math.round(performance.now() - started)} ms`));
+  .then(async (names) => {
+    await Promise.all(names.slice(0, FIRST).map(compile));
+    await Promise.all(names.slice(FIRST).map(compile));
   }, () => {});
 
 const hex = (text) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
@@ -210,9 +235,9 @@ const COMMANDS = {
     Atomics.store(words(), HEAP_MIB, heapMiB);
   },
 
-  // The kernels Cycles asks for, each compiled once (compile() may have started them as the worker started).
-  async load({ kernels: names }) {
-    await Promise.all(names.map(compile));
+  // The kernels Cycles asks for, compiling while it goes on: a launch waits only for its own kernel.
+  load({ kernels: names }) {
+    names.forEach(compile);
   },
 
   write({ to, buffer, from, size }) {
@@ -250,7 +275,8 @@ const COMMANDS = {
   // A kernel on `size` work items with Cycles' arguments in order (cycles-webgpu.cc enqueue), bound as its launch
   // layout says (tools/cycles-webgpu): the buffers once each, pointers as word offsets and scalars in its uniform block,
   // structs in the uniform block or a slot of the arguments buffer of their own.
-  dispatch({ kernel, size, args: values }) {
+  async dispatch({ kernel, size, args: values }) {
+    await compile(kernel);
     const launch = pipelines.get(kernel);
     if (!launch) throw Error(`kernel ${kernel} is not on WebGPU yet`);
     const entries = [];
