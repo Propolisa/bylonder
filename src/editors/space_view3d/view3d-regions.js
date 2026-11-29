@@ -51,6 +51,12 @@ const assign = (owner, name, value) => {
 };
 // Region flags follow the page's regions (rects()): only Blender's changes to them come back.
 const REGION_STATE = ['show_region_toolbar', 'show_region_ui', 'show_region_tool_header'];
+// The `id`s of a layout tree set from an equal one's.
+function adoptAddresses(kept, drawn) {
+  if (!drawn || typeof drawn !== 'object') return;
+  if ('id' in drawn) kept.id = drawn.id;
+  for (const name in drawn) if (typeof drawn[name] === 'object') adoptAddresses(kept[name], drawn[name]);
+}
 const polls = (type, context) => { try { return !type.poll || !!type.poll(context); } catch { return false; } };
 
 // `area()` is the view's area in Blender's window, `scene` the scene's Main (main-sync.js), `legacy()` whether the
@@ -149,7 +155,20 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
     const properties = call && Object.fromEntries(Object.entries(call.properties).filter(([, value]) => value !== null));
     if (call) ui.run(call.operator, properties, { type: 'leftmouse', value: 'PRESS', x: e.clientX, y: e.clientY, clientX: e.clientX, clientY: e.clientY, view, invoke: true });
   };
-  const blenderHeader = (type) => (blenderUIs[type].inContext((C) => regionHeader(C)) ?? []).map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: true }));
+  // A header Blender laid out as it last did keeps its drawn nodes, which Vue then leaves as they are; its buttons take
+  // the addresses of the new layout's, which pressing them reads.
+  const drawnHeaders = {};
+  const blenderHeader = (type) => {
+    const trees = blenderUIs[type].inContext((C) => regionHeader(C)) ?? [], key = JSON.stringify(trees, (name, value) => (name === 'id' ? undefined : value));
+    const last = drawnHeaders[type];
+    if (last?.key === key) {
+      adoptAddresses(last.trees, trees);
+      return last.nodes;
+    }
+    const nodes = trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: true }));
+    drawnHeaders[type] = { key, trees, nodes };
+    return nodes;
+  };
 
   // The asset shelf shows as Blender shows it (its shelf types' polls, the pose library's in Pose Mode, and View > Asset
   // Shelf), at Blender's heights, once per redraw.
