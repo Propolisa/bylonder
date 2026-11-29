@@ -13,7 +13,7 @@ import { blenderWindow, registerArea, tick } from '../../windowmanager/wm-areas.
 import { hasOperator, inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { regionHeader, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
-import { BlockView, PanelsView, sidebarView } from '../interface/block-view.js';
+import { BlockView, keepDrawn, PanelsView, sidebarView } from '../interface/block-view.js';
 import { createToolbar } from '../space_view3d/view3d-toolbar.js';
 import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import '../space_view3d/view3d-regions.css';
@@ -108,7 +108,9 @@ export function mountBlenderArea(section, { spacetype, name, operators, keymaps,
   const refs = {};
   const regionRef = (type) => (refs[type] ??= (el) => { if (el && !bars[type]) queueMicrotask(() => state.revision++); bars[type] = el; });
   const region = (type, className, content) => h('div', { class: className, ref: regionRef(type) }, bars[type] ? content() : []);
-  const headerTrees = (type) => (area.inContext(type, (C) => regionHeader(C)) ?? []).map((tree) => h(BlockView, { tree, ui: barUI[type], header: true }));
+  const drawnHeaders = {};
+  const headerTrees = (type) => keepDrawn(drawnHeaders[type] ??= {}, area.inContext(type, (C) => regionHeader(C)) ?? [],
+    (trees) => trees.map((tree) => h(BlockView, { tree, ui: barUI[type], header: true })));
   const bar = (type) => region(type, 'bl-ui bl-area-header flex min-w-0 flex-1 items-center', () => headerTrees(type));
   // A region its type draws (region-draw.cc's recording): its background, and the blocks it lays out over it by the
   // shared renderer.
