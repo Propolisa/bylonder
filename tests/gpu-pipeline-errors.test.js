@@ -1,11 +1,12 @@
-// WebGPU: render pipelines are made asynchronously, a draw skipped while its pipeline is being made; a pipeline the GPU
-// rejects (FXC failing a shader on D3D12) fails its effect as a compile error, once, so its meshes are skipped instead
-// of the invalid pipeline invalidating every frame's command buffer.
+// WebGPU: a draw a view redoes every frame has its render pipeline made asynchronously and is skipped until it arrives;
+// any other draw (a bake, a render target) gets its pipeline at once; a pipeline the GPU rejects (FXC failing a shader
+// on D3D12) fails its effect as a compile error, once, so its meshes are skipped instead of the invalid pipeline
+// invalidating every frame's command buffer.
 import assert from 'node:assert/strict';
 import { asyncPipelines } from '../src/overrides/webgpu/async-pipelines.js';
 
 const rejections = [];
-const device = { createRenderPipelineAsync: async (descriptor) => { const error = rejections.shift(); if (error) throw error; return { made: descriptor.label }; } };
+const device = { createRenderPipeline: (descriptor) => ({ made: `${descriptor.label} at once` }), createRenderPipelineAsync: async (descriptor) => { const error = rejections.shift(); if (error) throw error; return { made: descriptor.label }; } };
 // A cache as Babylon's: getRenderPipeline makes a pipeline on a miss, through its device, and keeps it.
 const cache = {
   _device: null, kept: new Map(),
@@ -19,6 +20,8 @@ const drawn = [];
 const engine = { _cacheRenderPipeline: cache, _device: device, _draw(effect) { drawn.push(cache.getRenderPipeline(0, effect).made); } };
 cache._device = device;
 asyncPipelines(engine);
+let redone = true;
+engine._drawsAgain = () => redone;
 let ready = 0;
 engine.onPipelinesReadyObservable.add(() => ready++);
 
@@ -44,4 +47,7 @@ engine._draw(bad);
 await settle();
 assert.deepEqual(bad.failures, ['FXC compile failed with error: E_FAIL'], 'reported once, as a compile error');
 assert.equal(bad.isReady(), false, 'its meshes are skipped');
+redone = false;
+engine._draw(effect('bake'));
+assert.equal(drawn.at(-1), 'bake at once', "a bake's draw is made at once, never skipped");
 console.log('WebGPU pipelines: made asynchronously, a draw waiting for its own; one the GPU rejects fails its effect once');
