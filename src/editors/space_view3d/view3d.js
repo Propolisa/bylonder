@@ -334,7 +334,8 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     // The tool overlay reads the page's layout: before the gizmo changes it, so the read forces no layout.
     toolOverlay.tick();
     if (!state.cameraView && state.overlays) drawGizmo();
-    const queued = view.rendered || view.preview ? ctx.shaderCompile.queued : 0, text = queued ? `Compiling shaders (${queued} remaining)` : '';
+    const progress = view.rendered || view.preview ? ctx.shaderCompile.progress : null, queued = !!progress;
+    const text = progress ? `Compiling shaders ${progress.done}/${progress.total}` : '';
     // The view draws until what it waits on has compiled, and until Solid's film holds all its samples.
     if (queued || (solidFilm && !solidFilm.converged)) views.wake();
     if (info.textContent !== text) Object.assign(info, { textContent: text, hidden: !text });

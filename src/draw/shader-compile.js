@@ -1,6 +1,6 @@
 // A 3D Viewport drawing materials while their shaders compile, as EEVEE's does (eevee_material.cc,
 // eevee_instance.cc): a surface whose shader is not compiled yet draws with Blender's default surface (a Principled
-// BSDF), and the view tells how many shaders are left ("Compiling shaders (N remaining)"). Babylon compiles shaders
+// BSDF), and the view tells how far its shaders are ("Compiling shaders 10/16"). Babylon compiles shaders
 // without blocking (KHR_parallel_shader_compile) and skips a mesh whose effect is not ready; here its material compiles
 // in a render pass of its own, with the view's defines, while the view's pass draws the default surface instead.
 import { nodeMaterialFromTree } from '../nodes/blender/shader-nodes.js';
@@ -17,6 +17,8 @@ const instanced = (mesh) => !!(mesh.hasThinInstances || mesh.instances?.length);
 export function createShaderCompile(scene, { compiled = () => {} } = {}) {
   const engine = scene.getEngine(), probe = engine.createRenderPassId('__shaderCompile');
   let fallback = null, queued = 0;
+  // The materials found compiling, and the pipelines asked for, since none were.
+  const batch = new Set(), none = { asked: 0, made: 0 };
   const lastSwapped = new Map(); // render pass -> the meshes it drew with the default surface
   const defaultSurface = () => (fallback ??= nodeMaterialFromTree('__defaultSurface', scene, DEFAULT_SURFACE).material);
   // Whether the mesh's own materials are ready in render pass `pass`, each checked (and compiling) there.
@@ -44,6 +46,16 @@ export function createShaderCompile(scene, { compiled = () => {} } = {}) {
   return {
     // Shaders left to compile for the views (a count of materials).
     get queued() { return queued; },
+    // How far the views' shaders are: materials compiled and render pipelines made (WebGPU makes them asynchronously,
+    // overrides/webgpu/async-pipelines.js), of all asked for since there were none left; null when none are left.
+    get progress() {
+      const pipelines = engine.pipelinesMade ?? none;
+      const total = batch.size + pipelines.asked - none.asked, done = batch.size - queued + pipelines.made - none.made;
+      if (done < total) return { done, total };
+      batch.clear();
+      Object.assign(none, pipelines);
+      return null;
+    },
     // Right before a view draws materials through `camera`: meshes whose shaders are still compiling draw the default
     // surface in its pass. Returns what puts their materials back once the view has rendered.
     use(camera) {
@@ -59,6 +71,7 @@ export function createShaderCompile(scene, { compiled = () => {} } = {}) {
       if ([...(lastSwapped.get(pass) ?? [])].some((mesh) => !swapped.includes(mesh))) compiled();
       lastSwapped.set(pass, swapped);
       queued = pending.size;
+      for (const material of pending) batch.add(material);
       return () => { for (const mesh of swapped) swap(mesh, pass, undefined); };
     },
     dispose() { fallback?.dispose(); lastSwapped.clear(); engine.releaseRenderPassId(probe); },
