@@ -3,6 +3,7 @@ their corner normals and base colours, sun and point lights, a uniform world and
 cannot shade, where Cycles has to.
 """
 import json
+import zlib
 
 import bpy
 import numpy as np
@@ -112,48 +113,63 @@ def issues(scene=None):
 RAY_KINDS = {'visible_camera': 1, 'visible_diffuse': 2, 'visible_glossy': 4, 'visible_shadow': 8}
 
 
-def triangles(depsgraph):
-    """Each render-visible instance's triangles: positions and corner normals (float32, 9 per triangle, world space),
-    the materials' surfaces (surface) and each triangle's material index, the bits of
-    the ray kinds that see it (Cycles' ray visibility) from bit 24."""
-    override = bpy.context.view_layer.material_override
-    positions, normals, colors, slots, materials = [], [], [], {}, []
+def instance_key(instance):
+    """Which object's geometry an instance draws: the object, and the data an instancer gives it."""
+    ob = instance.object
+    return f'{ob.original.name}|{ob.data.name if instance.is_instance and ob.data else ""}'
+
+
+def rows(matrix):
+    return [list(row) for row in matrix]
+
+
+def instances(depsgraph):
+    """Each render-visible instance of geometry: its key (instance_key), matrix_world and its inverse, as rows."""
+    found = []
     for instance in depsgraph.object_instances:
-        ob = instance.object
-        if ob.type not in GEOMETRY or ob.original.hide_render:
+        if instance.object.type in GEOMETRY and not instance.object.original.hide_render:
+            matrix = instance.matrix_world
+            found.append({'key': instance_key(instance), 'matrix': rows(matrix), 'inverse': rows(matrix.inverted_safe())})
+    return found
+
+
+def objects(depsgraph):
+    """Each instanced geometry once, in its own space: key, positions and corner normals (float32, 9 per triangle), its
+    triangles' material indices with the bits of the ray kinds that see them (Cycles' ray visibility) from bit 24, a hash
+    of all of it; and the materials' surfaces (surface)."""
+    override = bpy.context.view_layer.material_override
+    found, seen, surfaces, slots = [], set(), [], {}
+    for instance in depsgraph.object_instances:
+        ob, key = instance.object, instance_key(instance)
+        if ob.type not in GEOMETRY or ob.original.hide_render or key in seen:
             continue
+        seen.add(key)
         mesh = ob.to_mesh()
         mesh.calc_loop_triangles()
         count = len(mesh.loop_triangles)
-        if count:
-            matrix = np.array(instance.matrix_world, np.float32)
-            turn = np.array(instance.matrix_world.to_3x3().inverted_safe().transposed(), np.float32)
-            co = np.empty(len(mesh.vertices) * 3, np.float32)
-            mesh.vertices.foreach_get('co', co)
-            co = co.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
-            corners = np.empty(count * 3, np.int32)
-            mesh.loop_triangles.foreach_get('vertices', corners)
-            split = np.empty(count * 9, np.float32)
-            mesh.loop_triangles.foreach_get('split_normals', split)
-            split = split.reshape(-1, 3) @ turn.T
-            split /= np.maximum(np.linalg.norm(split, axis=1, keepdims=True), 1e-12)
-            index = np.empty(count, np.int32)
-            mesh.loop_triangles.foreach_get('material_index', index)
-            own = []
-            for slot in range(max(1, len(ob.material_slots))):
-                ma = override or (ob.material_slots[slot].material if slot < len(ob.material_slots) else None)
-                key = ma.name if ma else ''
-                if key not in slots:
-                    slots[key] = len(colors)
-                    colors.append(surface(ma))
-                own.append(slots[key])
-            positions.append(co[corners].ravel())
-            normals.append(split.ravel())
-            visible = sum(bit for name, bit in RAY_KINDS.items() if getattr(ob.original, name))
-            materials.append(np.array(own, np.int64)[np.clip(index, 0, len(own) - 1)] | visible << 24)
+        co = np.empty(len(mesh.vertices) * 3, np.float32)
+        mesh.vertices.foreach_get('co', co)
+        corners = np.empty(count * 3, np.int32)
+        mesh.loop_triangles.foreach_get('vertices', corners)
+        split = np.empty(count * 9, np.float32)
+        mesh.loop_triangles.foreach_get('split_normals', split)
+        index = np.empty(count, np.int32)
+        mesh.loop_triangles.foreach_get('material_index', index)
+        own = []
+        for slot in range(max(1, len(ob.material_slots))):
+            ma = override or (ob.material_slots[slot].material if slot < len(ob.material_slots) else None)
+            name = ma.name if ma else ''
+            if name not in slots:
+                slots[name] = len(surfaces)
+                surfaces.append(surface(ma))
+            own.append(slots[name])
+        visible = sum(bit for kind, bit in RAY_KINDS.items() if getattr(ob.original, kind))
+        materials = (np.array(own, np.int64)[np.clip(index, 0, len(own) - 1)] | visible << 24).astype(np.uint32)
+        positions = co.reshape(-1, 3)[corners].ravel()
+        found.append({'key': key, 'positions': positions, 'normals': split, 'materials': materials,
+                      'hash': zlib.crc32(materials.tobytes(), zlib.crc32(split.tobytes(), zlib.crc32(positions.tobytes())))})
         ob.to_mesh_clear()
-    join = lambda arrays, kind: np.concatenate(arrays).astype(kind) if arrays else np.empty(0, kind)
-    return join(positions, np.float32), join(normals, np.float32), colors, join(materials, np.uint32)
+    return found, surfaces
 
 
 def lights(scene):
@@ -169,18 +185,30 @@ def lights(scene):
 
 
 def write(path):
-    """The scene in two files: path + '.json' (all but the arrays) and path + '.f32' (positions, then normals)."""
-    scene = bpy.context.scene
-    positions, normals, colors, materials = triangles(bpy.context.evaluated_depsgraph_get())
+    """The scene in two files: path + '.json' (all but the arrays) and path + '.f32' (each object's positions, then its
+    normals). Returns its triangles."""
+    scene, depsgraph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    found, surfaces = objects(depsgraph)
+    index = {ob['key']: i for i, ob in enumerate(found)}
     camera = scene.camera
     with open(path + '.f32', 'wb') as file:
-        file.write(positions.tobytes() + normals.tobytes())
+        for ob in found:
+            file.write(ob['positions'].tobytes() + ob['normals'].tobytes())
     with open(path + '.json', 'w') as file:
         json.dump({
-            'triangles': len(materials), 'materials': materials.tolist(), 'surfaces': colors, 'lights': lights(scene),
-            'world': world_color(scene.world) or [0.0, 0.0, 0.0],
-            'camera': camera and {'matrix': [list(row) for row in camera.matrix_world], 'angle': camera.data.angle},
+            'objects': [{'key': ob['key'], 'hash': ob['hash'], 'triangles': len(ob['materials']), 'materials': ob['materials'].tolist()} for ob in found],
+            'instances': [{'object': index[i['key']], 'matrix': i['matrix'], 'inverse': i['inverse']} for i in instances(depsgraph)],
+            'surfaces': surfaces, 'lights': lights(scene), 'world': world_color(scene.world) or [0.0, 0.0, 0.0],
+            'issues': issues(scene),
+            'camera': camera and {'matrix': rows(camera.matrix_world), 'angle': camera.data.angle},
             'resolution': [scene.render.resolution_x, scene.render.resolution_y],
             'bounces': min(scene.cycles.max_bounces, scene.cycles.diffuse_bounces) if hasattr(scene, 'cycles') else 4,
+            'clamp': [scene.cycles.sample_clamp_direct, scene.cycles.sample_clamp_indirect] if hasattr(scene, 'cycles') else [0, 10],
+            'blur_glossy': scene.cycles.blur_glossy if hasattr(scene, 'cycles') else 1.0,
         }, file)
-    return len(materials)
+    return sum(len(ob['materials']) for ob in found)
+
+
+def instance_list():
+    """The instances (instances) with their keys, as a moved scene gives them without its geometry read again."""
+    return instances(bpy.context.evaluated_depsgraph_get())

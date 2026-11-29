@@ -20,9 +20,7 @@ const server = createServer(async (request, response) => {
   response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(body);
 }).listen(0);
 const scene = JSON.parse(await readFile(sceneFile, 'utf8'));
-const arrays = new Float32Array((await readFile(sceneFile.replace(/\.json$/, '.f32'))).buffer.slice(0));
-scene.positions = [...arrays.subarray(0, arrays.length / 2)];
-scene.normals = [...arrays.subarray(arrays.length / 2)];
+const arrays = [...new Float32Array((await readFile(sceneFile.replace(/\.json$/, '.f32'))).buffer.slice(0))];
 const rgba = sceneFile.replace(/\.json$/, '.rgba');
 const width = Number(across), height = Math.round((width * scene.resolution[1]) / scene.resolution[0]);
 const cycles = existsSync(rgba) ? [...(await readFile(rgba))] : null;
@@ -36,7 +34,7 @@ try {
   await page.goto(`http://localhost:${server.address().port}/tools/benchmarks/gpu-rays.html`);
   await page.waitForFunction(() => window.ready);
   const sizes = [[width, height], [width * 4, height * 4]];
-  const result = await page.evaluate((options) => window.run(options), { scene, sizes, samples: Number(samples), bounces: Number(bounces), power, cycles: cycles?.length === width * height * 4 ? cycles : null });
+  const result = await page.evaluate((options) => window.run(options), { scene, arrays, sizes, samples: Number(samples), bounces: Number(bounces), power, cycles: cycles?.length === width * height * 4 ? cycles : null });
   await writeFile(picture, Buffer.from(result.picture.split(',')[1], 'base64'));
   delete result.picture;
   console.log(JSON.stringify(result, null, 1));

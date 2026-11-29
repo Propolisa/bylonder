@@ -86,13 +86,14 @@ try {
   for (const { name } of result.objects) bakes.push({ name, texels: await floats(`texels-${name}.f32`), cycles: await floats(`cycles-${name}.f32`) });
   const compared = await page.evaluate(async ({ meta, sceneArrays, bakes, size, samples }) => {
     const { uploadScene } = await import('/src/render/gpu-rays/scene.js');
+    const { withArrays } = await import('/src/render/gpu-rays/scene-source.js');
     const { bakeLight } = await import('/src/render/gpu-rays/bake.js');
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
     const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
     device.addEventListener('uncapturederror', (event) => console.error(event.error.message));
     const arrays = new Float32Array(sceneArrays);
     const start = performance.now();
-    const scene = uploadScene(device, { ...meta, positions: arrays.subarray(0, arrays.length / 2), normals: arrays.subarray(arrays.length / 2) });
+    const scene = uploadScene(device, withArrays(meta, arrays));
     const upload = (performance.now() - start) / 1000;
     const canvas = document.createElement('canvas');
     canvas.width = size * 3; canvas.height = size * bakes.length;
@@ -101,7 +102,7 @@ try {
     for (const [row, { name, texels, cycles }] of bakes.entries()) {
       const data = new Float32Array(texels), count = data.length / 8;
       const begin = performance.now();
-      const gpu = await bakeLight(device, scene, { points: data.subarray(0, count * 4), normals: data.subarray(count * 4), samples, bounces: meta.bounces, lamps: true });
+      const gpu = await bakeLight(device, scene, { texels: data, samples, bounces: meta.bounces, lamps: true });
       const seconds = (performance.now() - begin) / 1000;
       // Mean relative difference over texels with a surface, of the light's luminance, and pictures over the peak.
       let difference = 0, total = 0, peak = 0;

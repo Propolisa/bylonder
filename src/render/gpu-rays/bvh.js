@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// A two-wide bounding volume hierarchy over triangles, built on the CPU with binned SAH and packed for traversal in
-// WGSL (trace.wgsl.js). Each node holds both children's boxes, 64 bytes: (minA, childA) (maxA, childB) (minB) (maxB).
-// A child >= 0 is a node; a leaf is -1 - (first << 3 | count), its triangles stored in leaf order.
+// Two-wide bounding volume hierarchies, built on the CPU with binned SAH and packed for traversal in WGSL
+// (trace.wgsl.js): one per object over its triangles (BLAS) and one over the instances of objects (TLAS), so a
+// transform moves an instance without building its object's again. Each node holds both children's boxes, 64 bytes:
+// (minA, childA) (maxA, childB) (minB) (maxB). A child >= 0 is a node; a leaf is -1 - (first << 3 | count), its
+// triangles (or instance) stored in leaf order.
 const BINS = 16, LEAF = 4;
 
 const empty = () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -20,47 +22,13 @@ const area = (b) => {
   return x < 0 ? 0 : 2 * (x * y + y * z + z * x);
 };
 
-// Large triangles (walls, floors) cut into four until each is under 1/32 of the scene's size: their boxes would
-// otherwise overlap most of the hierarchy. Vertices are xyz and normal; returns the new triangles' vertices and each
-// one's source triangle.
-function splitLarge(positions, normals) {
-  const scene = empty();
-  for (let i = 0; i < positions.length; i += 3) grow(scene, positions[i], positions[i + 1], positions[i + 2]);
-  const limit = Math.hypot(scene[3] - scene[0], scene[4] - scene[1], scene[5] - scene[2]) / 32;
-  const vertices = [], source = [];
-  const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-  const cut = (a, b, c, t, depth) => {
-    if (Math.max(distance(a, b), distance(b, c), distance(c, a)) <= limit || depth === 6) {
-      vertices.push(a, b, c);
-      source.push(t);
-      return;
-    }
-    const mid = (p, q) => p.map((v, i) => (v + q[i]) / 2);
-    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
-    for (const [p, q, r] of [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]) cut(p, q, r, t, depth + 1);
-  };
-  const vertex = (k) => [...positions.subarray(k * 3, k * 3 + 3), ...normals.subarray(k * 3, k * 3 + 3)];
-  for (let t = 0; t < positions.length / 9; t++) cut(vertex(t * 3), vertex(t * 3 + 1), vertex(t * 3 + 2), t, 0);
-  return { vertices, source };
-}
-
-/**
- * @param {Float32Array} input three vertices of xyz per triangle
- * @param {Float32Array} inputNormals the vertices' shading normals, xyz each
- * @returns {{ nodes: Float32Array, triangles: Float32Array, normals: Float32Array }} triangles as (v0, e1, e2) vec4s,
- *   v0.w the source triangle's index, and their vertices' normals as three vec4s each
- */
-export function buildBVH(input, inputNormals) {
-  const { vertices, source } = splitLarge(input, inputNormals);
-  const count = source.length;
-  const positions = new Float32Array(count * 9);
-  vertices.forEach((v, i) => positions.set(v.slice(0, 3), i * 3));
-  const bounds = new Float32Array(count * 6), centroids = new Float32Array(count * 3), order = new Uint32Array(count);
+// A binned SAH hierarchy over boxes (`bounds`, 6 floats each): its nodes, as [boxA, childA, boxB, childB] with leaves
+// over `order[first, first + count)`, at most `leaf` each, and that order.
+function hierarchy(bounds, leaf) {
+  const count = bounds.length / 6;
+  const centroids = new Float32Array(count * 3), order = new Uint32Array(count);
   for (let t = 0; t < count; t++) {
-    const box = empty();
-    for (let v = 0; v < 3; v++) grow(box, positions[t * 9 + v * 3], positions[t * 9 + v * 3 + 1], positions[t * 9 + v * 3 + 2]);
-    bounds.set(box, t * 6);
-    for (let a = 0; a < 3; a++) centroids[t * 3 + a] = (box[a] + box[a + 3]) / 2;
+    for (let a = 0; a < 3; a++) centroids[t * 3 + a] = (bounds[t * 6 + a] + bounds[t * 6 + a + 3]) / 2;
     order[t] = t;
   }
   const boxOf = (start, end) => {
@@ -104,9 +72,9 @@ export function buildBVH(input, inputNormals) {
     }
     return mid === start || mid === end ? (start + end) >> 1 : mid;
   };
-  // Returns the child code of the subtree over order[start, end).
+  // The child code of the subtree over order[start, end).
   const build = (start, end) => {
-    if (end - start <= LEAF) return -1 - ((start << 3) | (end - start));
+    if (end - start <= leaf) return -1 - ((start << 3) | (end - start));
     const index = nodes.length;
     nodes.push(null);
     const mid = split(start, end);
@@ -114,22 +82,55 @@ export function buildBVH(input, inputNormals) {
     nodes[index] = [boxOf(start, mid), a, boxOf(mid, end), b];
     return index;
   };
-  if (count <= LEAF) nodes.push([boxOf(0, count), -1 - count, empty(), -1]);
+  if (count <= leaf) nodes.push([boxOf(0, count), -1 - count, empty(), -1]);
   else build(0, count);
+  return { nodes, order, box: boxOf(0, count) };
+}
 
+/** Nodes of `hierarchy` packed for WGSL, their children `nodeOffset` on and their leaves' first `firstOffset` on. */
+export function packNodes(nodes, nodeOffset = 0, firstOffset = 0) {
   const packed = new Float32Array(nodes.length * 16), ints = new Int32Array(packed.buffer);
+  const code = (child) => (child >= 0 ? child + nodeOffset : -1 - ((((-1 - child) >> 3) + firstOffset) << 3 | ((-1 - child) & 7)));
   nodes.forEach(([a, childA, b, childB], i) => {
     packed.set([a[0], a[1], a[2], 0, a[3], a[4], a[5], 0, b[0], b[1], b[2], 0, b[3], b[4], b[5], 0], i * 16);
-    ints[i * 16 + 3] = childA;
-    ints[i * 16 + 7] = childB;
+    ints[i * 16 + 3] = code(childA);
+    ints[i * 16 + 7] = code(childB);
   });
-  const triangles = new Float32Array(count * 12), triangleInts = new Uint32Array(triangles.buffer);
-  const normals = new Float32Array(count * 12);
+  return packed;
+}
+
+/**
+ * An object's hierarchy over its triangles (`positions`: three vertices of xyz each; `inputNormals`: their shading
+ * normals): its nodes (hierarchy's), box, triangles as (v0, e1, e2) vec4s in leaf order, v0.w the source triangle's
+ * index, and their vertices' normals as three vec4s each.
+ */
+export function buildBLAS(positions, inputNormals) {
+  const count = positions.length / 9, bounds = new Float32Array(count * 6);
+  for (let t = 0; t < count; t++) {
+    const box = empty();
+    for (let v = 0; v < 3; v++) grow(box, positions[t * 9 + v * 3], positions[t * 9 + v * 3 + 1], positions[t * 9 + v * 3 + 2]);
+    bounds.set(box, t * 6);
+  }
+  const { nodes, order, box } = hierarchy(bounds, LEAF);
+  const triangles = new Float32Array(count * 12), triangleInts = new Uint32Array(triangles.buffer), normals = new Float32Array(count * 12);
   order.forEach((t, i) => {
-    for (let k = 0; k < 3; k++) normals.set(vertices[t * 3 + k].slice(3), i * 12 + k * 4);
     const p = positions.subarray(t * 9, t * 9 + 9);
+    for (let k = 0; k < 3; k++) normals.set(inputNormals.subarray(t * 9 + k * 3, t * 9 + k * 3 + 3), i * 12 + k * 4);
     triangles.set([p[0], p[1], p[2], 0, p[3] - p[0], p[4] - p[1], p[5] - p[2], 0, p[6] - p[0], p[7] - p[1], p[8] - p[2], 0], i * 12);
-    triangleInts[i * 12 + 3] = source[t];
+    triangleInts[i * 12 + 3] = t;
   });
-  return { nodes: packed, triangles, normals };
+  return { nodes, box, triangles, normals };
+}
+
+/** The hierarchy over instances' world boxes (6 floats each), a leaf each: its nodes and the instances' order. */
+export const buildTLAS = (boxes) => hierarchy(boxes, 1);
+
+/** The box (6 floats) of `box` moved by a 4x4 matrix given as rows. */
+export function transformBox(box, matrix) {
+  const out = empty();
+  for (let corner = 0; corner < 8; corner++) {
+    const p = [0, 1, 2].map((a) => (corner >> a) & 1 ? box[a + 3] : box[a]);
+    grow(out, ...[0, 1, 2].map((r) => matrix[r][0] * p[0] + matrix[r][1] * p[1] + matrix[r][2] * p[2] + matrix[r][3]));
+  }
+  return out;
 }

@@ -6,44 +6,45 @@ import { kernel, LANES, readable } from './scene.js';
 const BAKE = /* wgsl */ `
 struct Bake { count: u32, sample: u32, bounces: u32, lamps: u32 }
 @group(1) @binding(0) var<uniform> bake: Bake;
-@group(1) @binding(1) var<storage, read> points: array<vec4f>;
-@group(1) @binding(2) var<storage, read> facing: array<vec4f>;
-@group(1) @binding(3) var<storage, read_write> light: array<vec4f>;
+// Each texel's point (xyz, w 0 where no surface), then each one's normal.
+@group(1) @binding(1) var<storage, read> texels: array<vec4f>;
+@group(1) @binding(2) var<storage, read_write> light: array<vec4f>;
 @compute @workgroup_size(${LANES})
 fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u, @builtin(local_invocation_index) local: u32) {
   lane = local;
   let i = id.y * groups.x * ${LANES}u + id.x;
-  if (i >= bake.count || points[i].w == 0.0) { return; }
+  if (i >= bake.count || texels[i].w == 0.0) { return; }
   seed = i * 9781u + bake.sample * 6271u + 1u;
   _ = random();
-  let n = normalize(facing[i].xyz);
-  let texel = white(points[i].xyz, n, n);
+  let n = normalize(texels[bake.count + i].xyz);
+  let texel = white(texels[i].xyz, n, n);
   var count = 0u;
-  var sum = select(vec3f(0.0), direct(texel, n, &count), bake.lamps != 0u);
-  if (bake.bounces > 0u) { sum += radiance(texel.p + n * 1e-4, cosine(n), DIFFUSE, bake.bounces - 1u, &count); }
+  var sum = select(vec3f(0.0), clamped(direct(texel, n, &count), 0u), bake.lamps != 0u);
+  if (bake.bounces > 0u) {
+    let heading = cosine(n);
+    sum += radiance(texel.p + n * 1e-4, heading, DIFFUSE, 1u, dot(n, heading) / PI, bake.bounces - 1u, &count);
+  }
   light[i] += vec4f(sum, 1.0);
 }
 `;
 
-const pipelines = new WeakMap();
 // WebGPU's least limit of workgroups along a dimension: more texels run in rows of it.
 const MAX_GROUPS = 65535;
 
 /**
- * The light at each texel (`points`: xyz and w, 0 where no surface; `normals`: xyz), `samples` paths each of up to
+ * The light at each texel (`texels`: each one's point, xyz and w 0 where no surface, then each one's normal), `samples` paths each of up to
  * `bounces` diffuse bounces, with the lamps' direct light if `lamps`: RGB floats per texel.
  */
-export async function bakeLight(device, scene, { points, normals, samples, bounces, lamps }) {
-  if (!pipelines.has(device)) pipelines.set(device, kernel(device, BAKE));
-  const pipeline = pipelines.get(device), count = points.length / 4, groups = Math.ceil(count / LANES);
+export async function bakeLight(device, scene, { texels, samples, bounces, lamps }) {
+  const pipeline = await kernel(device, BAKE), count = texels.length / 8, groups = Math.ceil(count / LANES);
   const input = (data) => {
     const buffer = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(buffer, 0, data);
     return buffer;
   };
   const settings = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const pointBuffer = input(points), normalBuffer = input(normals), light = readable(device, count * 16);
-  const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [settings, pointBuffer, normalBuffer, light.buffer].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+  const texelBuffer = input(texels), light = readable(device, count * 16);
+  const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [settings, texelBuffer, light.buffer].map((buffer, binding) => ({ binding, resource: { buffer } })) });
   const sceneGroup = scene.bindGroup(pipeline);
   for (let sample = 0; sample < samples; sample++) {
     device.queue.writeBuffer(settings, 0, new Uint32Array([count, sample, bounces, lamps ? 1 : 0]));
@@ -57,7 +58,7 @@ export async function bakeLight(device, scene, { points, normals, samples, bounc
     device.queue.submit([encoder.finish()]);
   }
   const sums = new Float32Array(await light.read());
-  [settings, pointBuffer, normalBuffer, light.buffer].forEach((b) => b.destroy());
+  [settings, texelBuffer, light.buffer].forEach((b) => b.destroy());
   const rgb = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
     const weight = sums[i * 4 + 3] || 1;

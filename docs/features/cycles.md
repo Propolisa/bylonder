@@ -2,7 +2,7 @@
 id: cycles
 title: Cycles
 summary: Render Image with Blender's own Cycles path tracer, run in the page on all its processors and fetched the first time the render engine becomes Cycles.
-expect: A still renders as Blender's Cycles renders it on the CPU (the same image for the same samples and seed), several times slower than desktop Blender, without denoising; the page stays usable while it renders.
+expect: A still renders as Blender's Cycles renders it on the CPU (the same image for the same samples and seed), several times slower than desktop Blender, without denoising; the page stays usable while it renders. Rendered shading in the 3D Viewport path-traces on the GPU with WebGPU and refines as Cycles' viewport does, about 50 times faster than the CPU, but shades metal, glass, emission and textures as plain Principled base colours until Cycles' own kernels run there.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -15,10 +15,13 @@ media:
   - cycles/engine.png
   - cycles/render-image.gif
   - cycles/render-result.png
+  - cycles/viewport-gpu.gif
+  - cycles/viewport-gpu.png
 ui:
   - PROPERTIES
   - RENDER_PT_context
   - TOPBAR_MT_render
+  - CYCLES_RENDER_PT_sampling_viewport
 operators:
   - render.render
 code:
@@ -27,15 +30,24 @@ code:
   - src/port/side-modules.js
   - tools/blender-port/wasm/cycles-api.cc
   - tools/blender-port/wasm/render-api.cc
+  - src/render/cycles-gpu-view.js
+  - src/render/gpu-rays/scene.js
+  - src/render/gpu-rays/trace.wgsl.js
+  - src/render/gpu-rays/bvh.js
+  - src/render/gpu-rays/path-trace.js
+  - src/render/gpu-rays/bylonder_gpu_scene.py
 tests:
   - tests/cycles-wasm.test.js
   - tests/threads-wasm.test.js
+  - tests/gpu-rays-bvh.test.js
 limits:
   - Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.
   - The CPU device only, on Cycles' plain kernel, several times slower than desktop Blender's CPU render, mostly for want of Embree; no GPU devices.
   - Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured only 1 to 6% faster, so it is not used.
   - No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.
-  - Render Image of a still only; Render Animation, the 3D Viewport's Rendered shading and baking with Cycles are not done yet.
+  - Render Image of a still only; Render Animation is not done yet.
+  - The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, on by default) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.
+  - Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about half a second on Window Light; moving objects afterwards only rebuilds the instances' hierarchy.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
 ---
 # Cycles
@@ -68,9 +80,17 @@ of the EEVEE look.
 
    ![The Render Result window](../media/features/cycles/render-result.png)
 
+4. **Rendered shading.** In the 3D Viewport, Z > Rendered (Shift Z) path-traces the view on the GPU and refines it a
+   sample a frame up to Sampling > Viewport > Max Samples, starting over when the view or the scene changes.
+
+   ![Rendered shading with Cycles on the GPU](../media/features/cycles/viewport-gpu.gif)
+
+   ![The refined view](../media/features/cycles/viewport-gpu.png)
+
 ## Project files
 
 - [rendering.py](../../examples/rendering/rendering.py): builds the room, the objects, their materials, the lights,
   the world and the camera, in Blender 5.2.
 - [rendering.blend](../../examples/rendering/rendering.blend): the file the script saves.
-- Recorded by [record-cycles.mjs](../../tools/docs/record-cycles.mjs).
+- Recorded by [record-cycles.mjs](../../tools/docs/record-cycles.mjs) and
+  [record-cycles-viewport.mjs](../../tools/docs/record-cycles-viewport.mjs).

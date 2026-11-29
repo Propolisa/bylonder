@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Camera paths through a scene of scene.js on WebGPU: one sample per pixel per dispatch, summed in a film buffer.
+// Camera paths through a scene of scene.js on WebGPU, summed in a film a sample per pixel per dispatch: what a render
+// and the Cycles viewport's progressive refinement share. Its interface (view, sample, read) is what a WebGPU Cycles
+// device's film would offer in its place.
 import { kernel, LANES, readable } from './scene.js';
 
 const GROUP = Math.sqrt(LANES);
+const FRAME_SIZE = 96;
 const RENDER = /* wgsl */ `
 struct Frame { camera: mat4x4f, size: vec2u, sample: u32, bounces: u32, tan_half: vec2f }
 @group(1) @binding(0) var<uniform> frame: Frame;
@@ -19,44 +22,81 @@ fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_inde
   let origin = frame.camera[3].xyz;
   let direction = normalize((frame.camera * vec4f(ndc * frame.tan_half, -1.0, 0.0)).xyz);
   var count = 0u;
-  let light = radiance(origin, direction, CAMERA, frame.bounces, &count);
+  let light = radiance(origin, direction, CAMERA, 0u, NO_HIT, frame.bounces, &count);
   film[pixel] += vec4f(light, 1.0);
   atomicAdd(&rays, count);
 }
 `;
 
-/** Renders through `camera` ({ matrix: Blender's matrix_world rows, angle }) of a scene uploaded by uploadScene. */
-export function pathTracer(device, scene, camera) {
-  const pipeline = kernel(device, RENDER);
-  const sceneGroup = scene.bindGroup(pipeline);
-  const frame = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const columns = [0, 1, 2, 3].flatMap((c) => [0, 1, 2, 3].map((r) => camera.matrix[r][c]));
+/**
+ * A camera's view in Blender's space: its matrix_world as rows (it looks down its -Z, Y up) and the tangents of half
+ * its field of view across and up, `angle` spanning the wider side.
+ */
+export function cameraView(matrix, angle, width, height) {
+  const tan = Math.tan(angle / 2), aspect = height / width;
+  return { matrix, halfs: width >= height ? [tan, tan * aspect] : [tan / aspect, tan] };
+}
 
-  /** Traces `samples` per pixel; resolves with the film (RGB sums and the count in w), the rays and seconds taken. */
-  async function render(width, height, samples, bounces) {
-    const film = readable(device, width * height * 16), counter = readable(device, 16);
-    const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [frame, film.buffer, counter.buffer].map((buffer, binding) => ({ binding, resource: { buffer } })) });
-    const tanX = Math.tan(camera.angle / 2), aspect = height / width;
-    const halfs = width >= height ? [tanX, tanX * aspect] : [tanX / aspect, tanX];
-    const start = performance.now();
-    for (let sample = 0; sample < samples; sample++) {
-      const data = new ArrayBuffer(96), f = new Float32Array(data), u = new Uint32Array(data);
-      f.set(columns, 0); u.set([width, height, sample, bounces], 16); f.set(halfs, 20);
-      device.queue.writeBuffer(frame, 0, data);
-      const encoder = device.createCommandEncoder();
-      const pass = encoder.beginComputePass();
-      pass.setPipeline(pipeline);
-      pass.setBindGroup(0, sceneGroup);
-      pass.setBindGroup(1, group);
-      pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(height / GROUP));
-      pass.end();
-      device.queue.submit([encoder.finish()]);
-    }
-    await device.queue.onSubmittedWorkDone();
-    const seconds = (performance.now() - start) / 1000;
-    const [sums, rays] = await Promise.all([film.read(), counter.read()]);
-    film.buffer.destroy(); counter.buffer.destroy();
-    return { sums: new Float32Array(sums), rays: new Uint32Array(rays)[0], seconds };
-  }
-  return { render };
+/** Starts compiling the film's kernel on `device`, so the first film need not wait for it. */
+export const prepareFilm = (device) => kernel(device, RENDER);
+
+/** A film of `scene` (createGpuScene's) on `device`, refined a sample at a time, again from the start when it changes. */
+export async function createFilm(device, scene) {
+  const pipeline = await kernel(device, RENDER);
+  const frame = device.createBuffer({ size: FRAME_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const counter = readable(device, 16);
+  let film = null, group = null, key = '', width = 0, height = 0, columns = null, halfs = null, bounces = 0, samples = 0, drawn = scene.version;
+  const reset = () => {
+    samples = 0;
+    if (film) device.queue.writeBuffer(film.buffer, 0, new Float32Array(width * height * 4));
+    device.queue.writeBuffer(counter.buffer, 0, new Uint32Array(4));
+  };
+  return {
+    /** Sets the image size, camera ({ matrix, halfs } of cameraView) and bounces; starts over when they change. */
+    view(size, camera, pathBounces) {
+      const next = JSON.stringify([size, camera, pathBounces]);
+      if (next === key) return;
+      key = next;
+      if (size[0] !== width || size[1] !== height) {
+        [width, height] = size;
+        film?.buffer.destroy();
+        film = readable(device, Math.max(16, width * height * 16));
+        group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [frame, film.buffer, counter.buffer].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+      }
+      columns = [0, 1, 2, 3].flatMap((c) => [0, 1, 2, 3].map((r) => camera.matrix[r][c]));
+      halfs = camera.halfs;
+      bounces = pathBounces;
+      reset();
+    },
+    reset,
+    get samples() { return samples; },
+    /** Queues `count` more samples of every pixel. */
+    sample(count = 1) {
+      // The scene changed: what the film holds is of the scene before.
+      if (drawn !== scene.version) { drawn = scene.version; reset(); }
+      for (let i = 0; i < count; i++, samples++) {
+        const data = new ArrayBuffer(FRAME_SIZE), f = new Float32Array(data), u = new Uint32Array(data);
+        f.set(columns, 0); u.set([width, height, samples, bounces], 16); f.set(halfs, 20);
+        device.queue.writeBuffer(frame, 0, data);
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, scene.bindGroup(pipeline));
+        pass.setBindGroup(1, group);
+        pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(height / GROUP));
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+      }
+    },
+    /** The film so far: RGB sums with the samples in w, rows from the top; and the rays traced since the start. */
+    async read() {
+      const [sums, rays] = await Promise.all([film.read(), counter.read()]);
+      return { sums: new Float32Array(sums), rays: new Uint32Array(rays)[0], width, height };
+    },
+    dispose() {
+      film?.buffer.destroy();
+      frame.destroy();
+      counter.buffer.destroy();
+    },
+  };
 }

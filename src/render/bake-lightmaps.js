@@ -114,7 +114,7 @@ function planes(size) {
  */
 export async function bakeLightmaps(blender, names, { resolution, samples, progress = () => {}, cancelled = () => false, asJob = AS_JOB }) {
   await Promise.all([loadCycles(), install()]);
-  const gpu = await gpuLightmaps((expression) => evaluate(blender, expression));
+  const gpu = await gpuLightmaps(blender, (expression) => evaluate(blender, expression));
   const baked = [];
   try {
     for (const [index, name] of names.entries()) {

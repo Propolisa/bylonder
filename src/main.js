@@ -77,6 +77,7 @@ import { registerRenderExtensions } from "./draw/render-extension-settings.js";
 import { registerExportSettings } from "./io_scene_babylon/export-settings.js";
 import { registerBehaviorTypes } from "./editors/space_buttons/behaviors-panel.js";
 import { registerBakeLightmaps } from "./render/bake-lightmaps.js";
+import { registerCyclesGpuView } from "./render/cycles-gpu-view.js";
 import { cancelJob } from "./windowmanager/wm-jobs.js";
 import { blendNames } from "./editors/space_export/game-types.js";
 import { repairBehaviors } from "./blenkernel/behaviors.js";
@@ -624,6 +625,7 @@ registerBehaviorTypes({
 });
 // Render properties > Bake > Lightmaps (Cycles' panel, once Cycles is loaded).
 registerBakeLightmaps({ icon: bylonderIcon(), blender: () => world.mainSync.blender, changed: () => { world.mainSync.view(); commit(); refreshUI(); } });
+registerCyclesGpuView({ world, scene, wake: () => views.wake(), icon: bylonderIcon() });
 // The theme and Resolution Scale on the design tokens of this window and the app's.
 const themed = () => {
   applyTheme(preferences().themes[0], [document, parent.document]);

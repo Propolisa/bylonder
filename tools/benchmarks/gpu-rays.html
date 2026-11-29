@@ -3,8 +3,9 @@
 <title>GPU Rays</title>
 <canvas id="out"></canvas>
 <script type="module">
-import { pathTracer } from '/src/render/gpu-rays/path-trace.js';
+import { cameraView, createFilm } from '/src/render/gpu-rays/path-trace.js';
 import { uploadScene } from '/src/render/gpu-rays/scene.js';
+import { withArrays } from '/src/render/gpu-rays/scene-source.js';
 
 const toSRGB = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -18,23 +19,32 @@ function lab(rgba, i) {
 
 // Traces the scene at each size and returns the timings and a picture: `cycles` RGBA | this tracer | their difference
 // (CIE76, x10), with the mean difference.
-window.run = async ({ scene, sizes, samples, bounces, power, cycles }) => {
+window.run = async ({ scene, arrays, sizes, samples, bounces, power, cycles }) => {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: power });
   const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
   device.addEventListener('uncapturederror', (event) => console.error(event.error.message));
   const info = adapter.info ?? {};
-  const uploaded = uploadScene(device, { ...scene, positions: new Float32Array(scene.positions), normals: new Float32Array(scene.normals) });
-  const tracer = pathTracer(device, uploaded, scene.camera);
-  await tracer.render(64, 40, 1, bounces);
+  const uploaded = uploadScene(device, withArrays(scene, new Float32Array(arrays)));
+  const film = await createFilm(device, uploaded);
+  // Traces `samples` per pixel; resolves with the film, the rays and the seconds taken.
+  const render = async (width, height, samples, bounces) => {
+    film.view([width, height], cameraView(scene.camera.matrix, scene.camera.angle, width, height), bounces);
+    const start = performance.now();
+    film.sample(samples);
+    await device.queue.onSubmittedWorkDone();
+    const seconds = (performance.now() - start) / 1000;
+    return { ...(await film.read()), seconds };
+  };
+  await render(64, 40, 1, bounces);
   const results = [];
   let last;
   for (const [width, height] of sizes) {
-    last = { width, height, ...(await tracer.render(width, height, samples, bounces)) };
+    last = { width, height, ...(await render(width, height, samples, bounces)) };
     results.push({ width, height, samples, seconds: last.seconds, rays: last.rays,
       raysPerSecond: last.rays / last.seconds, samplesPerSecond: (width * height * samples) / last.seconds });
   }
   const [width, height] = sizes[0];
-  const first = await tracer.render(width, height, samples, bounces);
+  const first = await render(width, height, samples, bounces);
   const ours = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < width * height; i++) {
     for (let c = 0; c < 3; c++) ours[i * 4 + c] = toSRGB(Math.min(1, first.sums[i * 4 + c] / first.sums[i * 4 + 3]));

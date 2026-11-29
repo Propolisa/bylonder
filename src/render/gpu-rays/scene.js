@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The scene of bylonder_gpu_scene.py on a WebGPU device, and the WGSL its kernels shade it with (bind group 0): the
-// hierarchy, corner normals, base colours, sun and point lights each sampled by a shadow ray, a uniform world.
-// Surfaces are diffuse, as Cycles' Diffuse BSDF; light units are Blender's (sun W/mÂ², point W).
-import { buildBVH } from './bvh.js';
+// The scene of bylonder_gpu_scene.py on a WebGPU device, and the WGSL its kernels shade it with (bind group 0): each
+// object's hierarchy and the instances' over them (bvh.js), corner normals, materials, sun and point lights each
+// sampled by a shadow ray, a uniform world. Surfaces are Cycles' Diffuse BSDF or a dielectric Principled BSDF: a
+// diffuse base under a GGX specular layer with dielectric Fresnel (the one closure written here; Cycles' own kernels
+// are to replace it). Light units are Blender's (sun W/m², point W).
+import { buildBLAS, buildTLAS, packNodes, transformBox } from './bvh.js';
 import { traceWGSL } from './trace.wgsl.js';
 
 /** Kernels' workgroup: 64 invocations. */
@@ -11,8 +13,10 @@ const SUN = 0, POINT = 1;
 
 export const SCENE_WGSL = /* wgsl */ `
 struct Light { position: vec4f, direction: vec4f, color: vec4f } // position.w: 0 sun, 1 point; direction.w: half angle or radius
-struct World { color: vec4f, lights: u32 }
+// clamp: Clamping Direct and Indirect (0: off), and 1 / Filter Glossy (0: off).
+struct World { color: vec4f, lights: u32, instances: u32, tlas: u32, clamp: vec4f }
 @group(0) @binding(0) var<storage, read> nodes: array<vec4f>;
+@group(0) @binding(6) var<storage, read> top: array<vec4f>;
 @group(0) @binding(1) var<storage, read> triangles: array<vec4f>;
 @group(0) @binding(2) var<storage, read> normals: array<vec4f>;
 @group(0) @binding(3) var<storage, read> materials: array<vec4f>; // (base colour, roughness) (specular IOR)
@@ -53,14 +57,17 @@ struct Surface { p: vec3f, n: vec3f, face: vec3f, base: vec3f, alpha: f32, eta: 
 // material's base colour, GGX alpha (roughness squared, as Cycles) and specular IOR (0: none).
 fn surface(hit: Hit, origin: vec3f, direction: vec3f) -> Surface {
   let t = hit.triangle * 3u;
-  var face = normalize(cross(triangles[t + 1u].xyz, triangles[t + 2u].xyz));
-  var n = normalize((1.0 - hit.u - hit.v) * normals[t].xyz + hit.u * normals[t + 1u].xyz + hit.v * normals[t + 2u].xyz);
+  // Object to world for normals: the transpose of world to object.
+  let m = hit.instance * 4u;
+  let turn = transpose(mat3x3f(top[m].xyz, top[m + 1u].xyz, top[m + 2u].xyz));
+  var face = normalize(turn * cross(triangles[t + 1u].xyz, triangles[t + 2u].xyz));
+  var n = normalize(turn * ((1.0 - hit.u - hit.v) * normals[t].xyz + hit.u * normals[t + 1u].xyz + hit.v * normals[t + 2u].xyz));
   if (dot(face, direction) > 0.0) { face = -face; }
   if (dot(n, face) < 0.0) { n = -n; }
-  let m = (bitcast<u32>(triangles[t].w) & MATERIAL) * 2u;
-  let a = materials[m];
+  let k = (bitcast<u32>(triangles[t].w) & MATERIAL) * 2u;
+  let a = materials[k];
   let roughness = max(a.w, 1e-3);
-  return Surface(origin + direction * hit.t, n, face, a.rgb, roughness * roughness, materials[m + 1u].x);
+  return Surface(origin + direction * hit.t, n, face, a.rgb, roughness * roughness, materials[k + 1u].x);
 }
 // A white diffuse surface: a bake's texel, whose light is baked without its colour.
 fn white(p: vec3f, n: vec3f, face: vec3f) -> Surface { return Surface(p, n, face, vec3f(1.0), 1.0, 0.0); }
@@ -169,64 +176,176 @@ fn scatter(s: Surface, wo: vec3f, throughput: ptr<function, vec3f>) -> vec4f {
   *throughput *= vec3f(fresnel(dot(wo, h), s.eta) * g2 / g1 / share);
   return vec4f(wi, f32(GLOSSY));
 }
-// Light arriving along a ray: up to that many more scatterings off the scene, the lamps' light at each surface, and
-// the world where a ray leaves.
-fn radiance(start: vec3f, heading: vec3f, kind: u32, bounces: u32, count: ptr<function, u32>) -> vec3f {
+// A contribution clamped as Cycles clamps samples (Light Paths > Clamping): Direct at the first bounce, Indirect after.
+fn clamped(light: vec3f, bounce: u32) -> vec3f {
+  let limit = select(world.clamp.y, world.clamp.x, bounce == 0u);
+  let peak = max(light.r, max(light.g, light.b));
+  return select(light, light * (limit / peak), limit > 0.0 && peak > limit);
+}
+// Light arriving along a ray, its first hit the path's bounce \`first\`: up to \`bounces\` more scatterings off the
+// scene, the lamps' light at each surface, and the world where a ray leaves. \`smallest\` is the smallest pdf of the
+// path's diffuse bounces so far, which Filter Glossy blurs glossy surfaces by, as Cycles does.
+fn radiance(start: vec3f, heading: vec3f, kind: u32, first: u32, smallest: f32, bounces: u32, count: ptr<function, u32>) -> vec3f {
   var origin = start;
   var direction = heading;
   var ray = kind;
   var throughput = vec3f(1.0);
   var light = vec3f(0.0);
-  for (var bounce = 0u; bounce <= bounces; bounce++) {
+  var pdf = smallest;
+  for (var bounce = first; bounce <= first + bounces; bounce++) {
     *count += 1u;
     let hit = trace(origin, direction, NO_HIT, false, ray);
-    if (hit.triangle == 0xffffffffu) { light += throughput * world.color.rgb; break; }
-    let s = surface(hit, origin, direction);
-    light += throughput * direct(s, -direction, count);
-    if (bounce == bounces) { break; }
+    if (hit.triangle == NONE) { light += clamped(throughput * world.color.rgb, bounce); break; }
+    var s = surface(hit, origin, direction);
+    let blur = pdf * world.clamp.z;
+    if (world.clamp.z > 0.0 && blur < 1.0) { s.alpha = max(s.alpha, sqrt(1.0 - blur) * 0.5); }
+    light += clamped(throughput * direct(s, -direction, count), bounce);
+    if (bounce == first + bounces) { break; }
     let next = scatter(s, -direction, &throughput);
     if (all(next.xyz == vec3f(0.0))) { break; }
     direction = next.xyz;
     ray = u32(next.w);
+    if (ray == DIFFUSE) { pdf = min(pdf, max(dot(s.n, direction), 0.0) / PI); }
     origin = s.p + s.face * 1e-4;
   }
   return light;
 }
 `;
 
-/** The scene's buffers on `device`; `bindGroup(pipeline)` binds them as a kernel's group 0. */
-export function uploadScene(device, scene) {
-  const { nodes, triangles, normals } = buildBVH(scene.positions, scene.normals);
-  const materials = new Float32Array(Math.max(1, scene.surfaces.length) * 8);
-  scene.surfaces.forEach(([color, roughness, eta], i) => materials.set([...color, roughness, eta], i * 8));
-  // Triangles name their source triangle: its material's index and the ray kinds that see it instead.
-  const sources = new Uint32Array(triangles.buffer);
-  for (let i = 3; i < sources.length; i += 12) sources[i] = scene.materials[sources[i]];
-  const lights = scene.lights.filter((l) => l.type === 'SUN' || l.type === 'POINT');
-  const lightData = new Float32Array(Math.max(1, lights.length) * 12);
+// Lights as the kernels read them: position (w: 0 sun, 1 point), direction (w: half angle or radius), colour by power.
+function lightData(lights) {
+  const data = new Float32Array(Math.max(1, lights.length) * 12);
   lights.forEach((l, i) => {
     const sun = l.type === 'SUN';
-    lightData.set([...l.position, sun ? SUN : POINT, ...l.direction, sun ? l.angle / 2 : l.radius, ...l.color.map((c) => c * l.energy), 0], i * 12);
+    data.set([...l.position, sun ? SUN : POINT, ...l.direction, sun ? l.angle / 2 : l.radius, ...l.color.map((c) => c * l.energy), 0], i * 12);
   });
-  const worldData = new ArrayBuffer(32);
-  new Float32Array(worldData).set(scene.world);
-  new Uint32Array(worldData)[4] = lights.length;
+  return data;
+}
+
+/**
+ * The scene on `device`, kept as bylonder_gpu_scene gives it: `update(source)` takes a whole scene (building only the
+ * objects whose geometry changed), `move(instances)` only new instance transforms (the instances' hierarchy built again,
+ * no object's); `bindGroup(pipeline)` binds it as a kernel's group 0, again after either.
+ */
+export function createGpuScene(device) {
+  const objects = new Map(); // key -> { hash, blas }
+  let buffers = null, layout = null, objectBoxes = [], source = null, version = 0;
+  const groups = new WeakMap();
   const buffer = (data, usage) => {
     const made = device.createBuffer({ size: Math.max(16, data.byteLength), usage: usage | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(made, 0, data);
     return made;
   };
-  const buffers = [nodes, triangles, normals, materials, lightData].map((data) => buffer(data, GPUBufferUsage.STORAGE));
-  buffers.push(buffer(worldData, GPUBufferUsage.UNIFORM));
+  const replace = (name, data, usage = GPUBufferUsage.STORAGE) => {
+    buffers[name]?.destroy();
+    buffers[name] = buffer(data, usage);
+  };
+
+  // The instances (TLAS leaf order) and the TLAS's nodes after them; the world's settings with their counts.
+  function placeInstances(instances) {
+    const boxes = new Float32Array(instances.length * 6);
+    instances.forEach(({ object, matrix }, i) => boxes.set(transformBox(objectBoxes[object], matrix), i * 6));
+    const { nodes, order } = instances.length ? buildTLAS(boxes) : { nodes: [], order: [] };
+    const top = new Float32Array(instances.length * 16 + nodes.length * 16), ints = new Int32Array(top.buffer);
+    order.forEach((index, i) => {
+      const { object, inverse } = instances[index];
+      for (let r = 0; r < 3; r++) top.set(inverse[r], i * 16 + r * 4);
+      ints[i * 16 + 12] = layout.roots[object];
+    });
+    top.set(packNodes(nodes), instances.length * 16);
+    replace('top', top);
+    const world = new ArrayBuffer(48);
+    new Float32Array(world).set(source.world);
+    new Uint32Array(world).set([source.lights.length, instances.length, instances.length * 4], 4);
+    const [direct, indirect] = source.clamp ?? [0, 0], glossy = source.blur_glossy ?? 0;
+    new Float32Array(world).set([direct, indirect, glossy > 0 ? 1 / glossy : 0], 8);
+    replace('world', world, GPUBufferUsage.UNIFORM);
+    version++;
+  }
+
   return {
-    triangles: triangles.length / 12,
-    bindGroup: (pipeline) => device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: buffers.map((b, binding) => ({ binding, resource: { buffer: b } })) }),
-    destroy: () => buffers.forEach((b) => b.destroy()),
+    get triangles() { return layout?.triangles ?? 0; },
+    get version() { return version; },
+    update(next) {
+      source = { ...next, lights: next.lights.filter((l) => l.type === 'SUN' || l.type === 'POINT') };
+      buffers ??= {};
+      const kept = new Map();
+      for (const object of next.objects) {
+        const known = objects.get(object.key);
+        kept.set(object.key, known?.hash === object.hash ? known : { hash: object.hash, blas: buildBLAS(object.positions, object.normals), object });
+        kept.get(object.key).object = object;
+      }
+      objects.clear();
+      for (const [key, value] of kept) objects.set(key, value);
+      // Every object's nodes and triangles one after another, their leaves and roots offset to their place.
+      const parts = next.objects.map((object) => objects.get(object.key));
+      const nodeCount = parts.reduce((sum, { blas }) => sum + blas.nodes.length, 0);
+      const triangleCount = parts.reduce((sum, { blas }) => sum + blas.triangles.length / 12, 0);
+      const nodes = new Float32Array(Math.max(1, nodeCount) * 16), triangles = new Float32Array(triangleCount * 12), normals = new Float32Array(triangleCount * 12);
+      const roots = [];
+      let nodeAt = 0, triangleAt = 0;
+      for (const { blas, object } of parts) {
+        roots.push(nodeAt);
+        nodes.set(packNodes(blas.nodes, nodeAt, triangleAt), nodeAt * 16);
+        const own = new Uint32Array(blas.triangles.slice().buffer), count = own.length / 12;
+        // Triangles name their source triangle: its material's index and the ray kinds that see it instead.
+        for (let i = 3; i < own.length; i += 12) own[i] = object.materials[own[i]];
+        triangles.set(new Float32Array(own.buffer), triangleAt * 12);
+        normals.set(blas.normals, triangleAt * 12);
+        nodeAt += blas.nodes.length;
+        triangleAt += count;
+      }
+      layout = { roots, triangles: triangleCount };
+      objectBoxes = parts.map(({ blas }) => blas.box);
+      const materials = new Float32Array(Math.max(1, next.surfaces.length) * 8);
+      next.surfaces.forEach(([color, roughness, eta], i) => materials.set([...color, roughness, eta], i * 8));
+      replace('nodes', nodes);
+      replace('triangles', triangles);
+      replace('normals', normals);
+      replace('materials', materials);
+      replace('lights', lightData(source.lights));
+      placeInstances(next.instances);
+    },
+    /** New transforms of the same instances: false where they are not the same (an update is needed). */
+    move(instances) {
+      if (!source || instances.length !== source.instances.length || instances.some((instance, i) => instance.object !== source.instances[i].object)) return false;
+      source.instances = instances;
+      placeInstances(instances);
+      return true;
+    },
+    bindGroup(pipeline) {
+      const cached = groups.get(pipeline);
+      if (cached?.version === version) return cached.group;
+      const order = ['nodes', 'triangles', 'normals', 'materials', 'lights', 'world', 'top'];
+      const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: order.map((name, binding) => ({ binding, resource: { buffer: buffers[name] } })) });
+      groups.set(pipeline, { version, group });
+      return group;
+    },
+    destroy() {
+      for (const b of Object.values(buffers ?? {})) b.destroy();
+      buffers = null;
+    },
   };
 }
 
-/** A compute pipeline of `code` (after SCENE_WGSL) with entry point main. */
-export const kernel = (device, code) => device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: SCENE_WGSL + code }), entryPoint: 'main' } });
+/** A scene uploaded once (createGpuScene's). */
+export function uploadScene(device, source) {
+  const scene = createGpuScene(device);
+  scene.update(source);
+  return scene;
+}
+
+const kernels = new WeakMap();
+/**
+ * A compute pipeline of `code` (after SCENE_WGSL) with entry point main, once per device: made asynchronously, as its
+ * compile can take seconds (D3D's FXC) and the GPU process would hold the page's WebGL meanwhile.
+ */
+export function kernel(device, code) {
+  if (!kernels.has(device)) kernels.set(device, new Map());
+  const made = kernels.get(device);
+  if (!made.has(code)) made.set(code, device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: SCENE_WGSL + code }), entryPoint: 'main' } }));
+  return made.get(code);
+}
 
 /** A storage buffer of `size` bytes that can be read back, and its reading. */
 export function readable(device, size) {
