@@ -12,6 +12,8 @@ export function createEditor(world, views, history, changed, capture) {
   const gizmos = new GizmoManager(scene),
     bound = new WeakSet();
   gizmos.usePointerToAttachGizmos = false;
+  // Clicks pick as Blender's do (view3d.select), not by Babylon's pointer picking, which tests every triangle of a dense mesh.
+  Object.assign(scene, { skipPointerDownPicking: true, skipPointerUpPicking: true, skipPointerMovePicking: true });
   const selection = createSelection(scene, objects, world);
   // Draw helpers (loose edge wires) stand for the object that owns them.
   const owner = (m) => m?.metadata?.drawOwner ?? m;

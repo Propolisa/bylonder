@@ -149,22 +149,38 @@ function perVertex(data, size, vertices) {
   return full;
 }
 
+const same = (a, b) => {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+// A vertex buffer refilled in place where it has the data's size and type (an edit that kept the topology, as Blender
+// refills its batch cache's VBOs), else made anew, updatable for the next edit.
+function setBuffer(babylonMesh, kind, data, { size, stride, type, normalized }) {
+  const old = babylonMesh.getVertexBuffer(kind), had = old?.getData();
+  if (old?.isUpdatable() && !old.getIsInstanced() && old.type === type && had?.length === data.length && had.constructor === data.constructor) return old.updateDirectly(data, 0);
+  babylonMesh.setVerticesBuffer(new VertexBuffer(babylonMesh.getEngine(), data, kind, { updatable: true, size, stride, type, normalized }));
+}
+
 // The geometry of Blender's draw buffers (bmesh-wasm.js drawBuffers), copied out of the module's memory, with the
-// attributes its materials read by `names`; its material groups, by the triangles of each slot.
+// attributes its materials read by `names`; its material groups, by the triangles of each slot. A vertex buffer and
+// the indices are kept where an edit left them as they were.
 function drawn(babylonMesh, { positions, normals, uvs, tris, lines, tangents, attributes, tris_by_material: counts, free }, names) {
   const kinds = [VertexBuffer.PositionKind, VertexBuffer.NormalKind, ...(uvs ? [VertexBuffer.UVKind] : [])];
   removeOthers(babylonMesh, (kind) => kinds.includes(kind));
-  babylonMesh.setVerticesData(VertexBuffer.PositionKind, positions.slice(), false);
-  babylonMesh.setVerticesBuffer(new VertexBuffer(babylonMesh.getEngine(), normals.slice(), VertexBuffer.NormalKind,
-    { size: 3, stride: 4, type: VertexBuffer.SHORT, normalized: true }));
-  const vertices = positions.length / 3;
-  if (uvs) babylonMesh.setVerticesData(VertexBuffer.UVKind, perVertex(uvs, 2, vertices), false);
-  const engine = babylonMesh.getEngine(), attribute = (kind, { data, size, normalized }) => babylonMesh.setVerticesBuffer(new VertexBuffer(engine, perVertex(data, size, vertices), kind,
-    { size, type: data instanceof Uint16Array ? VertexBuffer.UNSIGNED_SHORT : data instanceof Int16Array ? VertexBuffer.SHORT : VertexBuffer.FLOAT, normalized }));
+  const vertices = positions.length / 3, kept = babylonMesh.getTotalVertices() === vertices && same(babylonMesh.getIndices(), tris) && same(faceEdges.get(babylonMesh), lines);
+  const buffer = (kind, data, { size, normalized = false, stride }) => setBuffer(babylonMesh, kind, data, { size, stride, normalized,
+    type: data instanceof Uint16Array ? VertexBuffer.UNSIGNED_SHORT : data instanceof Int16Array ? VertexBuffer.SHORT : VertexBuffer.FLOAT });
+  buffer(VertexBuffer.PositionKind, positions.slice(), { size: 3 });
+  buffer(VertexBuffer.NormalKind, normals.slice(), { size: 3, stride: 4, normalized: true });
+  if (uvs) buffer(VertexBuffer.UVKind, perVertex(uvs, 2, vertices), { size: 2 });
+  const attribute = (kind, { data, size, normalized }) => buffer(kind, perVertex(data, size, vertices), { size, normalized });
   if (tangents) attribute(TANGENT_KIND, { data: tangents, size: 4, normalized: true });
   attributes.forEach((read, i) => read && attribute(attributeKind(names[i]), read));
-  babylonMesh.setIndices(tris.slice(), vertices);
-  faceEdges.set(babylonMesh, lines.slice());
+  if (!kept) {
+    babylonMesh.setIndices(tris.slice(), vertices);
+    faceEdges.set(babylonMesh, lines.slice());
+  }
   free();
   if (counts.length < 2) return null;
   let start = 0;

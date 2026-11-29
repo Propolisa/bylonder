@@ -15,6 +15,8 @@ const ENUMS = {};
 // boids and dynamic paint; Sculpt Mode's; and Ctrl Tab's mode toggle (an armature's Pose Mode).
 const blenderOperators = (blender) => blender.operators().filter((idname) => /^(object|mesh|particle|ptcache|rigidbody|boid|dpaint|sculpt|paint|brush|grease_pencil)\.|^view3d\.(object_mode_pie_or_toggle|camera_to_view)$/.test(idname));
 const isOperator = (id) => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
+// Transforms and the macros that end in one, whose modal steps move elements without changing topology or selection.
+export const moves = (idname) => /^transform\.|_(move|slide|shrink_fatten)$/.test(idname ?? '');
 
 //   host: commit() an undo step, wm() the window manager, pointer() its last pointer event, view() the 3D View under it.
 // Runs an operator on Main with the selected objects' geometry given to it, as one undo step: its exec, or invoked with
@@ -28,6 +30,7 @@ export function runBlenderOperator(sync, idname, props, options) {
   const view = event.view ?? options.view();
   if (!view) return inMain(sync, options, () => sync.blender.run(idname, props));
   let invoked = {};
+  const moving = moves(idname);
   const keyed = (run) => { let result; keying(() => { result = run(); }); return result; };
   const target = {
     invoke: (...args) => (invoked = keyed(() => sync.blender.invoke(...args))),
@@ -40,9 +43,9 @@ export function runBlenderOperator(sync, idname, props, options) {
   options.inView?.();
   return runModal({
     wm: wm(), view, pointer: pointer(), target, idname, props, event, notify,
-    step: () => sync.view(),
+    step: () => sync.view({ moving }),
     end: (status) => {
-      sync.end();
+      sync.end({ moving });
       if (status & OPERATOR_FINISHED) commit();
       if (status & OPERATOR_FINISHED && sync.blender.cameraView) view.enterCameraView();
       if (invoked.menu) invokeOperator('wm.call_menu', { name: invoked.menu }, event);
