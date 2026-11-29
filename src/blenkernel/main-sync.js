@@ -912,8 +912,9 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     },
     // The scene as a .blend file (its bytes), written by Blender's writer from Main.
     writeBlend: (filepath, kept) => api.withMeshes(() => blender.writeBlend(filepath, kept)),
-    // Main as a project saves it: meshes Babylon built keep their stand-ins as they are (the project's code builds them).
-    projectBlend: () => { flush(); return blender.writeBlend(PROJECT_BLEND, keptImages()); },
+    // Main as a project saves it: meshes Babylon built keep their stand-ins as they are (the project's code builds them);
+    // compressed for Auto Save.
+    projectBlend: (compress = false) => { flush(); return blender.writeBlend(PROJECT_BLEND, keptImages(), compress); },
     // A .blend's data read into Main and made Babylon's in `scene` (the view's adopt); returns the Babylon objects it
     // made and Blender's and Bylonder's warnings. Its scene settings and collections follow when the scene sync of the
     // world starts (ids.read).
