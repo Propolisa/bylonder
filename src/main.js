@@ -351,7 +351,7 @@ const settled = async () => {
 };
 // Auto Save and quit.blend, kept by the page in the place's recovery area; the bytes move to it, not copied.
 const recovery = startAutosave(world, (kind, bytes) => parent.postMessage({ channel, type: "recovery", payload: { kind, bytes } }, location.origin, [bytes.buffer]),
-  () => bylonderPreferences()?.auto_save_idle_delay ?? 5);
+  { idleDelay: () => bylonderPreferences()?.auto_save_idle_delay ?? 5, compatible: () => !world.editMode?.active && !world.mainModes?.mode() });
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock, recovery,
   // Blender's invoke of an operator in this window, for the page's own (File > Open and Save As in the place).
   invokeBlender: (idname) => { world.mainSync.flush(); return world.mainSync.blender.invoke(idname, {}, {}); },
@@ -413,6 +413,7 @@ window.addEventListener("message", (e) => {
     exportDialog(world, format, title, run).catch(failed);
   }
   if (e.data.type === "quit-blend") recovery.quit();
+  if (e.data.type === "saved") recovery.saved();
   if (e.data.type === "save-blend") {
     crossingLosses(world.objects, "BLENDER").forEach((loss) => report("WARNING", loss));
     try { notify(`Saved .blend (${Math.ceil(saveBlend(world, e.data.payload?.name) / 1024)} KiB)`); } catch (error) { console.error(error); notify("Save failed: " + error.message); }
