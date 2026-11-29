@@ -798,7 +798,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     blender,
     ids,
     // The scene's display transform as a color grading lattice (render/display-lut.js).
-    displayLut: createDisplayLut(world.scene, blender),
+    displayLut: createDisplayLut(world.scene, blender, () => world.views?.wake()),
     flush,
     run,
     // Babylon drawn from Main after Blender's code ran (main-view.js), for editors that run it over several events (the
