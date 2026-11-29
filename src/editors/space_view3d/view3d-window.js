@@ -92,14 +92,14 @@ export function createView3DWindow({ sync, views, takes, host, menu, before = ()
     redrawn(result.redraw);
     if (!acting) return result;
     // A transform that ran or runs moved elements only (main-view.js refills their positions alone).
-    const moved = moves(modalOperator);
+    const moved = moves(modalOperator), ran = running;
     running = result.modal;
     modalOperator = running ? window.modalOperator : null;
     const moving = moved || moves(modalOperator);
     if (running) sync.view({ moving });
     else sync.end({ moving });
     if (running) host.notify(areas.get(view)?.status ?? '');
-    else if (result.finished.length) host.notify('');
+    else if (ran || result.finished.length) host.notify('');
     // Operators that push their own undo steps (sculpt and paint strokes) are not flagged OPTYPE_UNDO.
     if (result.finished.some(({ undo }) => undo) || sync.blender.undoStep !== step) host.commit();
     if (result.popup) popup(result.popup, host.pointer());

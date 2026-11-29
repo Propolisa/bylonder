@@ -36,7 +36,7 @@ var threadSpawn = (control) => {
 async function startThreads(module, memory, count, { wait = 3e4, worker: file = new URL("./wasm-thread.js", import.meta.url), files: files2, serve } = {}) {
   const control = new SharedArrayBuffer(4 * (1 + SLOT * count));
   const workers = [];
-  const started = Promise.all(Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
+  const started2 = Promise.all(Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
     const worker = isNode ? new (process.getBuiltinModule("worker_threads")).Worker(file) : new Worker(new URL("./wasm-thread.js", import.meta.url), { type: "module" });
     workers.push(worker);
     const listen = (type, handler) => isNode ? worker.on(type, handler) : worker.addEventListener(type, (event) => handler(type === "message" ? event.data : event));
@@ -50,7 +50,7 @@ async function startThreads(module, memory, count, { wait = 3e4, worker: file = 
     timer = setTimeout(() => reject(Error(`threads not ready within ${wait / 1e3} s`)), wait);
   });
   try {
-    await Promise.race([started, late]);
+    await Promise.race([started2, late]);
   } catch (error) {
     workers.forEach((worker) => worker.terminate());
     throw error;
@@ -106,6 +106,9 @@ function serveFiles(shared, wasi) {
 
 // src/port/wasm.js
 var files = /* @__PURE__ */ new Map();
+var fileTimes = /* @__PURE__ */ new Map();
+var started = Date.now();
+var written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));
 var directories = /* @__PURE__ */ new Set();
 var shownAtRoot = /* @__PURE__ */ new Set();
 var ESUCCESS = 0;
@@ -163,7 +166,7 @@ function wasiFor(memory) {
       grown.set(c, at);
       at += c.length;
     }
-    files.set(file.path, end > data.length ? grown.subarray(0, end) : grown);
+    written(file.path, end > data.length ? grown.subarray(0, end) : grown);
     view().setUint32(out, total, true);
     return total;
   }
@@ -176,6 +179,8 @@ function wasiFor(memory) {
     v.setUint8(at + 16, file ? FILETYPE_REGULAR : FILETYPE_DIRECTORY);
     v.setBigUint64(at + 24, 1n, true);
     v.setBigUint64(at + 32, BigInt(file?.length ?? 0), true);
+    const time = BigInt(file && fileTimes.get(name) || started) * 1000000n;
+    for (const offset of [40, 48, 56]) v.setBigUint64(at + offset, time, true);
   }
   return new Proxy({
     proc_exit: (code) => {
@@ -199,7 +204,7 @@ function wasiFor(memory) {
       } else {
         if (files.has(name) && oflags & O_EXCL) return EEXIST;
         if (!files.has(name) && !(oflags & O_CREAT)) return ENOENT;
-        if (!files.has(name) || oflags & O_TRUNC) files.set(name, new Uint8Array(0));
+        if (!files.has(name) || oflags & O_TRUNC) written(name, new Uint8Array(0));
         open.set(next, { path: name, position: 0 });
       }
       view().setUint32(fdOut, next++, true);
@@ -302,7 +307,7 @@ function wasiFor(memory) {
     },
     path_rename(dir, from, fromLength, toDir, to, toLength) {
       const source = path(from, fromLength, dir).replace(/\/$/, ""), target = path(to, toLength, toDir).replace(/\/$/, "");
-      if (files.has(source)) return files.set(target, files.get(source)), files.delete(source), ESUCCESS;
+      if (files.has(source)) return files.set(target, files.get(source)), fileTimes.set(target, fileTimes.get(source)), files.delete(source), ESUCCESS;
       if (!isDirectory(source)) return ENOENT;
       const moved = (name) => target + name.slice(source.length);
       for (const name of [...files.keys()].filter((name2) => name2.startsWith(source + "/"))) files.set(moved(name), files.get(name)), files.delete(name);
@@ -331,7 +336,7 @@ function wasiFor(memory) {
       if (!file?.path) return EBADF;
       const sized = new Uint8Array(Number(size2));
       sized.set(files.get(file.path).subarray(0, sized.length));
-      files.set(file.path, sized);
+      written(file.path, sized);
       return ESUCCESS;
     },
     clock_res_get: (_id, out) => {
