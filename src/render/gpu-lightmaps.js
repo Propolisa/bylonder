@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Bake Lightmaps on the GPU (Render properties > Bake > Lightmaps > GPU): Cycles bakes where each texel is, and
-// Bylonder's WebGPU ray tracer (render/gpu-rays) traces its light, as Cycles' Diffuse bake gives it. Where the scene
-// has what the tracer cannot shade as Cycles does (bylonder_gpu_scene.issues), Cycles bakes the light itself.
+// Bylonder's WebGPU ray tracer (render/gpu-rays, in a worker of its own) traces its light, as Cycles' Diffuse bake
+// gives it. Where the scene has what the tracer cannot shade as Cycles does (bylonder_gpu_scene.issues), Cycles bakes
+// the light itself.
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { files } from '../port/wasm.js';
 import { registerClass } from '../python/bpy_rna.js';
 import { registerSettings } from '../runtimes/runtimes.js';
 import { report } from '../windowmanager/wm-reports.js';
 import { whenCyclesLoads } from './cycles.js';
-import { bakeLight } from './gpu-rays/bake.js';
-import { uploadScene } from './gpu-rays/scene.js';
-import { gpuDevice, installScene, readScene, sceneCall } from './gpu-rays/scene-source.js';
+import { installScene, readScene, sceneCall } from './gpu-rays/scene-source.js';
+import { sceneMessage, tracer } from './gpu-rays/tracer-client.js';
 
 const kw = (keywords) => __kwargtrans__(keywords);
 
@@ -26,28 +26,43 @@ registerSettings('Scene', {
  * bylonder_lightmaps (as `lightmaps`). Its `light(samples)` traces the light of the bake started and hands it to the bake.
  */
 export async function gpuLightmaps(blender, run) {
-  const [device] = await Promise.all([gpuDevice(), installScene()]);
-  if (!device || !run('lightmaps.bpy.context.scene.bylonder.lightmap_gpu')) return null;
+  if (!globalThis.navigator?.gpu || !run('lightmaps.bpy.context.scene.bylonder.lightmap_gpu')) return null;
+  const worker = tracer();
+  const [ok] = await Promise.all([worker.ready, installScene()]);
+  if (!ok) return null;
   const issues = sceneCall(blender, 'issues()');
   if (issues.length) {
     report('INFO', `Bake Lightmaps on Cycles: the GPU cannot shade ${issues.join('; ')}`);
     return null;
   }
   const source = readScene(blender);
-  const scene = await uploadScene(device, source);
+  worker.post(...sceneMessage(source));
   return {
     async light(samples) {
       const texels = '/bylonder-gpu-texels.f32', light = '/bylonder-gpu-light.f32';
       const lamps = run(`lightmaps.write_texels(${JSON.stringify(texels)})`);
       const data = new Float32Array(files.get(texels).slice().buffer);
       files.delete(texels);
-      const rgb = await bakeLight(device, scene, { texels: data, samples, bounces: source.bounces, lamps });
+      const rgb = await bakeInWorker(worker, { texels: data, samples, bounces: source.bounces, lamps });
       files.set(light, new Uint8Array(rgb.buffer));
       run(`lightmaps.set_light(${JSON.stringify(light)})`);
       files.delete(light);
     },
-    end: () => scene.destroy(),
+    end() {},
   };
+}
+
+let bakes = 0;
+// A bake's light traced in the tracer's worker.
+function bakeInWorker(worker, request) {
+  const id = ++bakes;
+  return new Promise((resolve, reject) => {
+    const stops = [
+      worker.on('baked', (answer) => { if (answer.id === id) { stops.forEach((stop) => stop()); resolve(answer.rgb); } }),
+      worker.on('error', ({ message }) => { stops.forEach((stop) => stop()); reject(Error(message)); }),
+    ];
+    worker.post({ type: 'bake', id, ...request }, [request.texels.buffer]);
+  });
 }
 
 /** The GPU setting's panel in Render properties > Bake > Lightmaps, its header the Bylonder icon and the switch. */

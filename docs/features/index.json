@@ -335,7 +335,7 @@
    "No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.",
    "Render Image of a still only; Render Animation is not done yet.",
    "The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, off by default while in progress) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.",
-   "Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about half a second on Window Light; moving objects afterwards only rebuilds the instances' hierarchy.",
+   "Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about a third of a second on Window Light; tracing and its shader compiles run in a worker of their own (on Babylon's device when the editor draws with WebGPU), and moving objects afterwards only rebuilds the instances' hierarchy.",
    "Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them."
   ],
   "page": "docs/features/cycles.md",
