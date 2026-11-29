@@ -6,6 +6,7 @@
 //   a NaN clspv gives an operation out of its domain (sqrt of a negative) left to the operation: WGSL cannot write it;
 //   elsewhere a NaN is what LLVM made of an undefined value, so zero;
 //   undefined values among the constants as zeros, which Tint cannot leave undefined in a constant composite.
+import { ATOMIC_ARGUMENTS } from './heap-arguments.mjs';
 const INFINITY = { '0x1p+128': 0x7f800000, '-0x1p+128': 0xff800000 };
 
 /** The disassembled SPIR-V with its comparisons with infinities as integer comparisons. */
@@ -210,22 +211,35 @@ export function chainPerAtomicUse(text) {
   }).join('\n');
 }
 
-/** What a device needs to launch the kernel, from clspv's reflection: its workgroup size, the binding of each pointer
- * argument, texture and sampler (by the argument's ordinal) and the uniform binding, offset and size of each scalar or
- * struct one. */
+/** What a device needs to launch the kernel, from clspv's reflection (each argument by its ordinal, kernel.cpp and
+ * heap-arguments.mjs): its workgroup size, the binding of each of its buffers, textures and samplers (null where the
+ * kernel does not use one), the binding of its uniform block, and each of Cycles' own arguments: a word offset into the
+ * heap or the atomics buffer, a scalar, both at an offset in the uniform block, or a struct in a buffer of its own. */
 export function kernelLayout(text) {
   const constants = new Map([...text.matchAll(/^\s*(%\w+) = OpConstant %uint (\d+)$/gm)].map(([, id, value]) => [id, Number(value)]));
   const value = (id) => constants.get(id) ?? Number(/^%uint_(\d+)$/.exec(id)?.[1]);
-  const layout = { workgroupSize: [1, 1, 1], buffers: {}, pods: {}, textures: {}, samplers: {} };
-  for (const [, kind, operands] of text.matchAll(/OpExtInst %void %\w+ (PropertyRequiredWorkgroupSize|ArgumentStorageBuffer|ArgumentPodUniform|ArgumentPodStorageBuffer|ArgumentSampledImage|ArgumentSampler) %\w+ (.*)$/gm)) {
-    const [ordinal, , binding, offset, size] = operands.split(' ').map(value);
-    if (kind === 'PropertyRequiredWorkgroupSize') layout.workgroupSize = operands.split(' ').map(value);
-    else if (kind === 'ArgumentStorageBuffer') layout.buffers[ordinal] = binding;
-    else if (kind === 'ArgumentSampledImage') layout.textures[ordinal] = binding;
-    else if (kind === 'ArgumentSampler') layout.samplers[ordinal] = binding;
-    else layout.pods[ordinal] = [binding, offset, size];
+  const strings = new Map([...text.matchAll(/^\s*(%\w+) = OpString "([^"]*)"$/gm)].map(([, id, string]) => [id, string]));
+  const infos = new Map([...text.matchAll(/^\s*(%\w+) = OpExtInst %void %\w+ ArgumentInfo (%\w+)/gm)].map(([, id, name]) => [id, strings.get(name)]));
+  const byOrdinal = new Map();
+  let workgroupSize = [1, 1, 1];
+  for (const [, kind, operands] of text.matchAll(/OpExtInst %void %\w+ (PropertyRequiredWorkgroupSize|ArgumentStorageBuffer|ArgumentPodUniform|ArgumentSampledImage|ArgumentSampler) %\w+ (.*)$/gm)) {
+    const ids = operands.split(' ');
+    if (kind === 'PropertyRequiredWorkgroupSize') workgroupSize = ids.map(value);
+    else byOrdinal.set(value(ids[0]), { kind, binding: value(ids[2]), offset: kind === 'ArgumentPodUniform' ? value(ids[3]) : undefined, name: infos.get(ids.at(-1)) });
   }
-  return layout;
+  const binding = (ordinal) => byOrdinal.get(ordinal)?.binding ?? null;
+  const pods = [...byOrdinal.values()].filter(({ kind }) => kind === 'ArgumentPodUniform');
+  const args = [];
+  for (const [ordinal, arg] of byOrdinal) {
+    if (ordinal < 11) continue;
+    const base = arg.name?.replace(/\.offset$/, '');
+    args[ordinal - 11] = arg.kind === 'ArgumentStorageBuffer' ? { name: arg.name, kind: 'struct', binding: arg.binding }
+      : { name: base, kind: arg.name?.endsWith('.offset') ? (ATOMIC_ARGUMENTS.has(base) ? 'atomics' : 'heap') : 'pod', uniformOffset: arg.offset };
+  }
+  return {
+    workgroupSize, kernelData: binding(0), heap: binding(1), offsets: binding(2), atomics: binding(3), stateOffsets: binding(4),
+    textures: [5, 6, 7, 8].map(binding), samplers: [9, 10].map(binding), uniform: pods[0]?.binding ?? null, args: [...args].map((arg) => arg ?? null),
+  };
 }
 
 /** The disassembled SPIR-V as Tint can convert it. */

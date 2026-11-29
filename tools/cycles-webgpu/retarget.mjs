@@ -136,27 +136,6 @@ export function mergeAllocas(body) {
   return lines.join('\n');
 }
 
-// A kernel's pointer arguments in the global address space, where the address space inference starts: the front end
-// gives them flat pointers (Cycles' code is written for flat pointers, as on CUDA). Each argument keeps its number; its
-// flat uses take a cast of it made at the entry. A struct passed by value (byval) is read through a pointer as well, so
-// it comes from a buffer too.
-export function globalKernelArguments(text) {
-  // A kernel's parameter list runs to the parenthesis that closes it (its attributes have parentheses of their own).
-  return text.replace(/^(define [^@]*@kernel_gpu_\w+\()(.*)(\)[^()\n]*\{\n)([\s\S]*?\n)\}$/gm, (whole, head, params, tail, body) => {
-    const pointers = [];
-    const parameter = /\bptr ((?:(?:noundef|nonnull|readonly|writeonly|nocapture|noalias|readnone|byval\([^)]*\)|align \d+|dereferenceable\(\d+\)) )*)%(\d+)/g;
-    const globals = params.replace(parameter, (match, attributes, number) => {
-      pointers.push(number);
-      return `ptr addrspace(1) ${attributes.replace(/byval\([^)]*\) /, '')}%${number}`;
-    });
-    if (!pointers.length) return whole;
-    const flat = (number) => `%"${number}.flat"`;
-    const casts = pointers.map((number) => `  ${flat(number)} = addrspacecast ptr addrspace(1) %${number} to ptr\n`).join('');
-    const uses = new RegExp(`%(${pointers.join('|')})(?![\\w.:"])`, 'g');
-    return `${head}${globals}${tail}${casts}${body.replace(uses, (match, number) => flat(number))}}`;
-  });
-}
-
 // Module constants (Cycles' tables: Sobol directions, CIE colour matching) in the constant address space, where clspv
 // keeps them as module-scope private arrays: in the flat one it declares them as function variables outside any
 // function. Their uses take a cast to flat, which the address space inference folds into each access.

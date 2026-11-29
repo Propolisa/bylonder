@@ -21,14 +21,27 @@ export function wordGEPs(text) {
     const defined = /^\s*(%[\w.]+) = /.exec(line)?.[1];
     for (const [, name] of line.matchAll(/(%[\w.]+)(?=[,)\s]|$)/g)) if (name !== defined && name !== access?.[2]) note(name, null);
   }
-  return lines.map((line) => {
+  // Each GEP's unit, then one unit per base pointer: where any GEP of a base reads four-lane vectors, its others are
+  // lanes of them, as clspv sees the base as an array of those and would otherwise retype them a round at a time.
+  const units = new Map(), vectorBases = new Set();
+  lines.forEach((line, at) => {
     const gep = GEP.exec(line);
-    if (!gep) return line;
-    const [, head, name, pointer, offset] = gep;
+    if (!gep) return;
+    const [, , name, pointer, offset] = gep;
     const types = new Set(uses.get(name) ?? []);
     const [only] = types.size === 1 ? types : [];
-    const size = SIZES[only];
-    if (size && Number(offset) % size === 0) return `${head}${only}, ${pointer}, i32 ${Number(offset) / size}`;
-    return Number(offset) % 4 === 0 ? `${head}i32, ${pointer}, i32 ${Number(offset) / 4}` : line;
+    const unit = SIZES[only] && Number(offset) % SIZES[only] === 0 ? only : Number(offset) % 4 === 0 ? 'i32' : null;
+    units.set(at, unit);
+    if (SIZES[unit] === 16) vectorBases.add(pointer);
+  });
+  return lines.map((line, at) => {
+    const unit = units.get(at);
+    if (!unit) return line;
+    const [, head, , pointer, text] = GEP.exec(line);
+    const offset = Number(text);
+    if (!vectorBases.has(pointer)) return `${head}${unit}, ${pointer}, i32 ${offset / SIZES[unit]}`;
+    if (SIZES[unit] === 16) return `${head}<4 x float>, ${pointer}, i32 ${offset / 16}`;
+    if (SIZES[unit] === 4) return `${head}<4 x float>, ${pointer}, i32 ${Math.floor(offset / 16)}, i32 ${(offset % 16) / 4}`;
+    return line;
   }).join('\n');
 }

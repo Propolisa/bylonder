@@ -8,8 +8,9 @@ import { legalizeI64 } from '../tools/cycles-webgpu/legalize-i64.mjs';
 import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
 import { chooseInlining } from '../tools/cycles-webgpu/inlining.mjs';
 import { bindTextures } from '../tools/cycles-webgpu/textures.mjs';
+import { heapArguments } from '../tools/cycles-webgpu/heap-arguments.mjs';
 import { wordGEPs } from '../tools/cycles-webgpu/word-geps.mjs';
-import { boolSplats, constantGlobals, dynamicLanes, globalKernelArguments, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
+import { boolSplats, constantGlobals, dynamicLanes, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
 import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
 const lines = (...text) => text.join('\n');
@@ -77,17 +78,18 @@ const scalars = scalarizeSingleVectors(lines(
 assert.ok(!scalars.includes('<1 x'), scalars);
 assert.match(scalars, /%b = insertelement <3 x float> %b\.lane1, float %a, i64 2/);
 
-const kernel = globalKernelArguments(lines(
-  'define void @kernel_gpu_k(ptr noundef %0, ptr noundef byval(%struct.K) align 4 %1, i32 noundef %2) #0 {',
-  '  %10 = alloca ptr, align 4',
-  '  store ptr %0, ptr %10, align 4',
-  '  %11 = load i32, ptr %1, align 4',
+const kernel = heapArguments(lines(
+  'define void @kernel_gpu_k(ptr noundef %data, ptr noundef %heap, ptr noundef %offsets, ptr noundef %atomics, ptr noundef %state, ptr noundef %render_buffer, ptr noundef %indices, ptr noundef byval(%struct.K) align 4 %film, i32 noundef %size) #0 {',
+  '  %a = load i32, ptr %indices, align 4',
+  '  %b = load i32, ptr %film, align 4',
   '  ret void',
   '}',
 ));
-assert.match(kernel, /@kernel_gpu_k\(ptr addrspace\(1\) noundef %0, ptr addrspace\(1\) noundef align 4 %1, i32 noundef %2\)/);
-assert.match(kernel, /store ptr %"0\.flat", ptr %10,/);
-assert.match(kernel, /load i32, ptr %"1\.flat"/);
+assert.match(kernel, /ptr addrspace\(1\) noundef %state, i32 noundef %"render_buffer\.offset", i32 noundef %"indices\.offset", ptr addrspace\(1\) noundef align 4 %film, i32 noundef %size\)/);
+assert.match(kernel, /%"render_buffer\.at" = getelementptr inbounds i32, ptr addrspace\(1\) %atomics, i32 %"render_buffer\.offset"/);
+assert.match(kernel, /%"indices\.at" = getelementptr inbounds i32, ptr addrspace\(1\) %heap, i32 %"indices\.offset"/);
+assert.match(kernel, /%a = load i32, ptr %"indices\.flat"/);
+assert.match(kernel, /%b = load i32, ptr %"film\.flat"/);
 
 const sized = workgroupSizes(lines(
   '@.str = private unnamed_addr constant [19 x i8] c"webgpu_threads=256\\00", section "llvm.metadata"',
@@ -112,7 +114,7 @@ assert.match(inlining, /define internal i32 @t\(i32 %0\) \{/);
 
 const typed = wordGEPs(lines('  %a = getelementptr inbounds i8, ptr %p, i32 32', '  %b = load <4 x float>, ptr %a, align 16', '  %c = getelementptr i8, ptr %p, i32 8', '  %d = getelementptr i8, ptr %p, i32 6'));
 assert.match(typed, /%a = getelementptr inbounds <4 x float>, ptr %p, i32 2/);
-assert.match(typed, /%c = getelementptr i32, ptr %p, i32 2/);
+assert.match(typed, /%c = getelementptr <4 x float>, ptr %p, i32 0, i32 2/);
 assert.match(typed, /%d = getelementptr i8, ptr %p, i32 6/);
 
 const splat = boolSplats(lines('  %i = insertelement <3 x i1> poison, i1 %s, i64 0', '  %v = shufflevector <3 x i1> %i, <3 x i1> poison, <3 x i32> zeroinitializer'));
@@ -124,13 +126,13 @@ assert.match(laned, /%r = insertelement <3 x float> %r\.with1, float %r\.set2, i
 assert.match(laned, /%e = select i1 %e\.is2, float %e\.lane2, float %e\.pick1/);
 
 const textured = bindTextures(lines(
-  'define void @kernel_gpu_k(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4, ptr %5, i32 %6) #0 {',
+  'define void @kernel_gpu_k(ptr %0, ptr %1, ptr %2, ptr %3, ptr %4, i32 %6) #0 {',
   '  %c = tail call <4 x float> @webgpu_texture_read_1_linear(<4 x float> noundef %x) #5',
   '  ret void',
   '}',
   'declare <4 x float> @webgpu_texture_read_1_linear(<4 x float>)',
 ));
-assert.match(textured, /ptr %5, target\("spirv\.Image"[^)]*\) %"texture\.0"[\s\S]*target\("spirv\.Sampler"\) %"sampler\.linear", i32 %6\)/);
+assert.match(textured, /ptr %4, target\("spirv\.Image"[^)]*\) %"texture\.0"[\s\S]*target\("spirv\.Sampler"\) %"sampler\.linear", i32 %6\)/);
 assert.match(textured, /%c = call <4 x float> @_Z11read_imagef20ocl_image2d_array_ro11ocl_samplerDv4_f\([^)]*\) %"texture\.1", target\("spirv\.Sampler"\) %"sampler\.linear", <4 x float> %x\)/);
 assert.doesNotMatch(textured, /webgpu_texture_read/);
 
@@ -142,8 +144,13 @@ assert.deepEqual(kernelLayout(lines(
   '%k = OpExtInst %void %r Kernel %f %n %uint_3 %uint_0 %a',
   '%w = OpExtInst %void %r PropertyRequiredWorkgroupSize %k %uint_256 %uint_1 %uint_1',
   '%b = OpExtInst %void %r ArgumentStorageBuffer %k %uint_0 %uint_0 %uint_0 %i',
-  '%p = OpExtInst %void %r ArgumentPodUniform %k %uint_2 %uint_0 %uint_1 %uint_4 %uint_4 %j',
-)), { workgroupSize: [256, 1, 1], buffers: { 0: 0 }, pods: { 2: [1, 4, 4] }, textures: {}, samplers: {} });
+  '%n = OpString "render_buffer.offset"',
+  '%j = OpExtInst %void %r ArgumentInfo %n',
+  '%p = OpExtInst %void %r ArgumentPodUniform %k %uint_12 %uint_0 %uint_1 %uint_4 %uint_4 %j',
+)), {
+  workgroupSize: [256, 1, 1], kernelData: 0, heap: null, offsets: null, atomics: null, stateOffsets: null,
+  textures: [null, null, null, null], samplers: [null, null], uniform: 1, args: [null, { name: 'render_buffer', kind: 'atomics', uniformOffset: 4 }],
+});
 
 const spirv = forWGSL(lines(
   '%uint = OpTypeInt 32 0',
@@ -168,3 +175,14 @@ assert.match(spirv, /%d = OpFMul %float %y %nan/);
 
 const problems = checkIR('define void @f() {\n  %x = add i64 1, 2\n  store ptr %y, ptr %z, align 4\n  ret void\n}\n');
 assert.deepEqual(problems, ['f: 64-bit integers', 'f: a pointer stored to memory']);
+
+const heapAtomic = checkIR(lines(
+  'define spir_kernel void @kernel_gpu_k(ptr addrspace(1) %d, ptr addrspace(1) %heap, ptr addrspace(1) %o, ptr addrspace(1) %atomics) {',
+  '  %a = getelementptr inbounds i32, ptr addrspace(1) %heap, i32 4',
+  '  %r = call spir_func i32 @_Z10atomic_addPU3AS1Vii(ptr addrspace(1) %a, i32 1)',
+  '  %b = getelementptr inbounds i32, ptr addrspace(1) %atomics, i32 4',
+  '  %s = call spir_func i32 @_Z10atomic_addPU3AS1Vii(ptr addrspace(1) %b, i32 1)',
+  '  ret void',
+  '}',
+));
+assert.deepEqual(heapAtomic, ['kernel_gpu_k: an atomic on the heap (%a): its argument belongs in the atomics buffer']);
