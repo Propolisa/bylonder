@@ -47,8 +47,10 @@ struct Extraction {
   Vector<bool> flags[FLAGS_NUM];
 };
 
-/* Refills what changed (ExtractFlag); a change of topology refills everything. */
-void extraction_update(BMesh *bm, Extraction &extraction, int what);
+/* Refills what changed (ExtractFlag); a change of topology refills everything. `looptris`: the BMesh's triangles as
+ * its BMEditMesh keeps them (em->looptris, which Blender's edit operators and transform keep current), read instead
+ * of tessellating again when they are all of them. */
+void extraction_update(BMesh *bm, Extraction &extraction, int what, Span<std::array<BMLoop *, 3>> looptris = {});
 
 /* Points the header at an evaluated Mesh's own arrays (the flags stay null: they exist in Edit Mode only). */
 void mesh_extraction(const Mesh &mesh, ExtractionHeader &header);

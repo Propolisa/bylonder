@@ -130,7 +130,7 @@ EXPORT(view_edit_mesh_extract) const ExtractionHeader *view_edit_mesh_extract(Ob
     return nullptr;
   }
   Extraction &extraction = *extractions.lookup_or_add_cb(ob, [] { return std::make_unique<Extraction>(); });
-  extraction_update(em->bm, extraction, what);
+  extraction_update(em->bm, extraction, what, em->looptris);
   return &extraction.header;
 }
 /* Its select mode (SCE_SELECT_*), as its overlay draws it. */
