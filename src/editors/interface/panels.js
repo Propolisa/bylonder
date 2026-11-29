@@ -68,19 +68,20 @@ export function drawPanels(types, context, { contexts, open = () => true, panelO
     } catch (error) {
       return { id, type, label: type.bl_label ?? id, error, children: [] };
     }
-    const layout = () => new UILayout('root', null, { context: { panelOpen: (node) => panelOpen?.(id, node) } });
+    // A panel's header and preset are Blender's header layouts (UI_LAYOUT_HEADER), horizontal; its body a column.
+    const layout = (kind = 'root') => new UILayout(kind, null, { context: { panelOpen: (node) => panelOpen?.(id, node) }, ...(kind === 'row' && { root_type: 'HEADER' }) });
     const result = { id, type, label: type.bl_label ?? '', hideHeader: hasOption(type, 'HIDE_HEADER'), children: [] };
-    const run = (method, key) => {
+    const run = (method, key, kind) => {
       if (!type[method]) return;
-      panel.layout = result[key] = layout();
+      panel.layout = result[key] = layout(kind);
       try {
         panel[method](context);
       } catch (error) {
         result.error = error;
       }
     };
-    run('draw_header', 'header');
-    run('draw_header_preset', 'preset');
+    run('draw_header', 'header', 'row');
+    run('draw_header_preset', 'preset', 'row');
     result.closedByDefault = hasOption(type, 'DEFAULT_CLOSED');
     result.open = result.hideHeader || open(id, result.closedByDefault);
     if (result.open) {

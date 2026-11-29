@@ -370,6 +370,10 @@ export const BlockView = defineComponent({
   setup: (props) => () => (props.tree ? layoutNode(props.tree, rootEnv(props.ui, { header: props.header })) : null),
 });
 
+// A panel's header and preset layouts run across, as Blender lays them out (UI_LAYOUT_HORIZONTAL, UI_LAYOUT_HEADER),
+// whatever kind of root the tree names.
+const headerRow = (node) => (HORIZONTAL.has(node.kind) ? node : { ...node, kind: 'row' });
+
 // A region's panel as interface_panel.cc draws it: its header (disclosure, draw_header's layout, label, preset), then
 // its body and open sub-panels; Blender keeps it open or closed.
 function panelNode(panel, ui, sub = false) {
@@ -381,10 +385,10 @@ function panelNode(panel, ui, sub = false) {
   return h('section', { key: panel.id, class: ['bl-panel', sub ? 'bl-subpanel' : 'bl-panel-root', !panel.closed && 'is-open'], 'data-blender': panel.id }, [
     h('header', { class: 'bl-panel-header flex items-center', onClick: toggle }, [
       icon(panel.closed ? 'RIGHTARROW' : 'DOWNARROW_HLT', 'bl-disclosure'),
-      part('header') ? h('div', { class: 'bl-panel-header-layout flex items-center' }, layoutNode(part('header'), env({ header: true }))) : null,
+      part('header') ? h('div', { class: 'bl-panel-header-layout flex items-center' }, layoutNode(headerRow(part('header')), env({ header: true }))) : null,
       panel.text ? h('span', { class: 'bl-panel-label truncate' }, panel.text) : null,
       h('div', { class: 'flex-1' }),
-      part('preset') ? h('div', { class: 'flex items-center' }, layoutNode(part('preset'), env({ header: true }))) : null,
+      part('preset') ? h('div', { class: 'flex items-center' }, layoutNode(headerRow(part('preset')), env({ header: true }))) : null,
       sub ? null : icon('GRIP', 'bl-grip'),
     ]),
     panel.closed ? null : h('div', { class: 'bl-panel-body' }, [body, ...panel.children.map((child) => panelNode(child, ui, true))]),
