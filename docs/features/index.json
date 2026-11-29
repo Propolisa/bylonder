@@ -330,9 +330,9 @@
   ],
   "limits": [
    "Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.",
-   "The CPU device only, on Cycles' plain kernel, several times slower than desktop Blender's CPU render, mostly for want of Embree; no GPU devices.",
+   "The CPU device only, with Embree, on Cycles' plain (scalar) kernel; slower than desktop Blender's CPU render; no GPU devices.",
    "Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured only 1 to 6% faster, so it is not used.",
-   "No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.",
+   "No denoising (OpenImageDenoise), no Open Shading Language, no path guiding and no NanoVDB volumes yet.",
    "Render Image of a still only; Render Animation is not done yet.",
    "The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, off by default while in progress) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.",
    "Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about a third of a second on Window Light; tracing and its shader compiles run in a worker of their own (on Babylon's device when the editor draws with WebGPU), and moving objects afterwards only rebuilds the instances' hierarchy.",

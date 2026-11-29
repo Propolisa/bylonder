@@ -425,7 +425,7 @@ def main():
     total = sum(len(d) for d in results.values())
     compiled = sum(1 for d in results.values() for _, o, _ in d if o)
     print(f'{compiled} of {total} sources compile; link exit {result.returncode}; {len(names)} unresolved symbols; report {report}', file=sys.stderr)
-    link_module(host, out, entries, extra, archives, module_libraries, link_cycles(out, cycles))
+    link_module(host, out, entries, extra, archives, module_libraries, link_cycles(out, cycles + wasm_module.side_module_archives(deps, spec['dependencies'])))
 
 
 def wrapped(objects):

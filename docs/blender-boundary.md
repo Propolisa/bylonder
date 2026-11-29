@@ -263,11 +263,15 @@ Cycles is Blender's own, built from `intern/cycles` at the tracked tag as the si
 (`blender_build.py` `link_cycles`), with its add-on (`intern/cycles/blender/addon`) in `cycles.zip`; neither is
 downloaded until something renders with Cycles (`src/render/cycles.js`). Its required libraries (OpenImageIO,
 OpenColorIO, OpenEXR, oneTBB, OpenVDB, OpenSubdiv, Python) are the module's own, which it imports; Blender's sources
-build without `WITH_CYCLES`. The configure gives Cycles its CPU device only, without Embree, OpenImageDenoise, OSL,
-NanoVDB or path guiding. On wasm32 Cycles' headers define none of its x86 or Arm SIMD paths, so the CPU kernel is its
-plain (scalar) one. Its SSE4.2 kernel on WebAssembly SIMD128 (SSE through SIMDe, as Blender's Arm build runs it through
-sse2neon; branch `cycles-simd128-reference`) rendered Window Light the same and only 1 to 6% faster, so the scalar kernel
-stays: without Embree, Cycles' CPU time is mostly scalar per-ray work. `wasm/cycles-api.cc` starts it as Blender's
+build without `WITH_CYCLES`. The configure gives Cycles its CPU device only, without OpenImageDenoise, OSL, NanoVDB or
+path guiding. Its rays go through Embree (`WITH_EMBREE`, as Blender's own builds do): Embree 4 built for wasm32 by
+`tools/blender-port/deps/embree.sh`, its SSE2 code on WebAssembly SIMD through Emscripten's SSE headers as Embree's own
+WebAssembly build runs it, its tasks on the module's oneTBB, linked into `cycles.wasm` only. Against Cycles' own BVH2,
+Window Light (320 x 240, 32 samples, interleaved runs) renders 1.49x faster on 4 threads and 1.32x on 23, the same
+picture. On wasm32 Cycles' headers define none of its x86 or Arm SIMD paths, so the rest of the CPU kernel is its plain
+(scalar) one. Its SSE4.2 kernel on WebAssembly SIMD128 (SSE through SIMDe, as Blender's Arm build runs it through
+sse2neon; branch `cycles-simd128-reference`) rendered Window Light the same and only 1 to 6% faster at first and 0.82x
+at 5.2.3: SIMDe's `_mm_dp_ps`, behind every dot product, has no WebAssembly SIMD path, and BVH2 traversal is scalar code. `wasm/cycles-api.cc` starts it as Blender's
 `main()` does and puts its Python module `_cycles` in `sys.modules` before enabling its add-on.
 
 ### Adding a subsystem
