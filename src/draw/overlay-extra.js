@@ -18,6 +18,7 @@ import { SHAPES, VCLASS } from './overlay-shape.js';
 import { drawView, DRAW_VIEW_GLSL } from './draw-view.js';
 import { evaluatedViewMatrix, objectMatrix, outputFrame } from '../runtime/object-transform.js';
 import { lightRecord } from '../blenkernel/light/light-home.js';
+import { restingPosition } from '../io_scene_babylon/runtime/shadow-maps.js';
 
 const VIEW_UNIFORMS = `uniform mat4 viewProjection;
 uniform vec3 viewRight;
@@ -334,7 +335,7 @@ export function createExtrasOverlay(scene, { objects, instances = () => [], colo
       const light = node, type = entry.lightType;
       // In the world: where Main's evaluation (a bone or object parent) puts it, not its own local direction.
       const placed = light.computeTransformedInformation?.();
-      position.copyFrom(light.getAbsolutePosition?.() ?? light.position ?? Vector3.ZeroReadOnly);
+      position.copyFrom(restingPosition(light) ?? objectMatrix(light).getTranslation());
       if (type === 'POINT') { right.copyFromFloats(1, 0, 0); up.copyFromFloats(0, 0, 1); forward.copyFromFloats(0, 1, 0); }
       else if (type === 'AREA') {
         // Its rectangle lies in its object's XY plane (Babylon's local XZ), facing its Z (Babylon's local Y).
