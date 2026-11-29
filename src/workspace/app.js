@@ -11,7 +11,7 @@ import { examples } from "./examples.js";
 import { openOPFS } from "./opfs";
 import { createRepository } from "./repository";
 import { createFolderRepository } from "./folder-repository.js";
-import { createBlendFile } from "./blend-file.js";
+import { createBlendFile, projectBlend } from "./blend-file.js";
 import { place, choosePlace, showPlaced, rememberFolder, rememberedFolder, rememberBlend, rememberedBlend, forgetBlend, writeAccess, canOpenFiles, pickFolder, pickBlend, pickBlendCopy, pickNewBlend, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
 import { mountStorageUI, CANCELLED } from "./storage/storage-ui.js";
 import DropZone from "./storage/DropZone.vue";
@@ -597,12 +597,12 @@ const useBrowserStorage = action((mode) => chooseIn({
     const blends = [];
     for (const { id, name, head, updated } of await repo.list()) {
       const saved = await repo.load(id, head);
-      const blend = saved.overrides?.blend ? gunzipBase64(saved.overrides.blend) : Object.entries(saved.files).find(([path]) => !path.includes("/") && path.endsWith(".blend"))?.[1];
+      const blend = projectBlend(saved);
       if (!blend) continue;
       let path = `${name}.blend`;
       for (let n = 2; this.ids.has(path); n++) path = `${name} (${n}).blend`;
       this.ids.set(path, id);
-      blends.push([path, blend instanceof Uint8Array ? blend : fileBytes(blend), updated]);
+      blends.push([path, blend, updated]);
     }
     return blends;
   },

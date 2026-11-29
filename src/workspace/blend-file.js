@@ -2,6 +2,14 @@
 // and each File > Save also writes the scene's .blend through the file's handle, as desktop Blender writes it.
 import { gunzipBase64 } from "../runtime/project-gzip.js";
 import { writeAccess } from "./place.js";
+import { fileBytes } from "./project-model.js";
+
+// A project's scene as .blend bytes: the running scene's, else the .blend file the project was opened from.
+export function projectBlend(project) {
+  if (project.overrides?.blend) return gunzipBase64(project.overrides.blend);
+  const file = Object.entries(project.files ?? {}).find(([path]) => !path.includes("/") && path.endsWith(".blend"))?.[1];
+  return file && fileBytes(file);
+}
 
 // The open picker grants reading only. Writing is asked for once, as the save's click happens (a prompt needs it); a
 // save without that grant fails before anything is written, so the project's history stays as it was.
@@ -17,15 +25,13 @@ export function createBlendFile(repo, handle, id) {
     handle,
     prepare: () => askToWrite(handle),
     async commit(project, head, label) {
-      if (project.overrides?.blend && !(await mayWrite(handle)))
-        throw Error(`No permission to save to ${handle.name}: allow it when the browser asks, or use File > Save As`);
+      const blend = projectBlend(project);
+      if (!blend) throw Error(`This project has no scene to save to ${handle.name}`);
+      if (!(await mayWrite(handle))) throw Error(`No permission to save to ${handle.name}: allow it when the browser asks, or use File > Save As`);
       const saved = await repo.commit(project, head, label);
-      const blend = project.overrides?.blend;
-      if (blend) {
-        const writer = await handle.createWritable();
-        await writer.write(gunzipBase64(blend));
-        await writer.close();
-      }
+      const writer = await handle.createWritable();
+      await writer.write(blend);
+      await writer.close();
       return saved;
     },
   };
