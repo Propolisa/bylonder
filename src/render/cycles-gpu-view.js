@@ -5,7 +5,7 @@
 // when the view or Main changes. Its image enters the view's camera as the scene linear image before the display
 // transform, so the view transform, look and exposure apply as to EEVEE's.
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
-import { Camera, Constants, Effect, PostProcess, RawTexture, Vector3 } from '@babylonjs/core';
+import { Camera, Color3, Constants, Effect, PostProcess, RawTexture, StandardMaterial, Vector3 } from '@babylonjs/core';
 import { pointerStruct, registerClass, structFind } from '../python/bpy_rna.js';
 import { registerSettings } from '../runtimes/runtimes.js';
 import { report } from '../windowmanager/wm-reports.js';
@@ -42,9 +42,12 @@ function viewOf(camera) {
 // A view's tracing: `set(size, camera, bounces, limit)` each frame, `bind(effect)` its image into the post-process,
 // `busy` while it refines or an image is on its way, `dispose()`. `shown()` is called once it first has an image.
 // On Babylon's WebGPU device (the editor drawing with WebGPU): a film on this page that resolves into a half float
-// texture wrapped as Babylon's, so the image never leaves the GPU; its kernels compile asynchronously.
+// texture wrapped as Babylon's, so the image never leaves the GPU; its kernels compile asynchronously, and it traces
+// a band of rows a frame.
+// Rows of a sample traced per frame, kept to about FRAME_BUDGET ms of the GPU's time so the view keeps its frame rate.
+const FRAME_BUDGET = 4;
 function sharedTracing(engine, gpu, shown) {
-  let film = null, texture = null, wrapped = null, limit = 0;
+  let film = null, texture = null, wrapped = null, limit = 0, rows = 64, timing = false;
   createFilm(gpu.device, gpu.scene).then((made) => { film = made; }, (error) => report('ERROR', `Cycles viewport on the GPU: ${error.message}`));
   return {
     get busy() { return !film || film.samples < limit; },
@@ -54,12 +57,24 @@ function sharedTracing(engine, gpu, shown) {
       limit = sampleLimit;
       film.view(size, camera, bounces);
       if (film.samples >= limit && texture) return;
-      film.sample(1);
+      film.sampleRows(rows);
+      // The band's time on the GPU, the next band sized by it.
+      if (!timing) {
+        timing = true;
+        const start = performance.now(), band = rows;
+        gpu.device.queue.onSubmittedWorkDone().then(() => {
+          timing = false;
+          const ms = Math.max(0.1, performance.now() - start);
+          rows = Math.max(8, Math.min(4096, Math.round(band * FRAME_BUDGET / ms)));
+        });
+      }
       const [width, height] = size;
       if (texture?.width !== width || texture?.height !== height) {
         wrapped?.dispose();
         texture = gpu.device.createTexture({ size: [width, height], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
         wrapped = engine.wrapWebGPUTexture(texture);
+        // The view Babylon binds a sampled texture through (wrapping makes none).
+        wrapped._hardwareTexture.createView({ format: 'rgba16float', dimension: '2d', mipLevelCount: 1 });
         Object.assign(wrapped, { width, height, baseWidth: width, baseHeight: height, type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE });
       }
       film.resolveTo(texture);
@@ -155,9 +170,27 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     if (passes.includes(post)) camera.detachPostProcess(post);
     camera.attachPostProcess(post, camera._postProcesses.findIndex((p) => p?.name?.startsWith('__displayTransform:')));
   };
+  // While a view shows the traced image, its pass draws the scene with an unlit material only, for the depth its
+  // overlays test against (as Blender's overlays over Cycles draw over the scene's depth): EEVEE's materials are not
+  // drawn, nor compiled, for it.
+  let plain = null;
+  const coverScene = (camera, view) => {
+    plain ??= Object.assign(new StandardMaterial('__cyclesGpuDepth', scene), { disableLighting: true, emissiveColor: Color3.Black(), doNotSerialize: true });
+    const pass = camera.renderPassId;
+    for (const mesh of scene.meshes) {
+      if (!mesh.material || mesh.metadata?.overlay || mesh.name.startsWith('__') || mesh.getMaterialForRenderPass(pass) === plain) continue;
+      mesh.setMaterialForRenderPass(pass, plain);
+      view.covered.add(mesh);
+    }
+  };
+  const uncover = (camera, view) => {
+    for (const mesh of view.covered) if (!mesh.isDisposed()) mesh.setMaterialForRenderPass(camera.renderPassId, undefined);
+    view.covered.clear();
+  };
   const detach = (camera) => {
     const view = views.get(camera);
     if (!view) return;
+    uncover(camera, view);
     if (view.post) camera.detachPostProcess(view.post);
     view.post?.dispose();
     view.tracing.dispose();
@@ -177,12 +210,17 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     if (!gpu?.source) return;
     let view = views.get(camera);
     if (!view) {
-      view = { post: null, tracing: null };
+      view = { post: null, tracing: null, covered: new Set() };
       const shown = () => { view.post ??= showTraced(view); wake(); };
       view.tracing = gpu.worker ? workerTracing(scene, gpu.worker, shown) : sharedTracing(scene.getEngine(), gpu, shown);
       views.set(camera, view);
     }
-    if (view.post) placeTraced(camera, view.post);
+    if (view.post) {
+      placeTraced(camera, view.post);
+      // Not on WebGPU: Babylon makes its render pipelines there synchronously, and the unlit material's for every mesh
+      // stalled the GPU for seconds.
+      if (!scene.getEngine().isWebGPU) coverScene(camera, view);
+    }
     const engine = scene.getEngine();
     const size = [Math.max(1, Math.round(engine.getRenderWidth() * camera.viewport.width)), Math.max(1, Math.round(engine.getRenderHeight() * camera.viewport.height))];
     const { cycles } = settings;
@@ -214,5 +252,6 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     watching?.();
     gpu?.scene?.destroy();
     gpu = null;
+    plain?.dispose();
   };
 }
