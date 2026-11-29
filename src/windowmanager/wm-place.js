@@ -1,11 +1,11 @@
 // The place the project lives in (a folder on disk or this browser's storage, workspace/place.js) as Blender's File
 // Browser sees it: each of its files at /<path> in the module's file system, the folder the project's .blend reads `//`
 // paths from. Files an operator writes there go back to the place.
-import { files, shownAtRoot } from '../port/wasm.js';
+import { files, fileTimes, shownAtRoot } from '../port/wasm.js';
 import { PROJECT_BLEND } from '../bmesh/bmesh-wasm.js';
 
 export const PLACE_ROOT = '/';
-// The app page's place (workspace/app.js): files() as [path, bytes], keep(path, bytes), open(path), and begin() and
+// The app page's place (workspace/app.js): files() as [path, bytes, modified ms if known], keep(path, bytes), open(path), and begin() and
 // done(what begin gave) around each browse.
 export const projectPlace = () => globalThis.parent?.bylonderPlace ?? null;
 // The module's own files (its temporary and user folders, hidden caches), which are not the place's.
@@ -15,9 +15,9 @@ const internal = (path) => /^\/(tmp|user)\/|\/\./.test(path) || path === PROJECT
 // again, but those Main now links from: Blender indexes the .blend files beside the open one as assets.
 export async function inPlace(place, browse) {
   const browsing = place.begin?.();
-  const placed = (await place.files()).map(([path, bytes]) => [PLACE_ROOT + path, bytes]);
+  const placed = (await place.files()).map(([path, bytes, time]) => [PLACE_ROOT + path, bytes, time]);
   const mounted = new Map(placed.filter(([path]) => !files.has(path)));
-  mounted.forEach((bytes, path) => files.set(path, bytes));
+  for (const [path, bytes, time] of placed) if (mounted.has(path)) { files.set(path, bytes); if (time) fileTimes.set(path, time); }
   // The root lists the place's files and folders, not the module's own.
   placed.forEach(([path]) => shownAtRoot.add(path.split('/')[1]));
   const before = new Map(files);

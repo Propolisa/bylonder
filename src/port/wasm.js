@@ -8,6 +8,11 @@ import { filesBuffer, serveFiles, threadFiles } from './thread-files.js';
 // Files Blender's code writes and reads (a .blend Blender's writer saves), by absolute path: the module's file system,
 // in memory. JS puts files in and takes them out.
 export const files = new Map();
+// When each file was last written (ms since 1970), for its stat: the File Browser's Date Modified. Files put in
+// without a time, and folders, date from the page's start, when this file system was made.
+export const fileTimes = new Map();
+const started = Date.now();
+const written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));
 // Directories made (path_create_directory) that may hold no file yet; any other directory is one that holds files.
 const directories = new Set();
 // While Blender's File Browser shows the project's place at the root (windowmanager/wm-place.js), the root lists the
@@ -62,7 +67,7 @@ function wasiFor(memory) {
     if (grown !== data) grown.set(data);
     let at = position;
     for (const c of chunks) { grown.set(c, at); at += c.length; }
-    files.set(file.path, end > data.length ? grown.subarray(0, end) : grown);
+    written(file.path, end > data.length ? grown.subarray(0, end) : grown);
     view().setUint32(out, total, true);
     return total;
   }
@@ -77,6 +82,8 @@ function wasiFor(memory) {
     v.setUint8(at + 16, file ? FILETYPE_REGULAR : FILETYPE_DIRECTORY);
     v.setBigUint64(at + 24, 1n, true);
     v.setBigUint64(at + 32, BigInt(file?.length ?? 0), true);
+    const time = BigInt((file && fileTimes.get(name)) || started) * 1000000n;
+    for (const offset of [40, 48, 56]) v.setBigUint64(at + offset, time, true);
   }
   return new Proxy({
     proc_exit: (code) => { throw new Error(`WebAssembly exit ${code}`); },
@@ -98,7 +105,7 @@ function wasiFor(memory) {
       } else {
         if (files.has(name) && oflags & O_EXCL) return EEXIST;
         if (!files.has(name) && !(oflags & O_CREAT)) return ENOENT;
-        if (!files.has(name) || oflags & O_TRUNC) files.set(name, new Uint8Array(0));
+        if (!files.has(name) || oflags & O_TRUNC) written(name, new Uint8Array(0));
         open.set(next, { path: name, position: 0 });
       }
       view().setUint32(fdOut, next++, true);
@@ -198,7 +205,7 @@ function wasiFor(memory) {
     },
     path_rename(dir, from, fromLength, toDir, to, toLength) {
       const source = path(from, fromLength, dir).replace(/\/$/, ''), target = path(to, toLength, toDir).replace(/\/$/, '');
-      if (files.has(source)) return files.set(target, files.get(source)), files.delete(source), ESUCCESS;
+      if (files.has(source)) return files.set(target, files.get(source)), fileTimes.set(target, fileTimes.get(source)), files.delete(source), ESUCCESS;
       if (!isDirectory(source)) return ENOENT;
       // A directory: everything under it moves.
       const moved = (name) => target + name.slice(source.length);
@@ -228,7 +235,7 @@ function wasiFor(memory) {
       if (!file?.path) return EBADF;
       const sized = new Uint8Array(Number(size));
       sized.set(files.get(file.path).subarray(0, sized.length));
-      files.set(file.path, sized);
+      written(file.path, sized);
       return ESUCCESS;
     },
     clock_res_get: (_id, out) => { view().setBigUint64(out, 1000n, true); return ESUCCESS; },
