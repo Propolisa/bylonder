@@ -3,7 +3,7 @@
 // wm.read_userpref reads; this keeps that directory in IndexedDB. Startup reads it as WM_init does, and leaving the page
 // saves changed preferences when Auto-Save Preferences is on, as WM_exit does.
 import { files } from '../port/wasm.js';
-import { blenderMain } from '../bmesh/bmesh-wasm.js';
+import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
 import { contextStruct } from '../python/bpy_rna.js';
 import { keyconfigUpdated } from './wm-window.js';
 
@@ -59,6 +59,9 @@ export const inputPreferences = () => input;
 export function readPreferences() {
   // Without a saved file Blender keeps its factory settings, as WM_init does; reading one would report it missing.
   if ([...files.keys()].some((path) => path.startsWith(USER_DIR) && path.endsWith('/userpref.blend'))) blenderMain().run('wm.read_userpref');
+  // The studio lights listed again, as WM_init lists them once the Preferences are read: Solid's Default light is the
+  // Preferences' own, which reads as unlit (flat white) when listed before them.
+  blenderModule.exports.studiolights_refresh();
   readInput(preferences());
 }
 
