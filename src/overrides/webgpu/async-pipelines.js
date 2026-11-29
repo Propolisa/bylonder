@@ -14,7 +14,7 @@ const PENDING = Symbol('pipeline pending');
 
 export function asyncPipelines(engine) {
   const cache = engine._cacheRenderPipeline, device = engine._device;
-  let effect = null, told = false;
+  let effect = null, told = false, collecting = null;
   engine.onPipelinesReadyObservable = new Observable();
   // The pipelines asked for, and how many of them have arrived.
   engine.pipelinesMade = { asked: 0, made: 0 };
@@ -41,7 +41,7 @@ export function asyncPipelines(engine) {
       return made;
     }
     engine.pipelinesMade.asked++;
-    device.createRenderPipelineAsync(descriptor).then((pipeline) => { made.pipeline = pipeline; }, (error) => {
+    made.arrived = device.createRenderPipelineAsync(descriptor).then((pipeline) => { made.pipeline = pipeline; }, (error) => {
       if (!owner || owner._pipelineContext !== context || !context.stages) return;
       owner._processCompilationErrors(error);
       context.stages = null;
@@ -50,6 +50,7 @@ export function asyncPipelines(engine) {
       engine.pipelinesMade.made++;
       tell();
     });
+    collecting?.push(made.arrived);
     return made;
   };
   cache._device = new Proxy(device, {
@@ -63,7 +64,16 @@ export function asyncPipelines(engine) {
     // Asked for by a draw that cannot wait: made now, as Babylon would.
     if (!again) return (made.pipeline = device.createRenderPipeline(made.descriptor));
     again();
+    collecting?.push(made.arrived);
     throw PENDING;
+  };
+  // Runs `draws` with their pipelines made asynchronously (the draws skipped meanwhile); resolves once those arrived, so
+  // a bake drawn after it finds them made.
+  engine.pipelinesFor = (draws) => {
+    const asked = (collecting = []), before = engine._waitFor;
+    engine._waitFor = () => NOTHING;
+    try { draws(); } finally { engine._waitFor = before; collecting = null; }
+    return Promise.allSettled(asked);
   };
   const draw = engine._draw.bind(engine);
   engine._draw = (...args) => {

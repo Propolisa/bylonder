@@ -43,7 +43,7 @@ import { displayExponent } from '../render/view-settings.js';
 import { AREA_LIGHT } from './area-lights.js';
 import { clusteredLights } from '../blenkernel/light/clustered-lights.js';
 import { lightRecord } from '../blenkernel/light/light-home.js';
-import { LOG_SIZE, STOPS } from '../render/display-lut.js';
+import { LOG_SIZE, STOPS, displayLatticeNow } from '../render/display-lut.js';
 import { colorManagementFiles } from '../imbuf/colormanagement.js';
 import { halfFloats } from '../blenkernel/colorband.js';
 import { babylonModule, sideEffectImports } from './babylon-modules.js';
@@ -314,7 +314,7 @@ async function displaySettings(world, bin) {
   let lattice = null;
   if (!standard) {
     await colorManagementFiles();
-    const made = sync.blender.displayLut(LOG_SIZE, STOPS);
+    const made = displayLatticeNow(sync.blender, LOG_SIZE, STOPS);
     if (made) lattice = { size: LOG_SIZE, stops: STOPS, range: made.range, texels: bin.add(halfFloats(made.rgba)) };
   }
   return { exposure: 2 ** view.exposure, exponent: displayExponent(view.gamma), lattice };

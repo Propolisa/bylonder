@@ -8,7 +8,7 @@ import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
 import '../src/python/bpy_interface.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 import { colorManagementFiles } from '../src/imbuf/colormanagement.js';
-import { GRADING_SIZE, LOG_SIZE, STOPS } from '../src/render/display-lut.js';
+import { GRADING_SIZE, LOG_SIZE, STOPS, displayLatticeNow } from '../src/render/display-lut.js';
 
 await colorManagementFiles();
 const blender = blenderMain(), settings = idStruct(blender.scene).view_settings;
@@ -32,7 +32,13 @@ for (const [view, look, rendered, grading] of [['Standard', 'None', 1, 1], ['Fil
   settings.view_transform = view;
   settings.look = look;
   const exact = blender.displayTransform(colors.flat());
-  const log = blender.displayLut(LOG_SIZE, STOPS), pow = blender.displayLut(GRADING_SIZE, 0);
+  const log = displayLatticeNow(blender, LOG_SIZE, STOPS), pow = displayLatticeNow(blender, GRADING_SIZE, 0);
+  // The lattices made a slice at a time are the module's own (image-api.cc display_lut).
+  for (const [lattice, size, stops] of [[log, LOG_SIZE, STOPS], [pow, GRADING_SIZE, 0]]) {
+    const own = blender.displayLut(size, stops);
+    assert.equal(lattice.range, own.range, `${view}: the white range`);
+    assert.ok(lattice.rgba.every((v, i) => v === own.rgba[i]), `${view}: the lattice`);
+  }
   const logError = steps(log, LOG_SIZE, (c) => Math.log2(Math.max(c / log.range, 1e-30)) / STOPS + 1, exact);
   const powError = steps(pow, GRADING_SIZE, (c) => (c / pow.range) ** (1 / 2.2), exact);
   assert.ok(logError < rendered, `${view} (${look}): a rendered view's lattice is within ${logError.toFixed(2)} 8-bit steps of Blender's`);
