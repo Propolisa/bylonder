@@ -17,7 +17,7 @@ function inWorker(request) {
 }
 
 // A studio light's image with its sun taken out (`sun`, once loaded), as EEVEE's lookdev world holds it. `read()`, where
-// given, gives (a promise of) its pixels ({ width, height, data: RGBA rows top first }) as Blender read them, else its
+// given, gives (a promise of) its pixels ({ width, height, data: RGBA rows bottom first }) as Blender read them, else its
 // file is decoded.
 export class StudioLightTexture extends PrefilteredEXRCubeTexture {
   constructor(url, scene, size, threshold, read = null) {

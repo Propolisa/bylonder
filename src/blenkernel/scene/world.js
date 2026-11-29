@@ -6,15 +6,11 @@ import { DATAFILES, STUDIO_LIGHT } from '../../bmesh/datafiles.js';
 const STUDIO_WORLDS = new Map(DATAFILES.filter(([name]) => name.startsWith('studiolights/world/')).map(([name, url]) => [url.href, name.split('/').pop()]));
 export const studioLightURL = (name) => [...STUDIO_WORLDS].find(([, other]) => other === name)?.[0] ?? null;
 // A studio light's pixels as Blender's code reads them (studiolight.cc, in the module once its datafiles are in place),
-// rows top first.
+// rows bottom first, as Babylon's EXR reader gives them.
 const studioImage = (url) => STUDIO_WORLDS.has(url) && (async () => {
   const { datafiles, studioLights } = await import('../../bmesh/bmesh-wasm.js');
   await datafiles;
-  const image = studioLights.image(STUDIO_WORLDS.get(url), 'WORLD');
-  if (!image) return { data: null };
-  const { width, height, data } = image, row = width * 4, flipped = new Float32Array(data.length);
-  for (let y = 0; y < height; y++) flipped.set(data.subarray((height - 1 - y) * row, (height - y) * row), y * row);
-  return { width, height, data: flipped };
+  return studioLights.image(STUDIO_WORLDS.get(url), 'WORLD') ?? { data: null };
 });
 
 // World datablocks (Blender's bpy.data.worlds plus scene.world). Shaped like Blender's World:
