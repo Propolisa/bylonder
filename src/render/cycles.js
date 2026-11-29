@@ -20,6 +20,7 @@ export function whenCyclesLoads(fn) {
   if (loading) loading.then(fn, () => {});
   else loaded.push(fn);
 }
+// Cycles' side module's exports, once it is loaded.
 export function loadCycles() {
   return (loading ??= (async () => {
     // Its session renders on a thread of its own.
@@ -32,6 +33,7 @@ export function loadCycles() {
     for (const fn of loaded) fn();
     showBlenderPanels();
     report('INFO', 'Cycles loaded');
+    return cycles;
   })());
 }
 
