@@ -315,6 +315,7 @@
    "src/editors/render/cycles-source.js",
    "src/port/side-modules.js",
    "tools/blender-port/wasm/cycles-api.cc",
+   "tools/blender-port/wasm/cycles-display.cc",
    "tools/blender-port/wasm/render-api.cc",
    "src/render/cycles-gpu-view.js",
    "src/render/gpu-rays/scene.js",
@@ -331,7 +332,7 @@
   "limits": [
    "Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.",
    "The CPU device only, on Cycles' plain kernel, several times slower than desktop Blender's CPU render, mostly for want of Embree; no GPU devices.",
-   "Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured only 1 to 6% faster, so it is not used.",
+   "Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured 1 to 6% faster at first and 0.82x at 5.2.3, so it is not used.",
    "No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.",
    "Render Image of a still only; Render Animation is not done yet.",
    "The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, off by default while in progress) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.",
