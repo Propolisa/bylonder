@@ -9,6 +9,9 @@ import { createGpuScene } from './scene.js';
 
 // A view's image goes out at most this often, once its first samples are in.
 const SEND_EVERY = 100, SEND_FIRST = 8;
+// Rows traced a turn, kept to about BAND_BUDGET ms of the GPU's time: the page draws on the same GPU between bands.
+const BAND_BUDGET = 6;
+let rows = 64;
 let device = null, scene = null;
 const views = new Map(); // id -> { film, making, limit, sent, at, sending }
 
@@ -23,7 +26,7 @@ const ready = (async () => {
 })();
 ready.then((ok) => postMessage({ type: 'ready', ok }));
 
-// Each active view a sample a turn, the next turn once the GPU has done this one; images sent when due. The loop
+// Each active view a band of a sample a turn, the next turn once the GPU has done this one; images sent when due. The loop
 // stops when every view is done and sent.
 let running = false;
 async function run() {
@@ -31,16 +34,20 @@ async function run() {
   running = true;
   for (;;) {
     let busy = false, sampled = false;
+    const start = performance.now();
     for (const [id, view] of views) {
       if (!view.film?.size.width) continue;
-      if (view.film.samples < view.limit) { view.film.sample(1); busy = sampled = true; }
+      if (view.film.samples < view.limit) { view.film.sampleRows(rows); busy = sampled = true; }
       const due = view.film.samples !== view.sent && (view.film.samples <= SEND_FIRST || performance.now() - view.at >= SEND_EVERY);
       if (due && !view.sending) send(id, view);
       if (view.film.samples !== view.sent) busy = true;
     }
     if (!busy) break;
     // Waiting only to send: no work queued, so wait a little instead.
-    if (sampled) await device.queue.onSubmittedWorkDone();
+    if (sampled) {
+      await device.queue.onSubmittedWorkDone();
+      rows = Math.max(8, Math.min(4096, Math.round(rows * BAND_BUDGET / Math.max(0.1, performance.now() - start))));
+    }
     else await new Promise((resolve) => setTimeout(resolve, 20));
   }
   running = false;

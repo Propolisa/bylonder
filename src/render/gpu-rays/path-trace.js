@@ -7,18 +7,20 @@ import { kernel, LANES, readable } from './scene.js';
 const GROUP = Math.sqrt(LANES);
 const FRAME_SIZE = 96;
 const RENDER = /* wgsl */ `
-struct Frame { camera: mat4x4f, size: vec2u, sample: u32, bounces: u32, tan_half: vec2f }
+// row: the first row of the band of rows this dispatch traces.
+struct Frame { camera: mat4x4f, size: vec2u, sample: u32, bounces: u32, tan_half: vec2f, row: u32 }
 @group(1) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(1) var<storage, read_write> film: array<vec4f>;
 @group(1) @binding(2) var<storage, read_write> rays: atomic<u32>;
 @compute @workgroup_size(${GROUP}, ${GROUP})
 fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) local: u32) {
   lane = local;
-  if (id.x >= frame.size.x || id.y >= frame.size.y) { return; }
-  let pixel = id.y * frame.size.x + id.x;
+  let y = id.y + frame.row;
+  if (id.x >= frame.size.x || y >= frame.size.y) { return; }
+  let pixel = y * frame.size.x + id.x;
   seed = pixel * 9781u + frame.sample * 6271u + 1u;
   _ = random();
-  let ndc = vec2f((f32(id.x) + random()) / f32(frame.size.x) * 2.0 - 1.0, 1.0 - (f32(id.y) + random()) / f32(frame.size.y) * 2.0);
+  let ndc = vec2f((f32(id.x) + random()) / f32(frame.size.x) * 2.0 - 1.0, 1.0 - (f32(y) + random()) / f32(frame.size.y) * 2.0);
   let origin = frame.camera[3].xyz;
   let direction = normalize((frame.camera * vec4f(ndc * frame.tan_half, -1.0, 0.0)).xyz);
   var count = 0u;
@@ -67,7 +69,7 @@ export async function createFilm(device, scene) {
   let halves = null;
   const frame = device.createBuffer({ size: FRAME_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const counter = readable(device, 16);
-  let film = null, group = null, key = '', width = 0, height = 0, columns = null, halfs = null, bounces = 0, samples = 0, drawn = scene.version;
+  let film = null, group = null, key = '', width = 0, height = 0, columns = null, halfs = null, bounces = 0, samples = 0, row = 0, drawn = scene.version;
   const resolve = (resolvePipeline, target) => {
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
@@ -78,7 +80,7 @@ export async function createFilm(device, scene) {
     device.queue.submit([encoder.finish()]);
   };
   const reset = () => {
-    samples = 0;
+    samples = row = 0;
     if (film) device.queue.writeBuffer(film.buffer, 0, new Float32Array(width * height * 4));
     device.queue.writeBuffer(counter.buffer, 0, new Uint32Array(4));
   };
@@ -107,21 +109,29 @@ export async function createFilm(device, scene) {
     get size() { return { width, height }; },
     /** Queues `count` more samples of every pixel. */
     sample(count = 1) {
+      for (let i = 0; i < count; i++) this.sampleRows(height);
+    },
+    /**
+     * Queues the next `count` rows of the sample under way (a band, so a view can spread a sample over frames); the
+     * sample counts once its last row is queued.
+     */
+    sampleRows(count) {
       // The scene changed: what the film holds is of the scene before.
       if (drawn !== scene.version) { drawn = scene.version; reset(); }
-      for (let i = 0; i < count; i++, samples++) {
-        const data = new ArrayBuffer(FRAME_SIZE), f = new Float32Array(data), u = new Uint32Array(data);
-        f.set(columns, 0); u.set([width, height, samples, bounces], 16); f.set(halfs, 20);
-        device.queue.writeBuffer(frame, 0, data);
-        const encoder = device.createCommandEncoder();
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, scene.bindGroup(pipeline));
-        pass.setBindGroup(1, group);
-        pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(height / GROUP));
-        pass.end();
-        device.queue.submit([encoder.finish()]);
-      }
+      const rows = Math.max(GROUP, Math.min(height - row, Math.ceil(count / GROUP) * GROUP));
+      const data = new ArrayBuffer(FRAME_SIZE), f = new Float32Array(data), u = new Uint32Array(data);
+      f.set(columns, 0); u.set([width, height, samples, bounces], 16); f.set(halfs, 20); u[22] = row;
+      device.queue.writeBuffer(frame, 0, data);
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, scene.bindGroup(pipeline));
+      pass.setBindGroup(1, group);
+      pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(rows / GROUP));
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      row += rows;
+      if (row >= height) { row = 0; samples++; }
     },
     /** Writes the film's mean into `texture` (rgba16float, the film's size, storage binding), rows from the top. */
     resolveTo(texture) {
