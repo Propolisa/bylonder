@@ -370,6 +370,12 @@ export const BlockView = defineComponent({
   setup: (props) => () => (props.tree ? layoutNode(props.tree, rootEnv(props.ui, { header: props.header })) : null),
 });
 
+// An open panel's own layout (when it lays anything out), then its sub-panels.
+const panelContent = (body, children) => [
+  body?.children?.length ? h('div', { class: 'bl-panel-body' }, body) : null,
+  children.length ? h('div', { class: 'bl-subpanels' }, children) : null,
+];
+
 // A panel's header and preset layouts run across, as Blender lays them out (UI_LAYOUT_HORIZONTAL, UI_LAYOUT_HEADER),
 // whatever kind of root the tree names.
 const headerRow = (node) => (HORIZONTAL.has(node.kind) ? node : { ...node, kind: 'row' });
@@ -391,7 +397,7 @@ function panelNode(panel, ui, sub = false) {
       part('preset') ? h('div', { class: 'flex items-center' }, layoutNode(headerRow(part('preset')), env({ header: true }))) : null,
       sub ? null : icon('GRIP', 'bl-grip'),
     ]),
-    panel.closed ? null : h('div', { class: 'bl-panel-body' }, [body, ...panel.children.map((child) => panelNode(child, ui, true))]),
+    panel.closed ? null : panelContent(body, panel.children.map((child) => panelNode(child, ui, true))),
   ]);
 }
 
