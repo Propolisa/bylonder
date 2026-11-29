@@ -112,35 +112,68 @@ export function createEditMeshOverlay(owner) {
     for (let t = 0; t < tris.length; t++) babylon(p, cv[tris[t]], buffers.faces.positions, t * 3);
   }
 
+  // The edges at each vertex (offsets into a list, by vertex), for the edges a vertex's selection colors.
+  function vertexEdges(mesh) {
+    const offsets = new Int32Array(mesh.verts_num + 1), list = new Int32Array(mesh.edges_num * 2), edgeVerts = mesh.edges;
+    for (const v of edgeVerts) offsets[v + 1]++;
+    for (let v = 0; v < mesh.verts_num; v++) offsets[v + 1] += offsets[v];
+    const next = offsets.slice(0, -1);
+    for (let i = 0; i < edgeVerts.length; i++) list[next[edgeVerts[i]]++] = i >> 1;
+    return { offsets, list };
+  }
+  const FLAGS = ['.select_vert', '.select_edge', '.select_poly', '.hide_vert', '.hide_edge', '.hide_poly'];
+  const same = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+  // The flags, select mode and active element the colors were painted from: a selection repaints only the elements
+  // whose flags changed (and the edges at a changed vertex); a change of hiding, select mode or the active element
+  // repaints them all.
+  let painted = null, adjacency = null;
+
   function fillColors(mesh, selectmode, active) {
-    const attr = (name) => mesh.attribute(name), edgeVerts = mesh.edges, triFace = mesh.corner_tri_faces();
-    const selVert = attr('.select_vert'), selEdge = attr('.select_edge'), selFace = attr('.select_poly');
-    const hideVert = attr('.hide_vert'), hideEdge = attr('.hide_edge'), hideFace = attr('.hide_poly');
-    const vertexMode = selectmode & SCE_SELECT_VERTEX;
+    const flags = FLAGS.map((name) => mesh.attribute(name)), [selVert, selEdge, selFace, hideVert, hideEdge, hideFace] = flags;
+    const edgeVerts = mesh.edges, vertexMode = selectmode & SCE_SELECT_VERTEX, activeKey = active ? `${active.type}:${active.index}` : '';
     const isActive = (type, index) => active?.type === type && active.index === index;
-    const { verts: vb, edges: eb, faces: fb } = buffers, W = WORDS;
-    for (const b of [vb, eb, fb]) [b.lo, b.hi] = [Infinity, -1];
-    for (let v = 0; v < mesh.verts_num; v++) paint(vb, hideVert[v] ? W.HIDDEN : isActive('vert', v) ? W.ACTIVE : selVert[v] ? W.vertex_select : W.vertex, v);
-    vb.count = vertexMode ? mesh.verts_num : 0;
-    let n = 0;
-    for (let e = 0; e < mesh.edges_num; e++) {
-      for (let k = 0; k < 2; k++) {
-        const on = vertexMode ? selVert[edgeVerts[e * 2 + k]] : selEdge[e];
-        paint(eb, isActive('edge', e) ? W.ACTIVE : on ? W.edge_select : W.wire_edit, e * 2 + k);
+    const { verts: vb, edges: eb } = buffers, W = WORDS;
+    const paintVert = (v) => paint(vb, hideVert[v] ? W.HIDDEN : isActive('vert', v) ? W.ACTIVE : selVert[v] ? W.vertex_select : W.vertex, v);
+    const paintEdge = (e) => {
+      for (let k = 0; k < 2; k++) paint(eb, isActive('edge', e) ? W.ACTIVE : (vertexMode ? selVert[edgeVerts[e * 2 + k]] : selEdge[e]) ? W.edge_select : W.wire_edit, e * 2 + k);
+    };
+    for (const b of Object.values(buffers)) [b.lo, b.hi] = [Infinity, -1];
+    const was = painted?.selectmode === selectmode && painted.active === activeKey && flags.slice(3).every((f, i) => same(f, painted.flags[i + 3])) ? painted.flags : null;
+    if (was) {
+      for (let v = 0; v < mesh.verts_num; v++) {
+        if (selVert[v] === was[0][v]) continue;
+        paintVert(v);
+        for (let i = adjacency.offsets[v]; i < adjacency.offsets[v + 1]; i++) paintEdge(adjacency.list[i]);
       }
-      if (!hideEdge[e]) {
-        eb.shown ||= eb.indices[n] !== e * 2;
-        eb.indices[n++] = e * 2;
-        eb.indices[n++] = e * 2 + 1;
+      for (let e = 0; e < mesh.edges_num; e++) if (selEdge[e] !== was[1][e]) paintEdge(e);
+      if (!same(selFace, was[2])) fillFaces(mesh, selFace, hideFace, isActive);
+    } else {
+      for (let v = 0; v < mesh.verts_num; v++) paintVert(v);
+      let n = 0;
+      for (let e = 0; e < mesh.edges_num; e++) {
+        paintEdge(e);
+        if (!hideEdge[e]) {
+          eb.shown ||= eb.indices[n] !== e * 2;
+          eb.indices[n++] = e * 2;
+          eb.indices[n++] = e * 2 + 1;
+        }
       }
+      eb.shown ||= eb.count !== n;
+      eb.count = n;
+      fillFaces(mesh, selFace, hideFace, isActive);
     }
-    eb.shown ||= eb.count !== n;
-    eb.count = n;
-    n = 0;
+    vb.count = vertexMode ? mesh.verts_num : 0;
+    painted = { selectmode, active: activeKey, flags: flags.map((f) => f.slice()) };
+  }
+
+  // The selected faces' triangles, tinted, are the ones drawn.
+  function fillFaces(mesh, selFace, hideFace, isActive) {
+    const fb = buffers.faces, triFace = mesh.corner_tri_faces();
+    let n = 0;
     for (let t = 0; t < triFace.length; t++) {
       const f = triFace[t];
       if (hideFace[f]) continue;
-      const tint = isActive('face', f) ? W.editmesh_active : selFace[f] ? W.face_select : 0;
+      const tint = isActive('face', f) ? WORDS.editmesh_active : selFace[f] ? WORDS.face_select : 0;
       if (!tint) continue;
       for (let k = t * 3; k < t * 3 + 3; k++) { paint(fb, tint, k); fb.indices[n++] = k; }
     }
@@ -162,7 +195,10 @@ export function createEditMeshOverlay(owner) {
     // the drawn elements (`shown`) only when they changed.
     update(mesh, { selectmode, active, topology = true, positions = true, flags = true }) {
       topology ||= !buffers;
-      if (topology) buffers = { verts: buffer(mesh.verts_num, 1), edges: buffer(mesh.edges_num, 2), faces: buffer(mesh.corner_tris().length / 3, 3) };
+      if (topology) {
+        buffers = { verts: buffer(mesh.verts_num, 1), edges: buffer(mesh.edges_num, 2), faces: buffer(mesh.corner_tris().length / 3, 3) };
+        [painted, adjacency] = [null, vertexEdges(mesh)];
+      }
       if (topology || positions) fillPositions(mesh);
       if (topology || flags) fillColors(mesh, selectmode, active);
       const vb = buffers.verts;
