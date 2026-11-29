@@ -686,7 +686,7 @@ try {
       await page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
       await page.click("[data-place]");
       await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder..." }).click();
+      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
       await opened.frame().getByRole("button", { name: "Save As", exact: true }).click();
       await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor();
       await page.waitForFunction(async () => {
