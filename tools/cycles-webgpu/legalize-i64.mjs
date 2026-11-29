@@ -17,6 +17,9 @@ export function legalizeI64(text) {
     if (!/(?<![\w.%])i64\b/.test(line) || /^(target|declare|!|attributes)/.test(line.trim())) return [line];
     if (/(?:extract|insert)element /.test(line)) return [line.replace(new RegExp(`, i64 ${NAME}`), (match, name) => (wide.has(name) ? `, i32 ${name}` : match))];
     if (/@llvm\.lifetime\./.test(line)) return [line];
+    // A copy or fill of a constant size, sized in 32 bits.
+    const sized = /^(\s*call void @llvm\.mem(?:cpy|move|set)\.[\w.]+?)\.i64\((.*), i64 (\d+), (i1 \w+\)(?:.*))$/.exec(line);
+    if (sized) return [`${sized[1]}.i32(${sized[2]}, i32 ${sized[3]}, ${sized[4]}`];
     const store = /^(\s*)store i64 (-?\d+|%[\w.]+), ptr( addrspace\(\d\))? (%[\w.]+), align (\d+)(.*)$/.exec(line);
     if (store) {
       const [, indent, value, space = '', pointer, align] = store;

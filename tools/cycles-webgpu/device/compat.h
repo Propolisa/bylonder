@@ -184,11 +184,10 @@ constexpr inline ccl_uint64 &operator>>=(ccl_uint64 &a, const uint n)
 #define INT_MAX 2147483647
 #define memcpy __builtin_memcpy
 
-/* Kernel functions are methods of the kernel's context class (kernel.cpp), as on Metal, and all are inlined into their
- * kernel: WebGPU cannot keep a storage buffer's pointer in memory or pass it to a function, so the context's pointers
- * into the bound buffers must resolve to those buffers in each kernel. GPU shader compilers inline everything in the
- * end, so this costs no registers that a call would save. */
-#define ccl_device inline __attribute__((always_inline))
+/* Kernel functions are methods of the kernel's context class (kernel.cpp), as on Metal. The tool decides what is
+ * inlined (inlining.mjs): a function that takes or returns a pointer is, as WebGPU cannot pass a pointer into the
+ * context or a local, and a large one of values only stays a function of its own, called where Cycles calls it. */
+#define ccl_device inline
 #define ccl_device_extern extern "C"
 #define ccl_device_inline ccl_device
 #define ccl_device_forceinline ccl_device
@@ -486,7 +485,27 @@ inline half __float2half(const float f)
 
 /* Arithmetic on packed_float3, which Metal has natively: float3 here is a vector type, whose operators are built in
  * and so are not found through packed_float3's conversion. */
-#define CCL_PACKED_OPERATOR(op)   inline float3 operator op(const packed_float3 a, const float b)   {     return float3(a) op b;   }   inline float3 operator op(const float a, const packed_float3 b)   {     return a op float3(b);   }   inline float3 operator op(const packed_float3 a, const float3 b)   {     return float3(a) op b;   }   inline float3 operator op(const float3 a, const packed_float3 b)   {     return a op float3(b);   }   inline float3 operator op(const packed_float3 a, const packed_float3 b)   {     return float3(a) op float3(b);   }
+#define CCL_PACKED_OPERATOR(op) \
+  inline float3 operator op(const packed_float3 a, const float b) \
+  { \
+    return float3(a) op b; \
+  } \
+  inline float3 operator op(const float a, const packed_float3 b) \
+  { \
+    return a op float3(b); \
+  } \
+  inline float3 operator op(const packed_float3 a, const float3 b) \
+  { \
+    return float3(a) op b; \
+  } \
+  inline float3 operator op(const float3 a, const packed_float3 b) \
+  { \
+    return a op float3(b); \
+  } \
+  inline float3 operator op(const packed_float3 a, const packed_float3 b) \
+  { \
+    return float3(a) op float3(b); \
+  }
 CCL_PACKED_OPERATOR(+)
 CCL_PACKED_OPERATOR(-)
 CCL_PACKED_OPERATOR(*)
@@ -506,7 +525,15 @@ CCL_PACKED_COMPARE(>)
 CCL_PACKED_COMPARE(<=)
 CCL_PACKED_COMPARE(>=)
 #undef CCL_PACKED_COMPARE
-#define CCL_PACKED_ASSIGN(op)   inline packed_float3 &operator op##=(packed_float3 &a, const float3 b)   {     return a = float3(a) op b;   }   inline packed_float3 &operator op##=(packed_float3 &a, const float b)   {     return a = float3(a) op b;   }
+#define CCL_PACKED_ASSIGN(op) \
+  inline packed_float3 &operator op##=(packed_float3 &a, const float3 b) \
+  { \
+    return a = float3(a) op b; \
+  } \
+  inline packed_float3 &operator op##=(packed_float3 &a, const float b) \
+  { \
+    return a = float3(a) op b; \
+  }
 CCL_PACKED_ASSIGN(+)
 CCL_PACKED_ASSIGN(-)
 CCL_PACKED_ASSIGN(*)

@@ -211,15 +211,18 @@ export function chainPerAtomicUse(text) {
 }
 
 /** What a device needs to launch the kernel, from clspv's reflection: its workgroup size, the binding of each pointer
- * argument (by the argument's ordinal) and the uniform binding, offset and size of each scalar or struct one. */
+ * argument, texture and sampler (by the argument's ordinal) and the uniform binding, offset and size of each scalar or
+ * struct one. */
 export function kernelLayout(text) {
   const constants = new Map([...text.matchAll(/^\s*(%\w+) = OpConstant %uint (\d+)$/gm)].map(([, id, value]) => [id, Number(value)]));
   const value = (id) => constants.get(id) ?? Number(/^%uint_(\d+)$/.exec(id)?.[1]);
-  const layout = { workgroupSize: [1, 1, 1], buffers: {}, pods: {} };
-  for (const [, kind, operands] of text.matchAll(/OpExtInst %void %\w+ (PropertyRequiredWorkgroupSize|ArgumentStorageBuffer|ArgumentPodUniform|ArgumentPodStorageBuffer) %\w+ (.*)$/gm)) {
+  const layout = { workgroupSize: [1, 1, 1], buffers: {}, pods: {}, textures: {}, samplers: {} };
+  for (const [, kind, operands] of text.matchAll(/OpExtInst %void %\w+ (PropertyRequiredWorkgroupSize|ArgumentStorageBuffer|ArgumentPodUniform|ArgumentPodStorageBuffer|ArgumentSampledImage|ArgumentSampler) %\w+ (.*)$/gm)) {
     const [ordinal, , binding, offset, size] = operands.split(' ').map(value);
     if (kind === 'PropertyRequiredWorkgroupSize') layout.workgroupSize = operands.split(' ').map(value);
     else if (kind === 'ArgumentStorageBuffer') layout.buffers[ordinal] = binding;
+    else if (kind === 'ArgumentSampledImage') layout.textures[ordinal] = binding;
+    else if (kind === 'ArgumentSampler') layout.samplers[ordinal] = binding;
     else layout.pods[ordinal] = [binding, offset, size];
   }
   return layout;

@@ -184,3 +184,7 @@ export function workgroupSizes(text) {
     .replace(/^(define [^@]*(@kernel_gpu_\w+)\(.*\)[^{\n]*)\{$/gm, (line, head, kernel) => (sizes.has(kernel) ? `${head}!reqd_work_group_size ${nodes.get(sizes.get(kernel))} {` : line));
   return `${annotated}\n${[...nodes].map(([threads, node]) => `${node} = !{i32 ${threads}, i32 1, i32 1}`).join('\n')}\n`;
 }
+
+/** `pass` on each function's text alone (and the module's text before them), for passes that look names up: a
+ * function's names are its own. */
+export const perFunction = (text, pass) => text.split(/(?=^define )/m).map(pass).join('');

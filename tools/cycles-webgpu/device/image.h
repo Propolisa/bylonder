@@ -1,94 +1,63 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Image textures on WebGPU, inside the kernel's context class as Metal's context_begin.h has them: Cycles' GPU image
  * code (kernel/device/gpu/image.h) reads a texture object through ccl_gpu_image_object_read_2D, which here samples
- * the pixels the host put in the data pool, as a GPU's texture unit would (closest or bilinear, by the image's
- * extension). A texture object is the image's pool offset (low word) and its KernelImageInfo index (high word). */
+ * the GPU's texture units, as CUDA's tex2D does. Each format has one array of atlas pages (4096 square, or 8192 where
+ * an image needs it), with images shelf-packed in them; the device binds the four arrays and a nearest and a linear
+ * sampler to every kernel (textures.mjs gives the kernels them). A texture object is, low word: the image's
+ * KernelImageInfo index (16 bits), its page (12), its format (2) and whether pages are 8192 (1); high word: the image's
+ * corner in the page (x, then y, 16 bits each). Wrapping, mirroring and clipping are done here; the filtered position
+ * is kept half a texel inside the image's rectangle, whose edge texels the device repeats into a one-texel gutter. */
 
 using ccl_gpu_image_object_2D = ccl_uint64;
 
-/* The texel (x, y) of an image, or zero outside a clipped one. */
-ccl_device float4 webgpu_image_texel(const KernelImageInfo &info, const uint offset, int x, int y)
+/* A coordinate in [0, 1) of the image as its extension wraps it; false outside a clipped one. */
+ccl_device_inline bool webgpu_image_wrap(const uint extension, ccl_private float &s)
 {
-  const int width = int(info.width), height = int(info.height);
-  switch (info.extension) {
+  switch (extension) {
     case EXTENSION_REPEAT:
-      x = ((x % width) + width) % width;
-      y = ((y % height) + height) % height;
-      break;
+      s -= floorf(s);
+      return true;
     case EXTENSION_MIRROR: {
-      const int px = ((x % (2 * width)) + 2 * width) % (2 * width);
-      const int py = ((y % (2 * height)) + 2 * height) % (2 * height);
-      x = px < width ? px : 2 * width - 1 - px;
-      y = py < height ? py : 2 * height - 1 - py;
-      break;
+      const float m = s * 0.5f - floorf(s * 0.5f);
+      s = 1.0f - fabsf(2.0f * m - 1.0f);
+      return true;
     }
     case EXTENSION_CLIP:
-      if (x < 0 || y < 0 || x >= width || y >= height) {
-        return zero_float4();
-      }
-      break;
+      return s >= 0.0f && s <= 1.0f;
     default:
-      x = clamp(x, 0, width - 1);
-      y = clamp(y, 0, height - 1);
-  }
-  const uint index = uint(y) * info.width + uint(x);
-  const ccl_global uint *words = webgpu_launch.pool + offset;
-  switch (info.data_type) {
-    case IMAGE_DATA_TYPE_FLOAT4: {
-      const ccl_global uint *t = words + index * 4;
-      return make_float4(as_float(t[0]), as_float(t[1]), as_float(t[2]), as_float(t[3]));
-    }
-    case IMAGE_DATA_TYPE_HALF4:
-    case IMAGE_DATA_TYPE_USHORT4: {
-      const uint a = words[index * 2], b = words[index * 2 + 1];
-      if (info.data_type == IMAGE_DATA_TYPE_HALF4) {
-        return make_float4(__half2float(half(a & 0xffffu)),
-                           __half2float(half(a >> 16)),
-                           __half2float(half(b & 0xffffu)),
-                           __half2float(half(b >> 16)));
-      }
-      return make_float4(float(a & 0xffffu), float(a >> 16), float(b & 0xffffu), float(b >> 16)) *
-             (1.0f / 65535.0f);
-    }
-    case IMAGE_DATA_TYPE_BYTE4: {
-      const uint c = words[index];
-      return make_float4(float(c & 0xffu), float((c >> 8) & 0xffu), float((c >> 16) & 0xffu), float(c >> 24)) *
-             (1.0f / 255.0f);
-    }
-    case IMAGE_DATA_TYPE_FLOAT: {
-      const float f = as_float(words[index]);
-      return make_float4(f, f, f, 1.0f);
-    }
-    case IMAGE_DATA_TYPE_BYTE: {
-      const float f = float((words[index >> 2] >> ((index & 3u) * 8)) & 0xffu) * (1.0f / 255.0f);
-      return make_float4(f, f, f, 1.0f);
-    }
-    default: {
-      const uint h = (words[index >> 1] >> ((index & 1u) * 16)) & 0xffffu;
-      const float f = info.data_type == IMAGE_DATA_TYPE_HALF ? __half2float(half(h)) : float(h) * (1.0f / 65535.0f);
-      return make_float4(f, f, f, 1.0f);
-    }
+      return true;
   }
 }
 
-template<typename T> ccl_device T ccl_gpu_image_object_read_2D(const ccl_gpu_image_object_2D tex, const float u, const float v);
+template<typename T> ccl_device T ccl_gpu_image_object_read_2D(const ccl_gpu_image_object_2D tex, float u, float v);
 
-template<> ccl_device float4 ccl_gpu_image_object_read_2D<float4>(const ccl_gpu_image_object_2D tex, const float u, const float v)
+template<> ccl_device float4 ccl_gpu_image_object_read_2D<float4>(const ccl_gpu_image_object_2D tex, float u, float v)
 {
-  const KernelImageInfo info = kernel_data_fetch(image_info, tex.hi);
-  const float x = u * float(info.width) - 0.5f, y = v * float(info.height) - 0.5f;
-  if (info.interpolation == INTERPOLATION_CLOSEST) {
-    return webgpu_image_texel(info, tex.lo, int(floorf(x + 0.5f)), int(floorf(y + 0.5f)));
+  const KernelImageInfo info = kernel_data_fetch(image_info, tex.lo & 0xffffu);
+  if (!webgpu_image_wrap(info.extension, u) || !webgpu_image_wrap(info.extension, v)) {
+    return zero_float4();
   }
-  const int ix = int(floorf(x)), iy = int(floorf(y));
-  const float fx = x - float(ix), fy = y - float(iy);
-  return (1.0f - fy) * ((1.0f - fx) * webgpu_image_texel(info, tex.lo, ix, iy) +
-                        fx * webgpu_image_texel(info, tex.lo, ix + 1, iy)) +
-         fy * ((1.0f - fx) * webgpu_image_texel(info, tex.lo, ix, iy + 1) +
-               fx * webgpu_image_texel(info, tex.lo, ix + 1, iy + 1));
+  const float page_size = (tex.lo >> 30) & 1u ? 8192.0f : 4096.0f;
+  const float x0 = float(tex.hi & 0xffffu), y0 = float(tex.hi >> 16);
+  const float w = float(info.width), h = float(info.height);
+  const float x = clamp(x0 + u * w, x0 + 0.5f, x0 + w - 0.5f), y = clamp(y0 + v * h, y0 + 0.5f, y0 + h - 0.5f);
+  const float4 coordinate = make_float4(x / page_size, y / page_size, float((tex.lo >> 16) & 0xfffu), 0.0f);
+  const bool nearest = info.interpolation == INTERPOLATION_CLOSEST;
+  switch ((tex.lo >> 28) & 3u) {
+#define WEBGPU_TEXTURE_CASE(format) \
+  case format: \
+    return nearest ? webgpu_texture_read_##format##_nearest(coordinate) : \
+                     webgpu_texture_read_##format##_linear(coordinate);
+    WEBGPU_TEXTURE_CASE(0)
+    WEBGPU_TEXTURE_CASE(1)
+    WEBGPU_TEXTURE_CASE(2)
+    default:
+      WEBGPU_TEXTURE_CASE(3)
+#undef WEBGPU_TEXTURE_CASE
+  }
 }
 
-template<> ccl_device float ccl_gpu_image_object_read_2D<float>(const ccl_gpu_image_object_2D tex, const float u, const float v)
+template<> ccl_device float ccl_gpu_image_object_read_2D<float>(const ccl_gpu_image_object_2D tex, float u, float v)
 {
   return ccl_gpu_image_object_read_2D<float4>(tex, u, v).x;
 }

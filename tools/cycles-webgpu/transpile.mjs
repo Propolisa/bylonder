@@ -19,7 +19,9 @@ import { atomicsToBuiltins, lowerAtomics } from './atomics.mjs';
 import { checkIR } from './check-ir.mjs';
 import { legalizeI64 } from './legalize-i64.mjs';
 import { legalizeNarrow } from './legalize-narrow.mjs';
-import { constantGlobals, globalKernelArguments, retarget, workgroupSizes } from './retarget.mjs';
+import { chooseInlining } from './inlining.mjs';
+import { bindTextures } from './textures.mjs';
+import { constantGlobals, globalKernelArguments, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
 
@@ -45,6 +47,8 @@ const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-
 const llvm = (name) => join(tools, `llvm/bin/${name}.exe`);
 // Extra flags for a step, space-separated in an environment variable (CYCLES_OPT_FLAGS, CYCLES_CLSPV_FLAGS).
 const EXTRA = (name) => process.env[name]?.split(' ').filter(Boolean) ?? [];
+// The longest one tool may take on one kernel (CYCLES_STEP_SECONDS), so a slow kernel fails its step and the batch goes on.
+const STEP_SECONDS = Number(process.env.CYCLES_STEP_SECONDS ?? 900);
 const files_ = (kernel) => Object.fromEntries(['ll', 'inferred.ll', 'spv', 'spvasm', 'wgsl', 'json'].map((e) => [e, join(out, `${kernel}.${e}`)]));
 
 function* files(dir) {
@@ -94,14 +98,19 @@ function front() {
 
 const kernelNames = () => [...readFileSync(FRONT, 'utf8').matchAll(/^define [^@]*@(kernel_gpu_\w+)\(/gm)].map(([, name]) => name);
 const isKernel = (name) => name.startsWith('kernel_gpu_');
+// LLVM's text as opt writes it, which on Windows ends its lines with CRLF.
+const readIR = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 
 function ir(kernel) {
   const file = files_(kernel);
   // Address spaces inferred once everything is inlined and before the optimizations, which would otherwise merge loads
   // from a buffer and from a local into one load through a pointer that could be either.
-  const passes = 'internalize,globaldce,always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg';
-  execFileSync(llvm('opt'), ['-S', ...EXTRA('CYCLES_OPT_FLAGS'), `-internalize-public-api-list=${kernel}`, `-passes=${passes}`, FRONT, '-o', file['inferred.ll']], { stdio: 'inherit' });
-  writeFileSync(file.ll, atomicsToBuiltins(legalizeNarrow(legalizeI64(retarget(readFileSync(file['inferred.ll'], 'utf8'), isKernel)))));
+  // First the kernel alone, its functions without the context they do not use, so inlining.mjs can choose.
+  const opt = (passes, input, output, extra = []) => execFileSync(llvm('opt'), ['-S', ...extra, `-passes=${passes}`, input, '-o', output], { stdio: 'inherit', timeout: STEP_SECONDS * 1000 });
+  opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`]);
+  writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
+  opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
+  writeFileSync(file.ll, atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));
@@ -114,7 +123,7 @@ const wslPath = (path) => `/mnt/${path[0].toLowerCase()}${path.slice(2).replaceA
 function linuxTool(path, args, libraries) {
   const wslArgs = args.map((a) => (/^[A-Za-z]:/.test(a) ? wslPath(a) : a));
   const command = [wslPath(path), ...wslArgs];
-  const run = libraries ? ['env', `LD_LIBRARY_PATH=${wslPath(libraries)}`, ...command] : command;
+  const run = ['timeout', String(STEP_SECONDS), ...(libraries ? ['env', `LD_LIBRARY_PATH=${wslPath(libraries)}`, ...command] : command)];
   execFileSync('wsl', ['-d', process.env.CLSPV_WSL ?? 'bylonder-build', '--exec', ...run], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
 }
 const spirvTool = (name, args) => linuxTool(join(tools, `clspv/env/bin/${name}`), args, join(tools, 'clspv/env/lib'));
