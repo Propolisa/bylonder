@@ -3,6 +3,8 @@
 // shader sets `lane` and binds `nodes` and `triangles` as read-only storage arrays of vec4f.
 export const traceWGSL = (lanes) => /* wgsl */ `
 const NO_HIT = 3.4e38;
+// A triangle's material index, in v0.w's low bits.
+const MATERIAL = 0xffffffu;
 // Each invocation's traversal stack in workgroup memory, entry i at i * LANES + lane (lane: local_invocation_index),
 // interleaved so that neighbouring lanes use different banks.
 const LANES = ${lanes}u;
@@ -37,7 +39,8 @@ fn triangle(i: u32, origin: vec3f, direction: vec3f, far: f32, uv: ptr<function,
   return t;
 }
 
-fn trace(origin: vec3f, direction: vec3f, far: f32, any: bool) -> Hit {
+// Only triangles visible to rays of the kind (their v0.w's high byte, a mask of kinds) are hit.
+fn trace(origin: vec3f, direction: vec3f, far: f32, any: bool, kind: u32) -> Hit {
   var hit = Hit(far, 0.0, 0.0, 0xffffffffu);
   let inverse = 1.0 / select(direction, vec3f(1e-20), abs(direction) < vec3f(1e-20));
   var depth = 0u;
@@ -64,6 +67,7 @@ fn trace(origin: vec3f, direction: vec3f, far: f32, any: bool) -> Hit {
       let code = -1 - current;
       let first = u32(code >> 3u);
       for (var i = first; i < first + u32(code & 7); i++) {
+        if (((bitcast<u32>(triangles[i * 3u].w) >> 24u) & kind) == 0u) { continue; }
         var uv: vec2f;
         let t = triangle(i, origin, direction, hit.t, &uv);
         if (t < hit.t) {

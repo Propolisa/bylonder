@@ -4,6 +4,7 @@
 <canvas id="out"></canvas>
 <script type="module">
 import { pathTracer } from '/src/render/gpu-rays/path-trace.js';
+import { uploadScene } from '/src/render/gpu-rays/scene.js';
 
 const toSRGB = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
@@ -22,7 +23,8 @@ window.run = async ({ scene, sizes, samples, bounces, power, cycles }) => {
   const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
   device.addEventListener('uncapturederror', (event) => console.error(event.error.message));
   const info = adapter.info ?? {};
-  const tracer = pathTracer(device, scene);
+  const uploaded = uploadScene(device, { ...scene, positions: new Float32Array(scene.positions), normals: new Float32Array(scene.normals) });
+  const tracer = pathTracer(device, uploaded, scene.camera);
   await tracer.render(64, 40, 1, bounces);
   const results = [];
   let last;
@@ -59,7 +61,7 @@ window.run = async ({ scene, sizes, samples, bounces, power, cycles }) => {
   canvas.width = width * panels.length; canvas.height = height;
   const context = canvas.getContext('2d');
   panels.forEach((pixels, i) => context.putImageData(new ImageData(pixels, width, height), width * i, 0));
-  return { adapter: `${info.vendor} ${info.architecture} ${info.description ?? ''}`.trim(), triangles: tracer.triangles, nodes: tracer.nodes, results, deltaE, picture: canvas.toDataURL('image/png') };
+  return { adapter: `${info.vendor} ${info.architecture} ${info.description ?? ''}`.trim(), triangles: uploaded.triangles, results, deltaE, picture: canvas.toDataURL('image/png') };
 };
 window.ready = true;
 </script>

@@ -39,8 +39,14 @@ def only(ob):
     bpy.context.view_layer.objects.active = ob
 
 
-def steps(direct):
-    """The bakes a lightmap takes, by name: object.bake's arguments, and whether the world is hidden from diffuse rays."""
+def steps(direct, gpu=False):
+    """The bakes a lightmap takes, by name: object.bake's arguments, and whether the world is hidden from diffuse rays.
+    With `gpu`, Cycles bakes where each texel is, and Bylonder's GPU tracer its light (set_light)."""
+    if gpu:
+        bakes = {'position': (dict(type='POSITION'), False), 'normal': (dict(type='NORMAL', normal_space='OBJECT'), False)}
+        if not direct:
+            bakes['albedo'] = (dict(type='DIFFUSE', pass_filter={'COLOR'}), False)
+        return bakes
     light = {'DIRECT', 'INDIRECT'} if direct else {'DIRECT', 'INDIRECT', 'COLOR'}
     bakes = {'light': (dict(type='DIFFUSE', pass_filter=light), False), 'normal': (dict(type='NORMAL', normal_space='OBJECT'), False)}
     if not direct:
@@ -53,11 +59,12 @@ class Bake:
     """One object's lightmap bake: each step's image and the temporary image nodes Cycles bakes into, then the light
     and the passes its denoising is guided by."""
 
-    def __init__(self, ob, size, direct, samples=None):
+    def __init__(self, ob, size, direct, samples=None, gpu=False):
         layer = bpy.context.view_layer
         self.selection = [o for o in layer.objects if o.select_get()], layer.objects.active
-        self.ob, self.size, self.direct, self.samples = ob, size, direct, samples
-        self.steps = steps(direct)
+        # Where each texel is takes one sample.
+        self.ob, self.size, self.direct, self.samples = ob, size, direct, 1 if gpu else samples
+        self.steps = steps(direct, gpu)
         self.pixels = {}
         self.step = None
         lightmap_uvs(ob)
@@ -216,15 +223,39 @@ def bake_lightmap(ob, size, direct=True, samples=None, denoise=compositor_denois
 current = None
 
 
-def start(name, resolution, samples):
+def start(name, resolution, samples, gpu=False):
     """Starts the bake of the named object's lightmap, by its setting's Direct, at its image's size, else `resolution`;
     returns the steps' names."""
     global current
     ob = bpy.data.objects[name]
     settings = ob.bylonder.lightmap
     size = settings.image.size[0] if settings.image and settings.image.size[0] else resolution
-    current = Bake(ob, size, settings.direct, samples)
+    current = Bake(ob, size, settings.direct, samples, gpu)
     return list(current.steps)
+
+
+def write_texels(path):
+    """Where each texel of a GPU bake is, in world space: positions (xyz and 1, or 0 where no surface), then normals
+    (xyz and 0), float32 in a file; returns whether the lamps' direct light belongs in its light."""
+    pixels, matrix = current.pixels, current.ob.matrix_world
+    baked = pixels['normal'].reshape(-1, 3)
+    # A texel no face covers stays black, where a baked normal is never (0..1 per axis, of unit length).
+    valid = (baked.max(axis=1, keepdims=True) > 0).astype(np.float32)
+    normal = (baked * 2 - 1) @ np.array(matrix.to_3x3().inverted_safe().transposed(), np.float32).T
+    normal = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    position = pixels['position'].reshape(-1, 3)
+    with open(path, 'wb') as file:
+        file.write(np.concatenate([np.hstack([position, valid]), np.hstack([normal, np.zeros_like(valid)])]).astype('<f4').tobytes())
+    return current.direct
+
+
+def set_light(path):
+    """The GPU's light (RGB float32 per texel, without colour) as the bake's: with Direct off, coloured by the albedo
+    and less the lamps' direct light, which the GPU left out."""
+    light = np.frombuffer(open(path, 'rb').read(), '<f4').reshape(current.size, current.size, 3)
+    current.pixels['light'] = light if current.direct else light * current.pixels['albedo']
+    if not current.direct:
+        current.pixels['lamps'] = np.zeros_like(light)
 
 
 def begin(step):

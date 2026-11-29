@@ -1,7 +1,8 @@
 // CPU Cycles' speed on a scene, and the scene's triangles for the GPU ray tracer.
 //   node tools/benchmarks/cycles-rays.mjs [scene.blend] [out.json] [width] [samples] [bounces] [diffuse]
 // diffuse: every surface Cycles' material override, a grey Diffuse BSDF, as the GPU tracer shades.
-// Prints seconds per render, writes the scene (scene-triangles.py) to out.json and the render's display RGBA to out.rgba.
+// Prints seconds per render, writes the scene (bylonder_gpu_scene.py) to out.json and out.f32 and the render's display
+// RGBA to out.rgba.
 import { readFile, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 
@@ -31,9 +32,20 @@ if ${diffuse ? 'True' : 'False'}:
     bpy.context.view_layer.material_override = ma
 `));
 main.run('script.python_file_run', { filepath: '/setup.py' });
-files.set('/scene-triangles.py', await readFile(new URL('./scene-triangles.py', import.meta.url)));
-main.run('script.python_file_run', { filepath: '/scene-triangles.py' });
-await writeFile(out, files.get('/scene-triangles.json'));
+files.set('/blender/scripts/modules/bylonder_gpu_scene.py', await readFile(new URL('../../src/render/gpu-rays/bylonder_gpu_scene.py', import.meta.url)));
+files.set('/write-scene.py', new TextEncoder().encode(`import importlib
+importlib.invalidate_caches()
+try:
+    import bylonder_gpu_scene
+    bylonder_gpu_scene.write('/scene')
+except Exception:
+    import traceback
+    open('/scene.error', 'w').write(traceback.format_exc())
+`));
+main.run('script.python_file_run', { filepath: '/write-scene.py' });
+if (files.get('/scene.error')) throw Error(new TextDecoder().decode(files.get('/scene.error')));
+await writeFile(out, files.get('/scene.json'));
+await writeFile(out.replace(/\.json$/, '.f32'), files.get('/scene.f32'));
 
 const scene = pointerStruct(structFind('Scene'), main.scene, main.scene);
 const [rx, ry] = [scene.render.resolution_x, scene.render.resolution_y];

@@ -13,6 +13,7 @@ import { startJob } from '../windowmanager/wm-jobs.js';
 import { report } from '../windowmanager/wm-reports.js';
 import { loadCycles, whenCyclesLoads } from './cycles.js';
 import { denoise } from './denoise.js';
+import { gpuLightmaps, registerGpuLightmapsPanel } from './gpu-lightmaps.js';
 
 const { exports: x } = blenderModule;
 const kw = (keywords) => __kwargtrans__(keywords);
@@ -38,13 +39,13 @@ registerSettings('Scene', {
 let installed = null;
 const install = () => (installed ??= read(SCRIPT).then((bytes) => files.set(MODULE, new Uint8Array(bytes))));
 
-// A call of bylonder_lightmaps (`call`, a Python expression on it) in the module's Python: its JSON result.
-function python(blender, call) {
+// A Python expression in the module's Python, bylonder_lightmaps imported as `lightmaps`: its JSON result.
+function evaluate(blender, expression) {
   files.set(CALL, text.encode(`import importlib, json, traceback
 importlib.invalidate_caches()
 try:
     import bylonder_lightmaps as lightmaps
-    result = {'value': lightmaps.${call}}
+    result = {'value': ${expression}}
 except Exception:
     result = {'error': traceback.format_exc()}
 open(${JSON.stringify(RESULT)}, 'w').write(json.dumps(result))
@@ -57,6 +58,8 @@ open(${JSON.stringify(RESULT)}, 'w').write(json.dumps(result))
   if (error) throw Error(error);
   return value;
 }
+// A call of bylonder_lightmaps (`call`, a Python expression on it).
+const python = (blender, call) => evaluate(blender, `lightmaps.${call}`);
 const literal = (value) => JSON.stringify(value);
 
 class Cancelled extends Error {}
@@ -111,28 +114,37 @@ function planes(size) {
  */
 export async function bakeLightmaps(blender, names, { resolution, samples, progress = () => {}, cancelled = () => false, asJob = AS_JOB }) {
   await Promise.all([loadCycles(), install()]);
+  const gpu = await gpuLightmaps((expression) => evaluate(blender, expression));
   const baked = [];
-  for (const [index, name] of names.entries()) {
-    try {
-      const steps = python(blender, `start(${literal(name)}, ${resolution}, ${samples})`), parts = steps.length + 1;
-      for (const [at, step] of steps.entries()) {
-        const args = python(blender, `begin(${literal(step)})`);
-        progress((index + at / parts) / names.length, `Baking ${name} (${index + 1} of ${names.length})`);
-        await bake(blender, args, (fraction) => progress((index + (at + fraction) / parts) / names.length, `Baking ${name} (${index + 1} of ${names.length})`), cancelled, asJob);
-        python(blender, `end(${literal(step)})`);
+  try {
+    for (const [index, name] of names.entries()) {
+      try {
+        const steps = python(blender, `start(${literal(name)}, ${resolution}, ${samples}, ${gpu ? 'True' : 'False'})`), parts = steps.length + 1;
+        for (const [at, step] of steps.entries()) {
+          const args = python(blender, `begin(${literal(step)})`);
+          progress((index + at / parts) / names.length, `Baking ${name} (${index + 1} of ${names.length})`);
+          await bake(blender, args, (fraction) => progress((index + (at + fraction) / parts) / names.length, `Baking ${name} (${index + 1} of ${names.length})`), cancelled, asJob);
+          python(blender, `end(${literal(step)})`);
+        }
+        if (gpu) {
+          progress((index + steps.length / parts) / names.length, `Tracing ${name} on the GPU (${index + 1} of ${names.length})`);
+          await gpu.light(samples);
+        }
+        progress((index + steps.length / parts) / names.length, `Denoising ${name} (${index + 1} of ${names.length})`);
+        const size = python(blender, `write_inputs(${literal(PIXELS)})`);
+        const [light, albedo, normal] = planes(size), denoised = await denoise(light, albedo, normal, size);
+        files.set(PIXELS, new Uint8Array((denoised ?? light).slice().buffer));
+        baked.push({ name, intensity: python(blender, `store_from(${literal(PIXELS)})`), denoised: !!denoised });
+      } catch (error) {
+        python(blender, 'cancel()');
+        if (error instanceof Cancelled) break;
+        throw error;
+      } finally {
+        files.delete(PIXELS);
       }
-      progress((index + steps.length / parts) / names.length, `Denoising ${name} (${index + 1} of ${names.length})`);
-      const size = python(blender, `write_inputs(${literal(PIXELS)})`);
-      const [light, albedo, normal] = planes(size), denoised = await denoise(light, albedo, normal, size);
-      files.set(PIXELS, new Uint8Array((denoised ?? light).slice().buffer));
-      baked.push({ name, intensity: python(blender, `store_from(${literal(PIXELS)})`), denoised: !!denoised });
-    } catch (error) {
-      python(blender, 'cancel()');
-      if (error instanceof Cancelled) break;
-      throw error;
-    } finally {
-      files.delete(PIXELS);
     }
+  } finally {
+    gpu?.end();
   }
   return baked;
 }
@@ -186,4 +198,5 @@ export function registerBakeLightmaps({ icon, blender, changed }) {
       layout.operator('bylonder.bake_lightmaps', kw({ icon_value: icon }));
     },
   })));
+  registerGpuLightmapsPanel(icon);
 }

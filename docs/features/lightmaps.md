@@ -35,6 +35,10 @@ code:
   - src/render/bake-lightmaps.js
   - src/render/bylonder_lightmaps.py
   - src/render/denoise.js
+  - src/render/gpu-lightmaps.js
+  - src/render/gpu-rays/bake.js
+  - src/render/gpu-rays/scene.js
+  - src/render/gpu-rays/bylonder_gpu_scene.py
   - src/io_scene_babylon/lightmaps.js
   - src/io_scene_babylon/babylon-export.js
   - src/io_scene_babylon/js-export.js
@@ -53,6 +57,7 @@ limits:
   - uv.lightmap_pack from the UV menu does not run in the app yet; Bake Lightmaps makes its UV map with Lightmap Pack's own function.
   - A lightmap holds diffuse light only: a lightmapped surface loses its glossy reflections in the page, so the example's surfaces are matte.
   - Noise F-Curve modifiers play in a page as sampled keys, not live; Cycles modifiers play live.
+  - Bake > Lightmaps > GPU (off while in progress) traces the light with WebGPU, about 10 to 50 times faster than the CPU bake, for scenes of plain diffuse and Principled materials (no textures, metal, glass or emission), sun and point lights and a uniform world; other scenes bake on Cycles, and the Info editor says why. Its light is within a few percent of Cycles' on Meditation's cushion and bench, 8 percent brighter on the inlay.
 ---
 # Lightmaps
 
