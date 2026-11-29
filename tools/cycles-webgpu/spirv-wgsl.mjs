@@ -6,7 +6,6 @@
 //   a NaN clspv gives an operation out of its domain (sqrt of a negative) left to the operation: WGSL cannot write it;
 //   elsewhere a NaN is what LLVM made of an undefined value, so zero;
 //   undefined values among the constants as zeros, which Tint cannot leave undefined in a constant composite.
-import { ATOMIC_ARGUMENTS } from './heap-arguments.mjs';
 const INFINITY = { '0x1p+128': 0x7f800000, '-0x1p+128': 0xff800000 };
 
 /** The disassembled SPIR-V with its comparisons with infinities as integer comparisons. */
@@ -215,7 +214,7 @@ export function chainPerAtomicUse(text) {
  * heap-arguments.mjs): its workgroup size, the binding of each of its buffers, textures and samplers (null where the
  * kernel does not use one), the binding of its uniform block, and each of Cycles' own arguments: a word offset into the
  * heap or the atomics buffer, a scalar, both at an offset in the uniform block, or a struct in a buffer of its own. */
-export function kernelLayout(text) {
+export function kernelLayout(text, kinds = []) {
   const constants = new Map([...text.matchAll(/^\s*(%\w+) = OpConstant %uint (\d+)$/gm)].map(([, id, value]) => [id, Number(value)]));
   const value = (id) => constants.get(id) ?? Number(/^%uint_(\d+)$/.exec(id)?.[1]);
   const strings = new Map([...text.matchAll(/^\s*(%\w+) = OpString "([^"]*)"$/gm)].map(([, id, string]) => [id, string]));
@@ -232,9 +231,8 @@ export function kernelLayout(text) {
   const args = [];
   for (const [ordinal, arg] of byOrdinal) {
     if (ordinal < 11) continue;
-    const base = arg.name?.replace(/\.offset$/, '');
-    args[ordinal - 11] = arg.kind === 'ArgumentStorageBuffer' ? { name: arg.name, kind: 'struct', binding: arg.binding }
-      : { name: base, kind: arg.name?.endsWith('.offset') ? (ATOMIC_ARGUMENTS.has(base) ? 'atomics' : 'heap') : 'pod', uniformOffset: arg.offset };
+    const own = kinds[ordinal - 11] ?? { name: arg.name, kind: arg.kind === 'ArgumentStorageBuffer' ? 'struct' : 'pod' };
+    args[ordinal - 11] = own.kind === 'struct' ? { ...own, binding: arg.binding } : { ...own, uniformOffset: arg.offset };
   }
   return {
     workgroupSize, kernelData: binding(0), heap: binding(1), offsets: binding(2), atomics: binding(3), stateOffsets: binding(4),
