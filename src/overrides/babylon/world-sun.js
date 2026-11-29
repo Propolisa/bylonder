@@ -2,7 +2,8 @@
 // EEVEE's world sun (World > Settings > Sun): the world's light above its Sun Threshold,
 // taken out of what the world probe keeps and summed into a sun: its irradiance and the mean direction towards it. The
 // app's worlds and an exported page's world share it.
-import { Color3, Vector3 } from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { cubeFaces } from './cube-harmonics.js';
 
 // A texel scaled down to `limit` at its brightest channel (scale = min(1, limit / max channel)), in place, what it took
