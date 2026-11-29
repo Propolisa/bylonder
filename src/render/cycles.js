@@ -13,7 +13,7 @@ import { report } from '../windowmanager/wm-reports.js';
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);
 const ADDON = new URL('../bmesh/cycles.zip', import.meta.url);
 
-let loading = null;
+let loading = null, warm = Promise.resolve();
 const loaded = [];
 // fn() once Cycles is loaded (its add-on's panels registered), at once if it is.
 export function whenCyclesLoads(fn) {
@@ -30,12 +30,20 @@ export function loadCycles() {
     for (const [name, data] of await unzip(addon)) files.set(`/blender/scripts/${name}`, data);
     const cycles = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers);
     cycles.cycles_start();
+    // Its kernel warmed up meanwhile, by a small render of Cycles' own (wasm/cycles-warm-up.cc).
+    cycles.cycles_warm_up();
+    warm = (async () => {
+      while (cycles.cycles_warming()) await new Promise((resolve) => setTimeout(resolve, 50));
+    })();
     for (const fn of loaded) fn();
     showBlenderPanels();
     report('INFO', 'Cycles loaded');
     return cycles;
   })());
 }
+
+// Resolved once Cycles' warm-up render has ended, so the first Render Image runs a warm kernel.
+export const cyclesWarm = () => warm;
 
 // The render engine of the scene in `world`, as Blender's scene has it (Properties > Render > Render Engine sets it).
 export function sceneEngine(world) {

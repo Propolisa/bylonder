@@ -4,7 +4,7 @@
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { checkThreads, files } from '../../port/wasm.js';
 import { blendData, pointerStruct, structFind } from '../../python/bpy_rna.js';
-import { loadCycles } from '../../render/cycles.js';
+import { cyclesWarm, loadCycles } from '../../render/cycles.js';
 
 const { exports: x } = blenderModule;
 
@@ -83,6 +83,7 @@ export async function cyclesSource(world) {
   return {
     label: 'Cycles',
     async renderFrame(frame, progress, show) {
+      await cyclesWarm();
       const updates = displayUpdates(cycles, scene);
       job = blender.invoke('render.render', {}, { type: 'F12' });
       try {
