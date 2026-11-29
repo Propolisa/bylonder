@@ -21,7 +21,9 @@ import { legalizeI64 } from './legalize-i64.mjs';
 import { legalizeNarrow } from './legalize-narrow.mjs';
 import { chooseInlining } from './inlining.mjs';
 import { bindTextures } from './textures.mjs';
-import { constantGlobals, globalKernelArguments, perFunction, retarget, workgroupSizes } from './retarget.mjs';
+import { heapArguments } from './heap-arguments.mjs';
+import { wordGEPs } from './word-geps.mjs';
+import { boolSplats, constantGlobals, dynamicLanes, wideVectorLocals, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
 
@@ -41,7 +43,7 @@ const FRONT = join(out, 'kernels.front.ll');
 // CYCLES_FEATURES: the scene's kernel features (Cycles' KERNEL_FEATURE_* mask), compiled in alone, as Cycles' adaptive
 // compilation does for CUDA and HIP; unset, every feature.
 const FEATURES = process.env.CYCLES_FEATURES ? [`-D__KERNEL_FEATURES__=${BigInt(process.env.CYCLES_FEATURES)}ULL`] : [];
-const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
+const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-discard-value-names', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
   '-nostdinc', '-nostdinc++', '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, ...FEATURES];
 // LLVM's release build (.tools/llvm): clspv built from its main reads its IR.
 const llvm = (name) => join(tools, `llvm/bin/${name}.exe`);
@@ -91,7 +93,7 @@ function sources() {
 function front() {
   execFileSync(llvm('clang'), [...CLANG_ARGS, '-Xclang', '-disable-llvm-passes', '-ferror-limit=60', '-S', '-emit-llvm', ENTRY, '-o', FRONT], { stdio: 'inherit' });
   // Sizes first, while the annotations still name their strings plainly.
-  const text = constantGlobals(globalKernelArguments(workgroupSizes(lowerAtomics(readFileSync(FRONT, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32'))));
+  const text = constantGlobals(heapArguments(workgroupSizes(lowerAtomics(readFileSync(FRONT, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32'))));
   writeFileSync(FRONT, text);
   console.log(`front: ${FRONT} (${kernelNames().length} kernels)`);
 }
@@ -110,7 +112,7 @@ function ir(kernel) {
   opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`]);
   writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
   opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
-  writeFileSync(file.ll, atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)));
+  writeFileSync(file.ll, perFunction(atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)), (text) => wideVectorLocals(dynamicLanes(boolSplats(wordGEPs(text))))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));

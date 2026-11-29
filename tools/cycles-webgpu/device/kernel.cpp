@@ -7,10 +7,12 @@
 #include "kernel/device/webgpu/compat.h"
 #include "kernel/device/webgpu/globals.h"
 
-/* Each kernel's buffers, before the kernel's own arguments. */
+/* Each kernel's buffers, before the kernel's own arguments: KernelData, the heap (data arrays and the integrator state),
+ * the data arrays' offsets, the atomics buffer (what kernels count or accumulate atomically) and the state's offsets.
+ * The kernel's own pointer arguments become offsets into the heap or the atomics buffer (heap-arguments.mjs). */
 #define WEBGPU_KERNEL_GLOBALS \
-  const KernelData *webgpu_data, uint *webgpu_pool, const KernelDataOffsets *webgpu_offsets, uint *webgpu_state_pool, \
-      const IntegratorStateOffsets *webgpu_state_offsets, uint *webgpu_counters
+  const KernelData *webgpu_data, uint *webgpu_heap, const KernelDataOffsets *webgpu_offsets, uint *webgpu_atomics, \
+      const IntegratorStateOffsets *webgpu_state_offsets
 
 /* An entry's workgroup size, which the tool reads from the annotation and gives clspv as the kernel's required one. */
 #define WEBGPU_STRING(x) #x
@@ -24,7 +26,7 @@
   { \
     WebGPUKernelContext context; \
     kernel_params_fill( \
-        context.launch, webgpu_data, webgpu_pool, webgpu_offsets, webgpu_state_pool, webgpu_state_offsets, webgpu_counters);
+        context.launch, webgpu_data, webgpu_heap, webgpu_offsets, webgpu_heap, webgpu_state_offsets, webgpu_atomics);
 #define ccl_gpu_kernel_postfix }
 #define ccl_gpu_kernel_call(x) context.x
 #define ccl_gpu_kernel_within_bounds(i, n) ((i) < (n))
