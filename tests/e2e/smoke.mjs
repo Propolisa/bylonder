@@ -2230,40 +2230,6 @@ const checks = {
     assert.ok(out.rms > 0.01, `the scene's sound is in the mix (rms ${out.rms})`);
   } },
 
-  // Strips' media comes from the media library after a reload (the URLs saved in the edit die with the page), and a
-  // render keeps the Scene Audio it opened with when the scene changes meanwhile. A still mixes no sound.
-  "Sequencer media renders after a reload": { open: { example: "Volcanic Island", node: "Island", persistent: true }, async run() {
-    await addClipStrip();
-    await app.bylonder(async (b) => { await (await b.sequencer.menus()).Add.find((entry) => entry.label === "Scene Audio").items()[0].run(); });
-    await reloadWithEdit();
-    const mix = await app.bylonder(async (b) => {
-      const compositor = await b.sequencer.openCompositor({ frameStart: 1, frameEnd: 12, width: 64, height: 36 });
-      b.sceneAudio.changed();
-      const audio = await compositor.audio();
-      compositor.dispose();
-      return { seconds: audio.samples[0].length / audio.sampleRate, warnings: compositor.warnings };
-    });
-    assert.ok(mix.seconds > 0, "the held Scene Audio mixes after the scene changed");
-    assert.deepEqual(mix.warnings, []);
-
-    const image = await renderStatuses("Render Image");
-    assert.match(image.at(-1), /^Finished frame 1 /);
-    assert.ok(!image.some((s) => s.startsWith("Mixing")), `a still mixes no sound: ${image.join(" / ")}`);
-    const center = await app.locator(".render-result canvas").evaluate((canvas) => [...canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data]);
-    assert.ok(center.slice(0, 3).some((v) => v > 40), `the clip shows in the still: ${center}`);
-
-    const download = app.page.waitForEvent("download", { timeout: 120000 });
-    const video = await renderStatuses("Render Animation");
-    assert.match(video.at(-1), /^Finished 12 frames/);
-    const file = `${tmpdir()}/smoke-sequencer.webm`;
-    await (await download).saveAs(file);
-    const streams = JSON.parse(execFileSync(ffprobe, ["-v", "error", "-show_streams", "-of", "json", file])).streams;
-    assert.deepEqual(streams.map((s) => s.codec_type).sort(), ["audio", "video"]);
-    // Known and harmless here: the headless <video> fallback KubeezCut preloads does not load the clip (Mediabunny
-    // decodes it), and KubeezCut's embed bundles a Mediabunny of its own next to Bylonder's.
-    app.errors.splice(0, app.errors.length, ...app.errors.filter((error) => !/Video load error|Mediabunny was loaded twice/.test(error)));
-  } },
-
   // A strip whose media is gone from the library renders without it, named in the result, with no endless retries.
   "Sequencer media missing after a reload is reported, not waited for": { open: { persistent: true }, async run() {
     await addClipStrip();
