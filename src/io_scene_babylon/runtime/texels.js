@@ -3,6 +3,13 @@
 
 /** Values as the half floats of a texture (RGBA16F), rounded to nearest. @param {ArrayLike<number>} values */
 export function halfFloats(values) {
+  // The browser's own conversion where it has one (Float16Array): a large table converts in a few milliseconds.
+  const Float16 = /** @type {any} */ (globalThis).Float16Array;
+  if (Float16) {
+    const half = new Float16(values.length);
+    half.set(values);
+    return new Uint16Array(half.buffer);
+  }
   const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
   return Uint16Array.from(values, (value) => {
     f32[0] = value;
