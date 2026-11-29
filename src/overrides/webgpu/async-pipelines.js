@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Override of Babylon's WebGPU engine (its render pipeline cache's device, _createRenderPipeline and
+// getRenderPipeline, and _draw): a draw a view makes every frame, in its camera's own pass and post-processes, has its
+// render pipeline made with createRenderPipelineAsync and is skipped until it arrives, as shader-compile.js skips a
+// mesh whose shaders compile. Babylon makes them with createRenderPipeline, which the GPU process compiles (FXC, DXC)
+// before anything else it is asked, so a view turning to Rendered held the page for seconds. Any other draw (a bake
+// such as Babylon's environment prefiltering, render targets, probes) runs once or keeps what it drew, so a skip would
+// stay: its pipeline is made at once, as Babylon makes it. A pipeline the GPU rejects (FXC fails some WGSL) fails its
+// effect as a compile error, once, so its meshes are skipped instead of an invalid pipeline voiding every frame's
+// commands. `onPipelinesReadyObservable` tells when pipelines have arrived, so a view's samples start again.
+// Goes when Babylon makes its render pipelines asynchronously and reports their errors to the effect.
+import { Observable } from '@babylonjs/core/Misc/observable.js';
+
+const PENDING = Symbol('pipeline pending');
+
+export function asyncPipelines(engine) {
+  const cache = engine._cacheRenderPipeline, device = engine._device;
+  let effect = null, told = false;
+  engine.onPipelinesReadyObservable = new Observable();
+  // Whether the draw now is one a view redoes every frame (waitWhileMade's scenes say so).
+  engine._drawsAgain = () => false;
+  // The effect whose pipeline the cache makes now.
+  const create = cache._createRenderPipeline.bind(cache);
+  cache._createRenderPipeline = (forEffect, ...args) => {
+    effect = forEffect;
+    try { return create(forEffect, ...args); } finally { effect = null; }
+  };
+  // Once per task, however many pipelines arrived in it.
+  const tell = () => {
+    if (told) return;
+    told = true;
+    queueMicrotask(() => { told = false; engine.onPipelinesReadyObservable.notifyObservers(engine); });
+  };
+  // What the cache keeps for a pipeline: a placeholder that holds it once the device has made it.
+  const make = (descriptor) => {
+    const made = { pipeline: null, descriptor }, owner = effect, context = owner?._pipelineContext;
+    if (!engine._drawsAgain()) {
+      made.pipeline = device.createRenderPipeline(descriptor);
+      return made;
+    }
+    device.createRenderPipelineAsync(descriptor).then((pipeline) => { made.pipeline = pipeline; }, (error) => {
+      if (!owner || owner._pipelineContext !== context || !context.stages) return;
+      owner._processCompilationErrors(error);
+      context.stages = null;
+      owner._isReady = false;
+    }).finally(tell);
+    return made;
+  };
+  cache._device = new Proxy(device, {
+    get: (target, name) => (name === 'createRenderPipeline' ? make : typeof target[name] === 'function' ? target[name].bind(target) : target[name]),
+  });
+  const getRenderPipeline = cache.getRenderPipeline.bind(cache);
+  cache.getRenderPipeline = (...args) => {
+    const made = getRenderPipeline(...args);
+    if (made.pipeline) return made.pipeline;
+    // Asked for by a draw that keeps what it drew: made now, as Babylon would.
+    if (!engine._drawsAgain()) return (made.pipeline = device.createRenderPipeline(made.descriptor));
+    throw PENDING;
+  };
+  const draw = engine._draw.bind(engine);
+  engine._draw = (...args) => {
+    try {
+      draw(...args);
+    } catch (error) {
+      if (error !== PENDING) throw error;
+    }
+  };
+  return engine;
+}
+
+/**
+ * Lets `scene`'s draws wait for their pipelines where a view redoes them every frame: within a camera's render, outside
+ * its render targets (shadow maps, probes, mirrors), which keep what they drew.
+ */
+export function waitWhileMade(scene) {
+  const engine = scene.getEngine();
+  if (!engine.onPipelinesReadyObservable) return;
+  let cameras = 0, targets = 0;
+  scene.onBeforeCameraRenderObservable.add(() => { cameras++; });
+  scene.onAfterCameraRenderObservable.add(() => { cameras--; });
+  scene.onBeforeRenderTargetsRenderObservable.add(() => { targets++; });
+  scene.onAfterRenderTargetsRenderObservable.add(() => { targets--; });
+  const before = engine._drawsAgain;
+  engine._drawsAgain = () => (cameras > 0 && targets === 0) || before();
+}
