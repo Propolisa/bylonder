@@ -55,7 +55,7 @@ limits:
   - Choosing a folder for the first time copies the open project into it and opens it again; the dialog that asked closes without running.
   - Blender's File Browser shows the place's top folder as / under Volumes, not by its name, and shows no file dates.
   - File > Open of a .blend in browser storage opens it as a project of its own; in a folder it becomes the folder's .blend.
-  - Recover opens the recovered scene into the open project, unsaved, and turns on Remember Scene Edits to keep it.
+  - Recover opens the recovered scene into the open project, unsaved: File > Save keeps it.
   - quit.blend is written when the page is hidden or left, which a closing browser may cut short.
   - A folder keeps no versions of its own; History lists none, and git or another tool keeps them.
   - The browser asks again for a folder's permission after a reload: the top bar's place icon asks for it with one click.
@@ -76,14 +76,16 @@ disk suits big projects with external resources and linked libraries: choose one
 everything is stored there. Avoid giving access to huge or private folders such as your home or Documents. The folder
 holds the project's files as they are, its scene as a .blend (File > Save writes it, as desktop Blender's does) and
 `bylonder.json`, the project's settings, so it works with git and any editor. Without a folder the files stay in the
-browser's storage, saved as you work; Upload Folder copies a folder from disk in when it fits the free space.
+browser's storage; Upload Folder copies a folder from disk in when it fits the free space.
 
 The top bar shows the open file: an icon for where it lives (its tooltip names the place, a click offers Download .blend
 in browser storage and Where to Keep Files), its name (a click renames it) and a dot that is green when saved, orange
 with unsaved changes, blue while saving and red when a save failed. After a reload the browser asks again for a
 folder's permission; the icon then asks for it with one click.
 
-Preferences > Save & Load > Auto Save writes the scene every Timer (Minutes) as Blender names it,
+File > Save (Ctrl S) writes the project's files and its scene; the dot shows unsaved changes until then. Preferences >
+Save & Load > Auto Save writes a recovery file once edits pause for Bylonder's Idle Delay (5 seconds by default) and
+no tool runs, or after Blender's Timer (Minutes) while edits go on, named as Blender names it,
 `<name>_<pid>_autosave.blend`, and leaving the page writes `quit.blend`, both in a recovery folder of the place
 (`.bylonder/recovery/` in a folder), never over the project's own file. File > Recover > Last Session and Auto Save
 open them.

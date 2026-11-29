@@ -4,6 +4,7 @@
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { registerClass } from '../python/bpy_rna.js';
 import { preferences as userdef } from '../windowmanager/wm-userdef.js';
+import { appendMenu } from '../windowmanager/wm-operators.js';
 
 const ADDON = 'bylonder';
 const kw = (keywords) => __kwargtrans__(keywords);
@@ -31,6 +32,8 @@ export function registerBylonderPreferences(icon) {
       ...Object.fromEntries(SETTINGS.map(([name, label, description, value]) => [name, props().BoolProperty(kw({ name: label, description, default: value }))])),
       gpu_backend: props().EnumProperty(kw({ name: 'GPU Backend', description: 'The graphics API the views draw with, used from the next start',
         items: [['WEBGL2', 'WebGL 2', "Babylon's WebGL 2 engine"], ['WEBGPU', 'WebGPU', "Babylon's WebGPU engine, where the browser has it; WebGL 2 otherwise"]], default: 'WEBGL2' })),
+      auto_save_idle_delay: props().IntProperty(kw({ name: 'Idle Delay', description: 'Seconds without edits, and no tool running, before Auto Save writes the recovery file. The Timer is the longest it waits while edits go on',
+        default: 5, min: 1, max: 600 })),
       threads: props().EnumProperty(kw({ name: 'Threads', description: "The threads Blender's code runs on, used from the next start",
         items: [['AUTO', 'Auto', "The page's processors, where the page is cross-origin isolated; one thread otherwise"], ['OFF', 'Off', 'One thread']], default: 'AUTO' })),
     },
@@ -46,6 +49,12 @@ export function registerBylonderPreferences(icon) {
     draw_header(context) { this.layout.label(kw({ text: '', icon_value: icon })); },
     draw(context) { this.layout.prop(bylonderPreferences(), 'inspector_key'); },
   }));
+  // Save & Load > Auto Save: when it writes, beside Blender's Timer.
+  appendMenu('USERPREF_PT_saveload_blend', ({ layout }) => {
+    const col = layout.column();
+    col.active = userdef().filepaths.use_auto_save_temporary_files;
+    col.prop(bylonderPreferences(), 'auto_save_idle_delay', kw({ text: 'Idle Delay (Seconds)', icon_value: icon }));
+  });
   if (!userdef().addons.get(ADDON)) userdef().addons.py_new().module = ADDON;
 }
 

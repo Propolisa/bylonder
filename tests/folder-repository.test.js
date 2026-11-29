@@ -54,7 +54,6 @@ const files = { ...defaultFiles(), "src/behaviors/rock.js": textFile("export def
 let project = await folder.create("Cafe", files);
 assert.equal(await text(root, "src/behaviors/rock.js"), "export default 1;\n");
 assert.deepEqual(project.files["content/icon.png"], files["content/icon.png"]);
-assert.equal(project.settings.remember, true, "a folder's .blend always holds its scene");
 
 // File > Save writes the .blend as Blender's bytes, and bylonder.json with its keys in a fixed order.
 const blend = new TextEncoder().encode("BLENDER-v405 scene");

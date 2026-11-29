@@ -463,9 +463,12 @@ const checks = {
     await app.page.keyboard.type("Counter Scene");
     await app.page.keyboard.press("Enter");
     await app.page.waitForFunction(() => document.title === "Counter Scene - Bylonder");
-    await app.page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
+    await app.page.locator("[data-save-state=unsaved]").waitFor();
+    await saveFile();
+    // Its tooltip opens on a pointer that comes to it again after the click.
+    await app.page.mouse.move(0, 400);
     await app.page.locator("[data-save-state]").hover();
-    await app.page.getByText("Changes are saved in this browser as you work.").first().waitFor();
+    await app.page.getByText("Everything is saved in this browser.").first().waitFor();
     const download = app.page.waitForEvent("download", { timeout: 60000 });
     await app.page.click("[data-place]");
     await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
@@ -479,25 +482,37 @@ const checks = {
     await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
   } },
 
-  // Auto Save (Preferences > Save & Load) and the quit.blend a session leaves, recovered by File > Recover: Last Session
-  // brings back the scene as it was when the page was left, unsaved.
+  // Auto Save (Preferences > Save & Load) writes the recovery file once edits pause for its Idle Delay, never the
+  // project; the quit.blend a session leaves is recovered by File > Recover > Last Session, the scene back as it was
+  // when the page was left, unsaved.
   "Auto Save and File > Recover > Last Session bring the scene back": { open: { example: null, node: "sphere", persistent: true }, async run() {
     const lightZ = () => app.bylonder((b) => [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light").location[2]);
+    await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.bylonderPreferences().auto_save_idle_delay = 1; });
+    const recoveryFiles = () => app.page.evaluate(async () => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("babylon-workspace-v1");
+      return Array.fromAsync((await root.getDirectoryHandle("recovery", { create: true })).keys());
+    });
     await app.click();
     for (const key of ["g", "z", "2", "Enter"]) await app.page.keyboard.press(key);
     await app.settled();
     assert.equal(await lightZ(), 2, "the light moved");
-    await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.recovery.autosave(); b.recovery.quit(); });
-    await app.page.waitForTimeout(1500);
+    await app.page.locator("[data-save-state=unsaved]").waitFor();
+    for (let i = 0; i < 60 && !(await recoveryFiles()).some((name) => name.endsWith("_autosave.blend")); i++) await app.page.waitForTimeout(250);
+    assert.ok((await recoveryFiles()).some((name) => /^Untitled_\d+_autosave\.blend$/.test(name)), "Auto Save wrote once the edits paused");
+    await app.page.locator("[data-save-state=unsaved]").waitFor();
+    await app.bylonder((b) => b.recovery.quit());
+    await app.page.waitForTimeout(1000);
     await app.page.click('[data-blender="TOPBAR_MT_file"]');
     await app.page.getByRole("menuitem", { name: /^Recover/ }).hover();
     await app.page.getByRole("menuitem", { name: "Auto Save..." }).click();
     await app.page.getByRole("menuitem", { name: /^Untitled_\d+_autosave\.blend$/ }).waitFor();
     await app.page.keyboard.press("Escape");
+    // Leaving with unsaved changes asks first, as Blender does; the page is left.
+    app.page.once("dialog", (dialog) => dialog.accept());
     await app.page.reload();
     await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
     await app.page.keyboard.press("Escape");
-    assert.notEqual(await lightZ(), 2, "a reload without Remember Scene Edits starts from the code");
+    assert.notEqual(await lightZ(), 2, "the edit was never saved");
     await menu("TOPBAR_MT_file", /^Recover/);
     await app.page.getByRole("menuitem", { name: "Last Session" }).click();
     // Asked of the page: the scene runs again in a new frame.
@@ -2160,7 +2175,7 @@ const checks = {
     await app.until((b, selector) => document.querySelector(selector).textContent === "Render cancelled", renderStatus, 5000);
   } },
 
-  // The video edit is saved with the action, whatever Remember Scene Edits says: it survives a reload, a project ZIP's
+  // The video edit is saved with the action: once saved, it survives a reload, a project ZIP's
   // export and import, and a .blend's save and open.
   // The splash lists Blender's demo files (src/workspace/blender-demo-files.json); one downloads from the site's copy
   // only once confirmed, and opens as File > Open does.
@@ -2281,7 +2296,7 @@ const checks = {
     const ready = () => app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
     await app.bylonder(async (b) => { await (await b.sequencer.menus()).Add.find((entry) => entry.label === "Scene").items()[0].run(); });
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1);
-    await app.page.waitForTimeout(1500);
+    await saveFile();
     await app.page.reload();
     await ready();
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
@@ -2489,8 +2504,7 @@ async function addClipStrip() {
 // 1 to 12 of WebM video with Opus sound.
 async function reloadWithEdit() {
   const strips = await app.bylonder((b) => b.world.sequenceEditor.state.edit.timeline.items.length);
-  await app.page.waitForTimeout(1500);
-  await app.page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
+  await saveFile();
   await app.page.reload();
   await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
   await app.until((b, n) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === n, strips, 30000);
@@ -2588,6 +2602,16 @@ async function rightClick(x, y) {
 async function center(locator) {
   const box = await locator.boundingBox();
   return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+// File > Save, as the top bar's dot does it, until this save is done (a file already saved shows saved before it).
+async function saveFile() {
+  const before = await app.page.locator("[data-save-state]").getAttribute("data-saved-at");
+  await app.page.click("[data-save-state]");
+  await app.page.waitForFunction((before) => {
+    const dot = document.querySelector("[data-save-state]");
+    return dot.dataset.saveState === "saved" && dot.dataset.savedAt !== before;
+  }, before, { timeout: 30000 });
 }
 
 // Blender's File Browser over the project's place (windowmanager/wm-place.js): files from disk brought in with From

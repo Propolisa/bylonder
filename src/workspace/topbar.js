@@ -81,7 +81,6 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     'bylonder.export_js': { run: () => exportAs('js', 'Export JavaScript') },
     'bylonder.export_js_live': { run: () => exportAs('js-live', 'Export JavaScript, Live Modifiers') },
     'bylonder.app_source': { run: click('app-source') },
-    'bylonder.scene_edits_clear': { run: click('clear-scene-edits') },
     'bylonder.run': { keys: () => 'Ctrl Enter', run: click('run') },
     'bylonder.stop': { run: click('stop') },
     'bylonder.render_settings': { run: click('render-settings') },
@@ -89,7 +88,6 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     // The project's code (Monaco, files and the browser console's output) beside the scene, as an add-on's workbench.
     'bylonder.project_code': { run: () => { if (dock.maximized === 'scene') { dock.maximize('scene'); dock.show('code'); } else dock.maximize('scene'); } },
     'bylonder.layout_reset': { run: () => dock.reset() },
-    'bylonder.scene_edits_remember': { run: click('toggle-remember') },
     'bylonder.auto_run_toggle': { run: () => { autoRun.checked = !autoRun.checked; autoRun.dispatchEvent(new Event('change')); } },
     'bylonder.docs': { run: url(import.meta.env.BASE_URL + 'docs.html') },
     'bylonder.babylon_docs': { run: url('https://doc.babylonjs.com/') },
@@ -107,7 +105,6 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     ['TOPBAR_MT_file_open_recent', 'append', ({ layout }) => { for (const project of recent) op(layout, 'wm.open_mainfile', project.name, 'FILE_BLEND').filepath = project.id; }],
     ['TOPBAR_MT_file_import', 'append', ({ layout }) => op(layout, 'bylonder.project_import', 'Project ZIP (.zip)')],
     ['TOPBAR_MT_file_export', 'append', ({ layout }) => { op(layout, 'bylonder.export_babylon', 'Babylon (.babylon)'); op(layout, 'bylonder.export_js', 'JavaScript (.zip)'); op(layout, 'bylonder.export_js_live', 'JavaScript, Live Modifiers (.zip)'); op(layout, 'bylonder.project_export', 'Project ZIP (.zip)'); }],
-    ['TOPBAR_MT_edit', 'append', ({ layout }) => { layout.separator(); check(layout, 'bylonder.scene_edits_remember', 'Remember Scene Edits', $('remember').checked); op(layout, 'bylonder.scene_edits_clear', 'Clear Scene Edits'); }],
     ['TOPBAR_MT_render', 'prepend', ({ layout }) => { op(layout, 'bylonder.run', 'Run'); op(layout, 'bylonder.stop', 'Stop'); check(layout, 'bylonder.auto_run_toggle', 'Auto-run', autoRun.checked); layout.separator(); }],
     ['TOPBAR_MT_render', 'append', ({ layout }) => { layout.separator(); op(layout, 'bylonder.render_settings', 'Viewport Resolution...'); }],
     ['TOPBAR_MT_window', 'append', ({ layout }) => { layout.separator(); op(layout, 'bylonder.project_code', 'Toggle Project Code'); op(layout, 'bylonder.areas_arrange', 'Arrange Areas...'); op(layout, 'bylonder.layout_reset', 'Reset Layout'); }],

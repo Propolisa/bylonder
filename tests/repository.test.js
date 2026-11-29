@@ -54,14 +54,12 @@ assert.equal(
   (await repo.load(project.id)).files["index.js"].content,
   old.files["index.js"].content,
 );
-project.settings.remember = true;
 project.overrides = { stores: { scene: { height: 2 } } };
 project.head = await repo.commit(project, project.head);
 assert.equal((await repo.load(project.id)).overrides.stores.scene.height, 2);
 project.animation = {version:1,name:"Action",start:1,end:20,fps:24,frame:1,loop:true,autoKey:false,tracks:[]};
-project.settings.remember = false;
 project.head = await repo.commit(project, project.head);
-assert.deepEqual((await repo.load(project.id)).overrides, {});
+assert.equal((await repo.load(project.id)).overrides.stores.scene.height, 2, "the scene is kept with the project");
 assert.deepEqual((await repo.load(project.id)).animation, project.animation);
 console.log(
   "Repository: immutable snapshots, deduplication, conflict rejection, interrupted commit recovery, restore, protected entry and overrides passed",

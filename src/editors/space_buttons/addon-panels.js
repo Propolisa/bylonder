@@ -1,6 +1,6 @@
 // Bylonder's own Properties panels, which Blender has no RNA for: they go after Blender's panels in their tab, as an
 // add-on's panels do, in Blender's panel chrome. Their rows are Bylonder's (interface/primitives.js), over its stores:
-// the Scene tab's systems, project data and Local State, the Compositor, particles, the material library's surface
+// the Scene tab's systems and project data, the Compositor, particles, the material library's surface
 // settings, Bylonder's node modifiers, and panels added with registerPropertiesPanel.
 import { h } from 'vue';
 import { PropertyRow } from '../interface/primitives.js';
@@ -51,7 +51,7 @@ export function nodeModifierRows({ world, ob, modifier, definition, history = { 
   return h('div', { class: 'bl-addon-body flex flex-col' }, Object.keys(definition.schema).filter((path) => !definition.schema[path].hidden).map(field));
 }
 
-export function addonPanels({ world, editor, history, systems, properties, storage, files, tab, node, state, registered, ui }) {
+export function addonPanels({ world, editor, history, systems, properties, files, tab, node, state, registered, ui }) {
   const panel = chrome(state, ui), row = rowFor(world, history), commit = () => history.commit();
   const out = [];
   if (tab === 'SCENE') {
@@ -62,8 +62,6 @@ export function addonPanels({ world, editor, history, systems, properties, stora
       const parts = path.split('.'), owner = () => parts.slice(0, -1).reduce((o, k) => o[k], definition.target), key = parts.at(-1);
       return row({ ...def, id: definition.id + '.' + path, label: def.label || path, get: () => owner()[key], set: (value) => { owner()[key] = value; }, refs: () => (def.animatable === false ? [] : [address(definition.id, path)]) });
     }))));
-    out.push(panel('local', 'Local State', () => [row({ label: 'Remember Scene Edits', default: false, get: () => storage.enabled, set: (value) => storage.set(value) }),
-      h('button', { type: 'button', class: 'bl-widget bl-tool flex h-unit items-center justify-center rounded-md text-xs', onClick: () => storage.clear() }, 'Forget Saved Scene Edits')], { defaultClosed: true }));
   }
   if (tab === 'PARTICLES' && world.particles) out.push(...particlePanels({ world, node, row, panel }).filter(Boolean));
   if (tab === 'MATERIAL' && world.materials && node?.getTotalVertices) out.push(...materialPanels({ world, node, row, panel }));

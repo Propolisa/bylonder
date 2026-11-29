@@ -35,13 +35,13 @@ registerModifier(geometryNodesDefinition);
 // and registers every document slice. Shared by the interactive viewport and the offline render context,
 // so both see the same scene for the same document state. Hosts own cameras, UI, history and persistence.
 //   input: run payload (base, importmap, files, animation, remember, overrides, scene: { id, name, builder })
-//   hooks: commit() for undo steps, saveOverrides() for scene edits, onAnimation(data), notify(text),
+//   hooks: commit() for undo steps, changed() for scene edits, onAnimation(data), notify(text),
 //          setCamera(next) when the scene camera changes (the host decides what camera view means),
 //          renameScene(name) when the scene is renamed in Properties
 //   audioContext: where the scene's Babylon audio engines play (a render job's OfflineAudioContext); the speakers if none
 export async function createWorld({ input, engine, canvas, hooks = {}, audioContext = null }) {
-  const { commit = () => {}, saveOverrides = () => {}, onAnimation = () => {}, notify = console.warn, setCamera = () => {}, renameScene = () => {} } = hooks;
-  const sdk = createSDK(input.base, input.overrides, () => saveOverrides(), onAnimation);
+  const { commit = () => {}, changed = () => {}, onAnimation = () => {}, notify = console.warn, setCamera = () => {}, renameScene = () => {} } = hooks;
+  const sdk = createSDK(input.base, input.overrides, () => changed(), onAnimation);
   const animation = sdk.animation;
   const babylon = { ...BABYLON };
   let audioEngines = 0;
@@ -143,8 +143,8 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   const world = { engine, scene, objects, animation, notify };
   // Saved scene edits: Main's .blend with what Babylon owns (project-state.js); a project saved before keeps its
   // objects' rows, which are applied once and saved in the new form.
-  if (input.remember && input.overrides?.blend) openProject(world, animation.ids, input.overrides);
-  else if (input.remember && input.overrides?.transforms) apply(objects, input.overrides.transforms, { partial: true });
+  if (input.overrides?.blend) openProject(world, animation.ids, input.overrides);
+  else if (input.overrides?.transforms) apply(objects, input.overrides.transforms, { partial: true });
   registerObjects(animation, objects);
   const documentState = createDocument();
   world.materials = documentState.register("materials", createMaterialLibrary(world, { commit, asset: (path) => sdk.asset(path), files: input.files || [] }));
@@ -192,8 +192,8 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   documentState.register("channels", channelSlice(animation, (channel) => /^(store|modifier|world):/.test(channel.id) || channel.id === "scene"));
   world.particles = createParticles(world, { commit, notify });
   world.particles.refresh();
-  if (input.remember) documentState.apply(input.overrides);
-  if (input.remember) for (const [ref, value] of Object.entries(input.overrides?.channels || {})) animation.channels.get(ref)?.set(value);
+  documentState.apply(input.overrides);
+  for (const [ref, value] of Object.entries(input.overrides?.channels || {})) animation.channels.get(ref)?.set(value);
   world.modifiers = createModifierSystem(world, { commit, notify });
   world.modifiers.refresh();
   if (input.animation) animation.load(input.animation);

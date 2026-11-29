@@ -1302,7 +1302,7 @@
   "example_title": "Import and Export",
   "coverage": {
    "operators": {
-    "supported": 18,
+    "supported": 20,
     "partial": 22,
     "total": 50
    },
@@ -1615,7 +1615,7 @@
   "example_title": "Link and Append",
   "coverage": {
    "operators": {
-    "supported": 25,
+    "supported": 27,
     "partial": 22,
     "total": 57
    },
@@ -2060,7 +2060,7 @@
    "Choosing a folder for the first time copies the open project into it and opens it again; the dialog that asked closes without running.",
    "Blender's File Browser shows the place's top folder as / under Volumes, not by its name, and shows no file dates.",
    "File > Open of a .blend in browser storage opens it as a project of its own; in a folder it becomes the folder's .blend.",
-   "Recover opens the recovered scene into the open project, unsaved, and turns on Remember Scene Edits to keep it.",
+   "Recover opens the recovered scene into the open project, unsaved: File > Save keeps it.",
    "quit.blend is written when the page is hidden or left, which a closing browser may cut short.",
    "A folder keeps no versions of its own; History lists none, and git or another tool keeps them.",
    "The browser asks again for a folder's permission after a reload: the top bar's place icon asks for it with one click.",
@@ -2075,7 +2075,7 @@
   "example_title": "Project Files",
   "coverage": {
    "operators": {
-    "supported": 17,
+    "supported": 19,
     "partial": 22,
     "total": 49
    },

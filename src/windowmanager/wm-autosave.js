@@ -1,25 +1,42 @@
-// Blender's Auto Save (wm_autosave_timer, wm_files.cc): while Preferences > Save & Load > Auto Save is on, the scene is
-// written by Blender's writer every Timer (Minutes) and handed to the page, which keeps it in the place's recovery
-// area (workspace/recovery.js). A modal operator running puts it off ten seconds, as Blender's timer does.
+// Blender's Auto Save (wm_autosave_timer, wm_autosave_write in wm_files.cc), timed for the browser: while Preferences >
+// Save & Load > Auto Save is on, the scene is written once edits have paused for Bylonder's Idle Delay and no modal
+// operator runs, or after Blender's Timer (Minutes) at the latest while edits go on. The page keeps it in the place's
+// recovery area (workspace/recovery.js), never in the user's file.
 import { preferences } from './wm-userdef.js';
 
-const DELAY = 10000;
-export function startAutosave(world, write) {
-  let last = Date.now();
+const RETRY = 1000;
+
+// idleDelay(): seconds; write(kind, bytes): the page keeps the file.
+export function startAutosave(world, write, idleDelay) {
+  let firstEdit = 0, lastEdit = 0, timer = 0;
+  // The scene's .blend as a save writes it.
+  const blend = () => {
+    world.mainSync.flush();
+    return world.mainSync.projectBlend();
+  };
   const autosave = () => {
-    last = Date.now();
-    write('autosave', world.mainSync.writeBlend('/autosave.blend'));
+    clearTimeout(timer);
+    firstEdit = 0;
+    write('autosave', blend());
   };
-  const tick = () => {
+  const check = () => {
+    clearTimeout(timer);
     const { use_auto_save_temporary_files: on, auto_save_time: minutes } = preferences().filepaths;
-    if (!on) last = Date.now();
-    else if (Date.now() - last >= minutes * 60000) {
-      if (world.wm.modal) return setTimeout(tick, DELAY);
-      autosave();
-    }
-    setTimeout(tick, 1000);
+    if (!on || !firstEdit) return;
+    const now = performance.now(), due = Math.min(lastEdit + idleDelay() * 1000, firstEdit + minutes * 60000);
+    if (now < due) timer = setTimeout(check, due - now);
+    else if (world.wm.modal) timer = setTimeout(check, RETRY);
+    else autosave();
   };
-  tick();
-  // What the timer runs, and quit.blend (wm_exit_ex writes it as Blender quits; a page writes it as it is left).
-  return { autosave, quit: () => write('quit', world.mainSync.writeBlend('/quit.blend')) };
+  return {
+    // An edit of the scene: the next autosave waits for edits to pause.
+    changed() {
+      lastEdit = performance.now();
+      firstEdit ||= lastEdit;
+      check();
+    },
+    autosave,
+    // quit.blend, which wm_exit_ex writes as Blender quits; a page writes it as it is left.
+    quit: () => write('quit', blend()),
+  };
 }

@@ -13,20 +13,6 @@ const ID_OB = 0x424f;
 // The scene's state to save: Main's .blend and every object's native data, deleted ones included (their ids).
 export const projectState = (world) => ({ blend: gzipBase64(world.mainSync.projectBlend()), objects: nativeSnapshot(world.objects) });
 
-// projectState's, its .blend gzipped by a worker (project-gzip-worker.js): this thread only writes the .blend.
-let worker = null, requests = 0;
-const replies = new Map();
-export function projectStateInWorker(world) {
-  const bytes = world.mainSync.projectBlend(), objects = nativeSnapshot(world.objects), id = ++requests;
-  worker ??= Object.assign(new Worker(new URL('./project-gzip-worker.js', import.meta.url), { type: 'module' }), {
-    onmessage: ({ data }) => { replies.get(data.id)(data.text); replies.delete(data.id); },
-  });
-  return new Promise((resolve) => {
-    replies.set(id, (blend) => resolve({ blend, objects }));
-    worker.postMessage({ id, bytes }, [bytes.buffer]);
-  });
-}
-
 // Opens a saved state over the objects the project's code built, before the scene sync starts: Main becomes the
 // .blend's, its objects the ones of the ids they carry (blender-ids.js), and the saved native data is applied.
 export function openProject(world, ids, { blend, objects: rows = [] }) {

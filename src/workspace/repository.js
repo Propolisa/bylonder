@@ -48,7 +48,7 @@ export function createRepository(io) {
       if (!rev) keep(files);
       return { id, head: meta.head, name: meta.name, ...snapshot, files };
     },
-    async commit(project, expectedHead, label = "Autosave") {
+    async commit(project, expectedHead, label = "Save") {
       validateProject(project);
       return io.lock(project.id, async () => {
         const headPath = `projects/${project.id}/HEAD.json`;
@@ -65,23 +65,19 @@ export function createRepository(io) {
           if (!(await io.read(`objects/${digest}.json`)))
             await io.write(`objects/${digest}.json`, content);
         }
-        const remember = !!project.settings?.remember;
         const scenes = storedScenes(project);
         const state = {
           files,
           folders: project.folders || [],
           animation: project.animation || null,
-          settings: project.settings || { remember: false },
-          overrides: remember ? project.overrides || {} : {},
-          // Other scenes of the project (scenes.js); scene edits are kept only with Remember Scene Edits, as above.
-          ...(scenes.scenes && {
-            scene: scenes.scene,
-            scenes: scenes.scenes.map((s) => (s.overrides && !remember ? { ...s, overrides: {} } : s)),
-          }),
+          settings: project.settings || {},
+          overrides: project.overrides || {},
+          // Other scenes of the project (scenes.js).
+          ...(scenes.scenes && { scene: scenes.scene, scenes: scenes.scenes }),
         };
         const old = previous ? await version(project.id, previous.head) : null;
+        // An unchanged project makes no new version.
         if (
-          label === "Autosave" &&
           old &&
           JSON.stringify(state) ===
             JSON.stringify({
@@ -140,7 +136,7 @@ export function createRepository(io) {
         name,
         files,
         folders: [],
-        settings: { remember: false },
+        settings: {},
         overrides: {},
         ...extras,
       };
