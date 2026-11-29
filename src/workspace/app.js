@@ -11,7 +11,7 @@ import { openOPFS } from "./opfs";
 import { createRepository } from "./repository";
 import { createFolderRepository } from "./folder-repository.js";
 import { createBlendFile } from "./blend-file.js";
-import { place, choosePlace, showPlaced, rememberFolder, rememberedFolder, rememberBlend, rememberedBlend, forgetBlend, folderAccess, canOpenFiles, pickFolder, pickBlend, pickBlendCopy, pickNewBlend, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
+import { place, choosePlace, showPlaced, rememberFolder, rememberedFolder, rememberBlend, rememberedBlend, forgetBlend, writeAccess, canOpenFiles, pickFolder, pickBlend, pickBlendCopy, pickNewBlend, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
 import { mountStorageUI, CANCELLED } from "./storage/storage-ui.js";
 import DropZone from "./storage/DropZone.vue";
 import { QUIT_BLEND, autosaveName } from "./recovery.js";
@@ -403,8 +403,11 @@ const takeScene = async () => { if (running()) ({ state: project.overrides, anim
 const keepChanges = () => !dirty || confirm(`Discard the unsaved changes to ${project.name}?`);
 // File > Save, as Blender saves: the project's files and its scene as a .blend, where it lives.
 function save(label = "Save") {
+  // Asked now, while the save's click or key still counts, as a write permission prompt needs it.
+  const prepared = store().prepare?.();
   const work = async () => {
     if (!project) return;
+    await prepared;
     await takeScene();
     const captured = structuredClone(project),
       generation = editGeneration;
@@ -522,7 +525,7 @@ const chooseFolder = action(async (mode) => {
 // Reconnect).
 let waiting = null;
 async function reconnectTo(handle, open) {
-  if ((await folderAccess(handle)) === "granted") return open(handle).then(() => true);
+  if ((await writeAccess(handle)) === "granted") return open(handle).then(() => true);
   waiting = { handle, open };
   place.reconnect = handle.name;
   return false;
@@ -532,7 +535,7 @@ async function reconnectFolder(id) {
   return !!handle && reconnectTo(handle, (h) => openFolder(createFolderRepository(h)));
 }
 const reconnect = action(async () => {
-  if (!waiting || (await folderAccess(waiting.handle, true)) !== "granted") return;
+  if (!waiting || (await writeAccess(waiting.handle, true)) !== "granted") return;
   const { handle, open } = waiting;
   waiting = null;
   place.reconnect = null;
@@ -557,6 +560,8 @@ const openBlendOnDisk = action(async () => {
   }
   const handle = await pickBlend();
   if (!handle) return CANCELLED;
+  // Asked while the open's click still counts, so Ctrl S writes the file without a prompt of its own.
+  await writeAccess(handle, true).catch(() => {});
   const id = await openBlend(await handle.getFile());
   if (!id) return;
   await rememberBlend(id, handle);

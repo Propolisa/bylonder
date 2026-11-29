@@ -39,7 +39,7 @@ const blendFiles = handleStore("bylonder-files", "handles");
 export const rememberBlend = (id, handle) => blendFiles("readwrite", (s) => s.put(handle, id));
 export const rememberedBlend = (id) => blendFiles("readonly", (s) => s.get(id)).catch(() => null);
 export const forgetBlend = (id) => blendFiles("readwrite", (s) => s.delete(id)).catch(() => {});
-export const folderAccess = (handle, request = false) => handle[request ? "requestPermission" : "queryPermission"]({ mode: "readwrite" });
+export const writeAccess = (handle, request = false) => handle[request ? "requestPermission" : "queryPermission"]({ mode: "readwrite" });
 export const canOpenFolders = () => typeof globalThis.showDirectoryPicker === "function";
 export const canOpenFiles = () => typeof globalThis.showOpenFilePicker === "function";
 // A picker's choice, or null when cancelled.
