@@ -650,6 +650,36 @@ function repeatZoneBlocks(input, output) {
 // src/nodes/blender/shader-blocks.js
 import { functions } from "./gpu-library.js";
 
+// src/draw/sphere-parallax.js
+var SPHERE_PARALLAX = "BL_SPHERE_PARALLAX";
+var TO_PROBE = "blSphereToProbe";
+var LOCATION = "blSphereLocation";
+var SHAPE = "blSphereParallax";
+var SPHERE_PARALLAX_UNIFORMS = [[TO_PROBE, "mat4", 16], [LOCATION, "vec3", 3], [SHAPE, "vec2", 2]];
+var PARALLAX_GLSL = `vec3 bl_sphere_parallax(vec3 P, vec3 L) {
+  vec3 lP = (${TO_PROBE} * vec4(P, 1.0)).xyz;
+  vec3 lL = mat3(${TO_PROBE}) * L / ${SHAPE}.x;
+  float dist = ${SHAPE}.y > 0.5 ? bl_line_unit_box_intersect_dist(lP, lL) : bl_line_unit_sphere_intersect_dist(lP, lL);
+  return P + L * dist - ${LOCATION};
+}
+`;
+var sphereParallaxDefinitions = () => [
+  ...glslFunction("line_unit_sphere_intersect_dist"),
+  ...glslFunction("line_unit_box_intersect_dist"),
+  ["bl_sphere_parallax", `#ifdef ${SPHERE_PARALLAX}
+${PARALLAX_GLSL}#endif
+`]
+];
+var sphereParallaxCode = (P, L) => `#ifdef ${SPHERE_PARALLAX}
+${L} = bl_sphere_parallax(${P}, ${L});
+#endif
+`;
+function bindSphereParallax(effect, sphere) {
+  effect.setMatrix(TO_PROBE, sphere.toProbe);
+  effect.setVector3(LOCATION, sphere.location);
+  effect.setFloat2(SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
+}
+
 // src/nodes/blender/declarations.js
 import types from "./node-types.js";
 import { declarations as declared } from "./gpu-library.js";
@@ -3128,18 +3158,7 @@ var PROBE_CLAMP = "blProbeClamp";
 var PROBE_AMBIENT = "blProbeAmbient";
 var PROBE_EYE = "blProbeEye";
 var PROBE_SINGLE_SIDED = "BL_PROBE_SINGLE_SIDED";
-var SPHERE_PARALLAX = "BL_SPHERE_PARALLAX";
-var SPHERE_TO_PROBE = "blSphereToProbe";
-var SPHERE_LOCATION = "blSphereLocation";
-var SPHERE_SHAPE = "blSphereParallax";
 var CAPTURE_GLOBALS = "float bl_probe_capture_visibility = 0.0;\nfloat bl_probe_capture_alpha = 0.0;\nbool bl_probe_capture_front = true;\n";
-var SPHERE_PARALLAX_GLSL = `vec3 bl_sphere_parallax(vec3 P, vec3 L) {
-  vec3 lP = (${SPHERE_TO_PROBE} * vec4(P, 1.0)).xyz;
-  vec3 lL = mat3(${SPHERE_TO_PROBE}) * L / ${SPHERE_SHAPE}.x;
-  float dist = ${SPHERE_SHAPE}.y > 0.5 ? bl_line_unit_box_intersect_dist(lP, lL) : bl_line_unit_sphere_intersect_dist(lP, lL);
-  return P + L * dist - ${SPHERE_LOCATION};
-}
-`;
 var BlenderReflectionBlock = class extends ReflectionBlock {
   getClassName() {
     return "BlenderReflectionBlock";
@@ -3162,11 +3181,7 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
   bind(effect, nodeMaterial, mesh, subMesh) {
     const sphere = this._sphere = this._sphereFor(mesh);
     super.bind(effect, nodeMaterial, mesh, subMesh);
-    if (sphere) {
-      effect.setMatrix(SPHERE_TO_PROBE, sphere.toProbe);
-      effect.setVector3(SPHERE_LOCATION, sphere.location);
-      effect.setFloat2(SPHERE_SHAPE, sphere.parallaxDistance, sphere.parallaxBox ? 1 : 0);
-    }
+    if (sphere) bindSphereParallax(effect, sphere);
     const capture = shaderHost.probeCapture(this._scene), textures3 = shaderHost.volumeProbeTextures(this._scene, capture);
     if (!textures3) return;
     effect.setTexture(ATLAS, textures3.atlas);
@@ -3181,19 +3196,10 @@ var BlenderReflectionBlock = class extends ReflectionBlock {
   handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ) {
     const code = super.handleFragmentSideCodeReflectionCoords(state, worldNormalVarName, worldPos, onlyReflectionVector, doNotEmitInvertZ);
     if (!worldPos) return code;
-    for (const [symbol, glsl2] of [...glslFunction("line_unit_sphere_intersect_dist"), ...glslFunction("line_unit_box_intersect_dist")]) {
-      state._emitFunction(symbol, glsl2, "");
-    }
-    state._emitUniformFromString(SPHERE_TO_PROBE, T8.Matrix);
-    state._emitUniformFromString(SPHERE_LOCATION, T8.Vector3);
-    state._emitUniformFromString(SPHERE_SHAPE, T8.Vector2);
-    state._emitFunction("bl_sphere_parallax", `#ifdef ${SPHERE_PARALLAX}
-${SPHERE_PARALLAX_GLSL}#endif
-`, "");
-    return `${code}#ifdef ${SPHERE_PARALLAX}
-${this._reflectionVectorName} = bl_sphere_parallax(${worldPos}.xyz, ${this._reflectionVectorName});
-#endif
-`;
+    const types2 = { mat4: T8.Matrix, vec3: T8.Vector3, vec2: T8.Vector2 };
+    for (const [name, type] of SPHERE_PARALLAX_UNIFORMS) state._emitUniformFromString(name, types2[type]);
+    for (const [symbol, glsl2] of sphereParallaxDefinitions()) state._emitFunction(symbol, glsl2, "");
+    return code + sphereParallaxCode(`${worldPos}.xyz`, this._reflectionVectorName);
   }
   getCode(state, normalVarName) {
     const { bindableBlocks, forcedBindableBlocks } = state.sharedData;
@@ -3475,6 +3481,11 @@ refractionVector=bl_sphere_parallax(vPositionW,refractionVector);
     state._emitFunction("bl_ltc_lut", LUT_SAMPLE, "");
     state._emitFunction("bl_eevee_bsdf", BSDF_LUT_FUNCTIONS, "");
   }
+  // EEVEE's tables are made before the first draw: a texture made mid-draw takes one of that draw's units.
+  isReady(mesh, nodeMaterial, defines) {
+    if (this._lightShapes || this._thickness) lightLut(nodeMaterial.getScene());
+    return super.isReady(mesh, nodeMaterial, defines);
+  }
   bind(effect, nodeMaterial, mesh, subMesh) {
     super.bind(effect, nodeMaterial, mesh, subMesh);
     if (this._thickness) effect.setFloat(THICKNESS_SLAB, setting(nodeMaterial, "thickness_mode") === "SLAB" ? 1 : 0);
@@ -3729,17 +3740,19 @@ var ShaderNodeOutputMaterial = class extends blenderShader(FragmentOutputBlock) 
     this.registerInput("blTargetPosition", T8.Vector4, true, Targets4.Fragment);
     this.registerInput("blView", T8.Matrix, true, Targets4.Fragment);
   }
-  // Babylon draws a separate culling pass's back faces first, their winding reversed, then its front faces.
+  // Babylon draws a separate culling pass's back faces first, their winding reversed, then its front faces; a mirrored
+  // pass (a mirror, a probe's flipped faces) reverses every winding.
   bind(effect, nodeMaterial, mesh) {
     super.bind(effect, nodeMaterial, mesh);
     const separate = nodeMaterial.separateCullingPass && !nodeMaterial.backFaceCulling;
-    effect.setFloat(REVERSED_FACES, separate ? 1 : 0);
+    const mirrored = !!nodeMaterial.getScene()._mirroredCameraPosition;
+    effect.setFloat(REVERSED_FACES, separate !== mirrored ? 1 : 0);
     effect.setFloat(DITHER_OFFSET, ditherOffset(nodeMaterial.getScene()));
     const radius = nodeMaterial.blenderSubsurfaceRadius;
     effect.setFloat(SSS_PROFILE, radius ? subsurfaceProfile(nodeMaterial.getScene(), radius) / 255 : 1);
     if (!separate || !mesh || frontPass.has(mesh)) return;
     frontPass.add(mesh);
-    mesh.onBetweenPassObservable.add((subMesh) => subMesh.effect?.setFloat(REVERSED_FACES, 0));
+    mesh.onBetweenPassObservable.add((subMesh) => subMesh.effect?.setFloat(REVERSED_FACES, mesh.getScene()._mirroredCameraPosition ? 1 : 0));
   }
   attach(material) {
     material.addOutputNode(this);
