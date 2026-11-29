@@ -15,6 +15,10 @@ function rotationTo(direction) {
   return Quaternion.FromRotationMatrix(m).toEulerAngles();
 }
 
+// A directional light's direction is where its light goes, a hemispheric one's where its sky is, the other way; each
+// turns into the other alike, so a rotation, down the -Z of which a sun shines, turns both the same.
+const lightGoing = (light, direction) => (light.getClassName?.() === 'HemisphericLight' ? direction.negate() : direction);
+
 export function asObject(node) {
   // A hemispheric light has a direction and no position: Light's world matrix is then the identity and its absolute
   // position the origin, so it gets a world matrix of the transform it is given, as a TransformNode's.
@@ -23,7 +27,7 @@ export function asObject(node) {
   node.scaling ??= new Vector3(1, 1, 1);
   node.getAbsolutePosition ??= () => node.globalPosition ?? node.position;
   if (!node.rotation) {
-    node.rotation = node.direction ? rotationTo(node.direction) : new Vector3();
+    node.rotation = node.direction ? rotationTo(lightGoing(node, node.direction)) : new Vector3();
     node.rotationQuaternion = null;
   }
   if (!positioned) {
@@ -56,7 +60,7 @@ export function syncLightDirections(scene) {
       const key = `${q.x},${q.y},${q.z},${q.w}`;
       if (last.get(light) === key) continue;
       last.set(light, key);
-      light.direction = FORWARD.applyRotationQuaternion(q);
+      light.direction = lightGoing(light, FORWARD.applyRotationQuaternion(q));
     }
   });
 }
@@ -83,7 +87,7 @@ export function setEvaluatedMatrix(node, matrix) {
       node.computeTransformedInformation = () => {
         const m = evaluatedMatrices.get(node);
         node.transformedPosition = m.getTranslation();
-        if (node.direction) node.transformedDirection = Vector3.TransformNormal(BLENDER_FORWARD, m).normalize();
+        if (node.direction) node.transformedDirection = lightGoing(node, Vector3.TransformNormal(BLENDER_FORWARD, m).normalize());
         return true;
       };
     } else if (node._getViewMatrix) {
