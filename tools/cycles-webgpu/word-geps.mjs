@@ -60,7 +60,8 @@ export const structTypes = (text) => new Map([...text.matchAll(/^(%[\w."]+) = ty
 
 /** The function's constant byte GEPs at word offsets in the units of what is loaded or stored through them. */
 export function wordGEPs(text, structs = new Map()) {
-  const lines = text.split('\n');
+  // Steps over four bytes (a uchar4 array's) as steps over words, which is how they are read.
+  const lines = text.replace(/(= getelementptr (?:inbounds )?(?:nuw )?)<4 x i8>, /g, '$1i32, ').split('\n');
   // What each name is used as: the types loaded or stored through it, or another use (null).
   const uses = new Map();
   const note = (name, type) => uses.set(name, [...(uses.get(name) ?? []), type]);

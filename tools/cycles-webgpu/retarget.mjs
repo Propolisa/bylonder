@@ -224,6 +224,31 @@ export function dynamicLanes(text) {
  * time index into an insert at that index, which it supports in four-element vectors only. */
 export const wideVectorLocals = (text) => text.replace(/^(\s*%[\w.]+ = alloca )<3 x (\w+)>/gm, '$1<4 x $2>');
 
+/** A local pointer that may be null (Cycles' closure_alloc, `if (sc)`) as the pointer plus whether it is set: clspv
+ * cannot compare a pointer to a local with null. The phi of the pointer takes poison where it took null, a phi of
+ * booleans says which, and comparisons with null read that. Run on one function at a time. */
+export function nullablePointers(text) {
+  const lines = text.split('\n');
+  const nullable = new Map();
+  for (const line of lines) {
+    const phi = /^\s*(%[\w.]+) = phi ptr (.*)$/.exec(line);
+    if (phi && /\[ null, /.test(phi[2])) nullable.set(phi[1], phi[2]);
+  }
+  if (!nullable.size) return text;
+  return lines.flatMap((line) => {
+    const phi = /^(\s*)(%[\w.]+) = phi ptr (.*)$/.exec(line);
+    if (phi && nullable.has(phi[2])) {
+      const [, indent, name, incoming] = phi;
+      const set = incoming.replace(/\[ (null|[^,]+), (%[\w.]+) \]/g, (pair, value, block) => `[ ${value === 'null' ? 'false' : 'true'}, ${block} ]`);
+      return [`${indent}${name} = phi ptr ${incoming.replace(/\[ null, /g, '[ poison, ')}`, `${indent}${suffixed(name, 'set')} = phi i1 ${set}`];
+    }
+    const test = /^(\s*)(%[\w.]+) = icmp (eq|ne) ptr (%[\w.]+), null$/.exec(line);
+    if (!test || !nullable.has(test[4])) return [line];
+    const [, indent, name, predicate, pointer] = test;
+    return [`${indent}${name} = icmp ${predicate === 'eq' ? 'eq' : 'ne'} i1 ${suffixed(pointer, 'set')}, false`];
+  }).join('\n');
+}
+
 /** `pass` on each function's text alone (and the module's text before them), for passes that look names up: a
  * function's names are its own. */
 export const perFunction = (text, pass) => text.split(/(?=^define )/m).map(pass).join('');
