@@ -29,14 +29,13 @@ function zeroed(main, size, alignment) {
   return pointer;
 }
 
-// Instantiates a side module in one instance of the Blender module (`main`, its exports), with `missing` for the
-// functions nothing defines (they throw when called). The first instance (the page's) applies its data relocations and
-// runs its constructors; each other one gives it thread-locals of its own (`tls`, from the page: a thread may look for
-// side modules while it waits for the allocator's lock).
-function link(module, main, { memoryBase, tableBase }, first, missing, tls) {
+// A side module's imports in one instance of the Blender module (`main`, its exports), with `missing` for the functions
+// nothing defines (they throw when called), and finish(instance), which starts the instance made from them. The first
+// instance (the page's) applies its data relocations and runs its constructors; each other one gives it thread-locals of
+// its own (`tls`, from the page: a thread may look for side modules while it waits for the allocator's lock).
+function linking(module, main, { memoryBase, tableBase }, first, missing, tls) {
   const info = memoryInfo(module), table = main.__indirect_function_table;
-  const imports = WebAssembly.Module.imports(module);
-  const gotFunctions = imports.filter((i) => i.module === 'GOT.func').map((i) => i.name);
+  const gotFunctions = WebAssembly.Module.imports(module).filter((i) => i.module === 'GOT.func').map((i) => i.name);
   const end = tableBase + info.tableSize + gotFunctions.length;
   if (table.length < end) table.grow(end - table.length);
   // Each address and function index it asks for (its GOT), from the module's exports, else from its own once instantiated.
@@ -55,22 +54,25 @@ function link(module, main, { memoryBase, tableBase }, first, missing, tls) {
     memory: main.memory, __indirect_function_table: table, __stack_pointer: main.__stack_pointer,
     __memory_base: new WebAssembly.Global({ value: 'i32' }, memoryBase), __table_base: new WebAssembly.Global({ value: 'i32' }, tableBase),
   };
-  const instance = new WebAssembly.Instance(module, {
+  const imports = {
     env: new Proxy({}, { get: (_, name) => fixed[name] ?? (typeof main[name] === 'function' ? main[name] : missing[name]) }),
     'GOT.mem': new Proxy({}, { get: (_, name) => entry('mem', name) }),
     'GOT.func': new Proxy({}, { get: (_, name) => entry('func', name) }),
-  });
-  resolve(main, 0);
-  resolve(instance.exports, memoryBase);
-  const unresolved = Object.keys(got.mem).filter((name) => !got.mem[name].value);
-  if (unresolved.length) throw Error(`side module: no address for ${unresolved.slice(0, 5).join(', ')}`);
-  if (first) {
-    instance.exports.__wasm_apply_data_relocs?.();
-    instance.exports.__wasm_call_ctors?.();
-  } else if (instance.exports.__tls_size?.value) {
-    instance.exports.__wasm_init_tls(tls);
-  }
-  return instance;
+  };
+  const finish = (instance) => {
+    resolve(main, 0);
+    resolve(instance.exports, memoryBase);
+    const unresolved = Object.keys(got.mem).filter((name) => !got.mem[name].value);
+    if (unresolved.length) throw Error(`side module: no address for ${unresolved.slice(0, 5).join(', ')}`);
+    if (first) {
+      instance.exports.__wasm_apply_data_relocs?.();
+      instance.exports.__wasm_call_ctors?.();
+    } else if (instance.exports.__tls_size?.value) {
+      instance.exports.__wasm_init_tls(tls);
+    }
+    return instance;
+  };
+  return { imports, finish };
 }
 
 const list = (main) => new Int32Array(main.memory.buffer, main.side_modules_list() >>> 0, 1 + FIELDS * 8);
@@ -84,7 +86,9 @@ export async function loadSideModule(main, bytes, missing, workers = 0, wait = 2
   const info = memoryInfo(module);
   const memoryBase = zeroed(main, info.memorySize, info.memoryAlign);
   const place = { memoryBase, tableBase: main.__indirect_function_table.length };
-  const instance = link(module, main, place, true, missing);
+  // Instantiated asynchronously: a page's thread may not instantiate a module over 8 MB synchronously (Chrome).
+  const { imports, finish } = linking(module, main, place, true, missing);
+  const instance = finish(await WebAssembly.instantiate(module, imports));
   if (workers) {
     const copy = main.malloc(bytes.byteLength) >>> 0;
     new Uint8Array(main.memory.buffer, copy >>> 0, bytes.byteLength).set(new Uint8Array(bytes));
@@ -115,7 +119,9 @@ export function syncSideModules(main, missing) {
     const [bytes, size, memoryBase, tableBase, blocks, stride] = list(main).slice(at, at + FIELDS);
     const tls = (blocks >>> 0) + stride * Atomics.add(list(main), at + 6, 1);
     const module = new WebAssembly.Module(new Uint8Array(main.memory.buffer, bytes >>> 0, size).slice());
-    link(module, main, { memoryBase: memoryBase >>> 0, tableBase }, false, missing, tls);
+    // Synchronously: a thread loads side modules inside a wait.
+    const { imports, finish } = linking(module, main, { memoryBase: memoryBase >>> 0, tableBase }, false, missing, tls);
+    finish(new WebAssembly.Instance(module, imports));
     loadedBy.set(main, index + 1);
     Atomics.add(list(main), 0, 1);
   }
