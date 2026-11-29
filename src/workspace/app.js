@@ -1,3 +1,4 @@
+import "./install.js";
 import { askText } from "../editors/interface/props-dialog.js";
 import { preloadIcons } from "../editors/interface/icon.js";
 import { renderSettings, setupRenderSettings } from "./render-settings.js";
