@@ -1,0 +1,18 @@
+port-override: joining faces tests each vertex once for a manifold neighborhood instead of once per edge, so filling a large cap as one n-gon (Circle, Cylinder, Cone) takes linear time, the same mesh (upstream proposal: docs/notes/upstream-faces-join.md).
+--- a/source/blender/bmesh/intern/bmesh_core.cc
++++ b/source/blender/bmesh/intern/bmesh_core.cc
+@@ -1305,8 +1305,12 @@
+         }
+       }
+       else if (rlen == 2) {
+-        const bool d1 = bm_vert_is_manifold_flagged(l_iter->e->v1, _FLAG_JF);
+-        const bool d2 = bm_vert_is_manifold_flagged(l_iter->e->v2, _FLAG_JF);
++        /* A vertex flagged here was found manifold already: testing it again, over all its edges' faces, would make
++         * joining a fan (a cap's triangles around its center) quadratic in the faces it has. */
++        const bool d1 = BM_ELEM_API_FLAG_TEST(l_iter->e->v1, _FLAG_JF) ||
++                        bm_vert_is_manifold_flagged(l_iter->e->v1, _FLAG_JF);
++        const bool d2 = BM_ELEM_API_FLAG_TEST(l_iter->e->v2, _FLAG_JF) ||
++                        bm_vert_is_manifold_flagged(l_iter->e->v2, _FLAG_JF);
+ 
+         if (!d1 && !d2 && !BM_ELEM_API_FLAG_TEST(l_iter->e, _FLAG_JF)) {
+           /* don't remove an edge it makes up the side of another face
