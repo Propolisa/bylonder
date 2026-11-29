@@ -124,9 +124,15 @@ const isRendered = (camera) => camera._postProcesses?.some((post) => post?.name?
  * while they refine.
  */
 export function registerCyclesGpuView({ world, scene, wake, icon }) {
-  const cyclesScene = () => {
-    const pointer = world.mainSync?.blender.scene;
-    return pointer ? pointerStruct(structFind('Scene'), pointer, pointer) : null;
+  // The scene's settings the views trace by, read again after Main changes (not each frame of each view).
+  let readout = null, readAgain = null;
+  const settings = () => {
+    readAgain ??= world.mainSync?.onEvaluated(() => { readout = null; });
+    if (readout && readAgain) return readout;
+    const pointer = world.mainSync?.blender.scene, sce = pointer && pointerStruct(structFind('Scene'), pointer, pointer);
+    const cycles = sceneEngine(world) === 'CYCLES' && sce?.bylonder?.cycles_gpu_viewport ? sce.cycles : null;
+    readout = { on: !!cycles, bounces: cycles && Math.min(cycles.max_bounces, cycles.diffuse_bounces), limit: (cycles?.preview_samples || Infinity) };
+    return readout;
   };
   const views = new Map(); // camera -> { post, texture, film, reading, shown }
   // The scene on the GPU (createGpuScene's), kept as Main changes: moved instances move it, anything else reads it again.
@@ -198,9 +204,8 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
   };
 
   function draw(camera) {
-    const settings = cyclesScene();
-    const wanted = isRendered(camera) && camera.mode === Camera.PERSPECTIVE_CAMERA && sceneEngine(world) === 'CYCLES' && settings?.bylonder?.cycles_gpu_viewport;
-    if (!wanted) return detach(camera);
+    const wanted = isRendered(camera) && camera.mode === Camera.PERSPECTIVE_CAMERA && settings();
+    if (!wanted?.on) return detach(camera);
     watching ??= stopEvaluated();
     if (pending && !loading) {
       const kind = pending;
@@ -217,14 +222,11 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     }
     if (view.post) {
       placeTraced(camera, view.post);
-      // Not on WebGPU: Babylon makes its render pipelines there synchronously, and the unlit material's for every mesh
-      // stalled the GPU for seconds.
-      if (!scene.getEngine().isWebGPU) coverScene(camera, view);
+      coverScene(camera, view);
     }
     const engine = scene.getEngine();
     const size = [Math.max(1, Math.round(engine.getRenderWidth() * camera.viewport.width)), Math.max(1, Math.round(engine.getRenderHeight() * camera.viewport.height))];
-    const { cycles } = settings;
-    view.tracing.set(size, viewOf(camera), Math.min(cycles.max_bounces, cycles.diffuse_bounces), cycles.preview_samples || Infinity);
+    view.tracing.set(size, viewOf(camera), wanted.bounces, wanted.limit);
     if (view.tracing.busy) wake();
   }
   const observer = scene.onBeforeCameraRenderObservable.add(draw);

@@ -78,15 +78,18 @@ export async function createFilm(device, scene) {
   const frame = device.createBuffer({ size: FRAME_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const counter = readable(device, 16);
   let film = null, group = null, key = '', width = 0, height = 0, columns = null, halfs = null, bounces = 0, samples = 0, row = 0, stride = 1, drawn = scene.version;
-  const resolve = (resolvePipeline, target) => {
+  let resolved = null;
+  const group0 = (resolvePipeline, target) => device.createBindGroup({ layout: resolvePipeline.getBindGroupLayout(0), entries: [{ buffer: film.buffer }, { buffer: sizeBuffer }, target].map((resource, binding) => ({ binding, resource })) });
+  const dispatchResolve = (resolvePipeline, bindGroup) => {
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(resolvePipeline);
-    pass.setBindGroup(0, device.createBindGroup({ layout: resolvePipeline.getBindGroupLayout(0), entries: [{ buffer: film.buffer }, { buffer: sizeBuffer }, target].map((resource, binding) => ({ binding, resource })) }));
+    pass.setBindGroup(0, bindGroup);
     pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(height / GROUP));
     pass.end();
     device.queue.submit([encoder.finish()]);
   };
+  const resolve = (resolvePipeline, target) => dispatchResolve(resolvePipeline, group0(resolvePipeline, target));
   const reset = () => {
     samples = row = 0;
     if (film) device.queue.writeBuffer(film.buffer, 0, new Float32Array(width * height * 4));
@@ -143,7 +146,9 @@ export async function createFilm(device, scene) {
     },
     /** Writes the film's mean into `texture` (rgba16float, the film's size, storage binding), rows from the top. */
     resolveTo(texture) {
-      resolve(toTexture, texture.createView());
+      // Its view and bind group made once a texture and film.
+      if (resolved?.texture !== texture || resolved.film !== film) resolved = { texture, film, group: group0(toTexture, texture.createView()) };
+      dispatchResolve(toTexture, resolved.group);
     },
     /** The film's mean as half floats, RGBA per pixel, rows from the top. */
     async readHalves() {
