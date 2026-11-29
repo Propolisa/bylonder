@@ -535,6 +535,11 @@ const blenderRNA = createRNA({ world, selection: editor.selection, update: () =>
 world.blenderContext = (view, region) => createContext(blenderRNA, { space: view, region });
 // The mode the tool system and Blender's keymaps go by (context.mode).
 const contextMode = () => ({ MESH: "EDIT_MESH", CURVE: "EDIT_CURVE", FONT: "EDIT_TEXT" }[world.editMode.kind] ?? world.mainModes?.contextMode ?? "OBJECT");
+// A scene without a camera looks through its first one, which becomes the scene's (view3d.view_camera, BKE_view_layer_camera_find).
+function lookThroughFirstCamera() {
+  const [first] = world.sceneSettings?.camera() ? [] : world.sceneSettings?.cameras() ?? [];
+  if (first) world.sceneSettings.set("camera", first);
+}
 // Outlines take the transform color only while Blender transforms objects in Object Mode (G_TRANSFORM_OBJ).
 function objectsMoving() { return contextMode() === "OBJECT" && /^transform\./.test(view3dWindow?.modalOperator() ?? ""); }
 // Blender's tool system: the active tool's gizmo shows in Object Mode, and the views redraw their toolbars.
@@ -918,7 +923,7 @@ registerOperators({
   "screen.animation_play": { run: () => animation.play() },
   "render.render": { run: ({ animation: all }) => (all ? renderHost.renderAnimation : renderHost.renderImage)() },
   "render.view_show": { run: () => renderHost.viewRender() },
-  "view3d.view_camera": { run: () => activeView()?.toggleCameraView() },
+  "view3d.view_camera": { run: () => { lookThroughFirstCamera(); activeView()?.toggleCameraView(); } },
   "view3d.toggle_xray": { poll: () => !!activeView(), run: () => { const view = activeView(); view.state.xray = !view.state.xray; view.sync(); } },
   "screen.screen_full_area": { run: ({ use_hide_panels }) => viewportDock.maximize(screenArea(), { hidePanels: !!use_hide_panels }) },
   "screen.area_split": { run: ({ direction }) => viewportDock.split(screenArea(), direction === "HORIZONTAL") },

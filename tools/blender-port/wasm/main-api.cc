@@ -162,6 +162,9 @@ EXPORT(main_new) BlenderMain *main_new()
   G_MAIN = ctx->bmain;
   ctx->scene = BKE_scene_add(ctx->bmain, "Scene");
   ctx->view_layer = BKE_view_layer_default_view(ctx->scene);
+  /* The scene lock on, as view3d_create's DNA defaults have it: object.camera_add sets a camera-less scene's camera
+   * through it. */
+  ctx->v3d.scenelock = true;
   /* Auto keying is off until the scene sync sets Bylonder's. */
   ctx->scene->toolsettings->autokey_mode = eAutokey_Mode(AUTOKEY_MODE_NORMAL & ~AUTOKEY_ON);
   /* As screen_add names it: an ID RNA types by its code (Screen, for the scripts' context.screen). */
