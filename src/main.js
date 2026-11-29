@@ -382,21 +382,32 @@ const deliver = (state) => {
     send("overrides", state);
   }
 };
-// A change is saved off the interaction's path: a second after the last one, its .blend gzipped by a worker, only the
-// latest state kept. Hiding or leaving the page saves what is pending at once.
-let saveTimer = 0, saving = false, pending = false, saved = 0;
+// A change is saved off the interaction's path: once the user has given no input for two seconds and no modal operator
+// runs, its .blend gzipped by a worker, edits in between coalesced into the latest state. Hiding or leaving the page
+// saves what is pending at once.
+const IDLE_SAVE = 2000;
+let saveTimer = 0, saving = false, pending = false, saved = 0, lastInput = 0;
+for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "keyup", "wheel"])
+  addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+const scheduleSave = (delay = IDLE_SAVE) => {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const wait = lastInput + IDLE_SAVE - performance.now();
+    if (wait > 0 || world.wm.modal) return scheduleSave(Math.max(wait, 250));
+    saveLatest();
+  }, delay);
+};
 const saveLatest = async () => {
   if (saving || !pending) return;
   [saving, pending] = [true, false];
   const generation = ++saved, stores = withStores({}), scene = await projectStateInWorker(world);
   saving = false;
   if (generation === saved) deliver({ ...scene, ...stores });
-  saveLatest();
+  if (pending) scheduleSave();
 };
 saveOverrides = () => {
   pending = true;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveLatest, 1000);
+  scheduleSave();
 };
 const flushSave = () => {
   if (!pending && !saving) return;
