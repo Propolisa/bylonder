@@ -49,7 +49,14 @@ export const pickFolder = () => picked(showDirectoryPicker({ id: "bylonder-proje
 const BLEND = { id: "bylonder-blend", types: [{ description: "Blender File", accept: { "application/x-blender": [".blend"] } }] };
 // A .blend on disk to open, or a new one to save as, or null.
 export const pickBlend = () => picked(showOpenFilePicker(BLEND)).then((handles) => handles?.[0] ?? null);
-export const pickNewBlend = (name) => picked(showSaveFilePicker({ ...BLEND, suggestedName: `${name}.blend` }));
+// A .blend chosen in the browser's own file dialog, as a File, or null.
+export const pickBlendCopy = () => new Promise((resolve) => {
+  const input = Object.assign(document.createElement("input"), { type: "file", accept: ".blend" });
+  input.onchange = () => resolve(input.files[0] ?? null);
+  input.oncancel = () => resolve(null);
+  input.click();
+});
+export const pickNewBlend =(name) => picked(showSaveFilePicker({ ...BLEND, suggestedName: `${name}.blend` }));
 
 export async function updateStorage() {
   const { usage = 0, quota = 0 } = (await navigator.storage?.estimate?.()) ?? {};

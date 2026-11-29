@@ -11,7 +11,7 @@ import { openOPFS } from "./opfs";
 import { createRepository } from "./repository";
 import { createFolderRepository } from "./folder-repository.js";
 import { createBlendFile } from "./blend-file.js";
-import { place, choosePlace, showPlaced, rememberFolder, rememberedFolder, rememberBlend, rememberedBlend, forgetBlend, folderAccess, pickFolder, pickBlend, pickNewBlend, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
+import { place, choosePlace, showPlaced, rememberFolder, rememberedFolder, rememberBlend, rememberedBlend, forgetBlend, folderAccess, canOpenFiles, pickFolder, pickBlend, pickBlendCopy, pickNewBlend, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
 import { mountStorageUI, CANCELLED } from "./storage/storage-ui.js";
 import DropZone from "./storage/DropZone.vue";
 import { QUIT_BLEND, autosaveName } from "./recovery.js";
@@ -54,7 +54,7 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), saveAs: () => storageUI.askPlace(true), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
 // The open file as the top bar shows it (storage/FileTitle.vue): saved, unsaved, saving or error.
 const file = reactive({ name: "", state: "saved", error: "", savedAt: 0 });
 const setState = (state, error = "") => Object.assign(file, { state, error }, state === "saved" && { savedAt: Date.now() });
@@ -467,15 +467,17 @@ function watchFolder() {
   observer.observe(folder.root, { recursive: true }).catch(() => {});
 }
 // A place being chosen (a folder, browser storage): Blender's File Browser shows its .blend files to open one, or saves
-// the scene there (`saving`, Save As, or when it has none). The open file stays until then; cancelling leaves everything
-// as it was.
+// the scene there (when asked by Save or Save As, or from the place icon when it has none). The open file stays until
+// then; cancelling leaves everything as it was. Returns a notice when there is nothing to open.
 let choosing = null;
-async function chooseIn(candidate, saving) {
+async function chooseIn(candidate, mode) {
   const scene = frame?.contentWindow?.__bylonder;
   if (!scene) throw Error("Blender's File Browser opens once the scene runs.");
   const blends = await candidate.blends();
+  const saving = mode === "save" || mode === "saveAs" || (mode !== "open" && !blends.length);
+  if (!saving && !blends.length) return "There is no .blend file there to open.";
   choosing = { ...candidate, files: () => blends };
-  scene.invokeBlender(blends.length && !saving ? "bylonder.open_mainfile" : "bylonder.save_as_mainfile");
+  scene.invokeBlender(saving ? "bylonder.save_as_mainfile" : "bylonder.open_mainfile");
 }
 // A folder's project opened from its chosen .blend.
 async function openFolder(opened) {
@@ -506,10 +508,10 @@ const folderChoice = (handle) => {
     },
   };
 };
-const chooseFolder = action(async (saving) => {
+const chooseFolder = action(async (mode) => {
   const handle = await pickFolder();
   if (!handle) return CANCELLED;
-  await chooseIn(folderChoice(handle), saving);
+  return chooseIn(folderChoice(handle), mode);
 });
 // A file or folder opened on an earlier visit: the browser asks for its permission again on a click (the top bar's
 // Reconnect).
@@ -541,8 +543,13 @@ const leaveDisk = async () => {
   blendFile = null;
   place.reconnect = waiting = null;
 };
-// File > Open of a .blend on disk: it opens, and File > Save writes back to it.
+// File > Open of a .blend on disk: it opens, and File > Save writes back to it. A browser without file access opens a
+// copy of it.
 const openBlendOnDisk = action(async () => {
+  if (!canOpenFiles()) {
+    const file = await pickBlendCopy();
+    return file ? openBlend(file).then(() => undefined) : CANCELLED;
+  }
   const handle = await pickBlend();
   if (!handle) return CANCELLED;
   const id = await openBlend(await handle.getFile());
@@ -573,7 +580,7 @@ async function copyToBrowserStorage() {
   await load(copy.id, true, repo);
 }
 // Browser storage chosen: its .blend files (projects with a scene) to open one, or Save As one there.
-const useBrowserStorage = action((saving) => chooseIn({
+const useBrowserStorage = action((mode) => chooseIn({
   ids: new Map(),
   async blends() {
     const blends = [];
@@ -605,7 +612,7 @@ const useBrowserStorage = action((saving) => chooseIn({
     await save();
     await updateProjects();
   },
-}, saving));
+}, mode));
 // A folder from disk uploaded into browser storage as a new project, when it fits: one without index.js opens its .blend.
 async function uploadProjectFolder() {
   const picked = await uploadFolder();
@@ -648,7 +655,7 @@ window.bylonderPlace = {
   open: action((path) => (choosing ? choosing.open(path) : openInPlace(path))),
   get name() { return project.name; },
   // Where to keep files, asked when not chosen yet: whether there is a place.
-  ensure: () => !!choosing || storageUI.ensurePlace(),
+  ensure: () => !!choosing || storageUI.ensurePlace("place"),
   // Around each browse: the place being chosen ends with the File Browser that showed it, once its choice is handed over.
   begin: () => choosing,
   done: (chose) => setTimeout(() => { if (choosing === chose) choosing = null; }),
@@ -1257,7 +1264,7 @@ async function createFolder(path) {
 $("run").onclick = action(run);
 $("stop").onclick = stop;
 $("checkpoint").onclick = action(async () => {
-  if (await storageUI.ensurePlace()) await save();
+  if (await storageUI.ensurePlace("save")) await save();
 });
 $("export").onclick = action(exportZip);
 $("import").onclick = () => $("import-input").click();
@@ -1332,7 +1339,7 @@ window.addEventListener("keydown", (e) => {
 // Ctrl S: where to keep files asked first when not chosen yet; then the folder's file in the code editor, else its
 // project, or browser storage's save.
 const saveFile = action(async () => {
-  if (!(await storageUI.ensurePlace())) return;
+  if (!(await storageUI.ensurePlace("save"))) return;
   await (folder && editor?.hasTextFocus() ? saveActiveFile() : save());
 });
 const storageUI = mountStorageUI($("file-title"), file, {

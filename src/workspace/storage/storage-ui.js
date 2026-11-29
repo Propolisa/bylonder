@@ -10,7 +10,7 @@ import StoragePrompt from "./StoragePrompt.vue";
 export const CANCELLED = Symbol("cancelled");
 
 // file: reactive { name, state, error, savedAt }; actions: rename(name), save(), download(), reconnect(), and the
-// dialog's open(), saveAs(), folder(saving), browser(saving), upload(), each of which may return a notice to show
+// dialog's open(), saveAs(), folder(mode), browser(mode), upload(), each of which may return a notice to show
 // instead of closing it, or CANCELLED to keep it open.
 export function mountStorageUI(host, file, actions) {
   const placeMenu = (at) => {
@@ -21,20 +21,20 @@ export function mountStorageUI(host, file, actions) {
   };
   createApp({ render: () => h(FileTitle, { file, onRename: actions.rename, onSave: actions.save, onPlace: placeMenu }) }).mount(host);
 
-  // Where to keep files, asked in a dialog: resolves once it closes, whether a place is chosen. `saving`: Save As, where
-  // the open file goes from now on (each choice saves it there).
-  function askPlace(saving = false) {
+  // Where to keep files, asked in a dialog: resolves once it closes, whether a place is chosen. `mode`: what was asked
+  // (StoragePrompt.vue MODES): open, save or saveAs (where the file goes from now on), or place (the top bar's icon).
+  function askPlace(mode = "place") {
     return new Promise((resolve) => {
       const dialog = Object.assign(document.createElement("dialog"), { className: "workbench-dialog bl-storage-dialog" });
       const notice = ref("");
       const choose = (name) => async () => {
-        const result = await actions[name](saving);
+        const result = await actions[name](mode);
         if (result === CANCELLED) return;
         notice.value = result ?? "";
         if (!notice.value) dialog.close();
       };
       const handlers = Object.fromEntries(["open", "saveAs", "folder", "browser", "upload"].map((name) => [`on${name[0].toUpperCase()}${name.slice(1)}`, choose(name)]));
-      const app = createApp({ provide: { tipPortal: dialog }, render: () => h(StoragePrompt, { notice: notice.value, saving, ...handlers }) });
+      const app = createApp({ provide: { tipPortal: dialog }, render: () => h(StoragePrompt, { notice: notice.value, mode, ...handlers }) });
       app.mount(dialog.appendChild(document.createElement("div")));
       dialog.addEventListener("close", () => { app.unmount(); dialog.remove(); resolve(place.chosen); });
       dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
@@ -42,7 +42,7 @@ export function mountStorageUI(host, file, actions) {
       dialog.showModal();
     });
   }
-  // A place for the open file, asked at its first save as Save As asks: whether there is one.
-  const ensurePlace = () => (place.chosen ? Promise.resolve(true) : askPlace(true));
+  // A place for the open file, asked when it has none yet (`mode`: by what): whether there is one.
+  const ensurePlace = (mode) => (place.chosen ? Promise.resolve(true) : askPlace(mode));
   return { askPlace, ensurePlace };
 }

@@ -5,7 +5,7 @@ import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, saveAs, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -34,12 +34,6 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     sync();
   };
   const recent = [];
-  // File > Open: a .blend file, read by Blender's reader into a new project (Open Recent lists the projects).
-  const chooseBlend = () => {
-    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.blend' });
-    input.onchange = () => input.files[0] && openBlend(input.files[0]);
-    input.click();
-  };
   // Bylonder's projects, by name.
   const openProjects = () => Promise.resolve().then(recentProjects).then((projects) => openMenu(projects.map((p) => ({ label: p.name, icon: 'file_blend', run: () => openProject(p.id) })), { x: innerWidth / 2 - 100, y: 60 }, 'Open'));
   // Recent projects for Open Recent, read when the menus open: the app makes its project repository after the topbar.
@@ -52,9 +46,9 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const exportAs = (format, title) => send('export', { format, title });
   const operators = {
     'wm.read_homefile': { keys: () => 'Ctrl N', run: ({ app_template: name = '' }) => (name ? openExample(examples.find((e) => e.title === name)) : click('new-project')()) },
-    // A recent project by id, else Blender's File Browser over the place (windowmanager/wm-place-ops.js) in the scene's
-    // window, else the browser's file dialog.
-    'wm.open_mainfile': { keys: () => 'Ctrl O', run: ({ filepath }) => (filepath ? openProject(filepath) : (sceneWindow()?.invokeBlender('bylonder.open_mainfile') ?? chooseBlend())) },
+    // A recent project by id, else the Open dialog: a .blend on disk, or one in a folder or browser storage chosen in
+    // Blender's File Browser (StoragePrompt.vue).
+    'wm.open_mainfile': { keys: () => 'Ctrl O', run: ({ filepath }) => (filepath ? openProject(filepath) : openFile()) },
     'wm.save_mainfile': { keys: () => 'Ctrl S', run: click('checkpoint') },
     // Save As: where the file goes from now on (a new .blend, a folder or browser storage, StoragePrompt.vue). Save Copy:
     // a .blend of the scene from Blender's writer, named in Blender's File Browser over the place, else downloaded.
@@ -195,7 +189,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     files.append(newFile, recent);
     const links = Object.assign(document.createElement('div'), { className: 'bl-splash-columns bl-splash-links' });
     links.append(
-      column('', [item('Open…', 'file_folder', () => document.getElementById('import').click()), item('Open from URL…', 'url', () => openFromUrl(openBlend))]),
+      column('', [item('Open…', 'file_folder', openFile), item('Open from URL…', 'url', () => openFromUrl(openBlend))]),
       column('', [item('Blender Coverage', 'blender', () => import('../coverage/open.js').then((m) => m.openCoverage())), item('Documentation', 'help', () => open(import.meta.env.BASE_URL + 'docs.html', '_blank', 'noopener')), item('Changelog', 'time', () => import('./changelog/open.js').then((m) => m.openChangelog()))]),
     );
     dialog.append(banner, files, links);

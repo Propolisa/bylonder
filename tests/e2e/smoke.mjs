@@ -410,9 +410,13 @@ const checks = {
       assert.equal(await prompt.count(), 0, "nothing asked before a save");
       await app.page.click("[data-save-state]");
       await prompt.waitFor();
-      for (const name of ["Open...", "Folder..."]) assert.equal(await prompt.getByRole("button", { name }).count(), 0, `no ${name} without the API`);
-      await prompt.getByText("cannot open files on disk").waitFor();
+      for (const name of ["Save...", "Folder..."]) assert.equal(await prompt.getByRole("button", { name }).count(), 0, `no ${name} without the API`);
+      await prompt.getByText("cannot save files on disk").waitFor();
+      await app.page.keyboard.press("Escape");
+      await prompt.waitFor({ state: "detached" });
       await app.page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 0, quota: 1024 }); });
+      await app.page.click("[data-place]");
+      await app.page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
       const chooser = app.page.waitForEvent("filechooser");
       await prompt.getByRole("button", { name: "Upload Folder..." }).click();
       await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
@@ -2227,8 +2231,7 @@ const checks = {
   // Shading switched while Dithered node materials rebuild for the new lights (point, spot, area, with shadows): their
   // shadows and surfaces draw once rebuilt, with no shader or binding errors (on WebGPU too).
   "Dithered node materials draw with their lights' shadows from Material Preview to Rendered": { open: { example: null, node: "sphere" }, async run() {
-    await menu("TOPBAR_MT_file", "Open...");
-    await fromDisk(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
+    await openFromDisk(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube.003"), null, { timeout: 120000 });
     // A software renderer (CI) takes minutes over these shaders and their shadow maps, seconds per sample: a few do.
     await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 4));
@@ -2263,8 +2266,7 @@ const checks = {
 
   // A .blend whose scene has no camera (Blender's demo files often have none) opens into a working 3D Viewport.
   "File > Open of a .blend without a camera shows its scene": { open: { example: null, node: "sphere" }, async run() {
-    await menu("TOPBAR_MT_file", "Open...");
-    await fromDisk(fileURLToPath(new URL("../fixtures/io/no-camera.blend", import.meta.url)));
+    await openFromDisk(fileURLToPath(new URL("../fixtures/io/no-camera.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube"), null, { timeout: 120000 });
     await app.settled();
     assert.equal(await app.bylonder((b) => b.world.scene.getNodeByName("Camera")), null);
@@ -2329,8 +2331,7 @@ const checks = {
     await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
     const blendFile = `${tmpdir()}/smoke-vse.blend`;
     await (await blend).saveAs(blendFile);
-    await menu("TOPBAR_MT_file", "Open...");
-    await fromDisk(blendFile);
+    await openFromDisk(blendFile);
     await app.page.waitForTimeout(2000);
     await ready();
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
@@ -2560,11 +2561,24 @@ async function editMeshTool(tool, { group, label } = {}) {
   await app.until((b, name) => b.world.toolsystem.active("EDIT_MESH").idname === name, tool);
 }
 
+// File > Open of a .blend on disk: the Open dialog's Open .blend, its file picker answering with the file (copied into
+// OPFS, which stands in for the disk).
+async function openFromDisk(path) {
+  const name = path.split(/[\\/]/).pop(), bytes = [...readFileSync(path)];
+  await app.page.evaluate(async ([name, bytes]) => {
+    const handle = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("disk", { create: true })).getFileHandle(name, { create: true });
+    const writer = await handle.createWritable();
+    await writer.write(new Uint8Array(bytes));
+    await writer.close();
+    window.showOpenFilePicker = async () => [handle];
+  }, [name, bytes]);
+  await menu("TOPBAR_MT_file", "Open...");
+  await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend..." }).click();
+}
+
 // File > Open of a .blend, waiting until its 3D Viewport (a new frame for a large file) is ready.
 async function openFile(path) {
-  await app.page.click('[data-blender="TOPBAR_MT_file"]');
-  await app.page.getByRole("menuitem", { name: "Open..." }).click();
-  await fromDisk(path);
+  await openFromDisk(path);
   await app.page.waitForTimeout(3000);
   await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
 }
