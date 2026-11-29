@@ -33,7 +33,7 @@ import { BlenderNodeMaterial, attributesWanted, drawsId, nodeMaterialFromTree, n
 import { pullEeveeParity } from '../draw/eevee-parity-settings.js';
 import { pullRenderExtensions } from '../draw/render-extension-settings.js';
 import { syncVolumeProbes } from '../draw/light-probes.js';
-import { idStruct, pointerStruct, structFind } from '../python/bpy_rna.js';
+import { idStruct, pointerOf, pointerStruct, structFind } from '../python/bpy_rna.js';
 import { createEditMeshOverlay } from '../draw/overlay-edit-mesh.js';
 import { createGreasePencilDraw, BLENDER_LOOK, layerLight } from '../draw/grease-pencil.js';
 import { provideGreasePencilRender } from '../draw/grease-pencil-render.js';
@@ -327,7 +327,7 @@ export function createMainView(state) {
         if (blender.base(ob)?.hidden) setHidden(node, true);
         showEnabled(node, ob, blender, !!world.collections?.rendering);
         foldUndrawn(entry);
-        if (blender.camera === ob) scene.activeCamera = node;
+        if (sceneCamera() === ob) scene.activeCamera = node;
       }
       for (const entry of [...made, ...revived]) {
         pull(entry, entry.node);
@@ -489,6 +489,13 @@ export function createMainView(state) {
     return sce.compositing_node_group && world.compositor?.adopt({ use_compositing: sce.render.use_compositing });
   }
 
+  // The scene camera is Main's (object.camera_add sets it on a scene without one, view3d.view_camera finds one).
+  const sceneCamera = () => (pointerOf(idStruct(blender.scene).camera)?.[2] ?? 0) >>> 0;
+  function pullSceneCamera() {
+    const ob = sceneCamera(), node = ob && state.nodeOf(ob);
+    if (node && node !== world.sceneSettings?.camera()) world.sceneSettings.set('camera', node, false);
+  }
+
   // Babylon drawn from Main, after Blender's code ran: what it deleted is deleted, every object's values, relations,
   // base and tagged geometry, objects it added made, then materials, worlds and the scene. `moving`: a transform moved
   // elements of an edit mesh, which kept its topology and selection.
@@ -542,6 +549,7 @@ export function createMainView(state) {
       selection.setActive(active);
       pullShading();
       for (const record of state.sceneRecords()) pull(record, world);
+      pullSceneCamera();
       state.evaluate();
       for (const entry of objects.values()) if (entry.type === 'ARMATURE') pullArmature(entry);
     } finally {
