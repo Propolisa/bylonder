@@ -11,7 +11,7 @@ import { bindTextures } from '../tools/cycles-webgpu/textures.mjs';
 import { heapArguments } from '../tools/cycles-webgpu/heap-arguments.mjs';
 import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocalGEPs, wordLocals } from '../tools/cycles-webgpu/word-geps.mjs';
 import { boolSplats, constantGlobals, dynamicLanes, mergeAllocas, nullTests, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
-import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
+import { forWGSL, kernelLayout, wideShorts } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
 const lines = (...text) => text.join('\n');
 const noType = (text, type) => !new RegExp(`(?<![\\w.%"])${type}\\b`).test(text);
@@ -214,3 +214,8 @@ const nulls = nullTests(lines(
 ));
 assert.match(nulls, /%t = icmp eq i32 %5, 0/);
 assert.match(nulls, /%u = icmp eq i32 0, 0/);
+
+const widened = wideShorts(lines('%uint = OpTypeInt 32 0', '%ushort = OpTypeInt 16 0', '%ushort_1 = OpConstant %ushort 1', '%f = OpFunction %void None %t', '%v = OpUConvert %ushort %x', '%c = OpSGreaterThanEqual %bool %v %ushort_1'));
+assert.doesNotMatch(widened, /OpTypeInt 16/);
+assert.match(widened, /%v = OpBitwiseAnd %uint %x %short_mask/);
+assert.match(widened, /%c = OpSGreaterThanEqual %bool %short_down_0 %short_down_1/);

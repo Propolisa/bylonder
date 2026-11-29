@@ -44,6 +44,16 @@ const ARGUMENTS = join(out, 'kernels.arguments.json');
 // CYCLES_FEATURES: the scene's kernel features (Cycles' KERNEL_FEATURE_* mask), compiled in alone, as Cycles' adaptive
 // compilation does for CUDA and HIP; unset, every feature.
 const FEATURES = process.env.CYCLES_FEATURES ? [`-D__KERNEL_FEATURES__=${BigInt(process.env.CYCLES_FEATURES)}ULL`] : [];
+// CYCLES_SVM_USAGE: a scene's KernelData (its bytes, as the device uploads them), whose svm_usage (at byte 2112, an int
+// per node type) names the node types the scene's shaders use: the kernels' node interpreter keeps only those.
+const SVM_USAGE_OFFSET = 2112;
+function svmNodes() {
+  if (!process.env.CYCLES_SVM_USAGE) return [];
+  const data = readFileSync(process.env.CYCLES_SVM_USAGE);
+  const usage = new Int32Array(data.buffer.slice(data.byteOffset + SVM_USAGE_OFFSET, data.byteOffset + data.length));
+  return [`-DWEBGPU_SVM_NODES=${[...usage.keys()].filter((node) => usage[node]).join(',')}`];
+}
+FEATURES.push(...svmNodes());
 const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-discard-value-names', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
   '-nostdinc', '-nostdinc++', '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, ...FEATURES];
 // LLVM's release build of the version versions.json pins (.tools/llvm, or CYCLES_LLVM's bin folder): clspv reads its IR.

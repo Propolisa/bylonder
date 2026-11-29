@@ -265,5 +265,47 @@ export function wordPairTests(text) {
   }).join('\n');
 }
 
+/** Scalar 16-bit integers (clspv's own optimizations narrow a test of a word's high half to them, which WGSL lacks) as
+ * 32-bit ones holding the 16 bits, sign-extended where a signed comparison reads them. Any other use of a 16-bit type
+ * is an error, with its line. */
+export function wideShorts(text) {
+  const short = /^\s*(%\w+) = OpTypeInt 16 0$/m.exec(text)?.[1];
+  if (!short) return text;
+  const lines = text.split('\n');
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  const shorts = new Set();
+  const declarations = [`%short_mask = OpConstant ${uint} 65535`, `%short_shift = OpConstant ${uint} 16`];
+  let fresh = 0;
+  const signed = (indent, value) => {
+    const up = `%short_up_${fresh}`, down = `%short_down_${fresh++}`;
+    return [[`${indent}${up} = OpShiftLeftLogical ${uint} ${value} %short_shift`, `${indent}${down} = OpShiftRightArithmetic ${uint} ${up} %short_shift`], down];
+  };
+  const out = lines.flatMap((line) => {
+    if (new RegExp(`^\\s*${short} = OpTypeInt 16 0$`).test(line)) return [];
+    const constant = new RegExp(`^(\\s*(%\\w+) = OpConstant )${short}( -?\\d+)$`).exec(line);
+    if (constant) {
+      shorts.add(constant[2]);
+      return [`${constant[1]}${uint}${constant[3]}`];
+    }
+    const convert = new RegExp(`^(\\s*)(%\\w+) = OpUConvert ${short} (%\\w+)$`).exec(line);
+    if (convert) {
+      shorts.add(convert[2]);
+      return [`${convert[1]}${convert[2]} = OpBitwiseAnd ${uint} ${convert[3]} %short_mask`];
+    }
+    const compare = /^(\s*)(%\w+) = Op(S|U)?(\w+) (%\w+) (%\w+) (%\w+)$/.exec(line);
+    if (compare && (shorts.has(compare[6]) || shorts.has(compare[7]))) {
+      const [, indent, name, sign, op, type, a, b] = compare;
+      if (sign !== 'S') return [line];
+      const [aLines, aSigned] = signed(indent, a), [bLines, bSigned] = signed(indent, b);
+      return [...aLines, ...bLines, `${indent}${name} = OpS${op} ${type} ${aSigned} ${bSigned}`];
+    }
+    if (line.includes(short)) throw Error(`spirv-16: ${line.trim()}`);
+    return [line];
+  });
+  const at = out.findIndex((line) => / OpFunction /.test(line));
+  out.splice(at, 0, ...declarations);
+  return out.join('\n');
+}
+
 /** The disassembled SPIR-V as Tint can convert it. */
-export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(wordPairTests(text))))));
+export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(wordPairTests(wideShorts(text)))))));
