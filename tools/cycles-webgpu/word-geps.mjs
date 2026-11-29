@@ -55,6 +55,87 @@ function splitTypes(list) {
   return [...fields, list.slice(start)];
 }
 
+/** The byte offset of a field (`indices`, constants: struct fields and array elements) within a type. */
+export function fieldOffset(type, indices, structs) {
+  let offset = 0;
+  for (const index of indices) {
+    let match;
+    if ((match = /^\[(\d+) x (.+)\]$/.exec(type.trim()))) {
+      type = match[2];
+      offset += index * typeLayout(type, structs).size;
+      continue;
+    }
+    if ((match = /^<(\d+) x (.+)>$/.exec(type.trim()))) {
+      type = match[2];
+      offset += index * typeLayout(type, structs).size;
+      continue;
+    }
+    const body = /^(<?)\{ (.*) \}>?$/.exec(structs.get(type.trim()) ?? type.trim());
+    const fields = splitTypes(body[2]);
+    for (let i = 0; i <= index; i++) {
+      const layout = typeLayout(fields[i], structs);
+      const align = body[1] ? 1 : layout.align;
+      offset = Math.ceil(offset / align) * align;
+      if (i < index) offset += layout.size;
+    }
+    type = fields[index];
+  }
+  return offset;
+}
+
+/** A global pointer's struct-typed GEPs (an element of an array of structs, and a field in it) as GEPs of words, so
+ * clspv sees the buffer as words rather than as the structs' narrowest fields, which it would read byte by byte. A
+ * field off a word boundary keeps its GEP. Run on one function at a time. */
+export function flatStructGEPs(text, structs) {
+  return text.split('\n').flatMap((line) => {
+    const gep = /^(\s*)(%[\w.]+) = getelementptr (?:inbounds )?(?:nuw )?(%[\w."]+|\[[^\]]+\]), (ptr(?: addrspace\(\d\))? %[\w.]+), i32 (-?\d+|%[\w.]+)((?:, i32 \d+)*)$/.exec(line);
+    if (!gep) return [line];
+    const [, indent, name, type, base, first, rest] = gep;
+    const { size } = typeLayout(type, structs);
+    const field = fieldOffset(type, [...rest.matchAll(/i32 (\d+)/g)].map(([, n]) => Number(n)), structs);
+    if (size % 4 || field % 4) return [line];
+    if (/^-?\d+$/.test(first)) return [`${indent}${name} = getelementptr inbounds i32, ${base}, i32 ${(Number(first) * size + field) / 4}`];
+    const words = `%"${name.slice(1)}.words"`, index = `%"${name.slice(1)}.index"`;
+    return [
+      `${indent}${words} = mul i32 ${first}, ${size / 4}`,
+      `${indent}${index} = add i32 ${words}, ${field / 4}`,
+      `${indent}${name} = getelementptr inbounds i32, ${base}, i32 ${index}`,
+    ];
+  }).join('\n');
+}
+
+/** A global pointer's byte GEPs at a run time offset that is a whole number of words, as GEPs of words: an offset
+ * chosen between constants (select), or an index shifted left by two or more bits. Run on one function at a time. */
+export function dynamicWordGEPs(text) {
+  const definitions = new Map([...text.matchAll(/^\s*(%[\w.]+) = (.*)$/gm)].map(([, name, value]) => [name, value]));
+  let fresh = 0;
+  return text.split('\n').flatMap((line) => {
+    const gep = /^(\s*%[\w.]+ = getelementptr (?:inbounds )?(?:nuw )?)i8, (ptr(?: addrspace\(\d\))? %[\w.]+), i32 (%[\w.]+)$/.exec(line);
+    const definition = gep && definitions.get(gep[3]);
+    if (!definition) return [line];
+    const [, head, base] = gep;
+    const indent = /^\s*/.exec(line)[0], words = `%"words.${fresh++}"`;
+    let match;
+    if ((match = /^select i1 (%[\w.]+|true|false), i32 (-?\d+), i32 (-?\d+)$/.exec(definition)) && match[2] % 4 === 0 && match[3] % 4 === 0) {
+      return [`${indent}${words} = select i1 ${match[1]}, i32 ${match[2] / 4}, i32 ${match[3] / 4}`, `${head}i32, ${base}, i32 ${words}`];
+    }
+    if ((match = /^shl (?:nuw )?(?:nsw )?i32 (%[\w.]+), (\d+)$/.exec(definition)) && Number(match[2]) >= 2) {
+      return [`${indent}${words} = shl i32 ${match[1]}, ${Number(match[2]) - 2}`, `${head}i32, ${base}, i32 ${words}`];
+    }
+    return [line];
+  }).join('\n');
+}
+
+/** Locals of struct type as arrays of words, so clspv sees words where Cycles reads one struct as another (a closure
+ * as each kind of BSDF) rather than bytes, which it would read and write one at a time. Run on one function at a time,
+ * with flatStructGEPs. */
+export function wordLocals(text, structs) {
+  return text.replace(/^(\s*%[\w.]+ = alloca )(%[\w."]+)(, align )(\d+)$/gm, (line, head, type, align, value) => {
+    const { size } = typeLayout(type, structs);
+    return size % 4 ? line : `${head}[${size / 4} x i32]${align}${Math.max(Number(value), 4)}`;
+  });
+}
+
 /** The module's struct types, name to body. */
 export const structTypes = (text) => new Map([...text.matchAll(/^(%[\w."]+) = type (.*)$/gm)].map(([, name, body]) => [name, body]));
 
@@ -85,7 +166,7 @@ export function wordGEPs(text, structs = new Map()) {
     const [only] = types.size === 1 ? types : [];
     const unit = SIZES[only] && Number(offset) % SIZES[only] === 0 ? only : Number(offset) % 4 === 0 ? 'i32' : null;
     units.set(at, unit);
-    if (SIZES[unit] === 16) vectorBases.add(pointer);
+    if (SIZES[unit] === 16 && / addrspace\(1\) /.test(line)) vectorBases.add(pointer);
   });
   return lines.flatMap((line, at) => {
     const unit = units.get(at);

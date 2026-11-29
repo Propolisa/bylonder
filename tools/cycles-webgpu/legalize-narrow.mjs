@@ -27,6 +27,18 @@ export function legalizeNarrow(text) {
       const [, indent, name] = define;
       const [, bits, space = '', pointer, align] = match;
       let base = pointer, byte = 0;
+      // Words counted from a byte offset (LLVM hoists a field's byte offset out of a loop over an array): the word
+      // index moves by the offset's whole words, and the byte is the offset's rest.
+      const shifted = new RegExp(`^getelementptr (?:inbounds )?(?:nuw )?i32, ptr${space.replace(/[()]/g, '\\$&')} ${NAME}, i32 ${NAME}$`).exec(definitions.get(pointer) ?? '');
+      const from = shifted && new RegExp(`^getelementptr (?:inbounds )?(?:nuw )?i8, ptr${space.replace(/[()]/g, '\\$&')} ${NAME}, i32 (\\d+)$`).exec(definitions.get(shifted[1]) ?? '');
+      if (from) {
+        const offset = Number(from[2]), index = `%narrow.${count++}`, word = `%narrow.${count++}`;
+        return [
+          `${indent}${index} = add i32 ${shifted[2]}, ${offset >> 2}`,
+          `${indent}${word} = getelementptr inbounds i32, ptr${space} ${from[1]}, i32 ${index}`,
+          ...loadWord(indent, name, space, word, bits, offset & 3),
+        ];
+      }
       // An element of 32-bit words (an index into an i32 or float array) starts a word, whatever alignment LLVM noted.
       const wordElement = new RegExp(`^getelementptr (?:inbounds )?(?:nuw )?(?:i32|float|<\\d+ x (?:i32|float)>), `).test(definitions.get(pointer) ?? '');
       if (Number(align) < 4 && !wordElement) {
