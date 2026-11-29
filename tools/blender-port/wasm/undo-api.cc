@@ -34,6 +34,15 @@ EXPORT(undo_stack_init) void undo_stack_init(bContext *C)
   BKE_undosys_stack_init_from_context(wm->runtime->undo_stack, C);
 }
 
+/* Auto Save as wm_autosave_write writes it with global undo: the last memfile step's chunks as one file
+ * (BLO_memfile_write_file) at `filepath` in the module's file system, which costs a copy, not Main written again.
+ * False without an active memfile step (an object in Edit Mode), where the caller writes Main itself. */
+EXPORT(undo_memfile_write) bool undo_memfile_write(bContext *C, const char *filepath)
+{
+  MemFile *memfile = ED_undosys_stack_memfile_get_if_active(stack_of(C));
+  return memfile && BLO_memfile_write_file(memfile, filepath);
+}
+
 /* As memfile_undo.cc declares it. */
 struct MemFileUndoStep {
   UndoStep step;
