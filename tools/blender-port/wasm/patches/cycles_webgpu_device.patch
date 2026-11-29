@@ -1,0 +1,194 @@
+Cycles gets Bylonder's WebGPU device (tools/blender-port/wasm/cycles-webgpu.cc) as a device type of its own,
+DEVICE_WEBGPU, in WebAssembly builds: created, named and listed as Cycles' other GPU devices are, and offered in the
+add-on's preferences as the compute device type WebGPU.
+
+diff -ru a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -175,7 +175,8 @@
+     ('OPTIX', "OptiX", "OptiX", 3),
+     ('HIP', "HIP", "HIP", 4),
+     ('METAL', "Metal", "Metal", 5),
+-    ('ONEAPI', "oneAPI", "oneAPI", 6)
++    ('ONEAPI', "oneAPI", "oneAPI", 6),
++    ('WEBGPU', "WebGPU", "WebGPU", 7)
+ )
+ 
+ enum_texture_limit = (
+@@ -1637,7 +1638,7 @@
+ 
+     def get_device_types(self, context):
+         import _cycles
+-        has_cuda, has_optix, has_hip, has_metal, has_oneapi, has_hiprt = _cycles.get_device_types()
++        has_cuda, has_optix, has_hip, has_metal, has_oneapi, has_hiprt, has_webgpu = _cycles.get_device_types()
+ 
+         list = [('NONE', "None", n_("Do not use compute device"), 0)]
+         if has_cuda:
+@@ -1650,6 +1651,8 @@
+             list.append(('METAL', "Metal", n_("Use Metal for GPU acceleration"), 5))
+         if has_oneapi:
+             list.append(('ONEAPI', "oneAPI", n_("Use oneAPI for GPU acceleration"), 6))
++        if has_webgpu:
++            list.append(('WEBGPU', "WebGPU", n_("Use the browser's WebGPU for GPU acceleration"), 7))
+ 
+         return list
+ 
+@@ -1724,7 +1727,7 @@
+ 
+     def update_device_entries(self, device_list):
+         for device in device_list:
+-            if not device[1] in {'CUDA', 'OPTIX', 'CPU', 'HIP', 'METAL', 'ONEAPI'}:
++            if not device[1] in {'CUDA', 'OPTIX', 'CPU', 'HIP', 'METAL', 'ONEAPI', 'WEBGPU'}:
+                 continue
+             # Try to find existing Device entry
+             entry = self.find_existing_device_entry(device)
+@@ -1766,7 +1769,7 @@
+     def refresh_devices(self):
+         # Ensure `self.devices` is not re-allocated when the second call to
+         # get_devices_for_type is made, freeing items from the first list.
+-        for device_type in ('CUDA', 'OPTIX', 'HIP', 'METAL', 'ONEAPI'):
++        for device_type in ('CUDA', 'OPTIX', 'HIP', 'METAL', 'ONEAPI', 'WEBGPU'):
+             # Query the device list to trigger all required updates.
+             # Note that even though the device list is unused,
+             # the function has side-effects with internal state updates.
+diff -ru a/intern/cycles/blender/device.cpp b/intern/cycles/blender/device.cpp
+--- a/intern/cycles/blender/device.cpp
++++ b/intern/cycles/blender/device.cpp
+@@ -18,6 +18,7 @@
+   COMPUTE_DEVICE_HIP = 4,
+   COMPUTE_DEVICE_METAL = 5,
+   COMPUTE_DEVICE_ONEAPI = 6,
++  COMPUTE_DEVICE_WEBGPU = 7,
+ 
+   COMPUTE_DEVICE_NUM
+ };
+@@ -129,6 +130,9 @@
+     else if (compute_device == COMPUTE_DEVICE_ONEAPI) {
+       mask |= DEVICE_MASK_ONEAPI;
+     }
++    else if (compute_device == COMPUTE_DEVICE_WEBGPU) {
++      mask |= DEVICE_MASK_WEBGPU;
++    }
+     const vector<DeviceInfo> devices = Device::available_devices(mask);
+ 
+     /* Match device preferences and available devices. */
+diff -ru a/intern/cycles/blender/python.cpp b/intern/cycles/blender/python.cpp
+--- a/intern/cycles/blender/python.cpp
++++ b/intern/cycles/blender/python.cpp
+@@ -646,6 +646,7 @@
+   bool has_metal = false;
+   bool has_oneapi = false;
+   bool has_hiprt = false;
++  bool has_webgpu = false;
+   for (const DeviceType device_type : device_types) {
+     has_cuda |= (device_type == DEVICE_CUDA);
+     has_optix |= (device_type == DEVICE_OPTIX);
+@@ -653,14 +654,16 @@
+     has_metal |= (device_type == DEVICE_METAL);
+     has_oneapi |= (device_type == DEVICE_ONEAPI);
+     has_hiprt |= (device_type == DEVICE_HIPRT);
++    has_webgpu |= (device_type == DEVICE_WEBGPU);
+   }
+-  PyObject *list = PyTuple_New(6);
++  PyObject *list = PyTuple_New(7);
+   PyTuple_SET_ITEM(list, 0, PyBool_FromLong(has_cuda));
+   PyTuple_SET_ITEM(list, 1, PyBool_FromLong(has_optix));
+   PyTuple_SET_ITEM(list, 2, PyBool_FromLong(has_hip));
+   PyTuple_SET_ITEM(list, 3, PyBool_FromLong(has_metal));
+   PyTuple_SET_ITEM(list, 4, PyBool_FromLong(has_oneapi));
+   PyTuple_SET_ITEM(list, 5, PyBool_FromLong(has_hiprt));
++  PyTuple_SET_ITEM(list, 6, PyBool_FromLong(has_webgpu));
+   return list;
+ }
+ 
+diff -ru a/intern/cycles/device/device.cpp b/intern/cycles/device/device.cpp
+--- a/intern/cycles/device/device.cpp
++++ b/intern/cycles/device/device.cpp
+@@ -19,6 +19,13 @@
+ #include "device/multi/device.h"
+ #include "device/oneapi/device.h"
+ #include "device/optix/device.h"
++#ifdef __wasm__
++/* Bylonder's WebGPU device (tools/blender-port/wasm/cycles-webgpu.cc). */
++CCL_NAMESPACE_BEGIN
++void device_webgpu_info(vector<DeviceInfo> &devices);
++unique_ptr<Device> device_webgpu_create(const DeviceInfo &info, Stats &stats, Profiler &profiler, bool headless);
++CCL_NAMESPACE_END
++#endif
+ 
+ #include "util/log.h"
+ #include "util/math.h"
+@@ -152,6 +159,11 @@
+       device = device_oneapi_create(info, stats, profiler, headless);
+       break;
+ #endif
++#ifdef __wasm__
++    case DEVICE_WEBGPU:
++      device = device_webgpu_create(info, stats, profiler, headless);
++      break;
++#endif
+ 
+     default:
+       break;
+@@ -190,6 +202,9 @@
+   if (strcmp(name, "HIPRT") == 0) {
+     return DEVICE_HIPRT;
+   }
++  if (strcmp(name, "WEBGPU") == 0) {
++    return DEVICE_WEBGPU;
++  }
+ 
+   return DEVICE_NONE;
+ }
+@@ -220,6 +235,9 @@
+   if (type == DEVICE_HIPRT) {
+     return "HIPRT";
+   }
++  if (type == DEVICE_WEBGPU) {
++    return "WEBGPU";
++  }
+ 
+   return "";
+ }
+@@ -246,6 +264,9 @@
+ #ifdef WITH_HIPRT
+   types.push_back(DEVICE_HIPRT);
+ #endif
++#ifdef __wasm__
++  types.push_back(DEVICE_WEBGPU);
++#endif
+   return types;
+ }
+ 
+@@ -339,6 +360,12 @@
+   }
+ #endif
+ 
++#ifdef __wasm__
++  if (mask & DEVICE_MASK_WEBGPU) {
++    device_webgpu_info(devices);
++  }
++#endif
++
+   return devices;
+ }
+ 
+diff -ru a/intern/cycles/device/device.h b/intern/cycles/device/device.h
+--- a/intern/cycles/device/device.h
++++ b/intern/cycles/device/device.h
+@@ -46,6 +46,7 @@
+   DEVICE_METAL,
+   DEVICE_ONEAPI,
+   DEVICE_DUMMY,
++  DEVICE_WEBGPU,
+ };
+ 
+ enum DeviceTypeMask {
+@@ -55,6 +56,7 @@
+   DEVICE_MASK_HIP = (1 << DEVICE_HIP),
+   DEVICE_MASK_METAL = (1 << DEVICE_METAL),
+   DEVICE_MASK_ONEAPI = (1 << DEVICE_ONEAPI),
++  DEVICE_MASK_WEBGPU = (1 << DEVICE_WEBGPU),
+   DEVICE_MASK_ALL = ~0
+ };
+ 

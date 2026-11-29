@@ -193,9 +193,9 @@ precedence = "override"
 SPDX-FileCopyrightText = ["LLVM Project contributors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
 
-# Cycles' WebGPU device: compatibility headers after Cycles' own device headers (Apache-2.0), compiled with Cycles.
+# Cycles' WebGPU device: its kernel headers and its host device, after Cycles' own devices (Apache-2.0).
 [[annotations]]
-path = ["tools/cycles-webgpu/device/**"]
+path = ["tools/cycles-webgpu/device/**", "tools/blender-port/wasm/cycles-webgpu.cc"]
 precedence = "override"
 SPDX-FileCopyrightText = ["Blender Authors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0"

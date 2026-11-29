@@ -9,6 +9,16 @@ SRC=/root/clspv
 OUT=$(cd "$(dirname "$0")/../.." && pwd)/.tools/clspv-main
 log() { echo "[build-clspv $(date +%T)] $*"; }
 
+# LLVM's main wants a newer CMake than the distro's: Kitware's release, in the distro's own disk.
+CMAKE_VERSION=3.31.6
+if [ ! -x /root/cmake/bin/cmake ]; then
+  log "fetching CMake $CMAKE_VERSION"
+  mkdir -p /root/cmake
+  curl -sL "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz" |
+    tar -xz -C /root/cmake --strip-components=1
+fi
+export PATH=/root/cmake/bin:$PATH
+
 if [ ! -d "$SRC/.git" ]; then
   log "cloning clspv"
   git clone --depth 1 https://github.com/google/clspv "$SRC"

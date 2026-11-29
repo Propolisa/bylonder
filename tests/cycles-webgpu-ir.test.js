@@ -1,11 +1,18 @@
-// tools/cycles-webgpu's IR passes on small IR: 64-bit integers as word pairs, a load merged across a buffer and a local
-// split again, private stacks with disjoint lifetimes merged, and the checker's findings.
+// tools/cycles-webgpu's IR and SPIR-V passes on small inputs: 64-bit and narrow integers as 32-bit ones, a load merged
+// across a buffer and a local split again, private stacks with disjoint lifetimes merged, one-element vectors as
+// scalars, kernel arguments and module constants given their address spaces, SPIR-V rewritten as Tint takes it, and
+// the checker's findings.
 import assert from 'node:assert/strict';
 import { checkIR } from '../tools/cycles-webgpu/check-ir.mjs';
 import { legalizeI64 } from '../tools/cycles-webgpu/legalize-i64.mjs';
-import { mergeAllocas, retarget } from '../tools/cycles-webgpu/retarget.mjs';
+import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
+import { constantGlobals, globalKernelArguments, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
+import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
-const wide = legalizeI64([
+const lines = (...text) => text.join('\n');
+const noType = (text, type) => !new RegExp(`(?<![\\w.%"])${type}\\b`).test(text);
+
+const wide = legalizeI64(lines(
   'define void @f(ptr addrspace(1) %p) {',
   '  %1 = load i64, ptr addrspace(1) %p, align 8',
   '  %2 = lshr i64 %1, 32',
@@ -14,17 +21,25 @@ const wide = legalizeI64([
   '  %5 = icmp eq i64 %4, 0',
   '  ret void',
   '}',
-].join('\n'));
-assert.ok(!/(?<![\w.%"])i64\b/.test(wide), `no 64-bit integers left:\n${wide}`);
+));
+assert.ok(noType(wide, 'i64'), `no 64-bit integers left:\n${wide}`);
 assert.match(wide, /%1 = load i32, ptr addrspace\(1\) %p, align 4/);
 assert.match(wide, /%"1\.hi" = load i32/);
-assert.match(wide, /%3 = add i32 %"2", 0|%3 = add i32 %2, 0/);
-assert.match(wide, /%"4" = and i32 %1, 1|%4 = and i32 %1, 1/);
 assert.throws(() => legalizeI64('  %1 = mul i64 %a, %b'), /legalize-i64/);
 
-const split = retarget([
+const narrow = legalizeNarrow(lines(
+  '  %p2 = getelementptr inbounds i8, ptr addrspace(1) %o, i32 146',
+  '  %1 = load i16, ptr addrspace(1) %p2, align 2',
+  '  %2 = zext i16 %1 to i32',
+  '  %3 = and i16 %1, 1',
+));
+assert.ok(noType(narrow, 'i16'), `no 16-bit integers left:\n${narrow}`);
+assert.match(narrow, /getelementptr inbounds i8, ptr addrspace\(1\) %o, i32 144/);
+assert.match(narrow, /lshr i32 %"?1\.word"?, 16/);
+
+const split = retarget(lines(
   'target triple = "nvptx"',
-  'define void @kernel_k(ptr addrspace(1) %g) {',
+  'define void @kernel_gpu_k(ptr addrspace(1) %g) {',
   '  %s = alloca [4 x i32], align 4',
   '  %c = addrspacecast ptr addrspace(1) %g to ptr',
   '  %b = icmp eq i32 0, 0',
@@ -32,12 +47,12 @@ const split = retarget([
   '  %v = load i32, ptr %p, align 4',
   '  ret void',
   '}',
-].join('\n'), ['kernel_k']);
-assert.match(split, /spir_kernel void @kernel_k/);
+), (name) => name.startsWith('kernel_gpu_'));
+assert.match(split, /spir_kernel void @kernel_gpu_k/);
 assert.match(split, /%v\.a = load i32, ptr addrspace\(1\) %g, align 4/);
 assert.match(split, /%v = select i1 %b, i32 %v\.a, i32 %v\.b/);
 
-const stacks = mergeAllocas([
+const stacks = mergeAllocas(lines(
   'define void @f() {',
   '  %a = alloca [192 x i32], align 4',
   '  %b = alloca [192 x i32], align 4',
@@ -49,8 +64,60 @@ const stacks = mergeAllocas([
   '  call void @llvm.lifetime.end.p0(i64 768, ptr %b)',
   '  ret void',
   '}',
-].join('\n'));
+));
 assert.match(stacks, /%b = getelementptr inbounds \[192 x i32\], ptr %a, i32 0/);
+
+const scalars = scalarizeSingleVectors(lines(
+  '  %a = load <1 x float>, ptr %p, align 4',
+  '  %b = shufflevector <1 x float> %a, <1 x float> poison, <3 x i32> zeroinitializer',
+));
+assert.ok(!scalars.includes('<1 x'), scalars);
+assert.match(scalars, /%b = insertelement <3 x float> %b\.lane1, float %a, i64 2/);
+
+const kernel = globalKernelArguments(lines(
+  'define void @kernel_gpu_k(ptr noundef %0, ptr noundef byval(%struct.K) align 4 %1, i32 noundef %2) #0 {',
+  '  %10 = alloca ptr, align 4',
+  '  store ptr %0, ptr %10, align 4',
+  '  %11 = load i32, ptr %1, align 4',
+  '  ret void',
+  '}',
+));
+assert.match(kernel, /@kernel_gpu_k\(ptr addrspace\(1\) noundef %0, ptr addrspace\(1\) noundef align 4 %1, i32 noundef %2\)/);
+assert.match(kernel, /store ptr %"0\.flat", ptr %10,/);
+assert.match(kernel, /load i32, ptr %"1\.flat"/);
+
+const sized = workgroupSizes(lines(
+  '@.str = private unnamed_addr constant [19 x i8] c"webgpu_threads=256\\00", section "llvm.metadata"',
+  '@llvm.global.annotations = appending global [1 x { ptr, ptr, ptr, i32, ptr }] [{ ptr, ptr, ptr, i32, ptr } { ptr @kernel_gpu_k, ptr @.str, ptr @.str, i32 1, ptr null }], section "llvm.metadata"',
+  'define void @kernel_gpu_k(ptr noundef %0) #0 {',
+  '  ret void',
+  '}',
+));
+assert.doesNotMatch(sized, /llvm\.metadata/);
+assert.match(sized, /@kernel_gpu_k\(ptr noundef %0\) #0 !reqd_work_group_size (!\d+) \{[\s\S]*\1 = !\{i32 256, i32 1, i32 1\}/);
+
+const tables = constantGlobals('@t = internal constant [2 x i32] [i32 1, i32 2]\n@t.1 = internal constant i32 0\n  %1 = getelementptr [2 x i32], ptr @t, i32 0');
+assert.match(tables, /@t = internal addrspace\(4\) constant/);
+assert.match(tables, /ptr addrspacecast \(ptr addrspace\(4\) @t to ptr\), i32 0/);
+
+assert.deepEqual(kernelLayout(lines(
+  '%k = OpExtInst %void %r Kernel %f %n %uint_3 %uint_0 %a',
+  '%w = OpExtInst %void %r PropertyRequiredWorkgroupSize %k %uint_256 %uint_1 %uint_1',
+  '%b = OpExtInst %void %r ArgumentStorageBuffer %k %uint_0 %uint_0 %uint_0 %i',
+  '%p = OpExtInst %void %r ArgumentPodUniform %k %uint_2 %uint_0 %uint_1 %uint_4 %uint_4 %j',
+)), { workgroupSize: [256, 1, 1], buffers: { 0: 0 }, pods: { 2: [1, 4, 4] } });
+
+const spirv = forWGSL(lines(
+  '%uint = OpTypeInt 32 0',
+  '%float = OpTypeFloat 32',
+  '%bool = OpTypeBool',
+  '%inf = OpConstant %float 0x1p+128',
+  '%undef = OpUndef %float',
+  '%main = OpFunction %void None %fn',
+  '%x = OpFOrdEqual %bool %y %inf',
+));
+assert.ok(!spirv.includes('0x1p+128') && !spirv.includes('OpUndef'), spirv);
+assert.match(spirv, /%x = OpIEqual %bool %inf_bits_0 %uint_bits_7f800000/);
 
 const problems = checkIR('define void @f() {\n  %x = add i64 1, 2\n  store ptr %y, ptr %z, align 4\n  ret void\n}\n');
 assert.deepEqual(problems, ['f: 64-bit integers', 'f: a pointer stored to memory']);

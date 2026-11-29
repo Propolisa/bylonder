@@ -130,11 +130,27 @@ float distance(float4, float4);
 float2 normalize(float2);
 float3 normalize(float3);
 float4 normalize(float4);
-int isfinite(float);
-int isnan(float);
-int isinf(float);
-int3 isfinite(float3);
-int3 isnan(float3);
+/* Float classes from the bits: OpenCL's compare with an infinity, which WGSL cannot write. */
+inline int isfinite(const float x)
+{
+  return (__builtin_bit_cast(uint, x) & 0x7f800000u) != 0x7f800000u;
+}
+inline int isnan(const float x)
+{
+  return (__builtin_bit_cast(uint, x) & 0x7fffffffu) > 0x7f800000u;
+}
+inline int isinf(const float x)
+{
+  return (__builtin_bit_cast(uint, x) & 0x7fffffffu) == 0x7f800000u;
+}
+inline int3 isfinite(const float3 x)
+{
+  return int3{-isfinite(x.x), -isfinite(x.y), -isfinite(x.z)};
+}
+inline int3 isnan(const float3 x)
+{
+  return int3{-isnan(x.x), -isnan(x.y), -isnan(x.z)};
+}
 
 /* Integer built-ins. */
 int max(int, int);
@@ -151,7 +167,13 @@ int clamp(int, int, int);
 uint clamp(uint, uint, uint);
 uint abs(int);
 uint3 abs(int3);
-uint popcount(uint);
+/* Bits set, in arithmetic: Tint's SPIR-V reader (chromium/7000) crashes on OpBitCount. */
+inline uint popcount(uint x)
+{
+  x = x - ((x >> 1) & 0x55555555u);
+  x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+  return (((x + (x >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24;
+}
 uint clz(uint);
 uint ctz(uint);
 int any(int2);

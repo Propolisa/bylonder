@@ -16,6 +16,40 @@ export const SUBSTITUTIONS = [
   [/^kernel\/integrator\/state_util\.h$/, /kernel_integrator_state\.parent_struct\[index\]\.name/g,
     'WEBGPU_STATE_ARRAY_POINTER(parent_struct, index, name)'],
   [/^kernel\/(closure\/.*|integrator\/mnee)\.h$/, /^(\s+)ccl_private (\w+) \*(\w+);/gm, '$1ccl_relative_ptr<$2> $3;'],
+  // 8- and 16-bit and boolean integrator state as 32-bit (the host lays it out alike): WGSL stores no narrower
+  // integers, and its words keep every state array a coalesced array of 32-bit values.
+  [/^kernel\/integrator\/(shadow_)?state_template\.h$/, /KERNEL_STRUCT_MEMBER\((\w+), (?:uint8_t|uint16_t|bool),/g, 'KERNEL_STRUCT_MEMBER($1, uint32_t,'],
+  // State that GPUs keep in half precision kept in floats, as on the CPU: WGSL has no 16-bit storage.
+  [/^util\/types_gpu_compressed\.h$/, /#ifdef __KERNEL_GPU__/g, '#if defined(__KERNEL_GPU__) && !defined(__KERNEL_WEBGPU__)'],
+  // The kernels' context class opened and closed around Cycles' kernel functions, as Metal's and oneAPI's are.
+  [/^kernel\/device\/gpu\/kernel\.h$/, /#elif defined\(__KERNEL_ONEAPI__\)\n#  include "kernel\/device\/oneapi\/context_(begin|end)\.h"\n/g,
+    '$&#elif defined(__KERNEL_WEBGPU__)\n#  include "kernel/device/webgpu/context_$1.h"\n'],
+  // Workgroup arrays CUDA sizes at launch, sized here: a warp of one gives each thread an entry.
+  [/^kernel\/device\/gpu\/parallel_active_index\.h$/, /extern ccl_gpu_shared int warp_offset\[\];/g,
+    'static ccl_gpu_shared int warp_offset[GPU_PARALLEL_ACTIVE_INDEX_DEFAULT_BLOCK_SIZE + 1];'],
+  [/^kernel\/device\/gpu\/parallel_sorted_index\.h$/, /extern ccl_gpu_shared int (\w+)\[\];/g, 'static ccl_gpu_shared int $1[WEBGPU_SORT_SHARED_SIZE];'],
+  // The queued kernel, 32-bit here (as all narrow state is), read as such by the sorting kernels.
+  [/^kernel\/device\/gpu\/(kernel|parallel_sorted_index)\.h$/, /ushort \*d_queued_kernel/g, 'uint *d_queued_kernel'],
+  [/^kernel\/device\/gpu\/kernel\.h$/, /\(ccl_global ushort \*\)/g, '(ccl_global uint *)'],
+  // Workgroups of 256 invocations, WebGPU's guaranteed maximum.
+  [/^kernel\/device\/gpu\/block_sizes\.h$/, /#ifdef __HIP__/, `#if defined(__KERNEL_WEBGPU__)
+#  define GPU_PARALLEL_ACTIVE_INDEX_DEFAULT_BLOCK_SIZE 256
+#  define GPU_PARALLEL_PREFIX_SUM_DEFAULT_BLOCK_SIZE 256
+#  define GPU_PARALLEL_SORTED_INDEX_DEFAULT_BLOCK_SIZE 256
+#elif defined(__HIP__)`],
+  [/^kernel\/device\/gpu\/block_sizes\.h$/, /#define GPU_PARALLEL_SORT_BLOCK_SIZE 1024/, '#ifdef __KERNEL_WEBGPU__\n#  define GPU_PARALLEL_SORT_BLOCK_SIZE 256\n#else\n#  define GPU_PARALLEL_SORT_BLOCK_SIZE 1024\n#endif'],
+  // A tile's access state in a word of its own, which kernels write with no race on its neighbours; the device widens
+  // the host's bytes on copy.
+  [/^kernel\/data_arrays\.h$/, /KERNEL_DATA_ARRAY_WRITABLE\(uint8_t, image_texture_tile_access_state\)/, '#ifdef __KERNEL_WEBGPU__\nKERNEL_DATA_ARRAY_WRITABLE(uint, image_texture_tile_access_state)\n#else\nKERNEL_DATA_ARRAY_WRITABLE(uint8_t, image_texture_tile_access_state)\n#endif'],
+  // Half pixels written as two whole words: WGSL buffers hold no 16-bit values.
+  [/^kernel\/device\/gpu\/kernel\.h$/, /  ccl_global half4 \*out = \(\(ccl_global half4 \*\)rgba\) \+ rgba_offset \+ y \* rgba_stride \+ x;\n  \*out = half_pixel;/, `#  ifdef __KERNEL_WEBGPU__
+  ccl_global uint *out = ((ccl_global uint *)rgba) + (rgba_offset + y * rgba_stride + x) * 2;
+  out[0] = uint(half_pixel.x) | (uint(half_pixel.y) << 16);
+  out[1] = uint(half_pixel.z) | (uint(half_pixel.w) << 16);
+#  else
+  ccl_global half4 *out = ((ccl_global half4 *)rgba) + rgba_offset + y * rgba_stride + x;
+  *out = half_pixel;
+#  endif`],
   // An image's info, chosen in branches that leave it unset on some: a copy, so no pointer is left whose buffer LLVM
   // cannot tell.
   [/^kernel\/device\/gpu\/image\.h$/, /const ccl_global KernelImageInfo \*info;/g, 'KernelImageInfo info_copy;\n  const KernelImageInfo *info = &info_copy;'],

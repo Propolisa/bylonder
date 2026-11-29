@@ -201,7 +201,8 @@ constexpr inline ccl_uint64 &operator>>=(ccl_uint64 &a, const uint n)
 #define ccl_device_constant __constant
 #define ccl_static_constexpr static constexpr
 #define ccl_constant const
-#define ccl_gpu_shared __local
+/* Workgroup memory: a static array in address space 3, which the tool keeps as workgroup memory. */
+#define ccl_gpu_shared __attribute__((address_space(3)))
 #define ccl_private
 #define ccl_ray_data ccl_private
 #define ccl_may_alias
@@ -212,16 +213,29 @@ constexpr inline ccl_uint64 &operator>>=(ccl_uint64 &a, const uint n)
 #define ccl_attr_maybe_unused [[maybe_unused]]
 #define ATTR_FALLTHROUGH __attribute__((fallthrough))
 #define kernel_assert(cond)
+#define assert(condition) ((void)0)
 #define __device__
+
+/* WebGPU's default limit of invocations per workgroup; registers are the driver's to choose. */
+#define GPU_KERNEL_BLOCK_NUM_THREADS 256
+#define GPU_KERNEL_MAX_REGISTERS 0
 
 #define ccl_gpu_thread_idx_x (get_local_id(0))
 #define ccl_gpu_block_dim_x (get_local_size(0))
 #define ccl_gpu_block_idx_x (get_group_id(0))
 #define ccl_gpu_grid_dim_x (get_num_groups(0))
-#define ccl_gpu_warp_size 32
+/* A warp of one: WGSL's subgroups are optional and vary in size, so Cycles' warp-wide steps (active index, prefix
+ * sums) run per thread, and a workgroup's counts are combined in workgroup memory. */
+#define ccl_gpu_warp_size 1
+#define ccl_gpu_thread_warp 0
+#define ccl_gpu_thread_mask(thread_warp) 0u
+#define ccl_gpu_ballot(predicate) ((predicate) ? 1u : 0u)
 #define ccl_gpu_global_id_x() (get_global_id(0))
 #define ccl_gpu_global_size_x() (get_global_size(0))
 #define ccl_gpu_syncthreads() barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)
+#define ccl_gpu_local_syncthreads() barrier(CLK_LOCAL_MEM_FENCE)
+/* Sizes of workgroup arrays CUDA sizes at launch: a sort's buckets bound the shaders a sort can tell apart. */
+#define WEBGPU_SORT_SHARED_SIZE 2048
 
 /* Vector constructors, as Metal's compat makes them. */
 #define CCL_MAKE2(V, T) \
@@ -336,6 +350,8 @@ inline float4 select(const float4 a, const float4 b, const int4 mask)
   return {mask.x ? b.x : a.x, mask.y ? b.y : a.y, mask.z ? b.z : a.z, mask.w ? b.w : a.w};
 }
 }  // namespace metal
+/* Metal names it unqualified too. */
+using metal::reverse_bits;
 /* Metal's built-ins that OpenCL names otherwise or lacks. */
 inline float saturate(const float x)
 {
@@ -404,22 +420,35 @@ inline float3 faceforward(const float3 n, const float3 i, const float3 nref)
 
 /* Atomics on 32-bit words as LLVM's atomic instructions; a float adds by compare and swap, as WGSL has no float
  * atomics, so only where Cycles accumulates into shared memory. */
+/* Over any pointer: in a buffer (flat until the tool infers it) or in workgroup memory (ccl_gpu_shared). */
 #define CCL_ATOMIC(name, op) \
-  template<typename T> inline uint name(volatile __global T *p, const int x) \
+  template<typename P> inline uint name(P p, const int x) \
   { \
-    return __atomic_##op((__global int *)p, x, __ATOMIC_RELAXED); \
+    return __atomic_##op((int *)p, x, __ATOMIC_RELAXED); \
   }
 CCL_ATOMIC(atomic_fetch_and_add_uint32, fetch_add)
 CCL_ATOMIC(atomic_fetch_and_sub_uint32, fetch_sub)
 CCL_ATOMIC(atomic_fetch_and_or_uint32, fetch_or)
 #undef CCL_ATOMIC
-template<typename T> inline uint atomic_fetch_and_inc_uint32(volatile __global T *p)
+template<typename P> inline uint atomic_fetch_and_inc_uint32(P p)
 {
   return atomic_fetch_and_add_uint32(p, 1);
 }
-template<typename T> inline uint atomic_fetch_and_dec_uint32(volatile __global T *p)
+template<typename P> inline uint atomic_fetch_and_dec_uint32(P p)
 {
   return atomic_fetch_and_sub_uint32(p, 1);
+}
+template<typename P> inline int atomic_fetch_and_add_uint32_shared(P p, const int x)
+{
+  return __atomic_fetch_add(p, x, __ATOMIC_RELAXED);
+}
+template<typename P> inline void atomic_store_local(P p, const int x)
+{
+  __atomic_store_n(p, x, __ATOMIC_RELAXED);
+}
+template<typename P> inline int atomic_load_local(P p)
+{
+  return __atomic_load_n(p, __ATOMIC_RELAXED);
 }
 inline float atomic_compare_and_swap_float(volatile __global float *dest, const float old_val, const float new_val)
 {
@@ -463,6 +492,20 @@ CCL_PACKED_OPERATOR(-)
 CCL_PACKED_OPERATOR(*)
 CCL_PACKED_OPERATOR(/)
 #undef CCL_PACKED_OPERATOR
+#define CCL_PACKED_COMPARE(op) \
+  inline int3 operator op(const packed_float3 a, const float b) \
+  { \
+    return float3(a) op b; \
+  } \
+  inline int3 operator op(const packed_float3 a, const float3 b) \
+  { \
+    return float3(a) op b; \
+  }
+CCL_PACKED_COMPARE(<)
+CCL_PACKED_COMPARE(>)
+CCL_PACKED_COMPARE(<=)
+CCL_PACKED_COMPARE(>=)
+#undef CCL_PACKED_COMPARE
 #define CCL_PACKED_ASSIGN(op)   inline packed_float3 &operator op##=(packed_float3 &a, const float3 b)   {     return a = float3(a) op b;   }   inline packed_float3 &operator op##=(packed_float3 &a, const float b)   {     return a = float3(a) op b;   }
 CCL_PACKED_ASSIGN(+)
 CCL_PACKED_ASSIGN(-)

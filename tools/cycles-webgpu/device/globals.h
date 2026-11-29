@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Kernel globals on WebGPU, after Metal's (kernel/device/metal/globals.h): the kernels run as methods of a context
  * class (context_begin.h) whose `launch` holds the scene's data and the integrator state. WebGPU has no device
- * addresses, so every data array lives in one bound buffer (the pool) at an offset, and the integrator state's arrays
- * in another (the state pool); a kernel's entry fills `launch` with pointers into the two once. KernelData is a
- * uniform buffer. */
+ * addresses, so the device keeps every array in one buffer, the heap (offsets.h), bound for plain reads and writes (as
+ * the pool and the state pool) and for atomic ones (the counters); a kernel's entry fills `launch` with pointers into
+ * it once. KernelData is a read-only storage buffer. */
 #pragma once
 
 #include "kernel/types.h"
@@ -14,43 +14,9 @@
 #include "util/color.h"
 #include "util/types_image.h"
 
+#include "kernel/device/webgpu/offsets.h"
+
 CCL_NAMESPACE_BEGIN
-
-/* Offsets (in 4-byte words) of each data array in the pool, uploaded by the host. */
-struct KernelDataOffsets {
-#define KERNEL_DATA_ARRAY(type, name) uint name;
-#include "kernel/data_arrays.h"
-};
-
-#define KERNEL_STRUCT_BEGIN_PACKED(parent_struct, feature) KERNEL_STRUCT_BEGIN(parent_struct)
-#define KERNEL_STRUCT_MEMBER_PACKED KERNEL_STRUCT_MEMBER
-#define KERNEL_STRUCT_VOLUME_STACK_SIZE MAX_VOLUME_STACK_SIZE
-
-/* Offsets (in words) of each integrator state array in the state pool. */
-struct IntegratorStateOffsets {
-#define KERNEL_STRUCT_BEGIN(name) struct {
-#define KERNEL_STRUCT_MEMBER(parent_struct, type, name, feature) uint name;
-#define KERNEL_STRUCT_ARRAY_MEMBER KERNEL_STRUCT_MEMBER
-#define KERNEL_STRUCT_END(name) \
-  } \
-  name;
-#define KERNEL_STRUCT_END_ARRAY(name, cpu_size, gpu_size) \
-  } \
-  name[gpu_size];
-#include "kernel/integrator/shadow_state_template.h"
-#include "kernel/integrator/state_template.h"
-#undef KERNEL_STRUCT_BEGIN
-#undef KERNEL_STRUCT_MEMBER
-#undef KERNEL_STRUCT_ARRAY_MEMBER
-#undef KERNEL_STRUCT_END
-#undef KERNEL_STRUCT_END_ARRAY
-  uint queue_counter;
-  uint sort_key_counter[DEVICE_GPU_KERNEL_INTEGRATOR_NUM];
-  uint next_shadow_path_index;
-  uint next_main_path_index;
-  uint sort_partition_key_offsets;
-  uint sort_partition_divisor;
-};
 
 struct KernelParamsWebGPU {
 #define KERNEL_DATA_ARRAY(type, name) ccl_global const type *name;
@@ -68,19 +34,25 @@ struct KernelParamsWebGPU {
 
 #undef INTEGRATOR_STATE_ARRAY
 #undef INTEGRATOR_STATE_ARRAY_WRITE
-#define INTEGRATOR_STATE_ARRAY(state, nested_struct, array_index, member)   ((decltype(launch.integrator_state.nested_struct[0].member))(launch.state_pool +                                                                launch.state_offsets->nested_struct[array_index]                                                                    .member))[state]
+#define INTEGRATOR_STATE_ARRAY(state, nested_struct, array_index, member) \
+  WEBGPU_STATE_ARRAY_POINTER(nested_struct, array_index, member)[state]
 #define INTEGRATOR_STATE_ARRAY_WRITE INTEGRATOR_STATE_ARRAY
-#define WEBGPU_STATE_ARRAY_POINTER(nested_struct, index, member)   ((decltype(launch.integrator_state.nested_struct[0].member))(launch.state_pool +                                                                launch.state_offsets->nested_struct[index].member))
+#define WEBGPU_STATE_ARRAY_POINTER(nested_struct, index, member) \
+  ((decltype(webgpu_launch.integrator_state.nested_struct[0].member))( \
+      webgpu_launch.state_pool + webgpu_launch.state_offsets->nested_struct[index].member))
 
 struct KernelGlobalsGPU {
   int unused[1];
 };
 using KernelGlobals = const ccl_global KernelGlobalsGPU *;
 
-#define kernel_data (*launch.data)
-#define kernel_data_fetch(name, index) launch.name[(index)]
-#define kernel_data_array(name) launch.name
-#define kernel_integrator_state launch.integrator_state
+/* The launch inside the context's methods; the kernels' own code reaches it through their context (context_end.h). */
+#define webgpu_launch launch
+#define kernel_data (*webgpu_launch.data)
+#define kernel_data_fetch(name, index) webgpu_launch.name[(index)]
+#define kernel_data_array(name) webgpu_launch.name
+#define kernel_data_write(name, index, value) (webgpu_launch.name[(index)] = (value))
+#define kernel_integrator_state webgpu_launch.integrator_state
 
 /* The host allocates every array, so none is null: a pointer chosen between a buffer and null is one WebGPU cannot
  * hold. */
@@ -95,7 +67,8 @@ ccl_device_inline void kernel_params_fill(ccl_private KernelParamsWebGPU &launch
                                           ccl_global uint *pool,
                                           ccl_global const KernelDataOffsets *offsets,
                                           ccl_global uint *state_pool,
-                                          ccl_global const IntegratorStateOffsets *state)
+                                          ccl_global const IntegratorStateOffsets *state,
+                                          ccl_global uint *counters)
 {
   launch.data = data;
 #define KERNEL_DATA_ARRAY(type, name) launch.name = pool_array<type>(pool, offsets->name);
@@ -117,13 +90,13 @@ ccl_device_inline void kernel_params_fill(ccl_private KernelParamsWebGPU &launch
 #undef KERNEL_STRUCT_ARRAY_MEMBER
 #undef KERNEL_STRUCT_END
 #undef KERNEL_STRUCT_END_ARRAY
-  s.queue_counter = pool_array<IntegratorQueueCounter>(state_pool, state->queue_counter);
+  s.queue_counter = pool_array<IntegratorQueueCounter>(counters, state->queue_counter);
   for (int i = 0; i < DEVICE_GPU_KERNEL_INTEGRATOR_NUM; i++) {
-    s.sort_key_counter[i] = pool_array<int>(state_pool, state->sort_key_counter[i]);
+    s.sort_key_counter[i] = pool_array<int>(counters, state->sort_key_counter[i]);
   }
-  s.next_shadow_path_index = pool_array<int>(state_pool, state->next_shadow_path_index);
-  s.next_main_path_index = pool_array<int>(state_pool, state->next_main_path_index);
-  s.sort_partition_key_offsets = pool_array<int>(state_pool, state->sort_partition_key_offsets);
+  s.next_shadow_path_index = pool_array<int>(counters, state->next_shadow_path_index);
+  s.next_main_path_index = pool_array<int>(counters, state->next_main_path_index);
+  s.sort_partition_key_offsets = pool_array<int>(counters, state->sort_partition_key_offsets);
   s.sort_partition_divisor = state->sort_partition_divisor;
 }
 

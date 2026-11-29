@@ -32,7 +32,7 @@ ccl_device float4 webgpu_image_texel(const KernelImageInfo &info, const uint off
       y = clamp(y, 0, height - 1);
   }
   const uint index = uint(y) * info.width + uint(x);
-  const ccl_global uint *words = launch.pool + offset;
+  const ccl_global uint *words = webgpu_launch.pool + offset;
   switch (info.data_type) {
     case IMAGE_DATA_TYPE_FLOAT4: {
       const ccl_global uint *t = words + index * 4;

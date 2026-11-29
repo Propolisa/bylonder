@@ -77,10 +77,11 @@ export function legalizeI64(text) {
       return emit(`select i1 ${condition}, i32 ${part(a, false)}, i32 ${part(b, false)}`,
         `select i1 ${condition}, i32 ${part(a, true)}, i32 ${part(b, true)}`);
     }
-    // A phi of constants: a vector element's index, so a word is enough (a phi has no room for a second definition).
-    if ((match = /^phi i64 (.*)$/.exec(rest)) && /^(\[ -?\d+, %[\w.]+ \](, )?)+$/.test(match[1].trim())) {
-      wide.add(name);
-      return [`${indent}${name} = phi i32 ${match[1]}`];
+    // A phi: one for each word, side by side among the block's phis.
+    if ((match = /^phi i64 (.*)$/.exec(rest))) {
+      const incoming = [...match[1].matchAll(/\[ (%[\w.]+|-?\d+|undef|poison), (%[\w.]+) \]/g)];
+      const words = (high) => incoming.map(([, value, block]) => `[ ${/^(undef|poison)$/.test(value) ? value : part(value, high)}, ${block} ]`).join(', ');
+      return emit(`phi i32 ${words(false)}`, `phi i32 ${words(true)}`);
     }
     throw Error(`legalize-i64: ${line.trim()}`);
   }).join('\n');

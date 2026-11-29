@@ -1,58 +1,44 @@
 /* SPDX-License-Identifier: Apache-2.0
- * Cycles' wavefront kernels as WebGPU compute entry points, after kernel/device/metal/kernel.metal: Cycles' kernel
- * functions become methods of a context class holding the launch's data, and each entry fills it and calls Cycles' own
- * kernel function, as kernel/device/gpu/kernel.h does for CUDA. The entries are plain C++ functions; the tool marks
- * them as kernels in the IR for clspv. */
+ * Cycles' GPU kernels (kernel/device/gpu/kernel.h, all of them) as WebGPU compute entry points, after
+ * kernel/device/metal/kernel.metal: Cycles' kernel functions are methods of a context class holding the launch's data
+ * (context_begin.h), and each kernel's entry fills it before running the kernel's own code. The entries are plain C++
+ * functions with flat pointers; the tool gives their pointer arguments the global address space and marks them as
+ * kernels in the IR for clspv. */
 #include "kernel/device/webgpu/compat.h"
 #include "kernel/device/webgpu/globals.h"
 
-#include "kernel/tables.h"
-
-class WebGPUKernelContext {
- public:
-  KernelParamsWebGPU launch;
-
-#include "kernel/device/webgpu/image.h"
-
-#include "kernel/integrator/state.h"
-#include "kernel/integrator/state_flow.h"
-#include "kernel/integrator/state_util.h"
-
-#include "kernel/integrator/intersect_closest.h"
-#include "kernel/integrator/shade_surface.h"
-};
-
-/* Each kernel's bindings: their address spaces are where the tool's inference starts. */
+/* Each kernel's buffers, before the kernel's own arguments. */
 #define WEBGPU_KERNEL_GLOBALS \
-  ccl_kernel_constant const KernelData *data, ccl_kernel_global uint *pool, \
-      ccl_kernel_global const KernelDataOffsets *offsets, ccl_kernel_global uint *state_pool, \
-      ccl_kernel_global const IntegratorStateOffsets *state_offsets
+  const KernelData *webgpu_data, uint *webgpu_pool, const KernelDataOffsets *webgpu_offsets, uint *webgpu_state_pool, \
+      const IntegratorStateOffsets *webgpu_state_offsets, uint *webgpu_counters
 
-#define WEBGPU_CONTEXT \
-  WebGPUKernelContext context; \
-  kernel_params_fill(context.launch, \
-                     (const KernelData *)data, \
-                     (uint *)pool, \
-                     (const KernelDataOffsets *)offsets, \
-                     (uint *)state_pool, \
-                     (const IntegratorStateOffsets *)state_offsets)
+/* An entry's workgroup size, which the tool reads from the annotation and gives clspv as the kernel's required one. */
+#define WEBGPU_STRING(x) #x
+#define WEBGPU_KERNEL(threads) extern "C" __attribute__((annotate("webgpu_threads=" WEBGPU_STRING(threads))))
+#define ccl_gpu_kernel(block_num_threads, thread_num_registers) WEBGPU_KERNEL(block_num_threads)
+#define ccl_gpu_kernel_threads(block_num_threads) WEBGPU_KERNEL(block_num_threads)
 
-/* A wavefront kernel over the paths in path_index_array (when use_path_index is set: WebGPU binds every buffer), as
- * kernel/device/gpu/kernel.h declares it. */
-#define WEBGPU_PATH_KERNEL(name) \
-  extern "C" void kernel_##name(WEBGPU_KERNEL_GLOBALS, \
-                                ccl_kernel_global const int *path_index_array, \
-                                ccl_kernel_global float *render_buffer, \
-                                const int use_path_index, \
-                                const int work_size) \
+/* An entry's start: the context, filled from the buffers. kernel.h's body follows as a block, which postfix closes. */
+#define ccl_gpu_kernel_signature(name, ...) \
+  void kernel_gpu_##name(WEBGPU_KERNEL_GLOBALS, __VA_ARGS__) \
   { \
-    WEBGPU_CONTEXT; \
-    const int global_index = get_global_id(0); \
-    if (global_index < work_size) { \
-      const int state = use_path_index ? path_index_array[global_index] : global_index; \
-      context.name(nullptr, state, (float *)render_buffer); \
-    } \
-  }
+    WebGPUKernelContext context; \
+    kernel_params_fill( \
+        context.launch, webgpu_data, webgpu_pool, webgpu_offsets, webgpu_state_pool, webgpu_state_offsets, webgpu_counters);
+#define ccl_gpu_kernel_postfix }
+#define ccl_gpu_kernel_call(x) context.x
+#define ccl_gpu_kernel_within_bounds(i, n) ((i) < (n))
 
-WEBGPU_PATH_KERNEL(integrator_intersect_closest)
-WEBGPU_PATH_KERNEL(integrator_shade_surface)
+/* A function object of `func`, whose extra parameters are its captured state, as Metal's compat defines it. */
+#define ccl_gpu_kernel_lambda(func, ...) \
+  struct KernelLambda { \
+    KernelLambda(WebGPUKernelContext &_context) : context(_context) {} \
+    WebGPUKernelContext &context; \
+    __VA_ARGS__; \
+    int operator()(const int state) const \
+    { \
+      return (func); \
+    } \
+  } ccl_gpu_kernel_lambda_pass(context)
+
+#include "kernel/device/gpu/kernel.h"

@@ -1,27 +1,49 @@
-// Cycles' kernels to WGSL, regenerated from Cycles' own sources, never edited by hand:
-//   1. sources: Cycles' kernel/ and util/ copied to .tools/cycles-webgpu/src with rewrite.mjs, plus device/ as
-//      kernel/device/webgpu;
-//   2. ir:      clang compiles device/kernel.cpp as plain C++17 for the spir target to LLVM IR (.tools/llvm, or
-//               CLANG), and check-ir.mjs checks it holds nothing WebGPU lacks;
-//   3. spirv:   clspv compiles the IR to Vulkan SPIR-V (.tools/clspv-main, run in WSL on Windows, or CLSPV);
-//   4. wgsl:    Tint (Babylon's twgsl) converts the SPIR-V to WGSL.
-//   node tools/cycles-webgpu/transpile.mjs <cycles source dir: the folder holding kernel/ and util/> [steps...]
+// Cycles' GPU kernels to WGSL, regenerated from Cycles' own sources, never edited by hand:
+//   sources  Cycles' kernel/ and util/ copied to .tools/cycles-webgpu/src with rewrite.mjs, plus device/ as
+//            kernel/device/webgpu;
+//   front    clang compiles device/kernel.cpp (every kernel of kernel/device/gpu/kernel.h) as plain C++20 with flat
+//            pointers to unoptimized LLVM IR (.tools/llvm);
+//   then for each kernel (CYCLES_KERNELS: a comma-separated list of names, else all), each step's failure noted and
+//   the next kernel taken:
+//     ir     the kernel alone, its pointer arguments global, optimized with address spaces inferred, retargeted to spir,
+//            legalized (64-bit, narrow integers, atomics) and checked (check-ir.mjs);
+//     spirv  clspv (.tools/clspv-main, in WSL on Windows) to Vulkan SPIR-V, rewritten as Tint takes it and validated;
+//     wgsl   Tint to WGSL (.tools/tint when built, else Babylon's twgsl);
+//   and a table of each kernel's furthest step, sizes and first error, as .tools/cycles-webgpu/kernels.json.
+//   node tools/cycles-webgpu/transpile.mjs [steps...]
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { atomicsToBuiltins, lowerAtomics } from './atomics.mjs';
+import { checkIR } from './check-ir.mjs';
+import { legalizeI64 } from './legalize-i64.mjs';
+import { legalizeNarrow } from './legalize-narrow.mjs';
+import { constantGlobals, globalKernelArguments, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
+import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const tools = fileURLToPath(new URL('../../.tools/', import.meta.url));
 const out = join(tools, 'cycles-webgpu');
 const src = join(out, 'src');
-const [cycles, ...wanted] = process.argv.slice(2);
-const steps = wanted.length ? wanted : ['sources', 'ir', 'spirv', 'wgsl'];
+// Cycles' sources: its release for the tracked Blender's minor version (blender/cycles), in .tools/cycles-src; or a
+// folder given as CYCLES_SOURCE.
+const wanted = process.argv.slice(2);
+const cycles = process.env.CYCLES_SOURCE ?? join(tools, 'cycles-src/cycles-5.2.0/src');
+const steps = wanted.length ? wanted : ['sources', 'front', 'ir', 'spirv', 'wgsl', 'chrome'];
 const ENTRY = join(src, 'kernel/device/webgpu/kernel.cpp');
-const IR = join(out, 'kernel.ll'), SPIRV = join(out, 'kernel.spv'), WGSL = join(out, 'kernel.wgsl');
-const DEFINES = ['-D__KERNEL_WEBGPU__'];
+const FRONT = join(out, 'kernels.front.ll');
+// CYCLES_FEATURES: the scene's kernel features (Cycles' KERNEL_FEATURE_* mask), compiled in alone, as Cycles' adaptive
+// compilation does for CUDA and HIP; unset, every feature.
+const FEATURES = process.env.CYCLES_FEATURES ? [`-D__KERNEL_FEATURES__=${BigInt(process.env.CYCLES_FEATURES)}ULL`] : [];
+const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
+  '-nostdinc', '-nostdinc++', '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, ...FEATURES];
+// LLVM's release build (.tools/llvm): clspv built from its main reads its IR.
+const llvm = (name) => join(tools, `llvm/bin/${name}.exe`);
+// Extra flags for a step, space-separated in an environment variable (CYCLES_OPT_FLAGS, CYCLES_CLSPV_FLAGS).
+const EXTRA = (name) => process.env[name]?.split(' ').filter(Boolean) ?? [];
+const files_ = (kernel) => Object.fromEntries(['ll', 'inferred.ll', 'spv', 'spvasm', 'wgsl', 'json'].map((e) => [e, join(out, `${kernel}.${e}`)]));
 
 function* files(dir) {
   for (const name of readdirSync(dir)) {
@@ -39,69 +61,134 @@ function sources() {
       if (!/\.h$/.test(name) || name.startsWith('kernel/device/') && !name.startsWith('kernel/device/gpu/')) continue;
       const target = join(src, name);
       mkdirSync(join(target, '..'), { recursive: true });
-      const text = readFileSync(path, 'utf8');
-      writeFileSync(target, rewriteFile(name, text));
+      writeFileSync(target, rewriteFile(name, readFileSync(path, 'utf8')));
     }
   }
   cpSync(join(here, 'device'), join(src, 'kernel/device/webgpu'), { recursive: true });
   console.log(`sources: ${src}`);
 }
 
-const CLANG_ARGS = ['-x', 'c++', '-std=c++20', '-target', 'nvptx', '-O2', '-fno-exceptions', '-fno-rtti', '-ffp-contract=fast',
-  '-nostdinc', '-nostdinc++', '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, ...DEFINES];
+// Unoptimized, so each kernel is optimized alone, with 32-bit integers as the only native ones (WGSL's): LLVM then does
+// not merge Cycles' two-word 64-bit integers or struct copies into i64.
+function front() {
+  execFileSync(llvm('clang'), [...CLANG_ARGS, '-Xclang', '-disable-llvm-passes', '-ferror-limit=60', '-S', '-emit-llvm', ENTRY, '-o', FRONT], { stdio: 'inherit' });
+  // Sizes first, while the annotations still name their strings plainly.
+  const text = constantGlobals(globalKernelArguments(workgroupSizes(lowerAtomics(readFileSync(FRONT, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32'))));
+  writeFileSync(FRONT, text);
+  console.log(`front: ${FRONT} (${kernelNames().length} kernels)`);
+}
 
-const KERNELS = ['kernel_integrator_intersect_closest', 'kernel_integrator_shade_surface'];
+const kernelNames = () => [...readFileSync(FRONT, 'utf8').matchAll(/^define [^@]*@(kernel_gpu_\w+)\(/gm)].map(([, name]) => name);
+const isKernel = (name) => name.startsWith('kernel_gpu_');
 
-async function ir() {
-  // LLVM's release build (.tools/llvm): clspv built from its main reads its IR.
-  const llvm = (name) => process.env[name.toUpperCase()] ?? join(tools, `llvm/bin/${name}.exe`);
-  const front = join(out, 'front.ll'), inferred = join(out, 'inferred.ll');
-  // Unoptimized from clang, then optimized with 32-bit integers as the only native ones (WGSL's), so LLVM does not
-  // merge Cycles' two-word 64-bit integers or struct copies into i64.
-  execFileSync(llvm('clang'), [...CLANG_ARGS, '-Xclang', '-disable-llvm-passes', '-ferror-limit=60', '-S', '-emit-llvm', ENTRY, '-o', front], { stdio: 'inherit' });
-  const { lowerAtomics } = await import('./atomics.mjs');
-  writeFileSync(front, lowerAtomics(readFileSync(front, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32'));
+function ir(kernel) {
+  const file = files_(kernel);
   // Address spaces inferred once everything is inlined and before the optimizations, which would otherwise merge loads
   // from a buffer and from a local into one load through a pointer that could be either.
-  const passes = 'always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg';
-  execFileSync(llvm('opt'), ['-S', `-passes=${passes}`, front, '-o', inferred], { stdio: 'inherit' });
-  const { retarget } = await import('./retarget.mjs');
-  const { legalizeI64 } = await import('./legalize-i64.mjs');
-  writeFileSync(IR, legalizeI64(retarget(readFileSync(inferred, 'utf8'), KERNELS)));
+  const passes = 'internalize,globaldce,always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg';
+  execFileSync(llvm('opt'), ['-S', ...EXTRA('CYCLES_OPT_FLAGS'), `-internalize-public-api-list=${kernel}`, `-passes=${passes}`, FRONT, '-o', file['inferred.ll']], { stdio: 'inherit' });
+  writeFileSync(file.ll, atomicsToBuiltins(legalizeNarrow(legalizeI64(retarget(readFileSync(file['inferred.ll'], 'utf8'), isKernel)))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
-  execFileSync(llvm('opt'), ['-S', '-passes=adce', IR, '-o', IR], { stdio: ['ignore', 'inherit', 'pipe'] });
-  const { checkIR } = await import('./check-ir.mjs');
-  const problems = checkIR(readFileSync(IR, 'utf8'));
-  for (const problem of problems) console.log(`ir: ${problem}`);
-  console.log(`ir: ${IR} (${readFileSync(IR).length} bytes, ${problems.length} problems)`);
+  execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
+  const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));
+  if (problems.length) throw Error(problems.join('; '));
+  return readFileSync(file.ll).length;
 }
 
-// clspv, built from its main by build-clspv.sh into .tools/clspv-main: a Linux build, run in WSL on Windows (one short
-// compile at a time), or CLSPV. KernelData's constant argument goes in a uniform buffer.
+// A Linux tool in WSL on Windows (one short run at a time): clspv from .tools/clspv-main, SPIRV-Tools from .tools/clspv.
 const wslPath = (path) => `/mnt/${path[0].toLowerCase()}${path.slice(2).replaceAll('\\', '/')}`;
-function spirv() {
-  const args = ['--constant-args-ubo', '-x', 'ir', IR, '-o', SPIRV];
-  if (process.env.CLSPV) execFileSync(process.env.CLSPV, args, { stdio: 'inherit' });
+function linuxTool(path, args, libraries) {
+  const wslArgs = args.map((a) => (/^[A-Za-z]:/.test(a) ? wslPath(a) : a));
+  const command = [wslPath(path), ...wslArgs];
+  const run = libraries ? ['env', `LD_LIBRARY_PATH=${wslPath(libraries)}`, ...command] : command;
+  execFileSync('wsl', ['-d', process.env.CLSPV_WSL ?? 'bylonder-build', '--exec', ...run], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+}
+const spirvTool = (name, args) => linuxTool(join(tools, `clspv/env/bin/${name}`), args, join(tools, 'clspv/env/lib'));
+
+// KernelData is a read-only storage buffer (a uniform one needs 16-byte array strides); the kernel's scalars a uniform
+// buffer, as WGSL has no push constants; no 8-bit integers, which WGSL lacks.
+function spirv(kernel) {
+  const file = files_(kernel);
+  linuxTool(join(tools, 'clspv-main/bin/clspv'), ['--pod-ubo', '--int8=0', ...EXTRA('CYCLES_CLSPV_FLAGS'), '-x', 'ir', file.ll, '-o', file.spv]);
+  // Then as Tint can take it (spirv-wgsl.mjs): disassembled, rewritten, assembled and validated again.
+  spirvTool('spirv-dis', [file.spv, '-o', file.spvasm]);
+  // Its launch layout, for the device (WebGPUDevice): workgroup size and each argument's binding.
+  writeFileSync(file.json, JSON.stringify(kernelLayout(readFileSync(file.spvasm, 'utf8'))));
+  writeFileSync(file.spvasm, forWGSL(readFileSync(file.spvasm, 'utf8')));
+  spirvTool('spirv-as', ['--target-env', 'vulkan1.1', file.spvasm, '-o', file.spv]);
+  spirvTool('spirv-val', ['--target-env', 'vulkan1.1', file.spv]);
+  return readFileSync(file.spv).length;
+}
+
+// Tint: Dawn's chromium/7000 (its AST SPIR-V reader; CYCLES_TINT=tint for its main, whose reader fails on clspv's
+// loops), built by build-tint.sh, else Babylon's twgsl (an older Tint, a CommonJS script in an ES module
+// package, so evaluated with a module of its own).
+let twgsl = null;
+async function wgsl(kernel) {
+  const file = files_(kernel);
+  const tint = join(tools, `${process.env.CYCLES_TINT ?? 'tint-ast'}/bin/tint`);
+  if (existsSync(tint)) linuxTool(tint, ['--format', 'wgsl', file.spv, '-o', file.wgsl]);
   else {
-    const clspv = wslPath(join(tools, 'clspv-main/bin/clspv'));
-    const wslArgs = args.map((a) => (/^[A-Za-z]:/.test(a) ? wslPath(a) : a));
-    execFileSync('wsl', ['-d', process.env.CLSPV_WSL ?? 'bylonder-build', '--exec', clspv, ...wslArgs], { stdio: 'inherit', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+    if (!twgsl) {
+      const folder = fileURLToPath(new URL('../../node_modules/@babylonjs/core/assets/twgsl/', import.meta.url));
+      const module = { exports: {} };
+      new Function('module', 'exports', readFileSync(join(folder, 'twgsl.js'), 'utf8'))(module, module.exports);
+      twgsl = await module.exports(join(folder, 'twgsl.wasm'));
+    }
+    const spirv = readFileSync(file.spv);
+    writeFileSync(file.wgsl, twgsl.convertSpirV2WGSL(new Uint32Array(spirv.buffer, spirv.byteOffset, spirv.byteLength / 4)) ?? '');
   }
-  console.log(`spirv: ${SPIRV} (${readFileSync(SPIRV).length} bytes)`);
+  return readFileSync(file.wgsl).length;
 }
 
-// Tint as Babylon ships it (twgsl), loaded as the CommonJS module it is.
-async function wgsl() {
-  const twgsl = fileURLToPath(new URL('../../node_modules/@babylonjs/core/assets/twgsl/', import.meta.url));
-  const load = createRequire(import.meta.url)(join(twgsl, 'twgsl.js'));
-  const tint = await load(join(twgsl, 'twgsl.wasm'));
-  const spirv = readFileSync(SPIRV);
-  const code = tint.convertSpirV2WGSL(new Uint32Array(spirv.buffer, spirv.byteOffset, spirv.byteLength / 4));
-  if (!code) throw Error('Tint did not convert the SPIR-V');
-  writeFileSync(WGSL, code);
-  console.log(`wgsl: ${WGSL} (${code.length} characters)`);
+const PER_KERNEL = { ir, spirv, wgsl };
+
+async function kernels() {
+  const only = process.env.CYCLES_KERNELS?.split(',').map((name) => (name.startsWith('kernel_gpu_') ? name : `kernel_gpu_${name}`));
+  const table = [];
+  for (const kernel of kernelNames().filter((name) => !only || only.includes(name))) {
+    const row = { kernel: kernel.replace(/^kernel_gpu_/, ''), reached: 'front' };
+    for (const step of steps.filter((s) => PER_KERNEL[s])) {
+      const start = performance.now();
+      try {
+        row[step] = { bytes: await PER_KERNEL[step](kernel), seconds: Math.round((performance.now() - start) / 100) / 10 };
+        row.reached = step;
+      } catch (error) {
+        const output = String(error.stderr || error.message).split('\n').filter((line) => line.trim() && !/^warning:/.test(line));
+        row.error = `${step}: ${output.find((line) => /error|assert/i.test(line)) ?? output[0] ?? error.message}`.slice(0, 300);
+        break;
+      }
+    }
+    console.log(`${row.kernel}: ${row.reached}${row.error ? ` (${row.error})` : ''}`);
+    table.push(row);
+  }
+  // Chrome: each kernel's WGSL as a module and a pipeline, in one browser.
+  if (steps.includes('chrome')) {
+    const { validateWGSL } = await import('./validate.mjs');
+    const done = table.filter((row) => row.reached === 'wgsl');
+    const results = await validateWGSL(done.map((row) => files_(`kernel_gpu_${row.kernel}`).wgsl));
+    for (const row of done) {
+      const result = results[files_(`kernel_gpu_${row.kernel}`).wgsl];
+      const pipeline = result.pipelines[0];
+      row.chrome = { moduleMs: result.moduleMs, pipelineMs: pipeline?.ms, pipelineRangeMs: pipeline && [pipeline.minMs, pipeline.maxMs] };
+      if (result.messages.some((m) => m.startsWith('error')) || !pipeline || pipeline.error) row.error = `chrome: ${result.messages[0] ?? pipeline?.error ?? 'no entry point'}`.slice(0, 300);
+      else row.reached = 'chrome';
+      console.log(`${row.kernel}: ${row.reached}${row.error ? ` (${row.error})` : ` (pipeline ${pipeline.ms} ms)`}`);
+    }
+  }
+  // Merged into the table of earlier runs, kernel by kernel.
+  const path = join(out, 'kernels.json');
+  const previous = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
+  const merged = new Map([...previous, ...table].map((row) => [row.kernel, row]));
+  writeFileSync(path, JSON.stringify([...merged.values()], null, 1));
+  // Those Chrome takes, with their launch layouts, where the app's WebGPU device loads them (src/render/cycles-webgpu).
+  const ship = fileURLToPath(new URL('../../src/bmesh/cycles-webgpu/', import.meta.url));
+  mkdirSync(ship, { recursive: true });
+  for (const row of [...merged.values()].filter((row) => row.reached === 'chrome')) {
+    for (const ext of ['wgsl', 'json']) cpSync(files_(`kernel_gpu_${row.kernel}`)[ext], join(ship, `kernel_gpu_${row.kernel}.${ext}`));
+  }
 }
 
-const STEPS = { sources, ir, spirv, wgsl };
-for (const step of steps) await STEPS[step]();
-if (!existsSync(cycles ?? '')) console.warn('the first argument is the Cycles source folder (kernel/, util/)');
+if (steps.includes('sources')) sources();
+if (steps.includes('front')) front();
+if (steps.some((s) => PER_KERNEL[s])) await kernels();

@@ -8,6 +8,7 @@ import { startPython } from '../python/python.js';
 import { unzip } from '../python/unzip.js';
 import { pointerStruct, structFind } from '../python/bpy_rna.js';
 import { showBlenderPanels } from './cycles-panels.js';
+import { startWebGPUDevice } from './cycles-webgpu/device.js';
 import { report } from '../windowmanager/wm-reports.js';
 
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);
@@ -28,6 +29,7 @@ export function loadCycles() {
     const [bytes, addon] = await Promise.all([read(MODULE), read(ADDON), startPython()]);
     for (const [name, data] of await unzip(addon)) files.set(`/blender/scripts/${name}`, data);
     const cycles = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers);
+    startWebGPUDevice(blenderModule.exports.memory, cycles.cycles_webgpu_channel?.());
     cycles.cycles_start();
     for (const fn of loaded) fn();
     showBlenderPanels();

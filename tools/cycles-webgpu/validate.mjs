@@ -1,41 +1,62 @@
-// Whether Chrome's WebGPU takes the transpiled kernels: the WGSL as a shader module, and a compute pipeline per entry
-// point, with the time each took, in Playwright's Chromium on this machine's GPU (E2E_CHROME for an installed Chrome).
-//   node tools/cycles-webgpu/validate.mjs [kernel.wgsl]
+// Whether Chrome's WebGPU takes transpiled kernels: each WGSL file as a shader module, and a compute pipeline per
+// entry point, in one Chrome on this machine's GPU (E2E_CHROME for an installed Chrome). Compile times are taken
+// REPEATS times, each of a source made distinct by a comment so no cache answers, as median and range: the machine is
+// shared with other work.
+//   node tools/cycles-webgpu/validate.mjs kernel.wgsl...   prints a JSON object per file, keyed by its path
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { E2E_CHROME, GL_ARGS } from '../../tests/e2e/tools.mjs';
 import { chromium } from 'playwright';
 
-const file = process.argv[2] ?? fileURLToPath(new URL('../../.tools/cycles-webgpu/kernel.wgsl', import.meta.url));
-const code = await readFile(file, 'utf8');
-const entries = [...code.matchAll(/@compute[^\n]*\n?\s*fn (\w+)/g)].map(([, name]) => name);
-const server = createServer((request, response) => response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>')).listen(0);
-const browser = await chromium.launch({ args: GL_ARGS, executablePath: E2E_CHROME });
-try {
-  const page = await browser.newPage();
-  await page.goto(`http://localhost:${server.address().port}/`);
-  const result = await page.evaluate(async ({ code, entries }) => {
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage } });
-    let start = performance.now();
-    const module = device.createShaderModule({ code });
-    const messages = (await module.getCompilationInfo()).messages.map((m) => `${m.type} ${m.lineNum}:${m.linePos} ${m.message}`);
-    const moduleMs = performance.now() - start;
-    const pipelines = [];
-    for (const entryPoint of entries) {
-      start = performance.now();
-      try {
-        await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
-        pipelines.push({ entryPoint, ms: Math.round(performance.now() - start) });
-      } catch (error) {
-        pipelines.push({ entryPoint, error: error.message.slice(0, 2000) });
-      }
+/** Chrome's verdict on each WGSL file: module time and messages, and each entry point's pipeline time or error. */
+const REPEATS = Number(process.env.CYCLES_REPEATS ?? 3);
+
+export async function validateWGSL(files) {
+  const server = createServer((request, response) => response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>')).listen(0);
+  const browser = await chromium.launch({ args: GL_ARGS, executablePath: E2E_CHROME });
+  const results = {};
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://localhost:${server.address().port}/`);
+    for (const file of files) {
+      const code = await readFile(file, 'utf8');
+      const entries = [...code.matchAll(/@compute[^\n]*\n?\s*fn (\w+)/g)].map(([, name]) => name);
+      results[file] = await page.evaluate(async ({ code, entries, repeats }) => {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        const device = await adapter.requestDevice({ requiredLimits: { maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage } });
+        let start = performance.now();
+        const module = device.createShaderModule({ code });
+        const messages = (await module.getCompilationInfo()).messages.map((m) => `${m.type} ${m.lineNum}:${m.linePos} ${m.message}`);
+        const moduleMs = Math.round(performance.now() - start);
+        const pipelines = [];
+        for (const entryPoint of entries) {
+          const times = [];
+          try {
+            for (let repeat = 0; repeat < repeats; repeat++) {
+              const distinct = repeat ? device.createShaderModule({ code: `${code}
+// ${repeat}
+` }) : module;
+              start = performance.now();
+              await device.createComputePipelineAsync({ layout: 'auto', compute: { module: distinct, entryPoint } });
+              times.push(Math.round(performance.now() - start));
+            }
+            times.sort((a, b) => a - b);
+            pipelines.push({ entryPoint, ms: times[times.length >> 1], minMs: times[0], maxMs: times.at(-1) });
+          } catch (error) {
+            pipelines.push({ entryPoint, error: error.message.slice(0, 500) });
+          }
+        }
+        device.destroy();
+        return { characters: code.length, moduleMs, messages: messages.slice(0, 5), pipelines };
+      }, { code, entries, repeats: REPEATS });
     }
-    return { adapter: adapter.info?.architecture, moduleMs: Math.round(moduleMs), messages: messages.slice(0, 20), pipelines };
-  }, { code, entries });
-  console.log(JSON.stringify({ wgsl: file, characters: code.length, entries, ...result }, null, 1));
-} finally {
-  await browser.close();
-  server.close();
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  return results;
+}
+
+if (import.meta.url === `file:///${process.argv[1].replaceAll('\\', '/')}` || process.argv[1]?.endsWith('validate.mjs')) {
+  console.log(JSON.stringify(await validateWGSL(process.argv.slice(2)), null, 1));
 }

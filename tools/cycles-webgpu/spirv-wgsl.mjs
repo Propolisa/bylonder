@@ -1,0 +1,229 @@
+// The SPIR-V (disassembled) as Tint can turn it into WGSL:
+//   comparisons with an infinity as comparisons of bits: WGSL cannot write an infinity. LLVM turns Cycles' bit tests
+//   of a float's class into these comparisons (of scalars and of vectors); they go back to integer ones, and the
+//   infinity constants with them. A use of an infinity of another kind is an error, with its line.
+//   a NaN clspv gives an operation out of its domain (sqrt of a negative) left to the operation: WGSL cannot write it;
+//   undefined values among the constants as zeros, which Tint cannot leave undefined in a constant composite.
+const INFINITY = { '0x1p+128': 0x7f800000, '-0x1p+128': 0xff800000 };
+
+/** The disassembled SPIR-V with its comparisons with infinities as integer comparisons. */
+export function replaceInfinities(text) {
+  const lines = text.split('\n');
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  // Each infinity constant: its bits, and its component count (1 for a scalar).
+  const infinities = new Map();
+  for (const line of lines) {
+    let match = /^\s*(%\w+) = OpConstant %\w+ (-?0x1p\+128)$/.exec(line);
+    if (match) infinities.set(match[1], { bits: INFINITY[match[2]], count: 1 });
+    match = /^\s*(%\w+) = OpConstantComposite %\w+ ((?:%\w+ ?)+)$/.exec(line);
+    const parts = match?.[2].trim().split(' ');
+    if (parts?.every((part) => infinities.get(part)?.count === 1 && infinities.get(part).bits === infinities.get(parts[0]).bits)) {
+      infinities.set(match[1], { bits: infinities.get(parts[0]).bits, count: parts.length });
+    }
+  }
+  if (!infinities.size) return text;
+  // The unsigned types and constants the integer comparisons need, declared once.
+  const declarations = new Map();
+  const vectorOf = (count) => {
+    if (count === 1) return uint;
+    const existing = lines.map((line) => new RegExp(`^\\s*(%\\w+) = OpTypeVector ${uint} ${count}$`).exec(line)?.[1]).find(Boolean);
+    if (existing) return existing;
+    const name = `%v${count}uint_bits`;
+    declarations.set(name, `${name} = OpTypeVector ${uint} ${count}`);
+    return name;
+  };
+  const bitsOf = ({ bits, count }) => {
+    const scalar = `%uint_bits_${bits.toString(16)}`;
+    declarations.set(scalar, `${scalar} = OpConstant ${uint} ${bits}`);
+    if (count === 1) return scalar;
+    const vector = `%v${count}uint_bits_${bits.toString(16)}`;
+    declarations.set(vector, `${vector} = OpConstantComposite ${vectorOf(count)} ${Array(count).fill(scalar).join(' ')}`);
+    return vector;
+  };
+  let fresh = 0;
+  const out = lines.flatMap((line) => {
+    const definition = /^\s*(%\w+) = OpConstant(?:Composite)? /.exec(line)?.[1];
+    if (definition && infinities.has(definition)) return [];
+    const uses = [...infinities.keys()].filter((name) => new RegExp(`${name}\\b`).test(line));
+    if (!uses.length) return [line];
+    const compare = /^(\s*)(%\w+) = OpF(?:Ord|Unord)(Equal|NotEqual) (%\w+) (%\w+) (%\w+)$/.exec(line);
+    if (!compare) throw Error(`spirv-infinity: ${line.trim()}`);
+    const [, indent, result, kind, type, a, b] = compare;
+    const [value, infinity] = infinities.has(a) ? [b, a] : [a, b];
+    const bits = `%inf_bits_${fresh++}`;
+    const target = bitsOf(infinities.get(infinity));
+    return [`${indent}${bits} = OpBitcast ${vectorOf(infinities.get(infinity).count)} ${value}`, `${indent}${result} = OpI${kind} ${type} ${bits} ${target}`];
+  });
+  // Declared after the module's other types and constants, before its functions: types first, then constants.
+  const at = out.findIndex((line) => / OpFunction /.test(line));
+  const ordered = [...declarations.values()].sort((x, y) => Number(/OpConstant/.test(x)) - Number(/OpConstant/.test(y)) || Number(/Composite/.test(x)) - Number(/Composite/.test(y)));
+  out.splice(at, 0, ...ordered);
+  return out.join('\n');
+}
+
+/** The disassembled SPIR-V with its module-level undefined values as zeros. */
+export const replaceUndefs = (text) => text.replace(/^(\s*%\w+) = OpUndef (%\w+)$/gm, '$1 = OpConstantNull $2');
+
+/** The disassembled SPIR-V with clspv's NaN for an operation out of its domain (sqrt of a negative) left to the
+ * operation itself: WGSL cannot write a NaN, and its sqrt of a negative is already indeterminate. */
+export function replaceNaNs(text) {
+  const nans = new Set([...text.matchAll(/^\s*(%\w+) = OpConstant %\w+ -?0x1\.[0-9a-f]+p\+128$/gm)].map(([, name]) => name));
+  if (!nans.size) return text;
+  return text.split('\n').flatMap((line) => {
+    const definition = /^\s*(%\w+) = OpConstant /.exec(line)?.[1];
+    if (definition && nans.has(definition)) return [];
+    const uses = [...nans].filter((name) => new RegExp(`${name}\\b`).test(line));
+    if (!uses.length) return [line];
+    const select = /^(\s*%\w+) = OpSelect (%\w+) %\w+ (%\w+) (%\w+)$/.exec(line);
+    if (!select) throw Error(`spirv-nan: ${line.trim()}`);
+    const [, head, type, a, b] = select;
+    return [`${head} = OpCopyObject ${type} ${nans.has(a) ? b : a}`];
+  }).join('\n');
+}
+
+/** The disassembled SPIR-V with each do-while loop (whose continue block either loops or leaves) as a loop whose exit
+ * test is the last step of its body: a new continue block only branches back to the header. Tint's SPIR-V reader
+ * loses a value carried out of a loop that leaves from its continue construct (docs/notes/tint-continue-exit.md). The
+ * old continue block becomes the end of the body, its exit a break to the merge block, its back edge a continue. */
+export function moveContinueExits(text) {
+  const lines = text.split('\n');
+  // Each loop to rewrite, by its continue block: the header, and the new continue block.
+  const loops = new Map();
+  const terminators = new Map();
+  let block = null;
+  const merges = [];
+  lines.forEach((line) => {
+    block = /^\s*(%\w+) = OpLabel$/.exec(line)?.[1] ?? block;
+    const merge = /^\s*OpLoopMerge (%\w+) (%\w+) /.exec(line);
+    if (merge) merges.push({ header: block, merge: merge[1], continueBlock: merge[2] });
+    if (/^\s*Op(Branch|BranchConditional|Switch|Return|ReturnValue|Unreachable|Kill)\b/.test(line)) terminators.set(block, line);
+  });
+  for (const { header, merge, continueBlock } of merges) {
+    const branch = /^\s*OpBranchConditional %\w+ (%\w+) (%\w+)/.exec(terminators.get(continueBlock) ?? '');
+    if (!branch) continue;
+    const targets = [branch[1], branch[2]];
+    if (targets.includes(header) && targets.includes(merge)) loops.set(continueBlock, { header, latch: `%loop_latch_${loops.size}` });
+  }
+  if (!loops.size) return text;
+  const byHeader = new Map([...loops.values()].map((loop, i) => [loop.header, [...loops.keys()][i]]));
+  const token = (name) => new RegExp(`${name}(?=\\s|$)`, 'g');
+  const out = [];
+  block = null;
+  for (const line of lines) {
+    block = /^\s*(%\w+) = OpLabel$/.exec(line)?.[1] ?? block;
+    let rewritten = line;
+    // In a header: its loop's continue target, and its phis' back edge (from the old continue block), the new latch.
+    const continueOfHeader = byHeader.get(block);
+    if (continueOfHeader) {
+      const { latch } = loops.get(continueOfHeader);
+      if (/^\s*OpLoopMerge /.test(line) || /= OpPhi /.test(line)) rewritten = rewritten.replace(token(continueOfHeader), latch);
+    }
+    // In an old continue block: its back edge goes to the new latch, which follows it.
+    const loop = loops.get(block);
+    if (loop && /^\s*OpBranchConditional /.test(line)) {
+      out.push(rewritten.replace(token(loop.header), loop.latch), `${loop.latch} = OpLabel`, `OpBranch ${loop.header}`);
+      continue;
+    }
+    out.push(rewritten);
+  }
+  return out.join('\n');
+}
+
+/** The disassembled SPIR-V with a struct type of its own for each storage buffer: clspv shares one among buffers of a
+ * kind, and Tint, making a buffer's element atomic where atomics use it, then makes every buffer of that type atomic. */
+export function uniqueBufferTypes(text) {
+  const lines = text.split('\n');
+  const pointerTypes = new Map(), structs = new Map(), arrays = new Map();
+  for (const line of lines) {
+    let match = /^\s*(%\w+) = OpTypePointer StorageBuffer (%\w+)$/.exec(line);
+    if (match) pointerTypes.set(match[1], match[2]);
+    match = /^\s*(%\w+) = OpTypeStruct (%\w+)$/.exec(line);
+    if (match) structs.set(match[1], match[2]);
+    match = /^\s*(%\w+) = OpTypeRuntimeArray (%\w+)$/.exec(line);
+    if (match) arrays.set(match[1], match[2]);
+  }
+  // Each buffer of a shared struct, past the first, gets copies of the struct, its runtime array and its pointer type.
+  const users = new Map();
+  lines.forEach((line, at) => {
+    const match = /^\s*(%\w+) = OpVariable (%\w+) StorageBuffer$/.exec(line);
+    const struct = match && pointerTypes.get(match[2]);
+    if (struct && arrays.has(structs.get(struct))) users.set(struct, [...(users.get(struct) ?? []), at]);
+  });
+  const types = [], decorations = [], retyped = new Map();
+  for (const [struct, variables] of users) {
+    const array = structs.get(struct);
+    variables.slice(1).forEach((at, copy) => {
+      const suffix = `_buffer_${copy}`;
+      const [newArray, newStruct, newPointer] = [`${array}${suffix}`, `${struct}${suffix}`, `%_ptr_StorageBuffer${struct.slice(1)}${suffix}`];
+      types.push(`${newArray} = OpTypeRuntimeArray ${arrays.get(array)}`, `${newStruct} = OpTypeStruct ${newArray}`,
+        `${newPointer} = OpTypePointer StorageBuffer ${newStruct}`);
+      for (const line of lines) {
+        const decoration = new RegExp(`^(\\s*Op(?:Member)?Decorate )(${array}|${struct})( .*)$`).exec(line);
+        if (decoration) decorations.push(`${decoration[1]}${decoration[2] === array ? newArray : newStruct}${decoration[3]}`);
+      }
+      retyped.set(at, newPointer);
+    });
+  }
+  if (!retyped.size) return text;
+  const out = lines.map((line, at) => (retyped.has(at) ? line.replace(/OpVariable %\w+/, `OpVariable ${retyped.get(at)}`) : line));
+  // The new types before the first variable, their decorations after the last decoration.
+  out.splice(out.findIndex((line) => / OpVariable /.test(line)), 0, ...types);
+  const lastDecoration = out.reduce((last, line, at) => (/^\s*Op(Member)?Decorate /.test(line) ? at : last), -1);
+  out.splice(lastDecoration + 1, 0, ...decorations);
+  return out.join('\n');
+}
+
+/** The disassembled SPIR-V with each use of an element of a buffer that atomics touch given an access chain of its
+ * own, made right before it: Tint turns plain loads and stores there into atomic ones, and fails where one chain
+ * serves both a plain access and an atomic one. The shared chain stays, for any other use. */
+export function chainPerAtomicUse(text) {
+  const lines = text.split('\n');
+  const chains = new Map();
+  for (const line of lines) {
+    const match = /^\s*(%\w+) = OpAccessChain (%\w+) (%\w+)( .*)?$/.exec(line);
+    if (match) chains.set(match[1], { type: match[2], base: match[3], indices: match[4] ?? '' });
+  }
+  const atomicBuffers = new Set();
+  for (const line of lines) {
+    const match = /= OpAtomic\w+ %\w+ (%\w+) /.exec(line) ?? /^\s*OpAtomicStore (%\w+) /.exec(line);
+    if (match && chains.has(match[1])) atomicBuffers.add(chains.get(match[1]).base);
+  }
+  if (!atomicBuffers.size) return text;
+  const access = /^\s*(?:%\w+ = )?Op(?:Load %\w+|Store|Atomic\w+(?: %\w+)?) (%\w+)/;
+  // Chains used otherwise too (as another chain's base, say), which must stay.
+  const otherwiseUsed = new Set();
+  for (const line of lines) {
+    if (access.test(line)) continue;
+    const defined = /^\s*(%\w+) = /.exec(line)?.[1];
+    for (const [name] of line.matchAll(/%\w+/g)) if (name !== defined && chains.has(name)) otherwiseUsed.add(name);
+  }
+  let fresh = 0;
+  return lines.flatMap((line) => {
+    const chain = /^\s*(%\w+) = OpAccessChain /.exec(line)?.[1];
+    if (chain && atomicBuffers.has(chains.get(chain).base) && !otherwiseUsed.has(chain)) return [];
+    const pointer = access.exec(line)?.[1];
+    const target = pointer && chains.get(pointer);
+    if (!target || !atomicBuffers.has(target.base)) return [line];
+    const own = `%atomic_chain_${fresh++}`;
+    const indent = /^\s*/.exec(line)[0];
+    return [`${indent}${own} = OpAccessChain ${target.type} ${target.base}${target.indices}`, line.replace(new RegExp(`${pointer}(?=\\s|$)`), own)];
+  }).join('\n');
+}
+
+/** What a device needs to launch the kernel, from clspv's reflection: its workgroup size, the binding of each pointer
+ * argument (by the argument's ordinal) and the uniform binding, offset and size of each scalar or struct one. */
+export function kernelLayout(text) {
+  const constants = new Map([...text.matchAll(/^\s*(%\w+) = OpConstant %uint (\d+)$/gm)].map(([, id, value]) => [id, Number(value)]));
+  const value = (id) => constants.get(id) ?? Number(/^%uint_(\d+)$/.exec(id)?.[1]);
+  const layout = { workgroupSize: [1, 1, 1], buffers: {}, pods: {} };
+  for (const [, kind, operands] of text.matchAll(/OpExtInst %void %\w+ (PropertyRequiredWorkgroupSize|ArgumentStorageBuffer|ArgumentPodUniform|ArgumentPodStorageBuffer) %\w+ (.*)$/gm)) {
+    const [ordinal, , binding, offset, size] = operands.split(' ').map(value);
+    if (kind === 'PropertyRequiredWorkgroupSize') layout.workgroupSize = operands.split(' ').map(value);
+    else if (kind === 'ArgumentStorageBuffer') layout.buffers[ordinal] = binding;
+    else layout.pods[ordinal] = [binding, offset, size];
+  }
+  return layout;
+}
+
+/** The disassembled SPIR-V as Tint can convert it. */
+export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(text)))));

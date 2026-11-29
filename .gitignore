@@ -52,6 +52,7 @@ src/bmesh/scripts.zip
 src/bmesh/addons.zip
 src/bmesh/cycles.wasm
 src/bmesh/cycles.zip
+src/bmesh/cycles-webgpu/
 
 # Demo packages, fetched by scripts/module.mjs from the release demo-packages (docs/demos/packages.json)
 docs/demos/*/world/

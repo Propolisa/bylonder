@@ -9,6 +9,38 @@ const RMW = CALL('fetch_(add|sub|or|and|xor)_4', `${POINTER}, ${VALUE}, i32 noun
 const LOAD = CALL('load_4', `${POINTER}, i32 noundef \\d+`);
 const CMPXCHG = CALL('compare_exchange_4', `${POINTER}, ${POINTER}, ${VALUE}, i32 noundef \\d+, i32 noundef \\d+`, 'i1');
 
+// After address spaces are known, atomic instructions as the OpenCL built-ins clspv takes (it takes no atomicrmw or
+// cmpxchg instruction), mangled as clang mangles them for a volatile pointer in the instruction's address space.
+const BUILTIN = { add: 'atomic_add', sub: 'atomic_sub', or: 'atomic_or', and: 'atomic_and', xor: 'atomic_xor', xchg: 'atomic_xchg', max: 'atomic_max', min: 'atomic_min', umax: 'atomic_max', umin: 'atomic_min' };
+const mangled = (name, space, args) => `_Z${name.length}${name}PU3AS${space}V${args}`;
+const quoted = (name, suffix) => (/^%\d+$/.test(name) ? `%"${name.slice(1)}.${suffix}"` : `${name}.${suffix}`);
+
+/** The IR text (spir) with its atomic instructions as calls of OpenCL's atomic built-ins. */
+export function atomicsToBuiltins(text) {
+  const declared = new Map();
+  const declare = (symbol, params) => (declared.set(symbol, `declare spir_func i32 @${symbol}(${params})`), symbol);
+  const converted = text
+    .replace(/^(\s*)(%[\w.]+) = atomicrmw (?:volatile )?(\w+) ptr addrspace\((\d)\) (%[\w.]+), i32 (%[\w.]+|-?\d+) \w+(?:, align \d+)?[^\n]*$/gm,
+      (line, indent, result, op, space, pointer, value) => {
+        const signed = !op.startsWith('u') && op !== 'xchg' ? 'i' : 'j';
+        const symbol = declare(mangled(BUILTIN[op], space, `${signed}${signed}`), `ptr addrspace(${space}), i32`);
+        return `${indent}${result} = call spir_func i32 @${symbol}(ptr addrspace(${space}) ${pointer}, i32 ${value})`;
+      })
+    .replace(/^(\s*)(%[\w.]+) = cmpxchg (?:weak )?(?:volatile )?ptr addrspace\((\d)\) (%[\w.]+), i32 (%[\w.]+|-?\d+), i32 (%[\w.]+|-?\d+) \w+ \w+(?:, align \d+)?[^\n]*$/gm,
+      (line, indent, result, space, pointer, expected, desired) => {
+        const symbol = declare(mangled('atomic_cmpxchg', space, 'jjj'), `ptr addrspace(${space}), i32, i32`);
+        const old = quoted(result, 'old'), ok = quoted(result, 'ok'), pair = quoted(result, 'pair');
+        return [
+          `${indent}${old} = call spir_func i32 @${symbol}(ptr addrspace(${space}) ${pointer}, i32 ${expected}, i32 ${desired})`,
+          `${indent}${ok} = icmp eq i32 ${old}, ${expected}`,
+          `${indent}${pair} = insertvalue { i32, i1 } poison, i32 ${old}, 0`,
+          `${indent}${result} = insertvalue { i32, i1 } ${pair}, i1 ${ok}, 1`,
+        ].join('\n');
+      })
+    .replace(/load atomic (i32), (ptr addrspace\(\d\) %[\w.]+) \w+, align (\d+)/g, 'load volatile $1, $2, align $3');
+  return declared.size ? `${converted}\n${[...declared.values()].join('\n')}\n` : converted;
+}
+
 /** The IR text with the __atomic library calls replaced by atomic instructions. */
 export function lowerAtomics(text) {
   let count = 0;

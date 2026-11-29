@@ -1,0 +1,559 @@
+/* Cycles' WebGPU device, in the side module cycles.wasm: a GPU device as CUDA's is (device/cuda), whose queue runs the
+ * kernels tools/cycles-webgpu makes from Cycles' own (kernel/device/gpu/kernel.h) in a worker that holds a WebGPU
+ * device (src/render/cycles-webgpu/gpu-worker.js). WebGPU has no device addresses, so all device memory is one buffer,
+ * the heap, and a device pointer is an offset in it; the kernels get each array's offset (offsets.h). The device
+ * writes its commands to a channel in the module's shared memory, which the worker reads, and waits on the channel's
+ * words for those whose answer it needs. */
+#include <cstring>
+#include <string>
+
+#include "device/device.h"
+#include "device/kernel.h"
+#include "device/queue.h"
+
+#include "kernel/integrator/state.h"
+#include "kernel/types.h"
+
+#include "util/log.h"
+#include "util/string.h"
+
+#include "../../cycles-webgpu/device/offsets.h"
+
+/* threads.cc's futex wait, which spins on the page's thread and sleeps on the others; the worker's notify wakes it. */
+extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val, int64_t max_wait_ns);
+
+CCL_NAMESPACE_BEGIN
+
+namespace {
+
+/* Commands, each a length then JSON text, written in order and read by the worker in order; gpu-worker.js reads the
+ * fields at these offsets. */
+struct Channel {
+  int written = 0;
+  int done = 0;
+  /* The first command that failed, and why. */
+  int failed = 0;
+  /* The heap's size in MiB, which the worker sets as its WebGPU device allows. */
+  int heap_mib = 0;
+  /* Set by the worker when it starts, which it does where the browser has WebGPU. */
+  int ready = 0;
+  char error[1024] = {};
+  char ring[1 << 20] = {};
+};
+static_assert(offsetof(Channel, error) == 20 && offsetof(Channel, ring) == 1044);
+
+Channel channel;
+uint32_t head = 0;
+/* Bytes written since the worker was last seen to have read everything: at most half the ring, so a wrap never
+ * overtakes what it has still to read. */
+size_t unread = 0;
+/* A device pointer is never 0: the heap's first block is not handed out. */
+constexpr size_t HEAP_ALIGNMENT = 256;
+constexpr uint32_t WRAP = 0xffffffffu;
+
+int wait_done(const int seq)
+{
+  for (int done; (done = __atomic_load_n(&channel.done, __ATOMIC_ACQUIRE)) < seq;) {
+    __wrap___wasilibc_futex_wait(&channel.done, 0, done, -1);
+  }
+  if (seq == channel.written) {
+    unread = 0;
+  }
+  return __atomic_load_n(&channel.failed, __ATOMIC_ACQUIRE);
+}
+
+/* Writes a command and returns its number. */
+int post(const string &json)
+{
+  const uint32_t size = uint32_t(json.size()), record = (4 + size + 3) & ~3u;
+  if (unread + record > sizeof(channel.ring) / 2) {
+    wait_done(channel.written);
+  }
+  if (head + record + 4 > sizeof(channel.ring)) {
+    /* Back to the ring's start, which the worker follows when it reads this mark. */
+    memcpy(channel.ring + head, &WRAP, 4);
+    head = 0;
+  }
+  memcpy(channel.ring + head, &size, 4);
+  memcpy(channel.ring + head + 4, json.data(), size);
+  head += record;
+  unread += record;
+  const int seq = __atomic_add_fetch(&channel.written, 1, __ATOMIC_RELEASE);
+  __builtin_wasm_memory_atomic_notify(&channel.written, 1);
+  return seq;
+}
+
+string field(const char *key, const size_t value)
+{
+  return string_printf("\"%s\":%zu", key, value);
+}
+
+/* First-fit blocks of the heap, kept by offset. */
+class HeapAllocator {
+ public:
+  void reset(const size_t size)
+  {
+    free_.clear();
+    used_blocks_.clear();
+    free_[HEAP_ALIGNMENT] = size - HEAP_ALIGNMENT;
+    size_ = size;
+    used_ = 0;
+  }
+  size_t alloc(size_t size)
+  {
+    size = align_up(max(size, size_t(1)), HEAP_ALIGNMENT);
+    for (auto it = free_.begin(); it != free_.end(); ++it) {
+      if (it->second < size) {
+        continue;
+      }
+      const size_t offset = it->first, rest = it->second - size;
+      free_.erase(it);
+      if (rest) {
+        free_[offset + size] = rest;
+      }
+      used_ += size;
+      used_blocks_[offset] = size;
+      return offset;
+    }
+    return 0;
+  }
+  void free(const size_t offset)
+  {
+    const auto block = used_blocks_.find(offset);
+    if (block == used_blocks_.end()) {
+      return;
+    }
+    const size_t size = block->second;
+    used_blocks_.erase(block);
+    used_ -= size;
+    auto next = free_.emplace(offset, size).first;
+    if (next != free_.begin()) {
+      auto previous = std::prev(next);
+      if (previous->first + previous->second == offset) {
+        previous->second += size;
+        free_.erase(next);
+        next = previous;
+      }
+    }
+    auto after = std::next(next);
+    if (after != free_.end() && next->first + next->second == after->first) {
+      next->second += after->second;
+      free_.erase(after);
+    }
+  }
+  size_t size_ = 0, used_ = 0;
+
+ private:
+  map<size_t, size_t> free_, used_blocks_;
+};
+
+}  // namespace
+
+class WebGPUDevice : public GPUDevice {
+ public:
+  WebGPUDevice(const DeviceInfo &info, Stats &stats, Profiler &profiler, const bool headless)
+      : GPUDevice(info, stats, profiler, headless)
+  {
+    if (check(post("{\"op\":\"init\"}"))) {
+      heap_.reset(size_t(channel.heap_mib) << 20);
+    }
+  }
+
+  BVHLayoutMask get_bvh_layout_mask(uint /*kernel_features*/) const override
+  {
+    return BVH_LAYOUT_BVH2;
+  }
+
+  bool load_kernels(const uint /*kernel_features*/) override
+  {
+    string names;
+    for (int kernel = 0; kernel < DEVICE_KERNEL_NUM; kernel++) {
+      names += string_printf("%s\"%s\"", kernel ? "," : "", device_kernel_as_string(DeviceKernel(kernel)));
+    }
+    return check(post(string_printf("{\"op\":\"load\",\"kernels\":[%s]}", names.c_str())));
+  }
+
+  /* Waits for command `seq`; false, with the device's error set, if any command failed. */
+  bool check(const int seq)
+  {
+    if (wait_done(seq) && !have_error()) {
+      set_error(string("WebGPU: ") + channel.error);
+    }
+    return !have_error();
+  }
+
+  void mem_alloc(device_memory &mem) override
+  {
+    generic_alloc(mem);
+  }
+
+  void mem_copy_to(device_memory &mem) override
+  {
+    if (mem.type == MEM_GLOBAL) {
+      global_copy_to(mem);
+    }
+    else if (mem.type == MEM_IMAGE_TEXTURE) {
+      image_copy_to(static_cast<device_image &>(mem));
+    }
+    else {
+      if (!mem.device_pointer) {
+        generic_alloc(mem);
+      }
+      generic_copy_to(mem);
+    }
+  }
+
+  void mem_move_to_host(device_memory & /*mem*/) override {}
+
+  void mem_copy_from(device_memory &mem, const size_t y, size_t w, const size_t h, size_t elem) override
+  {
+    if (mem.host_pointer && mem.device_pointer) {
+      const size_t offset = elem * y * w;
+      read(mem.device_pointer + offset, static_cast<char *>(mem.host_pointer) + offset, elem * w * h);
+    }
+  }
+
+  void read(const device_ptr from, void *to, const size_t size)
+  {
+    check(post(string_printf("{\"op\":\"read\",%s,%s,%s}",
+                             field("from", from).c_str(),
+                             field("to", uintptr_t(to)).c_str(),
+                             field("size", size).c_str())));
+  }
+
+  void zero(const device_ptr at, const size_t size)
+  {
+    post(string_printf("{\"op\":\"zero\",%s,%s}", field("at", at).c_str(), field("size", size).c_str()));
+  }
+
+  void mem_zero(device_memory &mem) override
+  {
+    if (!mem.device_pointer) {
+      mem_alloc(mem);
+    }
+    if (mem.device_pointer) {
+      zero(mem.device_pointer, mem.memory_size());
+    }
+  }
+
+  void mem_free(device_memory &mem) override
+  {
+    if (mem.type == MEM_IMAGE_TEXTURE) {
+      image_free(static_cast<device_image &>(mem));
+    }
+    else {
+      generic_free(mem);
+    }
+  }
+
+  device_ptr mem_alloc_sub_ptr(device_memory &mem, const size_t offset, size_t /*size*/) override
+  {
+    return mem.device_pointer + mem.memory_elements_size(offset);
+  }
+
+  /* KernelData, the integrator state's arrays and each data array's place, as the kernels find them (offsets.h). */
+  void const_copy_to(const char *name, void *host, const size_t size) override
+  {
+    if (strcmp(name, "data") == 0) {
+      write_buffer("data", host, size);
+      return;
+    }
+    if (strcmp(name, "integrator_state") == 0) {
+      const IntegratorStateOffsets offsets = state_offsets(*static_cast<const IntegratorStateGPU *>(host));
+      write_buffer("state", &offsets, sizeof(offsets));
+      return;
+    }
+#define KERNEL_DATA_ARRAY(type, data_name) \
+  if (strcmp(name, #data_name) == 0) { \
+    data_offsets_.data_name = uint(*static_cast<const device_ptr *>(host) / 4); \
+    write_buffer("offsets", &data_offsets_, sizeof(data_offsets_)); \
+    return; \
+  }
+#include "kernel/data_arrays.h"
+#undef KERNEL_DATA_ARRAY
+  }
+
+  void global_copy_to(device_memory &mem)
+  {
+    if (!mem.device_pointer) {
+      generic_alloc(mem);
+    }
+    generic_copy_to(mem);
+    const_copy_to(mem.global_name(), &mem.device_pointer, sizeof(mem.device_pointer));
+  }
+
+  /* An image's pixels in the heap, unpadded; its texture object is their word offset and its info's index. */
+  void image_copy_to(device_image &mem)
+  {
+    if (!mem.device_pointer) {
+      generic_alloc(mem);
+    }
+    generic_copy_to(mem);
+    KernelImageInfo info = mem.info;
+    info.data = (uint64_t(mem.image_info_id) << 32) | uint64_t(mem.device_pointer / 4);
+    const thread_scoped_lock lock(image_info_mutex);
+    if (mem.image_info_id >= image_info.size()) {
+      image_info.host_only_resize(max(size_t(mem.image_info_id) + 128, image_info.size() * 2));
+    }
+    image_info[mem.image_info_id] = info;
+    need_image_info = true;
+  }
+
+  void image_free(device_image &mem)
+  {
+    if (mem.device_pointer) {
+      const thread_scoped_lock lock(image_info_mutex);
+      image_info[mem.image_info_id] = KernelImageInfo();
+    }
+    generic_free(mem);
+  }
+
+  void get_device_memory_info(size_t &total, size_t &free) override
+  {
+    total = heap_.size_;
+    free = heap_.size_ - heap_.used_;
+  }
+
+  bool alloc_device(void *&device_pointer, const size_t size) override
+  {
+    device_pointer = reinterpret_cast<void *>(heap_.alloc(size));
+    return device_pointer != nullptr;
+  }
+
+  void free_device(void *device_pointer) override
+  {
+    heap_.free(uintptr_t(device_pointer));
+  }
+
+  bool shared_alloc(void *& /*shared_pointer*/, const size_t /*size*/) override
+  {
+    return false;
+  }
+  void shared_free(void * /*shared_pointer*/) override {}
+  void *shared_to_device_pointer(const void * /*shared_pointer*/) override
+  {
+    return nullptr;
+  }
+
+  void copy_host_to_device(void *device_pointer, void *host_pointer, const size_t size) override
+  {
+    write(uintptr_t(device_pointer), host_pointer, size);
+  }
+
+  /* A copy the worker makes at once, from the host's memory, before the device goes on. */
+  void write(const device_ptr to, const void *from, const size_t size)
+  {
+    check(post(string_printf("{\"op\":\"write\",%s,%s,%s}",
+                             field("to", to).c_str(),
+                             field("from", uintptr_t(from)).c_str(),
+                             field("size", size).c_str())));
+  }
+
+  void write_buffer(const char *buffer, const void *from, const size_t size)
+  {
+    check(post(string_printf("{\"op\":\"write\",\"buffer\":\"%s\",%s,%s}",
+                             buffer,
+                             field("from", uintptr_t(from)).c_str(),
+                             field("size", size).c_str())));
+  }
+
+  unique_ptr<DeviceQueue> gpu_queue_create() override;
+
+ private:
+  static IntegratorStateOffsets state_offsets(const IntegratorStateGPU &state)
+  {
+    IntegratorStateOffsets offsets = {};
+    const auto word = [](const void *pointer) { return uint(uintptr_t(pointer) / 4); };
+    /* As PathTraceWorkGPU::alloc_integrator_soa walks the state, arrays of structs one element at a time. */
+#define KERNEL_STRUCT_BEGIN(name) for (int array_index = 0;; array_index++) {
+#define KERNEL_STRUCT_BEGIN_PACKED(parent_struct, feature) KERNEL_STRUCT_BEGIN(parent_struct)
+#define KERNEL_STRUCT_MEMBER(parent_struct, type, name, feature) \
+  offsets.parent_struct.name = word(state.parent_struct.name);
+#define KERNEL_STRUCT_MEMBER_PACKED KERNEL_STRUCT_MEMBER
+#define KERNEL_STRUCT_ARRAY_MEMBER(parent_struct, type, name, feature) \
+  offsets.parent_struct[array_index].name = word(state.parent_struct[array_index].name);
+#define KERNEL_STRUCT_END(name) \
+  (void)array_index; \
+  break; \
+  }
+#define KERNEL_STRUCT_END_ARRAY(name, cpu_array_size, gpu_array_size) \
+  if (array_index >= gpu_array_size - 1) { \
+    break; \
+  } \
+  }
+#define KERNEL_STRUCT_VOLUME_STACK_SIZE MAX_VOLUME_STACK_SIZE
+#include "kernel/integrator/shadow_state_template.h"
+#include "kernel/integrator/state_template.h"
+#undef KERNEL_STRUCT_BEGIN
+#undef KERNEL_STRUCT_BEGIN_PACKED
+#undef KERNEL_STRUCT_MEMBER
+#undef KERNEL_STRUCT_MEMBER_PACKED
+#undef KERNEL_STRUCT_ARRAY_MEMBER
+#undef KERNEL_STRUCT_END
+#undef KERNEL_STRUCT_END_ARRAY
+#undef KERNEL_STRUCT_VOLUME_STACK_SIZE
+    offsets.queue_counter = word(state.queue_counter);
+    for (int i = 0; i < DEVICE_GPU_KERNEL_INTEGRATOR_NUM; i++) {
+      offsets.sort_key_counter[i] = word(state.sort_key_counter[i]);
+    }
+    offsets.next_shadow_path_index = word(state.next_shadow_path_index);
+    offsets.next_main_path_index = word(state.next_main_path_index);
+    offsets.sort_partition_key_offsets = word(state.sort_partition_key_offsets);
+    offsets.sort_partition_divisor = uint(state.sort_partition_divisor);
+    return offsets;
+  }
+
+  HeapAllocator heap_;
+  KernelDataOffsets data_offsets_ = {};
+};
+
+class WebGPUDeviceQueue : public DeviceQueue {
+ public:
+  explicit WebGPUDeviceQueue(WebGPUDevice *device) : DeviceQueue(device), webgpu_(device) {}
+
+  int num_concurrent_states(const size_t state_size) const override
+  {
+    /* A quarter of the heap for the integrator state, at most as many paths as CUDA keeps busy. */
+    size_t total, free;
+    webgpu_->get_device_memory_info(total, free);
+    return int(std::min(std::max(total / 4 / std::max(state_size, size_t(1)), size_t(1024)), size_t(1 << 20)));
+  }
+
+  int num_concurrent_busy_states(const size_t state_size) const override
+  {
+    return num_concurrent_states(state_size) / 4;
+  }
+
+  void init_execution() override
+  {
+    webgpu_->load_image_info(this);
+    synchronize();
+  }
+
+  void load_image_info() override
+  {
+    webgpu_->load_image_info(this);
+  }
+
+  /* The kernel's arguments by kind, in order: device pointers (heap offsets), 32-bit scalars (as their bits), and
+   * structs (their bytes as hex). */
+  bool enqueue(const DeviceKernel kernel, const int work_size, const DeviceKernelArguments &args) override
+  {
+    if (webgpu_->have_error()) {
+      return false;
+    }
+    webgpu_->load_image_info(this);
+    string list;
+    for (size_t i = 0; i < args.count; i++) {
+      list += i ? "," : "";
+      switch (args.types[i]) {
+        case DeviceKernelArguments::POINTER:
+          list += string_printf("[\"p\",%llu]", (unsigned long long)*static_cast<const device_ptr *>(args.values[i]));
+          break;
+        case DeviceKernelArguments::INT32:
+        case DeviceKernelArguments::FLOAT32:
+          list += string_printf("[\"w\",%u]", *static_cast<const uint32_t *>(args.values[i]));
+          break;
+        default: {
+          list += "[\"b\",\"";
+          for (size_t byte = 0; byte < args.sizes[i]; byte++) {
+            list += string_printf("%02x", static_cast<const uint8_t *>(args.values[i])[byte]);
+          }
+          list += "\"]";
+        }
+      }
+    }
+    post(string_printf("{\"op\":\"dispatch\",\"kernel\":\"%s\",\"size\":%d,\"args\":[%s]}",
+                       device_kernel_as_string(kernel),
+                       work_size,
+                       list.c_str()));
+    return true;
+  }
+
+  bool synchronize() override
+  {
+    return webgpu_->check(post("{\"op\":\"sync\"}"));
+  }
+
+  void zero_to_device(device_memory &mem) override
+  {
+    if (mem.memory_size() == 0) {
+      return;
+    }
+    if (!mem.device_pointer) {
+      webgpu_->mem_alloc(mem);
+    }
+    webgpu_->zero(mem.device_pointer, mem.memory_size());
+  }
+
+  void copy_to_device(device_memory &mem) override
+  {
+    if (mem.memory_size() == 0) {
+      return;
+    }
+    if (mem.type == MEM_GLOBAL) {
+      webgpu_->global_copy_to(mem);
+      return;
+    }
+    if (!mem.device_pointer) {
+      webgpu_->mem_alloc(mem);
+    }
+    webgpu_->write(mem.device_pointer, mem.host_pointer, mem.memory_size());
+  }
+
+  void copy_from_device(device_memory &mem) override
+  {
+    if (mem.memory_size()) {
+      webgpu_->read(mem.device_pointer, mem.host_pointer, mem.memory_size());
+    }
+  }
+
+  void *copy_from_device_synchronized(device_memory &mem, vector<uint8_t> &storage) override
+  {
+    if (mem.memory_size() == 0) {
+      return nullptr;
+    }
+    storage.resize(mem.memory_size());
+    webgpu_->read(mem.device_pointer, storage.data(), mem.memory_size());
+    return storage.data();
+  }
+
+ private:
+  WebGPUDevice *webgpu_;
+};
+
+unique_ptr<DeviceQueue> WebGPUDevice::gpu_queue_create()
+{
+  return make_unique<WebGPUDeviceQueue>(this);
+}
+
+/* The one WebGPU device, the worker's, once it runs. */
+void device_webgpu_info(vector<DeviceInfo> &devices)
+{
+  if (!__atomic_load_n(&channel.ready, __ATOMIC_ACQUIRE)) {
+    return;
+  }
+  DeviceInfo info;
+  info.type = DEVICE_WEBGPU;
+  info.description = "WebGPU";
+  info.id = "WEBGPU_0";
+  info.has_gpu_queue = true;
+  info.has_nanovdb = false;
+  info.has_osl = false;
+  info.has_mnee_ = false;
+  info.denoisers = DENOISER_NONE;
+  devices.push_back(info);
+}
+
+unique_ptr<Device> device_webgpu_create(const DeviceInfo &info, Stats &stats, Profiler &profiler, bool headless)
+{
+  return make_unique<WebGPUDevice>(info, stats, profiler, headless);
+}
+
+CCL_NAMESPACE_END
+
+/* Where the worker finds the channel (src/render/cycles-webgpu/gpu-worker.js). */
+extern "C" __attribute__((export_name("cycles_webgpu_channel"))) void *cycles_webgpu_channel()
+{
+  return &ccl::channel;
+}

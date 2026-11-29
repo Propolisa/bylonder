@@ -29,8 +29,8 @@ function splitMixedLoads(text) {
   });
 }
 
-/** The IR text retargeted to spir; `kernels` are the entry points' names. */
-export function retarget(text, kernels) {
+/** The IR text retargeted to spir; `isKernel(name)` tells the entry points. */
+export function retarget(text, isKernel) {
   const builtins = new Set([...text.matchAll(/^declare [^@]*@(_Z\w+)\(/gm)].map(([, name]) => name));
   const spir = text
     .split(/\r?\n/).join('\n')
@@ -38,11 +38,51 @@ export function retarget(text, kernels) {
     .replace(/^target triple = ".*"$/m, 'target triple = "spir-unknown-unknown"')
     .replace(/addrspace\(4\)/g, 'addrspace(2)')
     .replace(/ "target-(cpu|features)"="[^"]*"/g, '')
-    .replace(/^define ([^@]*)@(\w+)\(/gm, (line, head, name) => (kernels.includes(name) ? `define ${head.replace(/\bvoid\b/, 'spir_kernel void')}@${name}(` : line))
+    .replace(/^define ([^@]*)@(\w+)\(/gm, (line, head, name) => (isKernel(name) ? `define ${head.replace(/\bvoid\b/, 'spir_kernel void')}@${name}(` : line))
     .replace(/^declare ([^@]*)@(\w+)\(/gm, (line, head, name) => (builtins.has(name) ? `declare ${head.replace(/^((?:dso_local )?)/, '$1spir_func ')}@${name}(` : line))
     .replace(CALL, (call, flags, head, name) => (builtins.has(name) ? `call ${flags}spir_func ${head}@${name}(` : call))
-    .replace(NULL_TEST, (test, op) => `icmp ${op} i32 1, 0`);
-  return splitMixedLoads(spir).replace(/^define [^\n]*\{\n[\s\S]*?\n\}$/gm, mergeAllocas);
+    .replace(NULL_TEST, (test, op) => `icmp ${op} i32 1, 0`)
+    // Workgroup arrays without an initializer, which WGSL does not allow: WebGPU zeroes workgroup memory itself.
+    .replace(/^(@[\w.$]+ = [^\n]*addrspace\(3\) global [^\n]*?) zeroinitializer/gm, '$1 undef');
+  return scalarizeSingleVectors(splitMixedLoads(spir)).replace(/^define [^\n]*\{\n[\s\S]*?\n\}$/gm, mergeAllocas);
+}
+
+// One-element vectors (SROA's copy of a float3's first component) as scalars: clspv turns a load of one into a
+// composite of a scalar, which is not valid SPIR-V. A load becomes a scalar load, a widening an insert and a spread.
+export function scalarizeSingleVectors(text) {
+  const copy = (head, type, value, rest) => [`${head} = select i1 true, ${type} ${value}, ${type} ${value}${rest}`];
+  return text.split('\n').flatMap((line) => {
+    if (!line.includes('<1 x ')) return [line];
+    let match;
+    if ((match = /^(\s*%[\w.]+ = load )<1 x ([^>]+)>(, .*)$/.exec(line))) return [`${match[1]}${match[2]}${match[3]}`];
+    // A narrowing to one lane: that lane.
+    if ((match = /^(\s*%[\w.]+) = shufflevector <(\d+) x ([^>]+)> (%[\w.]+), <\d+ x [^>]+> (?:poison|undef), <1 x i32> (zeroinitializer|<i32 (\d+)>)(.*)$/.exec(line))) {
+      const [, head, count, type, value, , lane = '0', rest] = match;
+      return [`${head} = extractelement <${count} x ${type}> ${value}, i64 ${lane}${rest}`];
+    }
+    // Phis and selects of one-element vectors: of their scalars, which the values already are.
+    if (/^\s*%[\w.]+ = (phi|select) /.test(line)) return [line.replace(/<1 x ([^>]+)>/g, '$1').replace(/<(?:float|i32) ([^,>]+)>/g, '$1')];
+    // A widening of one element (lanes of index 0, or none): the scalar inserted, then spread to those lanes.
+    if ((match = /^(\s*)(%[\w.]+) = shufflevector <1 x ([^>]+)> (%[\w.]+), <1 x [^>]+> (?:poison|undef), <(\d+) x i32> (zeroinitializer|<[^>]*>)(.*)$/.exec(line))) {
+      const [, indent, name, type, value, count, mask, rest] = match;
+      if (!/^(zeroinitializer|<(i32 (0|poison|undef)(, )?)+>)$/.test(mask)) throw Error(`scalarize: ${line.trim()}`);
+      // As a chain of inserts, one per lane taken: clspv's lowering of three-element vectors fails on an insert into
+      // a shuffle.
+      const lanes = mask === 'zeroinitializer' ? [...Array(Number(count)).keys()] : [...mask.matchAll(/i32 (\w+)/g)].flatMap(([, lane], at) => (lane === '0' ? [at] : []));
+      let vector = 'poison';
+      return lanes.map((lane, at) => {
+        const result = at === lanes.length - 1 ? name : suffixed(name, `lane${lane}`);
+        const line = `${indent}${result} = insertelement <${count} x ${type}> ${vector}, ${type} ${value}, i64 ${lane}${at === lanes.length - 1 ? rest : ''}`;
+        vector = result;
+        return line;
+      });
+    }
+    // A scalar made a one-element vector, and its element read back: the scalar itself (a copy keeps the name).
+    if ((match = /^(\s*%[\w.]+) = bitcast (\w+) (%[\w.]+) to <1 x \2>(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
+    if ((match = /^(\s*%[\w.]+) = insertelement <1 x ([^>]+)> (?:poison|undef), [^ ]+ (%[\w.]+), i(?:32|64) 0(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
+    if ((match = /^(\s*%[\w.]+) = extractelement <1 x ([^>]+)> (%[\w.]+), i(?:32|64) 0(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
+    throw Error(`scalarize: ${line.trim()}`);
+  }).join('\n');
 }
 
 // Private arrays of one type whose lifetimes (from lifetime.start to the last use of it or of a pointer into it, in
@@ -94,4 +134,53 @@ export function mergeAllocas(body) {
     for (const { name, at } of extras) lines[at] = `  ${name} = getelementptr inbounds ${kept.type}, ${pointerTo(kept.type)} ${kept.name}, i32 0`;
   }
   return lines.join('\n');
+}
+
+// A kernel's pointer arguments in the global address space, where the address space inference starts: the front end
+// gives them flat pointers (Cycles' code is written for flat pointers, as on CUDA). Each argument keeps its number; its
+// flat uses take a cast of it made at the entry. A struct passed by value (byval) is read through a pointer as well, so
+// it comes from a buffer too.
+export function globalKernelArguments(text) {
+  // A kernel's parameter list runs to the parenthesis that closes it (its attributes have parentheses of their own).
+  return text.replace(/^(define [^@]*@kernel_gpu_\w+\()(.*)(\)[^()\n]*\{\n)([\s\S]*?\n)\}$/gm, (whole, head, params, tail, body) => {
+    const pointers = [];
+    const parameter = /\bptr ((?:(?:noundef|nonnull|readonly|writeonly|nocapture|noalias|readnone|byval\([^)]*\)|align \d+|dereferenceable\(\d+\)) )*)%(\d+)/g;
+    const globals = params.replace(parameter, (match, attributes, number) => {
+      pointers.push(number);
+      return `ptr addrspace(1) ${attributes.replace(/byval\([^)]*\) /, '')}%${number}`;
+    });
+    if (!pointers.length) return whole;
+    const flat = (number) => `%"${number}.flat"`;
+    const casts = pointers.map((number) => `  ${flat(number)} = addrspacecast ptr addrspace(1) %${number} to ptr\n`).join('');
+    const uses = new RegExp(`%(${pointers.join('|')})(?![\\w.:"])`, 'g');
+    return `${head}${globals}${tail}${casts}${body.replace(uses, (match, number) => flat(number))}}`;
+  });
+}
+
+// Module constants (Cycles' tables: Sobol directions, CIE colour matching) in the constant address space, where clspv
+// keeps them as module-scope private arrays: in the flat one it declares them as function variables outside any
+// function. Their uses take a cast to flat, which the address space inference folds into each access.
+export function constantGlobals(text) {
+  const names = [];
+  const declared = text.replace(/^(@[\w.$]+) = ((?:internal |private |unnamed_addr |dso_local )*)constant /gm, (line, name, linkage) => {
+    names.push(name);
+    return `${name} = ${linkage}addrspace(4) constant `;
+  });
+  if (!names.length) return text;
+  const uses = new RegExp(`(${names.map((name) => name.replace(/[.$]/g, '\\$&')).join('|')})(?![\\w.$])`, 'g');
+  return declared.split('\n').map((line) => (line.startsWith('@') && / = .*addrspace\(4\) constant /.test(line)
+    ? line
+    : line.replace(uses, (name) => `addrspacecast (ptr addrspace(4) ${name} to ptr)`))).join('\n');
+}
+
+// Each kernel's workgroup size, from its annotation (kernel.cpp's WEBGPU_KERNEL), as the required size clspv gives the
+// entry point; the annotations go, as they would keep every kernel alive in each kernel's own module.
+export function workgroupSizes(text) {
+  const strings = new Map([...text.matchAll(/^(@[\w.]+) = [^\n]*c"webgpu_threads=(\d+)\\00", section "llvm\.metadata"$/gm)].map(([, name, threads]) => [name, threads]));
+  const sizes = new Map([...text.matchAll(/\{ ptr (@kernel_gpu_\w+), ptr (@[\w.]+),/g)].map(([, kernel, string]) => [kernel, strings.get(string)]));
+  const nodes = new Map([...new Set(sizes.values())].map((threads, at) => [threads, `!${1000000 + at}`]));
+  const annotated = text
+    .replace(/^@[\w.]+ = [^\n]*section "llvm\.metadata"\n/gm, '')
+    .replace(/^(define [^@]*(@kernel_gpu_\w+)\(.*\)[^{\n]*)\{$/gm, (line, head, kernel) => (sizes.has(kernel) ? `${head}!reqd_work_group_size ${nodes.get(sizes.get(kernel))} {` : line));
+  return `${annotated}\n${[...nodes].map(([threads, node]) => `${node} = !{i32 ${threads}, i32 1, i32 1}`).join('\n')}\n`;
 }
