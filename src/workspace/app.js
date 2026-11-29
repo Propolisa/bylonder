@@ -577,14 +577,14 @@ const useBrowserStorage = action((saving) => chooseIn({
   ids: new Map(),
   async blends() {
     const blends = [];
-    for (const { id, name, head } of await repo.list()) {
+    for (const { id, name, head, updated } of await repo.list()) {
       const saved = await repo.load(id, head);
       const blend = saved.overrides?.blend ? gunzipBase64(saved.overrides.blend) : Object.entries(saved.files).find(([path]) => !path.includes("/") && path.endsWith(".blend"))?.[1];
       if (!blend) continue;
       let path = `${name}.blend`;
       for (let n = 2; this.ids.has(path); n++) path = `${name} (${n}).blend`;
       this.ids.set(path, id);
-      blends.push([path, blend instanceof Uint8Array ? blend : fileBytes(blend)]);
+      blends.push([path, blend instanceof Uint8Array ? blend : fileBytes(blend), updated]);
     }
     return blends;
   },

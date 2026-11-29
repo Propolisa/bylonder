@@ -122,7 +122,10 @@ export function createFolderRepository(root) {
     async blends() {
       const { files: handles } = await walk(root);
       const blends = [...handles].filter(([path]) => path.endsWith(".blend"));
-      return Promise.all(blends.map(async ([path, handle]) => [path, new Uint8Array(await (await handle.getFile()).arrayBuffer())]));
+      return Promise.all(blends.map(async ([path, handle]) => {
+        const file = await handle.getFile();
+        return [path, new Uint8Array(await file.arrayBuffer()), file.lastModified];
+      }));
     },
     async writeFile(path, file) {
       await write(path, file.kind === "text" ? file.content : base64Bytes(file.content));
