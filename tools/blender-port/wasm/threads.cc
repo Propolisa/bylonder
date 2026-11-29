@@ -192,3 +192,25 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
   longest_wait = waited > longest_wait ? waited : longest_wait;
   return result;
 }
+
+extern "C" void __real___wait(volatile int *addr, volatile int *waiters, int val, int priv);
+/* port-override: musl's __wait blocks with memory.atomic.wait itself, not through the futex wait above, and traps on the
+ * page's thread: pthread_create waits there for a thread it starts, as oneTBB starts a worker when the page's thread
+ * asks for more (opening a saved scene that has a Scene strip). There it waits as the futex wait does, counted among
+ * the waiters as musl counts them, so the waker wakes. */
+extern "C" void __wrap___wait(volatile int *addr, volatile int *waiters, int val, int priv)
+{
+  if (spawned) {
+    __real___wait(addr, waiters, val, priv);
+    return;
+  }
+  if (waiters) {
+    __atomic_fetch_add(waiters, 1, __ATOMIC_SEQ_CST);
+  }
+  while (__atomic_load_n(addr, __ATOMIC_SEQ_CST) == val) {
+    __wrap___wasilibc_futex_wait(addr, 0, val, -1);
+  }
+  if (waiters) {
+    __atomic_fetch_sub(waiters, 1, __ATOMIC_SEQ_CST);
+  }
+}
