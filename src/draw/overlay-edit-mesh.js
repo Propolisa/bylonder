@@ -72,8 +72,18 @@ export function overlayMaterial(scene, name, { fillMode, pointSize = 1, ndcOffse
 
 // A hidden vertex keeps its point, which the shader discards, so that the points stay the vertices in order.
 const ACTIVE = [1, 1, 1, 1], HIDDEN = [0, 0, 0, 0];
-// Colors are normalized bytes, a quarter of the floats to upload when the selection changes.
-const color = (c, out, o) => { out[o] = c[0] * 255 + 0.5; out[o + 1] = c[1] * 255 + 0.5; out[o + 2] = c[2] * 255 + 0.5; out[o + 3] = c[3] * 255 + 0.5; };
+// Colors are normalized bytes, one 32-bit word per vertex. A part's colors are painted per vertex, and the range that
+// changed (lo to hi) is what goes to the GPU, as a click changes a few elements of a dense mesh.
+const word = (c) => new Uint32Array(Uint8Array.from(c, (v) => v * 255 + 0.5).buffer)[0];
+const WORDS = Object.fromEntries(Object.entries({ ACTIVE, HIDDEN, vertex: theme.vertex, vertex_select: theme.vertex_select, edge_select: theme.edge_select,
+  wire_edit: theme.wire_edit, face_select: theme.face_select, editmesh_active: theme.editmesh_active }).map(([name, c]) => [name, word(c)]));
+function paint(b, value, vertex) {
+  if (b.words[vertex] === value) return;
+  b.words[vertex] = value;
+  if (vertex < b.lo) b.lo = vertex;
+  if (vertex > b.hi) b.hi = vertex;
+}
+const changedColors = (b) => (b.lo <= b.hi ? b.colors.subarray(b.lo * 4, (b.hi + 1) * 4) : null);
 const babylon = (p, v, out, o) => { out[o] = p[v * 3]; out[o + 1] = p[v * 3 + 2]; out[o + 2] = p[v * 3 + 1]; };
 
 export function createEditMeshOverlay(owner) {
@@ -108,14 +118,15 @@ export function createEditMeshOverlay(owner) {
     const hideVert = attr('.hide_vert'), hideEdge = attr('.hide_edge'), hideFace = attr('.hide_poly');
     const vertexMode = selectmode & SCE_SELECT_VERTEX;
     const isActive = (type, index) => active?.type === type && active.index === index;
-    const { verts: vb, edges: eb, faces: fb } = buffers;
-    for (let v = 0; v < mesh.verts_num; v++) color(hideVert[v] ? HIDDEN : isActive('vert', v) ? ACTIVE : selVert[v] ? theme.vertex_select : theme.vertex, vb.colors, v * 4);
+    const { verts: vb, edges: eb, faces: fb } = buffers, W = WORDS;
+    for (const b of [vb, eb, fb]) [b.lo, b.hi] = [Infinity, -1];
+    for (let v = 0; v < mesh.verts_num; v++) paint(vb, hideVert[v] ? W.HIDDEN : isActive('vert', v) ? W.ACTIVE : selVert[v] ? W.vertex_select : W.vertex, v);
     vb.count = vertexMode ? mesh.verts_num : 0;
     let n = 0;
     for (let e = 0; e < mesh.edges_num; e++) {
       for (let k = 0; k < 2; k++) {
         const on = vertexMode ? selVert[edgeVerts[e * 2 + k]] : selEdge[e];
-        color(isActive('edge', e) ? ACTIVE : on ? theme.edge_select : theme.wire_edit, eb.colors, e * 8 + k * 4);
+        paint(eb, isActive('edge', e) ? W.ACTIVE : on ? W.edge_select : W.wire_edit, e * 2 + k);
       }
       if (!hideEdge[e]) {
         eb.shown ||= eb.indices[n] !== e * 2;
@@ -129,15 +140,18 @@ export function createEditMeshOverlay(owner) {
     for (let t = 0; t < triFace.length; t++) {
       const f = triFace[t];
       if (hideFace[f]) continue;
-      const tint = isActive('face', f) ? theme.editmesh_active : selFace[f] ? theme.face_select : null;
+      const tint = isActive('face', f) ? W.editmesh_active : selFace[f] ? W.face_select : 0;
       if (!tint) continue;
-      for (let k = t * 3; k < t * 3 + 3; k++) { color(tint, fb.colors, k * 4); fb.indices[n++] = k; }
+      for (let k = t * 3; k < t * 3 + 3; k++) { paint(fb, tint, k); fb.indices[n++] = k; }
     }
     fb.count = n;
     fb.shown = true;
   }
 
-  const buffer = (elements, perElement) => ({ positions: new Float32Array(elements * perElement * 3), colors: new Uint8Array(elements * perElement * 4), indices: new Uint32Array(elements * perElement), count: 0 });
+  const buffer = (elements, perElement) => {
+    const words = new Uint32Array(elements * perElement);
+    return { positions: new Float32Array(elements * perElement * 3), words, colors: new Uint8Array(words.buffer), indices: new Uint32Array(elements * perElement), count: 0 };
+  };
   const colorBuffer = (target, colors) => target.setVerticesBuffer(new VertexBuffer(target.getEngine(), colors, VertexBuffer.ColorKind,
     { updatable: true, size: 4, type: VertexBuffer.UNSIGNED_BYTE, normalized: true }));
   const drawn = (b) => b.indices.subarray(0, b.count);
@@ -152,7 +166,8 @@ export function createEditMeshOverlay(owner) {
       if (topology || positions) fillPositions(mesh);
       if (topology || flags) fillColors(mesh, selectmode, active);
       const vb = buffers.verts;
-      setPoints(verts, { ...((topology || positions) && { point: [vb.positions, 3] }), ...((topology || flags) && { color: [vb.colors, 4] }) }, vb.count);
+      setPoints(verts, { ...((topology || positions) && { point: [vb.positions, 3] }), ...(topology && { color: [vb.colors, 4] }) }, vb.count);
+      if (!topology && flags && changedColors(vb)) verts.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(changedColors(vb), vb.lo);
       for (const [target, b] of [[edges, buffers.edges], [faces, buffers.faces]]) {
         if (topology) {
           target.geometry?.dispose();
@@ -162,7 +177,7 @@ export function createEditMeshOverlay(owner) {
         } else {
           if (positions) target.getVertexBuffer(VertexBuffer.PositionKind).updateDirectly(b.positions, 0);
           if (flags) {
-            target.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(b.colors, 0);
+            if (changedColors(b)) target.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(changedColors(b), b.lo);
             if (b.shown) target.setIndices(drawn(b));
           }
         }
