@@ -9,8 +9,8 @@ import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
 import { chooseInlining } from '../tools/cycles-webgpu/inlining.mjs';
 import { bindTextures } from '../tools/cycles-webgpu/textures.mjs';
 import { heapArguments } from '../tools/cycles-webgpu/heap-arguments.mjs';
-import { wordGEPs } from '../tools/cycles-webgpu/word-geps.mjs';
-import { boolSplats, constantGlobals, dynamicLanes, mergeAllocas, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
+import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocals } from '../tools/cycles-webgpu/word-geps.mjs';
+import { boolSplats, constantGlobals, dynamicLanes, mergeAllocas, nullTests, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
 import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
 const lines = (...text) => text.join('\n');
@@ -86,8 +86,8 @@ const kernel = heapArguments(lines(
   '}',
 ));
 assert.match(kernel, /ptr addrspace\(1\) noundef %state, i32 noundef %"render_buffer\.offset", i32 noundef %"indices\.offset", ptr addrspace\(1\) noundef align 4 %film, i32 noundef %size\)/);
-assert.match(kernel, /%"render_buffer\.at" = getelementptr inbounds i32, ptr addrspace\(1\) %atomics, i32 %"render_buffer\.offset"/);
-assert.match(kernel, /%"indices\.at" = getelementptr inbounds i32, ptr addrspace\(1\) %heap, i32 %"indices\.offset"/);
+assert.match(kernel, /%"render_buffer\.at" = getelementptr i32, ptr addrspace\(1\) %atomics, i32 %"render_buffer\.offset"/);
+assert.match(kernel, /%"indices\.at" = getelementptr i32, ptr addrspace\(1\) %heap, i32 %"indices\.offset"/);
 assert.match(kernel, /%a = load i32, ptr %"indices\.flat"/);
 assert.match(kernel, /%b = load i32, ptr %"film\.flat"/);
 
@@ -112,10 +112,24 @@ assert.match(inlining, /define internal void @p\(ptr %0\) alwaysinline \{/);
 assert.match(inlining, /define internal i32 @h\(i32 %0\) noinline \{/);
 assert.match(inlining, /define internal i32 @t\(i32 %0\) \{/);
 
-const typed = wordGEPs(lines('  %a = getelementptr inbounds i8, ptr %p, i32 32', '  %b = load <4 x float>, ptr %a, align 16', '  %c = getelementptr i8, ptr %p, i32 8', '  %d = getelementptr i8, ptr %p, i32 6'));
-assert.match(typed, /%a = getelementptr inbounds <4 x float>, ptr %p, i32 2/);
-assert.match(typed, /%c = getelementptr <4 x float>, ptr %p, i32 0, i32 2/);
-assert.match(typed, /%d = getelementptr i8, ptr %p, i32 6/);
+const typed = wordGEPs(lines(
+  '  %a = getelementptr inbounds i8, ptr addrspace(1) %p, i32 32',
+  '  %b = load <4 x float>, ptr addrspace(1) %a, align 16',
+  '  %c = getelementptr i8, ptr addrspace(1) %p, i32 8',
+  '  %d = getelementptr i8, ptr addrspace(1) %p, i32 6',
+  '  %e = getelementptr i8, ptr %q, i32 8',
+));
+assert.match(typed, /%a = getelementptr inbounds <4 x float>, ptr addrspace\(1\) %p, i32 2/);
+assert.match(typed, /%c = getelementptr <4 x float>, ptr addrspace\(1\) %p, i32 0, i32 2/);
+assert.match(typed, /%d = getelementptr i8, ptr addrspace\(1\) %p, i32 6/);
+assert.match(typed, /%e = getelementptr i32, ptr %q, i32 2/);
+
+const structs = structTypes('%struct.O = type <{ [4 x float], float, i16, i16, i32 }>');
+const flat = flatStructGEPs(lines('  %a = getelementptr inbounds %struct.O, ptr addrspace(1) %p, i32 %i, i32 4', '  %b = getelementptr inbounds %struct.O, ptr %l, i32 2'), structs);
+assert.match(flat, /%"a\.words" = mul i32 %i, 7\n\s*%"a\.index" = add i32 %"a\.words", 6\n\s*%a = getelementptr inbounds i32, ptr addrspace\(1\) %p, i32 %"a\.index"/);
+assert.match(flat, /%b = getelementptr inbounds i32, ptr %l, i32 14/);
+assert.match(wordLocals('  %s = alloca %struct.O, align 1', structs), /%s = alloca \[7 x i32\], align 4/);
+assert.match(dynamicWordGEPs(lines('  %o = select i1 %c, i32 8, i32 16', '  %g = getelementptr i8, ptr addrspace(1) %p, i32 %o')), /%"words\.0" = select i1 %c, i32 2, i32 4\n\s*%g = getelementptr i32, ptr addrspace\(1\) %p, i32 %"words\.0"/);
 
 const splat = boolSplats(lines('  %i = insertelement <3 x i1> poison, i1 %s, i64 0', '  %v = shufflevector <3 x i1> %i, <3 x i1> poison, <3 x i32> zeroinitializer'));
 assert.match(splat, /%v = icmp ne <3 x i32> %v\.spread, zeroinitializer/);
@@ -186,3 +200,14 @@ const heapAtomic = checkIR(lines(
   '}',
 ));
 assert.deepEqual(heapAtomic, ['kernel_gpu_k: an atomic on the heap (%a): its argument belongs in the atomics buffer']);
+
+const nulls = nullTests(lines(
+  'define spir_kernel void @kernel_gpu_k(ptr addrspace(1) %0, ptr addrspace(1) %1, i32 noundef %5, i32 noundef %6) {',
+  '  %a = getelementptr i32, ptr addrspace(1) %1, i32 %5',
+  '  %b = getelementptr inbounds i32, ptr addrspace(1) %a, i32 %6',
+  '  %t = icmp eq ptr addrspace(1) %b, addrspacecast (ptr null to ptr addrspace(1))',
+  '  %u = icmp ne ptr addrspace(1) %0, null',
+  '}',
+));
+assert.match(nulls, /%t = icmp eq i32 %5, 0/);
+assert.match(nulls, /%u = icmp eq i32 0, 0/);

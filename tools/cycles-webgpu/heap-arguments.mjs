@@ -3,7 +3,8 @@
 // into the heap, or into the atomics buffer for what kernels count or accumulate atomically (WebGPU binds a buffer
 // once per kernel, and Tint makes every access to a buffer atomic once one is). A struct passed by value (byval) stays
 // a buffer of its own. Each pointer's flat uses take a cast of it made at the entry, as Cycles' code is written for
-// flat pointers (CUDA's).
+// flat pointers (CUDA's). Offset 0 is null (the device never hands out the first block): the GEP is not inbounds, so
+// LLVM keeps Cycles' null tests of the argument, which nullTests in retarget.mjs then reads as tests of the offset.
 
 const GLOBALS = 5;
 const HEAP = 1, ATOMICS = 3;
@@ -34,7 +35,7 @@ export function heapArguments(text, kinds = new Map()) {
         return param.replace(/^ptr /, 'ptr addrspace(1) ').replace(/byval\([^)]*\) /, '');
       }
       const offset = `%"${name}.offset"`, at = `%"${name}.at"`;
-      entry.push(`  ${at} = getelementptr inbounds i32, ptr addrspace(1) %${names[kind === 'atomics' ? ATOMICS : HEAP]}, i32 ${offset}`);
+      entry.push(`  ${at} = getelementptr i32, ptr addrspace(1) %${names[kind === 'atomics' ? ATOMICS : HEAP]}, i32 ${offset}`);
       entry.push(`  ${flat(name)} = addrspacecast ptr addrspace(1) ${at} to ptr`);
       return `i32 noundef ${offset}`;
     });

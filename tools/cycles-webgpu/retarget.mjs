@@ -5,9 +5,30 @@ const SPIR_LAYOUT = 'e-p:32:32-i64:64-v16:16-v24:32-v32:32-v48:64-v96:128-v192:2
 
 // A call: its fast-math flags come before its calling convention.
 const CALL = /\bcall ((?:(?:fast|nnan|ninf|nsz|arcp|contract|afn|reassoc) )*)([^@\n]*)@(\w+)\(/g;
-// A pointer into a bound buffer tested against null: the host binds every buffer (front end: nonnull), but the flat
-// null it was compared with is cast to the buffer's address space, which LLVM does not fold.
-const NULL_TEST = /icmp (eq|ne) (?:ptr|[^\s,]+) addrspace\(1\)\*? %\d+, addrspacecast \((?:ptr|[^\s,]+\*) null to (?:ptr|[^\s,]+) addrspace\(1\)\*?\)/g;
+// A pointer in the global address space tested against null (null cast from the flat space, which LLVM does not fold,
+// or null itself).
+const NULL_TEST = /^(\s*%[\w.]+ = )icmp (eq|ne) ptr addrspace\(1\) (%[\w.]+), (?:null|addrspacecast \(ptr null to ptr addrspace\(1\)\))$/;
+
+/** Null tests of a function's global pointers: one into a kernel argument (a word offset into the heap or the atomics
+ * buffer, heap-arguments.mjs) is a test of the offset, as offset 0 is null; any other points into a buffer the host
+ * always binds, so it is never null. Run on one function at a time. */
+export function nullTests(text) {
+  const params = new Set([.../^define [^(]*\((.*)\)[^)]*\{$/m.exec(text)?.[1].matchAll(/i32 (?:noundef )?(%[\w.]+)/g) ?? []].map(([, name]) => name));
+  const definitions = new Map([...text.matchAll(/^\s*(%[\w.]+) = (getelementptr .*)$/gm)].map(([, name, value]) => [name, value]));
+  // The offset argument a pointer was made from, through the GEPs from it.
+  const offsetOf = (pointer) => {
+    const gep = /^getelementptr (?:inbounds )?(?:nuw )?[^,]+, ptr addrspace\(1\) (%[\w.]+), i32 (%[\w.]+)/.exec(definitions.get(pointer) ?? '');
+    if (!gep) return null;
+    return params.has(gep[2]) && !definitions.has(gep[1]) ? gep[2] : offsetOf(gep[1]);
+  };
+  return text.split('\n').map((line) => {
+    const test = NULL_TEST.exec(line);
+    if (!test) return line;
+    const [, head, predicate, pointer] = test;
+    const offset = offsetOf(pointer);
+    return offset ? `${head}icmp ${predicate} i32 ${offset}, 0` : `${head}icmp ${predicate === 'eq' ? 'ne' : 'eq'} i32 0, 0`;
+  }).join('\n');
+}
 
 // A load through a pointer chosen between a buffer and a local (an SVM node's default or its stack slot): LLVM merged
 // two loads into one, which WebGPU cannot express; loaded from each and chosen between, as written. The select and
@@ -41,10 +62,9 @@ export function retarget(text, isKernel) {
     .replace(/^define ([^@]*)@(\w+)\(/gm, (line, head, name) => (isKernel(name) ? `define ${head.replace(/\bvoid\b/, 'spir_kernel void')}@${name}(` : line))
     .replace(/^declare ([^@]*)@(\w+)\(/gm, (line, head, name) => (builtins.has(name) ? `declare ${head.replace(/^((?:dso_local )?)/, '$1spir_func ')}@${name}(` : line))
     .replace(CALL, (call, flags, head, name) => (builtins.has(name) ? `call ${flags}spir_func ${head}@${name}(` : call))
-    .replace(NULL_TEST, (test, op) => `icmp ${op} i32 1, 0`)
     // Workgroup arrays without an initializer, which WGSL does not allow: WebGPU zeroes workgroup memory itself.
     .replace(/^(@[\w.$]+ = [^\n]*addrspace\(3\) global [^\n]*?) zeroinitializer/gm, '$1 undef');
-  return scalarizeSingleVectors(splitMixedLoads(spir)).replace(/^define [^\n]*\{\n[\s\S]*?\n\}$/gm, mergeAllocas);
+  return scalarizeSingleVectors(splitMixedLoads(perFunction(spir, nullTests))).replace(/^define [^\n]*\{\n[\s\S]*?\n\}$/gm, mergeAllocas);
 }
 
 // One-element vectors (SROA's copy of a float3's first component) as scalars: clspv turns a load of one into a
