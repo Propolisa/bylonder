@@ -4122,7 +4122,8 @@ import { RAY_TYPE as RAY_TYPE2, setRayType } from "../bylonder/node-materials.js
 import { setting as setting7 } from "../bylonder/shader-host.js";
 
 // src/overrides/babylon/world-sun.js
-import { Color3, Vector3 as Vector33 } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color.js";
+import { Vector3 as Vector33 } from "@babylonjs/core/Maths/math.vector.js";
 
 // src/overrides/babylon/cube-harmonics.js
 import { Constants as Constants13, CubeMapToSphericalPolynomialTools } from "@babylonjs/core";

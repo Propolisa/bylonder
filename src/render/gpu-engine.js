@@ -4,6 +4,7 @@
 // E2E_ENGINE). WebGPU falls back to WebGL 2 where the browser has no adapter.
 import { Engine, Tools, WebGPUEngine } from '@babylonjs/core';
 import '../overrides/babylon/geometry-gamma-albedo.js';
+import '../overrides/babylon/prefilter-over-frames.js';
 import { asyncPipelines } from '../overrides/webgpu/async-pipelines.js';
 import { declarationLists } from '../overrides/webgpu/declaration-lists.js';
 import { depthMetricVaryings } from '../overrides/webgpu/depth-metric-varyings.js';
