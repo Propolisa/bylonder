@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Empty: the kernel compiles without a C++ library; compat.h gives what Cycles uses of it. */
+#pragma once

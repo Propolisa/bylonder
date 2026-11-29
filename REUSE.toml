@@ -193,6 +193,13 @@ precedence = "override"
 SPDX-FileCopyrightText = ["LLVM Project contributors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
 
+# Cycles' WebGPU device: compatibility headers after Cycles' own device headers (Apache-2.0), compiled with Cycles.
+[[annotations]]
+path = ["tools/cycles-webgpu/device/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Blender Authors", "2026 Chris Stanley"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # Babylon.js: its node editors' block catalogs, forked by tools/babylon-editor/vendor.mjs, and its type declarations.
 [[annotations]]
 path = ["src/editors/space_node/babylon/*-blocks.js", "public/babylon-types.json"]
