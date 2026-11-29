@@ -3,7 +3,7 @@
 // scene sync keeps equal to the scene: flushed before Blender's code runs, viewed after, with the selected meshes'
 // geometry given to it while an operator runs, an undo step when one finishes, and the popups it opens drawn by the
 // page. What Blender leaves unhandled goes to the page's keymaps (wm-event-system.js).
-import { Window, configureWindow, allowOperators, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
+import { Window, configureWindow, allowOperators, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
 import { hasOperator } from '../../windowmanager/wm-operators.js';
 import { operatorNames } from '../../bmesh/bmesh-wasm.js';
 import { regionView3D } from './view3d-project.js';
@@ -14,6 +14,8 @@ import { ticking, watchRedraws } from '../../windowmanager/wm-areas.js';
 
 // The popups an invoke opens (operator_popup's numbers).
 const POPUPS = [null, 'CONFIRM', 'ENUM_MENU', 'PROPS', 'LAYOUT'];
+// The regions Blender draws in the page (view3d-regions.js), drawn again when its listeners tag them.
+const REGIONS = [RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 const pageRect = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 // Mesh Edit Mode, the Grease Pencil modes and the 3D View's navigation (view3d.rotate, view_axis, ...) are Blender's on
 // Main: their operators the page has no code of its own for are Blender's (the Knife, brush strokes, the view's).
@@ -38,7 +40,8 @@ export function createView3DWindow({ sync, views, takes, host, menu, before = ()
   };
   const redrawn = (redraw) => {
     for (const [view, a] of areas) {
-      if (redraw.some(([p, type]) => p === a.pointer && (type === RGN_TYPE_ASSET_SHELF || type === RGN_TYPE_ASSET_SHELF_HEADER))) view.regions?.draw();
+      const tagged = redraw.filter(([p, type]) => p === a.pointer && REGIONS.includes(type)).map(([, type]) => type);
+      if (tagged.length) view.regions?.draw(tagged);
       if (redraw.some(([p, type]) => p === a.pointer && type === RGN_TYPE_WINDOW)) { follow(view, a); wake(); }
     }
   };
