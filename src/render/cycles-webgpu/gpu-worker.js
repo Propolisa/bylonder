@@ -13,7 +13,7 @@ const TEXTURES = 6, SAMPLERS = 10, ARGUMENTS = 12;
 const FORMATS = [['rgba8unorm', 4, 4], ['rgba16float', 4, 8], ['r8unorm', 1, 1], ['r16float', 1, 2]];
 const ARGS_SIZE = 1 << 20, SLOT = 256;
 
-let memory, channel, kernels, device, heap;
+let memory, channel, kernels, device, heap, heapMiB;
 const buffers = {}, pipelines = new Map();
 let encoder = null, args = new Uint8Array(ARGS_SIZE), argsUsed = 0, argsBuffer, samplers;
 // Each format's texture array: { texture, view, size, layers }.
@@ -23,8 +23,22 @@ const words = () => new Int32Array(memory.buffer, channel, 5);
 const bytes = (at, size) => new Uint8Array(memory.buffer, at, size);
 const align = (value, to) => Math.ceil(value / to) * to;
 
-addEventListener('message', ({ data }) => {
+// The worker's WebGPU device, asked for as it starts: a page waiting on Cycles' render holds the adapter's answer, so
+// Cycles is offered the device only once it exists.
+addEventListener('message', async ({ data }) => {
   ({ memory, channel, kernels } = data);
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) return;
+  const { limits } = adapter;
+  device = await adapter.requestDevice({
+    label: 'Cycles',
+    requiredLimits: {
+      maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+      maxBufferSize: limits.maxBufferSize,
+      maxStorageBuffersPerShaderStage: limits.maxStorageBuffersPerShaderStage,
+    },
+  });
+  heapMiB = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, 2 ** 31) / 2 ** 20);
   Atomics.store(words(), READY, 1);
   serve();
 });
@@ -144,25 +158,13 @@ function atlas(format, size = 1, layers = 1) {
 const hex = (text) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 
 const COMMANDS = {
-  async init() {
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw Error('no WebGPU adapter');
-    const { limits } = adapter;
-    device = await adapter.requestDevice({
-      label: 'Cycles',
-      requiredLimits: {
-        maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
-        maxBufferSize: limits.maxBufferSize,
-        maxStorageBuffersPerShaderStage: limits.maxStorageBuffersPerShaderStage,
-      },
-    });
+  init() {
     device.addEventListener('uncapturederror', ({ error }) => fail(Atomics.load(words(), WRITTEN), error.message));
     device.lost.then(({ message }) => fail(Atomics.load(words(), WRITTEN), `device lost: ${message}`));
-    const mib = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, 2 ** 31) / 2 ** 20);
-    heap = device.createBuffer({ label: 'heap', size: mib * 2 ** 20, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    heap = device.createBuffer({ label: 'heap', size: heapMiB * 2 ** 20, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     samplers = ['nearest', 'linear'].map((filter) => device.createSampler({ magFilter: filter, minFilter: filter }));
     argsBuffer = device.createBuffer({ label: 'arguments', size: ARGS_SIZE, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    Atomics.store(words(), HEAP_MIB, mib);
+    Atomics.store(words(), HEAP_MIB, heapMiB);
   },
 
   // Each kernel that tools/cycles-webgpu made, compiled; one it has not yet fails when launched.
@@ -170,7 +172,8 @@ const COMMANDS = {
     await Promise.all(names.filter((name) => !pipelines.has(name)).map(async (name) => {
       const [code, layout] = await Promise.all(['wgsl', 'json'].map(async (ext) => {
         const response = await fetch(new URL(`kernel_gpu_${name}.${ext}`, kernels));
-        return response.ok ? response.text() : null;
+        // A dev server answers a missing file with its page.
+        return response.ok && !response.headers.get('content-type')?.includes('html') ? response.text() : null;
       }));
       if (!code || !layout) return;
       const module = device.createShaderModule({ label: name, code });

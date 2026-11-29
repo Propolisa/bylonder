@@ -1,7 +1,9 @@
 // Cycles' WebGPU device (Preferences > System > Cycles Render Devices > WebGPU): its worker (gpu-worker.js) starts
 // with Cycles where the browser has WebGPU, on the module's memory and the device's command channel; Cycles lists the
 // device once it runs. The kernels are tools/cycles-webgpu's, shipped beside the module.
-const KERNELS = new URL('../../bmesh/cycles-webgpu/', import.meta.url);
+// A folder, which Vite's asset rewriting of a literal `new URL` would lose.
+const KERNEL_FOLDER = '../../bmesh/cycles-webgpu/';
+const KERNELS = new URL(KERNEL_FOLDER, import.meta.url);
 
 export function startWebGPUDevice(memory, channel) {
   if (!globalThis.navigator?.gpu || !channel) return;
