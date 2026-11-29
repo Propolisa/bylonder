@@ -242,7 +242,6 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
       if (!globalThis.navigator?.gpu) return layout.label(kw({ text: 'Needs WebGPU', icon: 'ERROR' }));
       // What the GPU cannot shade as Cycles does yet, as the scene last read showed it.
       for (const issue of approximated) layout.label(kw({ text: issue, icon: 'INFO' }));
-      if (!approximated.length) layout.label(kw({ text: 'Rendered views path-traced with WebGPU' }));
     },
   })));
 
