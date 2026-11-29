@@ -7,6 +7,7 @@ import { Vector3 } from '@babylonjs/core';
 import { runBlenderOperator } from '../object/object-operators.js';
 import { toBlender } from '../space_view3d/view3d-project.js';
 import { SCE_SELECT_VERTEX } from '../../bmesh/intern/bmesh-marking.js';
+import { createGestureSelect } from '../space_view3d/view3d-gesture-select.js';
 
 const SELECT_MODES = ['VERT', 'EDGE', 'FACE'];
 
@@ -72,9 +73,7 @@ export function createMeshEditMode({ world, selection, host }) {
     gizmoStats: () => (object() ? gizmoStats() : null),
     // view3d.select and the region selections in Edit Mode: Blender's, picking as in X-ray.
     selectOperator(event, props) { run('view3d.select', props, event, picking()); return 'FINISHED'; },
-    selectBox: (event, props) => run('view3d.select_box', props, event, picking()),
-    // view3d.select_lasso and view3d.select_circle, Blender's gestures.
-    selectGesture: (idname, props, event) => run(idname, props, event, picking()),
+    ...createGestureSelect(sync, host, () => blender().xrayPicking()),
     // Blender's window runs the Mesh keymap; the page's has nothing of Edit Mode's.
     keymap: () => false,
     // Blender's menus run Blender's operators on Main; the tools' previews of a loop or element are not drawn yet.

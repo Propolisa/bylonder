@@ -909,10 +909,9 @@ const acceptsKey = (e) => e.isTrusted && !e.repeat && (e.key === "F12" || !docum
   !e.target.closest('input,textarea,select,[contenteditable="true"],.node-editor-host,.anim-editor,.bl-outliner,.wm-area,[data-game-input]');
 const viewAt = (e) => (e ? views.all.find((v) => v.canvas === e.target) ?? null : activeView());
 const inView = (event) => !!event?.view;
-// Mesh Edit Mode's gestures are Blender's (editmesh-mode.js); the other modes select in the page, those Blender runs on
-// Main (main-modes.js) by Blender's operators.
-const meshGesture = (idname, props, event) => world.editMode.kind === "MESH" && (world.editMode.selectGesture(idname, props, event), true);
-const mainMode = () => !world.editMode.active && world.mainModes.mode();
+// The page runs every gesture; Mesh Edit Mode (editmesh-mode.js) and the modes Blender runs on Main (main-modes.js)
+// select by Blender's operators, the others in the page.
+const blenderSelect = () => (world.editMode.kind === "MESH" ? world.editMode : !world.editMode.active && world.mainModes.mode() ? world.mainModes : null);
 const selectRegion = (view, region, mode) => (world.editMode.active ? world.editMode : editor).selectRegion(view, region, mode);
 // The 3D View's and screen's operators Bylonder runs, on the view under the pointer.
 registerOperators({
@@ -941,16 +940,15 @@ registerOperators({
   "view3d.select_lasso": {
     poll: (props, event) => inView(event),
     run: ({ mode = "SET" }, event) => {
-      if (!meshGesture("view3d.select_lasso", { mode }, event)) startGestureLasso(world.wm, { begin: event, select: (path) => (mainMode() ? world.mainModes.selectLasso(event.view, path, mode) : selectRegion(event.view, lassoRegion(path), mode)) });
+      startGestureLasso(world.wm, { begin: event, select: (path) => (blenderSelect() ? blenderSelect().selectLasso(event.view, path, mode) : selectRegion(event.view, lassoRegion(path), mode)) });
     },
   },
   "view3d.select_circle": {
     poll: (props, event) => !!(event?.view ?? activeView()),
     run: ({ mode = "SET", radius = 25, wait_for_input = true }, event) => {
-      if (meshGesture("view3d.select_circle", { mode, radius, wait_for_input }, event)) return;
       const view = event.view ?? activeView();
       startGestureCircle(world.wm, { at: event, radius, waitForInput: wait_for_input, mode,
-        select: (center, r, m) => (mainMode() ? world.mainModes.selectCircle(view, center, r, m) : selectRegion(view, circleRegion(center, r), m)) });
+        select: (center, r, m) => (blenderSelect() ? blenderSelect().selectCircle(view, center, r, m) : selectRegion(view, circleRegion(center, r), m)) });
     },
   },
   // A transform starts at the mouse (initTransInfo), the 3D cursor's at a drag's press; release_confirm ends it on

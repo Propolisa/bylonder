@@ -27,7 +27,8 @@ export function createEditModes(mesh, curve) {
     selectOperator: (...args) => current().selectOperator(...args),
     selectBox: (...args) => current().selectBox(...args),
     selectRegion: (...args) => curve.selectRegion(...args),
-    selectGesture: (...args) => mesh.selectGesture(...args),
+    selectLasso: (...args) => mesh.selectLasso(...args),
+    selectCircle: (...args) => mesh.selectCircle(...args),
     modifiersChanged: () => mesh.modifiersChanged(),
     // Edit Mesh's: the edited Mesh, the tools' gizmo center and normal, and a primitive added by its operator.
     get mesh() { return mesh.mesh; },

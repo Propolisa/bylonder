@@ -9,9 +9,7 @@
 import { registerOperator } from '../../windowmanager/wm-operators.js';
 import { runBlenderOperator } from './object-operators.js';
 import { OPERATOR_PASS_THROUGH, operatorNames } from '../../bmesh/bmesh-wasm.js';
-import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
-import { dragStart } from '../../windowmanager/wm-event-system.js';
-import { regionView3D, viewProjection } from '../space_view3d/view3d-project.js';
+import { createGestureSelect } from '../space_view3d/view3d-gesture-select.js';
 
 // Each mode's context mode (CTX_data_mode_enum) and keymap; Edit Mode is Main's for armatures and Grease Pencil only.
 const MODES = { EDIT: { context: 'EDIT_ARMATURE', keymap: 'Armature' }, POSE: { context: 'POSE', keymap: 'Pose' }, PARTICLE_EDIT: { context: 'PARTICLE', keymap: 'Particle' },
@@ -42,17 +40,6 @@ export function createMainModes({ sync, selection, options }) {
     run: (props, event) => runBlenderOperator(sync, idname, { ...presets[idname], ...props }, { ...options, event }),
     enumItems: (prop) => sync.blender.enumItems(idname, prop),
   });
-  // A gesture Bylonder's window manager ran (wm-gesture-*.js) applied by its operator's exec in the view, as the
-  // gesture's modal applies it (gesture_box_apply, gesture_lasso_apply, gesture_circle_apply): in region pixels.
-  function applyGesture(view, idname, props, lasso = null) {
-    const region = viewProjection(view);
-    options.transaction(() => sync.run(() => {
-      sync.blender.view = regionView3D(view);
-      if (lasso) sync.blender.lassoPath = lasso.map((p) => region.toBlenderRegion(p).map(Math.round));
-      sync.blender.run(idname, props);
-    }));
-  }
-
   return {
     mode,
     get contextMode() { return modeOf()?.context ?? null; },
@@ -63,19 +50,6 @@ export function createMainModes({ sync, selection, options }) {
     // view3d.select: Blender's, from the event.
     selectOperator: (event, props) =>
       (runBlenderOperator(sync, 'view3d.select', props, { ...options, event }) & OPERATOR_PASS_THROUGH ? 'PASS_THROUGH' : 'FINISHED'),
-    // view3d.select_box: a box gesture, begun at a drag's press or (from B) at the next press.
-    selectBox(event, { mode = 'SET' }) {
-      const view = event.view, dragged = /mouse$/.test(event.type);
-      startGestureBox(options.wm(), { begin: dragged ? dragStart(event) : null, mode, select: (rect, m) => {
-        const region = viewProjection(view), [xmin, ymax] = region.toBlenderRegion([rect.xmin, rect.ymin]), [xmax, ymin] = region.toBlenderRegion([rect.xmax, rect.ymax]);
-        applyGesture(view, 'view3d.select_box', { xmin, xmax, ymin, ymax, mode: mode === 'SET' || mode === 'ADD' ? m : mode, wait_for_input: false });
-      } });
-    },
-    // view3d.select_lasso's path and view3d.select_circle's circle, in client pixels.
-    selectLasso: (view, path, mode) => applyGesture(view, 'view3d.select_lasso', { mode }, path),
-    selectCircle(view, center, radius, mode) {
-      const [x, y] = viewProjection(view).toBlenderRegion(center);
-      applyGesture(view, 'view3d.select_circle', { x, y, radius, mode, wait_for_input: false });
-    },
+    ...createGestureSelect(() => sync, () => options),
   };
 }
