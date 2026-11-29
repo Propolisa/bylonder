@@ -4,13 +4,13 @@
 // E2E_ENGINE). WebGPU falls back to WebGL 2 where the browser has no adapter.
 import { Engine, Tools, WebGPUEngine } from '@babylonjs/core';
 import '../overrides/babylon/geometry-gamma-albedo.js';
+import { asyncPipelines } from '../overrides/webgpu/async-pipelines.js';
 import { declarationLists } from '../overrides/webgpu/declaration-lists.js';
 import { depthMetricVaryings } from '../overrides/webgpu/depth-metric-varyings.js';
 import { WEBGPU_OPTIONS } from '../overrides/webgpu/maximum-limits.js';
 import { lightBlocksWhereRead } from '../overrides/webgpu/vertex-light-blocks.js';
 import { glslInWorker } from '../overrides/webgpu/glsl-in-worker.js';
 import { pbrFromGLSL } from '../overrides/webgpu/pbr-from-glsl.js';
-import { rejectedPipelines } from '../overrides/webgpu/rejected-pipelines.js';
 import { shortEffectNames } from '../overrides/webgpu/short-effect-names.js';
 
 const KEY = 'bylonder-gpu-backend';
@@ -33,7 +33,7 @@ export async function createEngine(canvas, options = {}, backend = requestedBack
     try {
       const engine = new WebGPUEngine(canvas, { ...options, ...WEBGPU_OPTIONS, glslangOptions: compiler('glslang'), twgslOptions: compiler('twgsl') });
       await engine.initAsync();
-      declarationLists(rejectedPipelines(shortEffectNames(depthMetricVaryings(lightBlocksWhereRead(glslInWorker(engine, { glslang: workerFiles('glslang'), twgsl: workerFiles('twgsl') }))))));
+      asyncPipelines(declarationLists(shortEffectNames(depthMetricVaryings(lightBlocksWhereRead(glslInWorker(engine, { glslang: workerFiles('glslang'), twgsl: workerFiles('twgsl') }))))));
       const { features, limits } = engine._device, granted = {};
       for (const name in limits) granted[name] = limits[name];
       console.info(`WebGPU device: ${JSON.stringify({ features: [...features], limits: granted })}`);
