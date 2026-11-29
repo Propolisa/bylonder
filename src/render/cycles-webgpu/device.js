@@ -10,3 +10,8 @@ export function startWebGPUDevice(memory, channel) {
   const worker = new Worker(new URL('./gpu-worker.js', import.meta.url), { type: 'module', name: 'Cycles WebGPU' });
   worker.postMessage({ memory, channel, kernels: KERNELS.href });
 }
+
+// Whether Cycles' shading kernels are shipped, so Cycles itself can render on the device.
+let shipped = null;
+export const shadingKernelsShipped = () => (shipped ??= fetch(new URL('kernel_gpu_integrator_shade_surface.wgsl', KERNELS))
+  .then((response) => response.ok && !response.headers.get('content-type')?.includes('html'), () => false));

@@ -112,10 +112,12 @@ EXPORT(cycles_view_start) View *cycles_view_start(blender::bContext *C)
 }
 
 /* The view after the scene or the 3D View changed (sync, then view_draw, which follows the camera and size), and its
- * latest image: { pixels, width, height, version }. */
+ * latest image: { pixels, width, height, version }. Synchronized again when Cycles asks for an update, as Blender's draw
+ * manager calls view_update again (RE_ENGINE_DO_UPDATE). */
 EXPORT(cycles_view_update) const void *cycles_view_update(View *view, blender::bContext *C, const bool scene_changed)
 {
-  if (scene_changed) {
+  if (scene_changed || (view->engine->flag & blender::RE_ENGINE_DO_UPDATE)) {
+    view->engine->flag &= ~blender::RE_ENGINE_DO_UPDATE;
     view->session->synchronize(*blender::CTX_data_ensure_evaluated_depsgraph(C));
   }
   const blender::ARegion *region = blender::CTX_wm_region(C);

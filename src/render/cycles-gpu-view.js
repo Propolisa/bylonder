@@ -9,9 +9,10 @@ import { Camera, Constants, Effect, PostProcess, RawTexture, Vector3 } from '@ba
 import { pointerStruct, registerClass, structFind } from '../python/bpy_rna.js';
 import { registerSettings } from '../runtimes/runtimes.js';
 import { report } from '../windowmanager/wm-reports.js';
-import { sceneEngine, whenCyclesLoads } from './cycles.js';
+import { cyclesModule, sceneEngine, whenCyclesLoads } from './cycles.js';
+import { shadingKernelsShipped } from './cycles-webgpu/device.js';
 import { createFilm, prepareFilm } from './gpu-rays/path-trace.js';
-import { ID_RECALC_SYNC_TO_EVAL, ID_RECALC_TRANSFORM } from '../bmesh/bmesh-wasm.js';
+import { blenderMain, blenderModule, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_TRANSFORM } from '../bmesh/bmesh-wasm.js';
 import { createGpuScene } from './gpu-rays/scene.js';
 import { installScene, readInstances, readScene } from './gpu-rays/scene-source.js';
 import { sceneMessage, tracer } from './gpu-rays/tracer-client.js';
@@ -25,7 +26,7 @@ void main(void) { gl_FragColor = texture2D(traced, vec2(vUV.x, 1.0 - vUV.y)); }`
 
 registerSettings('Scene', {
   settings: (props) => ({
-    cycles_gpu_viewport: props.BoolProperty(kw({ name: 'GPU', description: "Path-trace Cycles' Rendered shading in the 3D Viewport on the GPU with WebGPU: diffuse and Principled surfaces, sun and point lights and a uniform world, as Cycles shades them", default: false, options: new Set() })),
+    cycles_gpu_viewport: props.BoolProperty(kw({ name: 'GPU', description: "Path-trace Cycles' Rendered shading in the 3D Viewport on the GPU with WebGPU: with Cycles' own kernels where they are shipped, else diffuse and Principled surfaces, sun and point lights and a uniform world, as Cycles shades them", default: false, options: new Set() })),
   }),
 });
 
@@ -102,13 +103,47 @@ function workerTracing(scene, worker, shown) {
   };
 }
 
+// Where Cycles' own kernels are shipped for its WebGPU device, Cycles renders the view itself (cycles-view.cc): an
+// interactive session seen through the view's RegionView3D (`region()`), its display image (scene linear half floats)
+// taken between its updates. `changed()` tells it Main changed.
+function cyclesTracing(scene, region, shown) {
+  const x = blenderModule.exports, cycles = cyclesModule(), main = blenderMain();
+  let session = 0, texture = null, version = 0, changed = true, updated = 0;
+  return {
+    // Until its first image, then while Cycles keeps refining it.
+    get busy() { return !updated || performance.now() - updated < 2000; },
+    bind: (effect) => effect.setTexture('traced', texture),
+    changed() { changed = true; },
+    set() {
+      main.view = region();
+      session ||= cycles.cycles_view_start(main.C);
+      const [pixels, width, height, next] = new Int32Array(x.memory.buffer, cycles.cycles_view_update(session, main.C, changed) >>> 0, 4);
+      changed = false;
+      if (!pixels || next === version) return;
+      version = next;
+      updated = performance.now();
+      const halves = new Uint16Array(x.memory.buffer, pixels >>> 0, width * height * 4).slice();
+      if (texture?.getSize().width !== width || texture?.getSize().height !== height) {
+        texture?.dispose();
+        // Cycles' display rows run bottom first.
+        texture = new RawTexture(halves, width, height, Constants.TEXTUREFORMAT_RGBA, scene, false, true, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
+      } else texture.update(halves);
+      shown();
+    },
+    dispose() {
+      if (session) cycles.cycles_view_stop(session);
+      texture?.dispose();
+    },
+  };
+}
+
 const isRendered = (camera) => camera._postProcesses?.some((post) => post?.name?.startsWith('__displayTransform:'));
 
 /**
  * Draws Cycles' Rendered views on the GPU in `scene` (Babylon's) of `world`; `wake()` asks the views to draw again
  * while they refine.
  */
-export function registerCyclesGpuView({ world, scene, wake, icon }) {
+export function registerCyclesGpuView({ world, scene, wake, icon, region }) {
   const cyclesScene = () => {
     const pointer = world.mainSync?.blender.scene;
     return pointer ? pointerStruct(structFind('Scene'), pointer, pointer) : null;
@@ -119,8 +154,11 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
   const onlyMoved = (updates) => [...updates.values()].every((recalc) => (recalc & ~(ID_RECALC_TRANSFORM | ID_RECALC_SYNC_TO_EVAL)) === 0);
   const stopEvaluated = () => world.mainSync?.onEvaluated((updates) => {
     if (pending !== 'read') pending = onlyMoved(updates) ? 'move' : 'read';
+    for (const view of views.values()) view.tracing.changed?.();
     wake();
   });
+  let byCycles = false;
+  whenCyclesLoads(() => shadingKernelsShipped().then((shipped) => { byCycles = shipped; }));
   let watching = null;
   async function load(kind) {
     const blenderMain = world.mainSync.blender, engine = scene.getEngine();
@@ -169,17 +207,18 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     const wanted = isRendered(camera) && camera.mode === Camera.PERSPECTIVE_CAMERA && sceneEngine(world) === 'CYCLES' && settings?.bylonder?.cycles_gpu_viewport;
     if (!wanted) return detach(camera);
     watching ??= stopEvaluated();
-    if (pending && !loading) {
+    if (pending && !loading && !byCycles) {
       const kind = pending;
       pending = null;
       loading = load(kind).then(() => { loading = null; wake(); }, (error) => { loading = null; report('ERROR', `Cycles viewport on the GPU: ${error.message}`); });
     }
-    if (!gpu?.source) return;
+    if (!byCycles && !gpu?.source) return;
     let view = views.get(camera);
     if (!view) {
       view = { post: null, tracing: null };
       const shown = () => { view.post ??= showTraced(view); wake(); };
-      view.tracing = gpu.worker ? workerTracing(scene, gpu.worker, shown) : sharedTracing(scene.getEngine(), gpu, shown);
+      view.tracing = byCycles ? cyclesTracing(scene, () => region(camera), shown)
+        : gpu.worker ? workerTracing(scene, gpu.worker, shown) : sharedTracing(scene.getEngine(), gpu, shown);
       views.set(camera, view);
     }
     if (view.post) placeTraced(camera, view.post);

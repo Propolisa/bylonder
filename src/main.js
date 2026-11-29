@@ -632,7 +632,7 @@ registerBehaviorTypes({
 });
 // Render properties > Bake > Lightmaps (Cycles' panel, once Cycles is loaded).
 registerBakeLightmaps({ icon: bylonderIcon(), blender: () => world.mainSync.blender, changed: () => { world.mainSync.view(); commit(); refreshUI(); } });
-registerCyclesGpuView({ world, scene, wake: () => views.wake(), icon: bylonderIcon() });
+registerCyclesGpuView({ world, scene, wake: () => views.wake(), icon: bylonderIcon(), region: (camera) => regionView3D(viewports().find((view) => view.camera === camera)) });
 // The theme and Resolution Scale on the design tokens of this window and the app's.
 const themed = () => {
   applyTheme(preferences().themes[0], [document, parent.document]);

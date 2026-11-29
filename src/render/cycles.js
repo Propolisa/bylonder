@@ -14,8 +14,10 @@ import { report } from '../windowmanager/wm-reports.js';
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);
 const ADDON = new URL('../bmesh/cycles.zip', import.meta.url);
 
-let loading = null;
+let loading = null, module = null;
 const loaded = [];
+// Cycles' side module's exports once it is loaded, else null.
+export const cyclesModule = () => module;
 // fn() once Cycles is loaded (its add-on's panels registered), at once if it is.
 export function whenCyclesLoads(fn) {
   if (loading) loading.then(fn, () => {});
@@ -28,7 +30,7 @@ export function loadCycles() {
     report('INFO', 'Cycles is loading');
     const [bytes, addon] = await Promise.all([read(MODULE), read(ADDON), startPython()]);
     for (const [name, data] of await unzip(addon)) files.set(`/blender/scripts/${name}`, data);
-    const cycles = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers);
+    const cycles = (module = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers));
     startWebGPUDevice(blenderModule.exports.memory, cycles.cycles_webgpu_channel?.());
     cycles.cycles_start();
     for (const fn of loaded) fn();

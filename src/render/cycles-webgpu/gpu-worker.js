@@ -13,7 +13,7 @@ const ARGS_SIZE = 1 << 20, SLOT = 256;
 
 let memory, channel, kernels, device, heap, atomics, heapMiB;
 const buffers = {}, pipelines = new Map();
-let encoder = null, args = new Uint8Array(ARGS_SIZE), argsUsed = 0, argsBuffer, samplers;
+let encoder = null, uniforms, structs, samplers;
 // Each format's texture array: { texture, view, size, layers }.
 const atlases = [];
 
@@ -38,6 +38,7 @@ addEventListener('message', async ({ data }) => {
   });
   heapMiB = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, 2 ** 31) / 2 ** 20);
   Atomics.store(words(), READY, 1);
+  compileShipped();
   serve();
 });
 
@@ -78,10 +79,9 @@ function fail(seq, message) {
 // The commands queued so far, after the arguments they read.
 function flush() {
   if (!encoder) return;
-  if (argsUsed) device.queue.writeBuffer(argsBuffer, 0, args, 0, argsUsed);
+  for (const slots of [uniforms, structs]) slots.write();
   device.queue.submit([encoder.finish()]);
   encoder = null;
-  argsUsed = 0;
 }
 
 const encode = () => (encoder ??= device.createCommandEncoder());
@@ -100,12 +100,25 @@ function named(name, size = 0) {
 
 const slotSize = (data) => align(Math.max(data.length, 16), SLOT);
 
-// `data` in the arguments buffer, at a slot of its own (dispatch makes room for its slots first).
-function argSlot(data) {
-  const at = argsUsed;
-  args.set(data, at);
-  argsUsed += slotSize(data);
-  return at;
+// Kernel arguments of one kind (uniform blocks, or structs read as storage: WebGPU binds a buffer one way per pass),
+// each at a slot of its own in a buffer written before the commands that read them.
+function argumentSlots(label, usage) {
+  const data = new Uint8Array(ARGS_SIZE), buffer = device.createBuffer({ label, size: ARGS_SIZE, usage: usage | GPUBufferUsage.COPY_DST });
+  let used = 0;
+  return {
+    buffer,
+    fits: (sizes) => used + sizes.reduce((sum, size) => sum + slotSize({ length: size }), 0) <= ARGS_SIZE,
+    slot(bytes) {
+      const at = used;
+      data.set(bytes, at);
+      used += slotSize(bytes);
+      return at;
+    },
+    write() {
+      if (used) device.queue.writeBuffer(buffer, 0, data, 0, used);
+      used = 0;
+    },
+  };
 }
 
 // Cycles' image data types (util/types_image.h) as the values their texture array holds: bytes as they are, floats and
@@ -156,6 +169,32 @@ function atlas(format, size = 1, layers = 1) {
   return (atlases[format] = made);
 }
 
+// A kernel that tools/cycles-webgpu made, compiled once into `pipelines`; one it has not made fails when launched.
+const compiling = new Map();
+const compile = (name) => {
+  if (!compiling.has(name)) compiling.set(name, (async () => {
+    const [code, layout] = await Promise.all(['wgsl', 'json'].map(async (ext) => {
+      const response = await fetch(new URL(`kernel_gpu_${name}.${ext}`, kernels));
+      // A dev server answers a missing file with its page.
+      return response.ok && !response.headers.get('content-type')?.includes('html') ? response.text() : null;
+    }));
+    if (!code || !layout) return;
+    const module = device.createShaderModule({ label: name, code });
+    const pipeline = await device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: `kernel_gpu_${name}` } });
+    const bindings = new Set([...code.matchAll(/@binding\((\d+)\)/g)].map(([, binding]) => Number(binding)));
+    pipelines.set(name, { pipeline, bindings, ...JSON.parse(layout) });
+  })());
+  return compiling.get(name);
+};
+// Every shipped kernel (the folder's index.json), compiled in parallel as soon as the device exists: compiling is
+// the slow part of a first render, and the browser keeps compiled pipelines for the next page load.
+const compileShipped = () => fetch(new URL('index.json', kernels))
+  .then((response) => (response.ok && !response.headers.get('content-type')?.includes('html') ? response.json() : []))
+  .then((names) => {
+    const started = performance.now();
+    return Promise.all(names.map(compile)).then(() => console.info(`Cycles WebGPU: ${names.length} kernels compiled in ${Math.round(performance.now() - started)} ms`));
+  }, () => {});
+
 const hex = (text) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 
 const COMMANDS = {
@@ -166,24 +205,14 @@ const COMMANDS = {
     heap = device.createBuffer({ label: 'heap', size: heapMiB * 2 ** 20, usage });
     atomics = device.createBuffer({ label: 'atomics', size: ATOMICS_MIB * 2 ** 20, usage });
     samplers = ['nearest', 'linear'].map((filter) => device.createSampler({ magFilter: filter, minFilter: filter }));
-    argsBuffer = device.createBuffer({ label: 'arguments', size: ARGS_SIZE, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    uniforms = argumentSlots('uniform arguments', GPUBufferUsage.UNIFORM);
+    structs = argumentSlots('struct arguments', GPUBufferUsage.STORAGE);
     Atomics.store(words(), HEAP_MIB, heapMiB);
   },
 
-  // Each kernel that tools/cycles-webgpu made, compiled; one it has not yet fails when launched.
+  // The kernels Cycles asks for, each compiled once (compile() may have started them as the worker started).
   async load({ kernels: names }) {
-    await Promise.all(names.filter((name) => !pipelines.has(name)).map(async (name) => {
-      const [code, layout] = await Promise.all(['wgsl', 'json'].map(async (ext) => {
-        const response = await fetch(new URL(`kernel_gpu_${name}.${ext}`, kernels));
-        // A dev server answers a missing file with its page.
-        return response.ok && !response.headers.get('content-type')?.includes('html') ? response.text() : null;
-      }));
-      if (!code || !layout) return;
-      const module = device.createShaderModule({ label: name, code });
-      const pipeline = await device.createComputePipelineAsync({ label: name, layout: 'auto', compute: { module, entryPoint: `kernel_gpu_${name}` } });
-      const bindings = new Set([...code.matchAll(/@binding\((\d+)\)/g)].map(([, binding]) => Number(binding)));
-      pipelines.set(name, { pipeline, bindings, ...JSON.parse(layout) });
-    }));
+    await Promise.all(names.map(compile));
   },
 
   write({ to, buffer, from, size }) {
@@ -235,22 +264,22 @@ const COMMANDS = {
     launch.samplers?.forEach((binding, filter) => bind(binding, samplers[filter]));
     const block = new Uint8Array(align(Math.max(16, ...launch.args.map(({ uniformOffset, kind }, i) =>
       uniformOffset == null ? 0 : uniformOffset + (kind === 'struct' ? hex(values[i][1]).length : 4))), 16));
-    const view = new DataView(block.buffer), structs = values.map(([kind, value]) => (kind === 'b' ? hex(value) : null));
-    if (argsUsed + slotSize(block) + structs.reduce((sum, data) => sum + (data ? slotSize(data) : 0), 0) > ARGS_SIZE) flush();
+    const view = new DataView(block.buffer), bytes = values.map(([kind, value]) => (kind === 'b' ? hex(value) : null));
+    if (!uniforms.fits([block.length]) || !structs.fits(bytes.filter(Boolean).map((data) => data.length))) flush();
     launch.args.forEach(({ name, kind, uniformOffset, binding }, index) => {
       const [type, value] = values[index];
       if (kind === 'heap' || kind === 'atomics') {
         if ((value >= ATOMICS) !== (kind === 'atomics')) throw Error(`${kernel}: ${name} is not in the ${kind} buffer`);
         view.setUint32(uniformOffset, (value % ATOMICS) / 4, true);
       } else if (type === 'b' && uniformOffset == null) {
-        bind(binding, { buffer: argsBuffer, offset: argSlot(structs[index]), size: align(structs[index].length, 16) });
+        bind(binding, { buffer: structs.buffer, offset: structs.slot(bytes[index]), size: align(bytes[index].length, 16) });
       } else if (type === 'b') {
-        block.set(structs[index], uniformOffset);
+        block.set(bytes[index], uniformOffset);
       } else {
         view.setUint32(uniformOffset, value, true);
       }
     });
-    bind(launch.uniform, { buffer: argsBuffer, offset: argSlot(block), size: block.length });
+    bind(launch.uniform, { buffer: uniforms.buffer, offset: uniforms.slot(block), size: block.length });
     const pass = encode().beginComputePass({ label: kernel });
     pass.setPipeline(launch.pipeline);
     pass.setBindGroup(0, device.createBindGroup({ layout: launch.pipeline.getBindGroupLayout(0), entries }));
