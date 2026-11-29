@@ -105,12 +105,37 @@ export function createEditMeshOverlay(owner) {
   // buffers and refills the ones out of date.
   let buffers = null;
 
-  function fillPositions(mesh) {
-    const p = mesh.vert_positions, edgeVerts = mesh.edges, cv = mesh.corner_verts, tris = mesh.corner_tris();
-    for (let v = 0; v < mesh.verts_num; v++) babylon(p, v, buffers.verts.positions, v * 3);
-    for (let i = 0; i < edgeVerts.length; i++) babylon(p, edgeVerts[i], buffers.edges.positions, i * 3);
-    for (let t = 0; t < tris.length; t++) babylon(p, cv[tris[t]], buffers.faces.positions, t * 3);
+  // Positions as colors are: a moved vertex rewrites its point and the ends of its edges, and the drawn (selected) faces'
+  // triangles are rewritten; `all` rewrites every one. The range that changed (plo to phi) goes to the GPU.
+  function fillPositions(mesh, all) {
+    const p = mesh.vert_positions, edgeVerts = mesh.edges, { verts: vb, edges: eb } = buffers;
+    for (const b of Object.values(buffers)) [b.plo, b.phi] = [Infinity, -1];
+    const put = (b, v, i) => {
+      const out = b.positions, o = i * 3, x = p[v * 3], y = p[v * 3 + 2], z = p[v * 3 + 1];
+      if (!all && out[o] === x && out[o + 1] === y && out[o + 2] === z) return false;
+      out[o] = x; out[o + 1] = y; out[o + 2] = z;
+      if (i < b.plo) b.plo = i;
+      if (i > b.phi) b.phi = i;
+      return true;
+    };
+    for (let v = 0; v < mesh.verts_num; v++) {
+      if (!put(vb, v, v) || all) continue;
+      for (let k = adjacency.offsets[v]; k < adjacency.offsets[v + 1]; k++) {
+        const e = adjacency.list[k];
+        put(eb, edgeVerts[e * 2], e * 2);
+        put(eb, edgeVerts[e * 2 + 1], e * 2 + 1);
+      }
+    }
+    if (all) for (let i = 0; i < edgeVerts.length; i++) put(eb, edgeVerts[i], i);
+    fillFacePositions(mesh, all, put);
   }
+  function fillFacePositions(mesh, all, put) {
+    const fb = buffers.faces, cv = mesh.corner_verts, tris = mesh.corner_tris();
+    if (all) for (let k = 0; k < tris.length; k++) put(fb, cv[tris[k]], k);
+    else for (let n = 0; n < fb.count; n++) put(fb, cv[tris[fb.indices[n]]], fb.indices[n]);
+  }
+  const changedPositions = (b) => (b.plo <= b.phi ? b.positions.subarray(b.plo * 3, (b.phi + 1) * 3) : null);
+  const uploadPositions = (target, kind, b) => { if (changedPositions(b)) target.getVertexBuffer(kind).updateDirectly(changedPositions(b), b.plo * 12, true); };
 
   // The edges at each vertex (offsets into a list, by vertex), for the edges a vertex's selection colors.
   function vertexEdges(mesh) {
@@ -199,11 +224,22 @@ export function createEditMeshOverlay(owner) {
         buffers = { verts: buffer(mesh.verts_num, 1), edges: buffer(mesh.edges_num, 2), faces: buffer(mesh.corner_tris().length / 3, 3) };
         [painted, adjacency] = [null, vertexEdges(mesh)];
       }
-      if (topology || positions) fillPositions(mesh);
+      if (topology || positions) fillPositions(mesh, topology);
       if (topology || flags) fillColors(mesh, selectmode, active);
+      // Triangles of faces selected since are drawn where their faces are now.
+      if (!topology && buffers.faces.shown) {
+        buffers.faces.plo = Math.min(buffers.faces.plo ?? Infinity, 0);
+        buffers.faces.phi = Math.max(buffers.faces.phi ?? -1, buffers.faces.positions.length / 3 - 1);
+        fillFacePositions(mesh, true, (b, v, i) => { const o = i * 3, pos = mesh.vert_positions; b.positions[o] = pos[v * 3]; b.positions[o + 1] = pos[v * 3 + 2]; b.positions[o + 2] = pos[v * 3 + 1]; });
+      }
       const vb = buffers.verts;
-      setPoints(verts, { ...((topology || positions) && { point: [vb.positions, 3] }), ...(topology && { color: [vb.colors, 4] }) }, vb.count);
-      if (!topology && flags && changedColors(vb)) verts.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(changedColors(vb), vb.lo);
+      if (topology) setPoints(verts, { point: [vb.positions, 3], color: [vb.colors, 4] }, vb.count);
+      else {
+        verts.forcedInstanceCount = vb.count;
+        verts.isVisible = vb.count > 0;
+        if (positions) uploadPositions(verts, 'point', vb);
+        if (flags && changedColors(vb)) verts.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(changedColors(vb), vb.lo);
+      }
       for (const [target, b] of [[edges, buffers.edges], [faces, buffers.faces]]) {
         if (topology) {
           target.geometry?.dispose();
@@ -211,13 +247,14 @@ export function createEditMeshOverlay(owner) {
           colorBuffer(target, b.colors);
           target.setIndices(drawn(b));
         } else {
-          if (positions) target.getVertexBuffer(VertexBuffer.PositionKind).updateDirectly(b.positions, 0);
+          uploadPositions(target, VertexBuffer.PositionKind, b);
           if (flags) {
             if (changedColors(b)) target.getVertexBuffer(VertexBuffer.ColorKind).updateDirectly(changedColors(b), b.lo);
             if (b.shown) target.setIndices(drawn(b));
           }
         }
         b.shown = false;
+        [b.plo, b.phi] = [Infinity, -1];
         target.setEnabled(b.count > 0);
       }
     },
