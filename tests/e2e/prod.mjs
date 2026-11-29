@@ -665,7 +665,7 @@ try {
     }
   });
 
-  // File > Open Folder (folder-repository.js), on a folder in OPFS standing in for one on disk: an empty folder takes the
+  // Where to Keep Files > Choose Folder (folder-repository.js), on a folder in OPFS standing in for one on disk: an empty folder takes the
   // project's files and, once the scene runs, its .blend; edits made in the folder outside the app are taken when the
   // page regains focus; a reload reopens the folder.
   await step("a project opens from a folder on disk and saves to it", async () => {
@@ -684,9 +684,10 @@ try {
     }, [op, path, text]);
     try {
       await page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
-      await page.click('[data-blender="TOPBAR_MT_file"]');
-      await page.getByRole("menuitem", { name: "Open Folder..." }).click();
-      await page.locator("#storage-status", { hasText: "Folder: Picked" }).waitFor();
+      await page.click("[data-place]");
+      await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
+      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+      await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor();
       await page.waitForFunction(async () => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked");
         return (await Array.fromAsync(dir.keys())).some((name) => name.endsWith(".blend"));
@@ -712,7 +713,7 @@ try {
       const lightZ = () => opened.bylonder((b) => [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light").location[2]);
       await ready();
       // Opened and saved there, the project has nothing unsaved until an edit.
-      await page.locator("#save-status", { hasText: /^Saved to folder$/ }).waitFor({ timeout: 30000 });
+      await page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
       await opened.click();
       for (const key of ["g", "z", "2", "Enter"]) await page.keyboard.press(key);
       await opened.settled();
@@ -722,11 +723,11 @@ try {
       });
       const before = await blendSaved();
       await page.evaluate(() => document.getElementById("checkpoint").click());
-      await page.waitForFunction(() => document.getElementById("save-status").textContent === "Saved to folder");
+      await page.locator("[data-save-state=saved]").waitFor();
       while ((await blendSaved()) === before) await page.waitForTimeout(200);
       assert.equal(await disk("read", "index.js"), edited, "Save keeps the edit made on disk");
       await page.reload();
-      await page.locator("#storage-status", { hasText: "Folder: Picked" }).waitFor({ timeout: 120000 });
+      await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 120000 });
       await ready();
       assert.equal(await lightZ(), 2, "the scene reopens from the folder's .blend");
       assert.deepEqual(opened.errors, [], "page errors");

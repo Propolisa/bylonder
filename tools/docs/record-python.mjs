@@ -52,7 +52,7 @@ await record("python", { example: "python", node: null }, async (r) => {
     await prefs.locator('[data-blender="USERPREF_MT_addons_settings"]').first().click();
     await app.frame().getByRole("menuitem", { name: "Install from Disk..." }).first().click();
     await r.pause(800);
-    await app.frame().getByRole("button", { name: "Install from Disk" }).last().click();
+    await app.frame().locator("[data-from-disk]").click();
     await prefs.getByText("Scatter Cubes").first().waitFor({ timeout: 30000 });
     await app.settled();
     await r.pause(1000);

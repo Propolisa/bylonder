@@ -1,5 +1,7 @@
 // Blender's File Browser for an operator (fileselect_add: Install from Disk, an ImportHelper or ExportHelper, Open
-// Image, the importers and exporters) as the browser's own dialogs (tools/blender-port/wasm/fileselect.cc). An import's
+// Image, the importers and exporters, Save As, Link and Append). In the app it is Blender's own File Browser over the
+// place the project lives in (wm-place.js, browsePlace). Without a place it is the browser's own dialogs
+// (tools/blender-port/wasm/fileselect.cc). An import's
 // chosen files go into the module's file system, its options (what the File Browser's sidebar shows: the operator's
 // own ui) are confirmed in a dialog, and it runs as the File Browser would run it. An export's options come first, then
 // where to save: the file it writes goes there (the File System Access save picker) or downloads, and the files it
@@ -9,6 +11,7 @@ import { blenderMain, blenderModule, setOperatorProperties } from '../bmesh/bmes
 import { LIBRARY_FOLDER } from '../blenkernel/libraries.js';
 import { files, provided } from '../port/wasm.js';
 import { tick } from './wm-areas.js';
+import { PLACE_ROOT, inPlace, projectPlace } from './wm-place.js';
 
 const { exports: x, withString, cString } = blenderModule;
 let chosen = 0;
@@ -17,6 +20,8 @@ let chosen = 0;
 const accept = (glob) => glob.split(';').map((pattern) => pattern.trim().replace(/^\*/, '')).filter((ext) => ext && ext !== '.*').join(',');
 const baseName = (path) => path.split(/[\\/]/).pop();
 const hasButtons = (node) => node.kind === 'button' || (node.children ?? []).some(hasButtons);
+// Buttons but labels: what an operator's options show (a label says it has none).
+const hasOptions = (node) => (node.kind === 'button' && node.type !== 'LABEL') || (node.children ?? []).some(hasOptions);
 // The app page, whose click opened the menu: the browser opens its file dialogs for the window that has the user's
 // activation, which the scene window, a frame inside it, does not get.
 const page = () => globalThis.parent ?? globalThis;
@@ -62,7 +67,7 @@ const browser = {
     }));
   },
   download,
-  browse: (op) => import('../editors/space_file/file-browser.js').then(({ browseFiles }) => browseFiles(op)),
+  browse: (op, options) => import('../editors/space_file/file-browser.js').then(({ browseFiles }) => browseFiles(op, options)),
 };
 let chooser = browser;
 // For tests: { open(settings), save(settings), options({ title, layout }), download(name, bytes), browse(op): a promise
@@ -121,7 +126,32 @@ async function browse(op, settings) {
   await host(() => chooser.browse(op), settings);
 }
 
+// Blender's File Browser over the project's place (wm-place.js), opened where it lives, a save at the name the operator
+// suggests; files from outside the place come in through the browser's own dialog (From Disk).
+async function browsePlace(op, settings, place) {
+  // Out of the invoke, where to keep files asked the first time (a folder chosen opens the project again, in a new window).
+  if (!(await (place.ensure?.() ?? true))) return cancel(op);
+  setOperatorProperties(op, settings.directory ? { directory: PLACE_ROOT } : { filepath: PLACE_ROOT + (settings.save ? baseName(settings.filepath) : '') });
+  // From Disk: the files chosen copied into the folder shown and the operator run with them, as the File Browser runs
+  // it; a library copied into the project's libraries/ and browsed into. Returns a directory to show.
+  const fromDisk = !settings.save && (async (directory) => {
+    const choice = await chooser.open({ ...settings, files: !settings.library && settings.files, directory: false });
+    if (!choice?.files.length) return;
+    if (settings.library) {
+      const [[name, bytes]] = choice.files;
+      files.set(`${LIBRARY_FOLDER}/${name}`, bytes);
+      return `${LIBRARY_FOLDER}/${name}/`;
+    }
+    for (const [name, bytes] of choice.files) files.set(directory + name, bytes);
+    withString(directory, (d) => withString(choice.files.map(([name]) => name).join('\n'), (n) => x.fileselect_exec(C(), op, d, n)));
+    tick();
+  });
+  const options = hasOptions(JSON.parse(cString(x.fileselect_options(C(), op))));
+  await inPlace(place, () => host(() => chooser.browse(op, { fromDisk, options }), settings));
+}
+
 provided.fileselect_open = (op, settingsPointer) => {
-  const settings = JSON.parse(cString(settingsPointer));
-  (settings.library ? browse : settings.save ? save : open)(op, settings, `/tmp/fileselect/${++chosen}`);
+  const settings = JSON.parse(cString(settingsPointer)), place = projectPlace();
+  if (place) browsePlace(op, settings, place);
+  else (settings.library ? browse : settings.save ? save : open)(op, settings, `/tmp/fileselect/${++chosen}`);
 };

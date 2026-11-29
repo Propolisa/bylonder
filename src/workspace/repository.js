@@ -1,7 +1,12 @@
 import { hash } from "./opfs.js";
 import { validateProject } from "./project-model.js";
 import { storedScenes } from "./scenes.js";
+import { recoveryArea } from "./recovery.js";
+// Projects kept in this browser (OPFS): each a chain of snapshots, autosaved as it changes.
 export function createRepository(io) {
+  // The open project's text as last saved, for an editor's dirty marker.
+  let saved = new Map();
+  const keep = (files) => (saved = new Map(Object.entries(files).map(([path, file]) => [path, file.content])));
   const read = async (path) => {
     const raw = await io.read(path);
     return raw ? JSON.parse(raw) : null;
@@ -9,6 +14,10 @@ export function createRepository(io) {
   const version = async (id, rev) =>
     read(`projects/${id}/versions/${rev}.json`);
   const api = {
+    kind: "opfs",
+    label: "Browser Storage",
+    recovery: recoveryArea(io, "recovery"),
+    saved: (path) => saved.get(path),
     async list() {
       let entries;
       try {
@@ -36,6 +45,7 @@ export function createRepository(io) {
         if (!file) throw Error("Missing file data: " + path);
         files[path] = file;
       }
+      if (!rev) keep(files);
       return { id, head: meta.head, name: meta.name, ...snapshot, files };
     },
     async commit(project, expectedHead, label = "Autosave") {
@@ -84,7 +94,7 @@ export function createRepository(io) {
             }) &&
           previous.name === project.name
         )
-          return previous.head;
+          return keep(project.files), previous.head;
         const rev = crypto.randomUUID();
         const snapshot = {
           ...state,
@@ -106,6 +116,7 @@ export function createRepository(io) {
             updated: snapshot.time,
           }),
         );
+        keep(project.files);
         return rev;
       });
     },

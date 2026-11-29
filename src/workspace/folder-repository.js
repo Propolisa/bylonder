@@ -4,8 +4,10 @@
 // folders, node_modules) are never touched. Versions are the folder's own (git).
 import { gzipBase64, gunzipBase64 } from "../runtime/project-gzip.js";
 import { binaryFile, textFile, validateFiles } from "./project-model.js";
+import { directoryIO } from "./opfs.js";
+import { recoveryArea } from "./recovery.js";
 
-const SETTINGS = "bylonder.json", STATE = ".bylonder/state.json";
+const SETTINGS = "bylonder.json", STATE = ".bylonder/state.json", RECOVERY = ".bylonder/recovery";
 const TEXT = /\.(m?[jt]sx?|json|md|ink|txt|css|html|glsl|wgsl|fx|csv|xml|svg|ya?ml)$/i;
 // Dot folders, node_modules, and the swap files Chromium writes beside a file being saved.
 const skipped = (name) => name.startsWith(".") || name === "node_modules" || name.endsWith(".crswap");
@@ -14,12 +16,6 @@ const base64Bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)
 // Keys in a fixed order, so the file diffs well.
 const settingsText = ({ name, blend, settings }) => JSON.stringify({ name, blend, settings }, null, 2) + "\n";
 
-async function directory(root, parts, create = false) {
-  let dir = root;
-  for (const part of parts) dir = await dir.getDirectoryHandle(part, { create });
-  return dir;
-}
-const split = (path) => { const parts = path.split("/"); return { parts, name: parts.pop() }; };
 
 // The folder's files and folders, by path, as handles, the skipped ones left out.
 async function walk(dir, prefix = "", out = { files: new Map(), folders: [] }) {
@@ -35,36 +31,15 @@ async function walk(dir, prefix = "", out = { files: new Map(), folders: [] }) {
 }
 
 export function createFolderRepository(root) {
-  const id = "folder:" + root.name;
+  const id = "folder:" + root.name, io = directoryIO(root);
   // What the folder held when last read or written: path to stamp, and to content for dirty checks.
   const stamps = new Map(), saved = new Map();
   let blendName = null, savedBlend = null, savedSettings = null, savedState = null;
 
-  const readText = async (path) => {
-    try {
-      const { parts, name } = split(path);
-      return await (await (await (await directory(root, parts)).getFileHandle(name)).getFile()).text();
-    } catch (e) {
-      if (e.name === "NotFoundError") return null;
-      throw e;
-    }
-  };
-  async function write(path, data) {
-    const { parts, name } = split(path);
-    const handle = await (await directory(root, parts, true)).getFileHandle(name, { create: true });
-    const writer = await handle.createWritable();
-    try {
-      await writer.write(data);
-      await writer.close();
-    } catch (e) {
-      await writer.abort().catch(() => {});
-      throw e;
-    }
-    stamps.set(path, stamp(await handle.getFile()));
-  }
+  const readText = io.read;
+  const write = async (path, data) => stamps.set(path, stamp(await (await io.write(path, data)).getFile()));
   async function remove(path) {
-    const { parts, name } = split(path);
-    await (await directory(root, parts)).removeEntry(name, { recursive: true }).catch((e) => { if (e.name !== "NotFoundError") throw e; });
+    await io.remove(path);
     for (const key of [...stamps.keys()]) if (key === path || key.startsWith(path + "/")) { stamps.delete(key); saved.delete(key); }
   }
   async function readFile(path, handle) {
@@ -78,6 +53,7 @@ export function createFolderRepository(root) {
     id,
     label: root.name,
     root,
+    recovery: recoveryArea(io, RECOVERY),
     async list() {
       return [{ id, name: root.name, head: id, updated: Date.now() }];
     },
@@ -126,14 +102,19 @@ export function createFolderRepository(root) {
     // The content the folder holds for a path, for an editor's dirty marker.
     saved: (path) => saved.get(path),
     get savedBlend() { return savedBlend; },
+    // The project's .blend, and another of the folder's made it, for the next load.
+    get blend() { return blendName; },
+    async useBlend(path) {
+      await write(SETTINGS, (savedSettings = settingsText({ ...JSON.parse(savedSettings), blend: path })));
+    },
     async writeFile(path, file) {
       await write(path, file.kind === "text" ? file.content : base64Bytes(file.content));
       saved.set(path, file.content);
     },
     remove,
     async createFolder(path) {
-      const { parts, name } = split(path);
-      await directory(root, [...parts, name], true);
+      let dir = root;
+      for (const part of path.split("/")) dir = await dir.getDirectoryHandle(part, { create: true });
     },
     async move(from, to, files) {
       for (const [path, file] of Object.entries(files))
@@ -180,22 +161,3 @@ export function createFolderRepository(root) {
   };
   return api;
 }
-
-// The folder last opened, kept across visits (a handle can be stored in IndexedDB, not in localStorage).
-const DB = "bylonder-folders";
-function store(mode, fn) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open(DB, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("handles");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const request = fn(open.result.transaction("handles", mode).objectStore("handles"));
-      request.onsuccess = () => { resolve(request.result); open.result.close(); };
-      request.onerror = () => reject(request.error);
-    };
-  });
-}
-export const rememberFolder = (handle) => store("readwrite", (s) => s.put(handle, handle.name));
-export const rememberedFolder = (name) => store("readonly", (s) => s.get(name));
-export const folderAccess = (handle, request = false) => handle[request ? "requestPermission" : "queryPermission"]({ mode: "readwrite" });
-export const canOpenFolders = () => typeof globalThis.showDirectoryPicker === "function";

@@ -1999,8 +1999,8 @@
  {
   "id": "project-files",
   "title": "Project Files",
-  "summary": "A project's files in the code editor's Explorer, kept in the browser or in a folder on disk opened with File > Open Folder, where the .blend, the code and the content are plain files other tools can edit.",
-  "expect": "The Explorer works as VS Code's (new, rename, delete, drag, a right-click menu, keys, dots on unsaved files); a folder on disk holds the project as plain files and its scene as a .blend, File > Save writes them, and edits made there show when the page has the focus again. Open Folder needs Chromium's File System Access API.",
+  "summary": "A project's files in the code editor's Explorer and Blender's File Browser, kept in a folder on disk or in the browser's storage, where the .blend, the code and the content are plain files other tools can edit.",
+  "expect": "The first save asks where to keep files; the top bar shows where, the file's name (click to rename) and whether it is saved. Blender's File Browser opens and saves inside that place for Open, Save As, Link, Append, Import and Export, and Auto Save with File > Recover works as in Blender. Folders on disk need Chromium's File System Access API; elsewhere files stay in the browser.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/files/blend/save_load.html"
@@ -2010,16 +2010,32 @@
   "media": [
    "project-files/explorer.gif",
    "project-files/open-folder.png",
+   "project-files/file-browser.png",
    "project-files/outside-edit.gif"
   ],
   "ui": [
-   "TOPBAR_MT_file"
+   "TOPBAR_MT_file",
+   "TOPBAR_MT_file_recover",
+   "FILEBROWSER_PT*"
   ],
   "operators": [
    "wm.save_mainfile",
+   "wm.save_as_mainfile",
+   "wm.open_mainfile",
+   "wm.recover_last_session",
+   "wm.recover_auto_save",
    "file.find_missing_files"
   ],
   "code": [
+   "src/workspace/place.js",
+   "src/workspace/storage/FileTitle.vue",
+   "src/workspace/storage/StoragePrompt.vue",
+   "src/workspace/recovery.js",
+   "src/windowmanager/wm-place.js",
+   "src/windowmanager/wm-place-ops.js",
+   "src/windowmanager/wm-autosave.js",
+   "src/windowmanager/wm-fileselect.js",
+   "src/workspace/opfs.js",
    "src/workspace/folder-repository.js",
    "src/workspace/external-files.js",
    "src/blenkernel/bpath.js",
@@ -2035,12 +2051,18 @@
    "tests/repository.test.js",
    "tests/menu-icon-fallback.test.js",
    "tests/external-files-wasm.test.js",
-   "tests/e2e/prod.mjs"
+   "tests/e2e/prod.mjs",
+   "tests/e2e/smoke.mjs"
   ],
   "limits": [
-   "Open Folder needs the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser.",
+   "Folders on disk need the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser's storage.",
+   "Choosing a folder for the first time copies the open project into it and opens it again; the dialog that asked closes without running.",
+   "Blender's File Browser shows the place's top folder as / under Volumes, not by its name, and shows no file dates.",
+   "File > Open of a .blend in browser storage opens it as a project of its own; in a folder it becomes the folder's .blend.",
+   "Recover opens the recovered scene into the open project, unsaved, and turns on Remember Scene Edits to keep it.",
+   "quit.blend is written when the page is hidden or left, which a closing browser may cut short.",
    "A folder keeps no versions of its own; History lists none, and git or another tool keeps them.",
-   "The browser asks again for a folder's permission after a reload, with Reconnect in the status bar.",
+   "The browser asks again for a folder's permission after a reload: the top bar's place icon asks for it with one click.",
    "Edits made outside the app show when the page regains focus; Chromium's FileSystemObserver reports them sooner where it has it.",
    "A folder holds the active scene as its .blend; the project's other scenes are kept in .bylonder/state.json.",
    "Renames do not rewrite import statements.",
@@ -2057,9 +2079,9 @@
     "total": 49
    },
    "ui": {
-    "supported": 8,
+    "supported": 13,
     "partial": 2,
-    "total": 10
+    "total": 18
    }
   }
  },

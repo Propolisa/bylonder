@@ -1,5 +1,6 @@
-// Records docs/features/project-files.md's media: the Project Files example's Explorer, its actions, File > Open Folder
-// on a folder (one in the browser's private file system stands in for one picked on disk) and an edit made there.
+// Records docs/features/project-files.md's media: the Project Files example's Explorer, its actions, Choose Folder
+// on a folder (one in the browser's private file system stands in for one picked on disk), the top bar, Blender's File
+// Browser over the folder and an edit made there.
 // usage: node tools/docs/record-project-files.mjs
 import { record } from "./record.mjs";
 
@@ -45,11 +46,12 @@ await record("project-files", { example: "project-files", node: "Counter", size:
     await page.keyboard.press("Escape");
   });
 
-  // File > Open Folder: an empty folder takes the project's files; the status bar names it.
+  // Where to Keep Files > Choose Folder: an empty folder takes the project's files; the top bar shows its icon.
   await page.evaluate((name) => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }); }, PICKED);
-  await page.click('[data-blender="TOPBAR_MT_file"]');
-  await page.getByRole("menuitem", { name: "Open Folder..." }).click();
-  await page.locator("#storage-status", { hasText: `Folder: ${PICKED}` }).waitFor();
+  await page.click("[data-place]");
+  await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
+  await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+  await page.locator(`[data-place=folder][aria-label="Local Folder: ${PICKED}"]`).waitFor();
   await page.waitForFunction(async (name) => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
     return (await Array.fromAsync(dir.keys())).some((file) => file.endsWith(".blend"));
@@ -57,7 +59,19 @@ await record("project-files", { example: "project-files", node: "Counter", size:
   // The project runs again from the folder: its scene's frame is a new one.
   await page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
   await r.pause(1500);
-  await r.shot("open-folder", { x: 0, y: 0, width: 1600, height: 950 }, { part: [0, 0.94, 1, 1] });
+  // The top bar: the folder's icon, the file's name and its saved dot, the folder named in the icon's tooltip.
+  await page.locator("[data-place]").hover();
+  await r.pause(900);
+  await r.shot("open-folder", { x: 900, y: 0, width: 700, height: 110 });
+
+  // File > Save As in Blender's File Browser over the folder.
+  await page.click('[data-blender="TOPBAR_MT_file"]');
+  await page.getByRole("menuitem", { name: "Save As..." }).click();
+  await app.frame().locator('[data-blender="FILE_BROWSER"]').waitFor();
+  await page.mouse.move(800, 400);
+  await r.pause(2000);
+  await r.shot("file-browser", '[role="dialog"]');
+  await page.keyboard.press("Escape");
 
   // An edit made in the folder by another tool shows when the page has the focus again.
   await r.gif("outside-edit", region, async () => {

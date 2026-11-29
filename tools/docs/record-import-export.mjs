@@ -26,14 +26,15 @@ await record("import-export", { example: "import-export", node: null }, async (r
   await r.keys("Delete");
   await fileMenu("Import");
   await r.shot("import-menu", null, { part: [0, 0, 0.45, 0.72] });
-  const chooser = app.page.waitForEvent("filechooser");
+  // Blender's File Browser over the project's place, its options in the sidebar; From Disk brings the file in and imports.
   await app.page.getByRole("menuitem", { name: /^glTF 2.0/ }).click();
-  await (await chooser).setFiles(GLB);
   const options = app.frame().locator('[role="dialog"]').last();
   await options.waitFor();
-  await r.pause(500);
+  await r.pause(800);
   await r.shot("import-options", options);
-  await options.getByRole("button", { name: /^Import/ }).last().click();
+  const chooser = app.page.waitForEvent("filechooser");
+  await options.locator("[data-from-disk]").click();
+  await (await chooser).setFiles(GLB);
   await app.until((b) => b.world.objects.some((node) => node.name === "Bust"), null, 120000);
   await app.settled();
   await r.gif("place", VIEW, async () => {

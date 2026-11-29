@@ -26,13 +26,13 @@
     <header id="appbar">
       <span class="bl-logo"></span><nav id="topbar-menus" aria-label="Main menu"></nav>
       <nav id="workspace-tabs" aria-label="Workspaces"></nav>
-      <span class="spacer"></span>
+      <span class="spacer"></span><span id="file-title"></span><span class="spacer"></span>
       <span class="bl-datablock bl-scene-selector" title="Scene"><span class="bl-icon" style="mask-image:url(icons/blender/scene_data.svg);-webkit-mask-image:url(icons/blender/scene_data.svg)"></span><select id="scene" aria-label="Scene"></select><span id="scene-actions"></span></span>
       <span class="bl-datablock bl-scene-selector" title="View Layer"><span class="bl-icon" style="mask-image:url(icons/blender/renderlayers.svg);-webkit-mask-image:url(icons/blender/renderlayers.svg)"></span><select id="view-layer" aria-label="View Layer"></select><span id="view-layer-actions"></span></span>
       <details id="app-more" hidden><summary aria-label="Project actions">⋯</summary><div>
         <select id="project" aria-label="Project"></select>
         <button id="share-project">Share project</button><button id="stop">Stop scene</button>
-        <button id="new-project">New project</button><button id="fork-project">Fork project</button><button id="rename-project">Rename project</button>
+        <button id="new-project">New project</button>
         <button id="checkpoint">Checkpoint</button><button id="export">Export project ZIP</button><button id="import">Import project ZIP</button>
         <button id="toggle-remember">Remember scene edits: off</button><button id="clear-scene-edits">Clear scene edits</button><button id="layout">Arrange panels</button><button id="render-settings">Render resolution</button>
         <label><input type="checkbox" id="auto-run">Auto-run</label>
@@ -96,7 +96,7 @@
     <footer class="bl-statusbar">
       <span id="status-hints"></span>
       <span id="running-jobs"></span>
-      <span class="bl-status-right"><span id="scene-stats"></span><span id="run-status">Starting…</span><span id="save-status" role="status">Opening OPFS…</span><span id="active-file">index.js</span><span id="type-status">Loading IntelliSense…</span><span id="storage-status">Local workspace</span></span>
+      <span class="bl-status-right"><span id="scene-stats"></span><span id="run-status">Starting…</span><span id="active-file">index.js</span><span id="type-status">Loading IntelliSense…</span></span>
     </footer>
     <input type="file" id="import-input" accept=".zip" hidden /><input
       type="file"

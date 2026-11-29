@@ -10,6 +10,9 @@ import { filesBuffer, serveFiles, threadFiles } from './thread-files.js';
 export const files = new Map();
 // Directories made (path_create_directory) that may hold no file yet; any other directory is one that holds files.
 const directories = new Set();
+// While Blender's File Browser shows the project's place at the root (windowmanager/wm-place.js), the root lists the
+// place's names only, not the module's own folders.
+export const shownAtRoot = new Set();
 
 // WASI errno values and file types (wasi_snapshot_preview1).
 const ESUCCESS = 0, EBADF = 8, EEXIST = 20, EINVAL = 28, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55;
@@ -29,7 +32,8 @@ function wasiFor(memory) {
   const path = (pointer, length, dir = ROOT) => {
     const name = string(pointer, length);
     const base = dir === ROOT || name.startsWith('/') ? '/' : open.get(dir)?.directory?.replace(/\/?$/, '/') ?? '/';
-    return base + name.replace(/^\/+/, '');
+    // Without `.` segments: libc opens "/" as "." of the root.
+    return '/' + (base + name).split('/').filter((part) => part && part !== '.').join('/');
   };
   const paths = function* () { yield* files.keys(); yield* directories; };
   const holds = (name) => paths().some((file) => file.startsWith(name.replace(/\/?$/, '/')));
@@ -110,7 +114,7 @@ function wasiFor(memory) {
       const entries = [...new Map(paths().filter((file) => file.startsWith(prefix)).map((file) => {
         const [name, ...rest] = file.slice(prefix.length).split('/');
         return [name, rest.length || directories.has(file) ? FILETYPE_DIRECTORY : FILETYPE_REGULAR];
-      }))];
+      }))].filter(([name]) => prefix !== '/' || !shownAtRoot.size || shownAtRoot.has(name));
       let used = 0;
       for (let i = Number(cookie); i < entries.length && used < length; i++) {
         const [name, type] = entries[i], encoded = encoder.encode(name), record = new Uint8Array(24 + encoded.length), v = new DataView(record.buffer);
@@ -207,6 +211,7 @@ function wasiFor(memory) {
       const name = path(at, length, dir).replace(/\/$/, '');
       if (files.has(name) || isDirectory(name)) return EEXIST;
       directories.add(name);
+      if (shownAtRoot.size && name.lastIndexOf('/') === 0) shownAtRoot.add(name.slice(1));
       return ESUCCESS;
     },
     path_remove_directory(dir, at, length) {
