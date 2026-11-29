@@ -1,25 +1,77 @@
 // Byte offsets as offsets in the units read there: LLVM writes a constant offset into a struct as a GEP of bytes
 // (getelementptr i8), and clspv retypes each such GEP to what is loaded through it, one round of the whole module at a
 // time (SimplifyPointerBitcastPass), which takes minutes on a shading kernel. Given here in the loaded type's units
-// (or in words), clspv has nothing to retype. Run on one function's text at a time (perFunction).
+// (or in words), clspv has nothing to retype. An offset past the struct its base points to (into the next element of
+// an array of them, as a camera's second motion transform) is first a step to that element, as clspv cannot place it.
 
 // Each type's stride in a GEP (its allocation size).
 const SIZES = { i32: 4, float: 4, '<2 x float>': 8, '<2 x i32>': 8, '<3 x float>': 16, '<4 x float>': 16, '<3 x i32>': 16, '<4 x i32>': 16 };
-const GEP = /^(\s*(%[\w.]+) = getelementptr (?:inbounds )?(?:nuw )?)i8, (ptr(?: addrspace\(\d\))? %[\w.]+), i32 (-?\d+)$/;
+const GEP = /^(\s*(%[\w.]+) = getelementptr (?:inbounds )?(?:nuw )?)i8, (ptr(?: addrspace\(\d\))? (%[\w.]+)), i32 (-?\d+)$/;
 const LOAD = /= load (?:volatile )?([^,]+), ptr(?: addrspace\(\d\))? (%[\w.]+)/;
 const STORE = /^\s*store (?:volatile )?(.+) [^ ]+, ptr(?: addrspace\(\d\))? (%[\w.]+)/;
+const ELEMENT = /^\s*(%[\w.]+) = getelementptr (?:inbounds )?(?:nuw )?(%[\w."]+), ptr(?: addrspace\(\d\))? %[\w.]+, i32 [^,]+$/;
+
+/** Allocation size and alignment of an LLVM type, given the module's struct types (`structs`: name to body). */
+export function typeLayout(type, structs) {
+  type = type.trim();
+  const scalar = { i1: 1, i8: 1, i16: 2, i32: 4, i64: 8, float: 4, double: 8, half: 2 }[type];
+  if (scalar) return { size: scalar, align: scalar };
+  if (/^ptr\b/.test(type)) return { size: 4, align: 4 };
+  let match;
+  if ((match = /^<(\d+) x (.+)>$/.exec(type))) {
+    const size = 2 ** Math.ceil(Math.log2(Number(match[1]) * typeLayout(match[2], structs).size));
+    return { size, align: size };
+  }
+  if ((match = /^\[(\d+) x (.+)\]$/.exec(type))) {
+    const element = typeLayout(match[2], structs);
+    return { size: Number(match[1]) * element.size, align: element.align };
+  }
+  const body = structs.get(type) ?? type;
+  if ((match = /^(<?)\{ (.*) \}>?$/.exec(body))) {
+    let size = 0, align = 1;
+    for (const field of splitTypes(match[2])) {
+      const layout = typeLayout(field, structs);
+      const fieldAlign = match[1] ? 1 : layout.align;
+      size = Math.ceil(size / fieldAlign) * fieldAlign + layout.size;
+      align = Math.max(align, fieldAlign);
+    }
+    return { size: Math.ceil(size / align) * align, align };
+  }
+  throw Error(`word-geps: no layout for ${type}`);
+}
+
+// A struct body's field types, split at the commas between them.
+function splitTypes(list) {
+  const fields = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < list.length; i++) {
+    if ('{[<('.includes(list[i])) depth++;
+    else if ('}]>)'.includes(list[i])) depth--;
+    else if (list[i] === ',' && !depth) {
+      fields.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return [...fields, list.slice(start)];
+}
+
+/** The module's struct types, name to body. */
+export const structTypes = (text) => new Map([...text.matchAll(/^(%[\w."]+) = type (.*)$/gm)].map(([, name, body]) => [name, body]));
 
 /** The function's constant byte GEPs at word offsets in the units of what is loaded or stored through them. */
-export function wordGEPs(text) {
+export function wordGEPs(text, structs = new Map()) {
   const lines = text.split('\n');
   // What each name is used as: the types loaded or stored through it, or another use (null).
   const uses = new Map();
   const note = (name, type) => uses.set(name, [...(uses.get(name) ?? []), type]);
+  const elements = new Map();
   for (const line of lines) {
     const access = LOAD.exec(line) ?? STORE.exec(line);
     if (access) note(access[2], access[1]);
     const defined = /^\s*(%[\w.]+) = /.exec(line)?.[1];
     for (const [, name] of line.matchAll(/(%[\w.]+)(?=[,)\s]|$)/g)) if (name !== defined && name !== access?.[2]) note(name, null);
+    const element = ELEMENT.exec(line);
+    if (element && structs.has(element[2])) elements.set(element[1], element[2]);
   }
   // Each GEP's unit, then one unit per base pointer: where any GEP of a base reads four-lane vectors, its others are
   // lanes of them, as clspv sees the base as an array of those and would otherwise retype them a round at a time.
@@ -27,21 +79,32 @@ export function wordGEPs(text) {
   lines.forEach((line, at) => {
     const gep = GEP.exec(line);
     if (!gep) return;
-    const [, , name, pointer, offset] = gep;
+    const [, , name, , pointer, offset] = gep;
     const types = new Set(uses.get(name) ?? []);
     const [only] = types.size === 1 ? types : [];
     const unit = SIZES[only] && Number(offset) % SIZES[only] === 0 ? only : Number(offset) % 4 === 0 ? 'i32' : null;
     units.set(at, unit);
     if (SIZES[unit] === 16) vectorBases.add(pointer);
   });
-  return lines.map((line, at) => {
+  return lines.flatMap((line, at) => {
     const unit = units.get(at);
-    if (!unit) return line;
-    const [, head, , pointer, text] = GEP.exec(line);
-    const offset = Number(text);
-    if (!vectorBases.has(pointer)) return `${head}${unit}, ${pointer}, i32 ${offset / SIZES[unit]}`;
-    if (SIZES[unit] === 16) return `${head}<4 x float>, ${pointer}, i32 ${offset / 16}`;
-    if (SIZES[unit] === 4) return `${head}<4 x float>, ${pointer}, i32 ${Math.floor(offset / 16)}, i32 ${(offset % 16) / 4}`;
-    return line;
+    if (!unit) return [line];
+    const [, head, name, base, pointer, text] = GEP.exec(line);
+    let offset = Number(text), from = base;
+    const steps = [];
+    // Past the base's struct: a step to the element the offset falls in, then the offset within it.
+    const struct = elements.get(pointer);
+    const size = struct && typeLayout(struct, structs).size;
+    if (size && offset >= size) {
+      const element = `%"${name.slice(1).replace(/"/g, '')}.element"`;
+      const indent = /^\s*/.exec(line)[0];
+      steps.push(`${indent}${element} = getelementptr inbounds ${struct}, ${base}, i32 ${Math.floor(offset / size)}`);
+      from = base.replace(/%[\w.]+$/, element);
+      offset %= size;
+    }
+    const vectors = vectorBases.has(pointer) && !steps.length;
+    if (vectors && SIZES[unit] === 4) return [`${head}<4 x float>, ${from}, i32 ${Math.floor(offset / 16)}, i32 ${(offset % 16) / 4}`];
+    if (vectors && SIZES[unit] !== 16) return [line];
+    return [...steps, `${head}${vectors ? '<4 x float>' : unit}, ${from}, i32 ${offset / SIZES[unit]}`];
   }).join('\n');
 }

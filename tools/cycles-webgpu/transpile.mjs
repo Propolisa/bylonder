@@ -22,7 +22,7 @@ import { legalizeNarrow } from './legalize-narrow.mjs';
 import { chooseInlining } from './inlining.mjs';
 import { bindTextures } from './textures.mjs';
 import { heapArguments } from './heap-arguments.mjs';
-import { wordGEPs } from './word-geps.mjs';
+import { structTypes, wordGEPs } from './word-geps.mjs';
 import { boolSplats, constantGlobals, dynamicLanes, wideVectorLocals, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
@@ -117,7 +117,10 @@ function ir(kernel) {
   opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT_BITCODE, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`, '--discard-value-names']);
   writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
   opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
-  writeFileSync(file.ll, perFunction(atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)), (text) => wideVectorLocals(dynamicLanes(boolSplats(wordGEPs(text))))));
+  const legal = atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow));
+  // Then as clspv takes it: offsets in the units read, vector lanes and locals as it lowers them.
+  const structs = structTypes(legal);
+  writeFileSync(file.ll, perFunction(legal, (text) => wideVectorLocals(dynamicLanes(boolSplats(wordGEPs(text, structs))))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));
