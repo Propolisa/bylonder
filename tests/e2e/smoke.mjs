@@ -410,7 +410,7 @@ const checks = {
       assert.equal(await prompt.count(), 0, "nothing asked before a save");
       await app.page.click("[data-save-state]");
       await prompt.waitFor();
-      for (const name of ["Save...", "Folder..."]) assert.equal(await prompt.getByRole("button", { name }).count(), 0, `no ${name} without the API`);
+      for (const name of ["Save...", "Folder..."]) assert.equal(await prompt.getByRole("button", { name, exact: true }).count(), 0, `no ${name} without the API`);
       await prompt.getByText("cannot save files on disk").waitFor();
       await app.page.keyboard.press("Escape");
       await prompt.waitFor({ state: "detached" });
@@ -421,7 +421,7 @@ const checks = {
       await prompt.getByRole("button", { name: "Upload Folder..." }).click();
       await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
       await prompt.getByText(/more than the .* browser storage has free/).waitFor();
-      await prompt.getByRole("button", { name: "Browser Storage..." }).click();
+      await prompt.getByRole("button", { name: "Browser Storage...", exact: true }).click();
       await prompt.waitFor({ state: "detached" });
       await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
       await app.page.locator("[data-place=opfs]").waitFor();
@@ -447,7 +447,7 @@ const checks = {
   "a Folder keeps the project once its .blend is saved there, and Auto Save writes beside it": { open: { example: null, node: "sphere", place: null }, async run() {
     await app.page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
     await app.page.click("[data-save-state]");
-    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder..." }).click();
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 60000 });
     await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.recovery, null, { timeout: 120000 });
@@ -489,7 +489,7 @@ const checks = {
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
     await menu("TOPBAR_MT_file", "Save As...");
-    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Browser Storage..." }).click();
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Browser Storage...", exact: true }).click();
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.locator("[data-place=opfs]").waitFor();
     await app.page.locator("[data-save-state=saved]").waitFor();
@@ -2573,7 +2573,7 @@ async function openFromDisk(path) {
     window.showOpenFilePicker = async () => [handle];
   }, [name, bytes]);
   await menu("TOPBAR_MT_file", "Open...");
-  await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend..." }).click();
+  await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend...", exact: true }).click();
 }
 
 // File > Open of a .blend, waiting until its 3D Viewport (a new frame for a large file) is ready.

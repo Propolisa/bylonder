@@ -13,6 +13,9 @@ import { watchShown } from '../screen/area-shown.js';
 /** `options`: the area's export options (export-view.js), read at each export. */
 export function createPackageMode(section, { world, options }) {
   const state = reactive({ url: '', status: '', busy: false });
+  // Pages exported before the one shown: their files go once the new page is ready, as the old one may still be loading.
+  const retired = [];
+  const removeRetired = () => retired.splice(0).forEach((url) => removeRun(url.slice(0, url.lastIndexOf('/') + 1)));
   const channel = `bylonder-package-view:${crypto.randomUUID()}`, patches = new BroadcastChannel(channel);
   const preview = createPackagePreview({
     world, options, report: (status) => { state.status = status; },
@@ -23,7 +26,7 @@ export function createPackageMode(section, { world, options }) {
       // Unbundled, its import map pointing Babylon at the app's copy of its modules.
       const babylon = await publishedBabylon(AbstractEngine.Version, publishFiles);
       const page = { ...(await packagedFiles(files, { ...options, bundle: false })), 'index.html': new TextEncoder().encode(previewPage(channel, babylon)) };
-      if (state.url) await removeRun(state.url.slice(0, state.url.lastIndexOf('/') + 1));
+      if (state.url) retired.push(state.url);
       return `${await publishFiles(page)}index.html`;
     },
   });
@@ -46,7 +49,7 @@ export function createPackageMode(section, { world, options }) {
   const regenerate = () => (visible() ? exportPage() : (stale = true));
   const tell = () => patches.postMessage({ shown: visible() });
   const unwatch = watchShown(section, (now) => { shown = now; if (now && stale) exportPage(); tell(); });
-  patches.onmessage = ({ data }) => { if (data.ready) tell(); };
+  patches.onmessage = ({ data }) => { if (data.ready) { tell(); removeRetired(); } };
   return {
     state,
     regenerate,
@@ -57,6 +60,6 @@ export function createPackageMode(section, { world, options }) {
       if (win) win.location.href = state.url;
       tell();
     },
-    dispose() { unwatch(); patches.close(); if (state.url) removeRun(state.url.slice(0, state.url.lastIndexOf('/') + 1)); },
+    dispose() { unwatch(); patches.close(); if (state.url) retired.push(state.url); removeRetired(); },
   };
 }
