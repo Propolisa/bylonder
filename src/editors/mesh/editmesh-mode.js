@@ -19,7 +19,8 @@ export function createMeshEditMode({ world, selection, host }) {
   const activeNode = () => selection.active;
   // The object Main holds in Edit Mode, as the view keeps its mode.
   const object = () => { const node = activeNode(); return isMesh(node) && node.metadata?.wbMode === 'EDIT' ? node : null; };
-  const edit = () => { const node = object(); return node && blender().editMesh(sync().objectOf(node)); };
+  // The edit mesh as the view last extracted it to draw it (main-view.js), which is what changed since refilled.
+  const edit = () => { const node = object(); return node && blender().editMesh(sync().objectOf(node), 0); };
   // X-ray picking in the view the operator runs in (view-api.cc), for the operators that pick or select regions.
   const picking = () => ({ ...host(), inView: () => blender().xrayPicking() });
   const run = (idname, props = {}, event = null, options = host()) => runBlenderOperator(sync(), idname, props, { ...options, event });
@@ -43,7 +44,6 @@ export function createMeshEditMode({ world, selection, host }) {
     const normal = toBlender(Vector3.TransformNormal(new Vector3(no[0], no[2], no[1]), m).normalize());
     return { center, normal: normal.some(Boolean) ? normal : [0, 0, 1] };
   }
-  const count = (flags, n) => { let selected = 0; for (let i = 0; i < n; i++) selected += flags[i] ? 1 : 0; return selected; };
 
   return {
     get active() { return !!object(); },
@@ -65,10 +65,8 @@ export function createMeshEditMode({ world, selection, host }) {
     setSelectMode: (type, extend = false) => run('mesh.select_mode', { type, use_extend: extend }),
     // stats_object_edit: selected and total elements, and the triangle count.
     get stats() {
-      const mesh = edit()?.mesh;
-      if (!mesh) return null;
-      return { verts: [count(mesh.attribute('.select_vert'), mesh.verts_num), mesh.verts_num], edges: [count(mesh.attribute('.select_edge'), mesh.edges_num), mesh.edges_num],
-        faces: [count(mesh.attribute('.select_poly'), mesh.faces_num), mesh.faces_num], tris: mesh.corners_num - 2 * mesh.faces_num };
+      const node = object(), t = node && blender().editMeshTotals(sync().objectOf(node));
+      return t && { verts: [t.vertsSelected, t.verts], edges: [t.edgesSelected, t.edges], faces: [t.facesSelected, t.faces], tris: t.loops - 2 * t.faces };
     },
     gizmoStats: () => (object() ? gizmoStats() : null),
     // view3d.select and the region selections in Edit Mode: Blender's, picking as in X-ray.

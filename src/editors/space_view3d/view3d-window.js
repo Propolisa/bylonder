@@ -8,7 +8,7 @@ import { hasOperator } from '../../windowmanager/wm-operators.js';
 import { operatorNames } from '../../bmesh/bmesh-wasm.js';
 import { regionView3D } from './view3d-project.js';
 import { RV3D_CAMOB } from './navigation.js';
-import { openModulePopup, runBlenderOperator } from '../object/object-operators.js';
+import { moves, openModulePopup, runBlenderOperator } from '../object/object-operators.js';
 import { tagRedraw } from '../../draw/overlay-tool.js';
 import { ticking, watchRedraws } from '../../windowmanager/wm-areas.js';
 
@@ -26,7 +26,7 @@ export const blenderView3DOperators = () => operatorNames().filter((idname) => /
 export function createView3DWindow({ sync, views, takes, host, menu, before = () => {}, wake }) {
   const window = new Window(sync.blender);
   const areas = new Map();
-  let running = false;
+  let running = false, modalOperator = null;
   // A view's asset shelf draws again when Blender tags it (its asset list read, a hover); a view Blender tagged (its
   // operators' notifiers, a stroke's end) draws again, its camera following the view Blender's navigation left (smooth
   // view's steps come with the window's timers).
@@ -88,9 +88,13 @@ export function createView3DWindow({ sync, views, takes, host, menu, before = ()
     host.keying(() => { result = window.event(kind, data, strings); });
     redrawn(result.redraw);
     if (!acting) return result;
+    // A transform that ran or runs moved elements only (main-view.js refills their positions alone).
+    const moved = moves(modalOperator);
     running = result.modal;
-    if (running) sync.view();
-    else sync.end();
+    modalOperator = running ? window.modalOperator : null;
+    const moving = moved || moves(modalOperator);
+    if (running) sync.view({ moving });
+    else sync.end({ moving });
     if (running) host.notify(areas.get(view)?.status ?? '');
     else if (result.finished.length) host.notify('');
     // Operators that push their own undo steps (sculpt and paint strokes) are not flagged OPTYPE_UNDO.
@@ -109,6 +113,7 @@ export function createView3DWindow({ sync, views, takes, host, menu, before = ()
     const result = window.invoke(area(view), idname, props);
     redrawn(result.redraw);
     running = result.modal;
+    modalOperator = running ? window.modalOperator : null;
     tagRedraw();
     ticking();
     return result;

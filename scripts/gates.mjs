@@ -68,7 +68,7 @@ if (!results[0].code) {
   results.push(await run('prod', process.execPath, ['tests/e2e/prod.mjs']));
   results.push(await parity('look'));
   // Alone on the machine, so its frame counts compare with its baseline.
-  if (perf) results.push(await run('perf', process.execPath, ['tests/e2e/perf-guard.mjs']));
+  if (perf) results.push(await run('perf', process.execPath, ['tests/e2e/perf-guard.mjs']), await run('edit-mode-speed', process.execPath, ['tests/e2e/edit-mode-speed.mjs']));
 }
 const failed = results.filter((r) => r.code);
 for (const { name, output } of failed) console.log(`\n--- ${name}\n${output.split('\n').filter((l) => !l.startsWith('BJS')).slice(-60).join('\n')}`);

@@ -203,5 +203,10 @@ export class Window {
     const pointer = op ? pointerOf(op)[2] >>> 0 : 0, name = pointer ? cString(x.operator_modal_keymap(pointer)) : '';
     return name ? { name, takes: (id) => withString(id, (p) => x.operator_modal_item(pointer, p)) >= 0 } : null;
   }
+  // The operator the window runs modally, by its Python idname (transform.translate), or null.
+  get modalOperator() {
+    const [op] = contextStruct(this.C).window?.modal_operators ?? [];
+    return op ? op.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.') : null;
+  }
   get gestures() { return JSON.parse(cString(x.wm_gestures(this.C))); }
 }

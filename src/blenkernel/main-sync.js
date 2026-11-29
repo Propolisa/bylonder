@@ -803,7 +803,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     run,
     // Babylon drawn from Main after Blender's code ran (main-view.js), for editors that run it over several events (the
     // Outliner's modal operators and drags).
-    view: () => { mainView.view(); flush(); if (api.debug) assertEqual('view'); },
+    view: (options) => { mainView.view(options); flush(); if (api.debug) assertEqual('view'); },
     // What Blender's code changed of an object's data, evaluated and drawn (an edit of Edit Mode's data).
     redraw: () => evaluate(),
     redrawAll: () => mainView.redrawAll(),
@@ -814,7 +814,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // A run over several events (a modal operator's): Main made current with the meshes' stand-ins filled, until end
     // draws what it changed.
     begin({ meshes = [] } = {}) { flush(); fill(meshes); },
-    end: () => api.view(),
+    end: (options) => api.view(options),
     // The scene at a frame: Main evaluated for it as the depsgraph evaluates a new frame (animation and drivers, then
     // matrices), and what it updated drawn (main-view.js drawEvaluated).
     // The page's edits go to Main, then the frame changes as Blender changes it (view_frame_set: simulations step through

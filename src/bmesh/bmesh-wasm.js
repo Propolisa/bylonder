@@ -187,7 +187,7 @@ export const OBJECT_MODES = { OBJECT: 0, EDIT: 1, SCULPT: 2, VERTEX_PAINT: 4, WE
   EDIT_GPENCIL: 128, PAINT_GREASE_PENCIL: 256, SCULPT_GREASE_PENCIL: 512, WEIGHT_GREASE_PENCIL: 1024, VERTEX_GREASE_PENCIL: 2048, SCULPT_CURVES: 4096 };
 const OBJECT_MODES_BY_FLAG = new Map(Object.entries(OBJECT_MODES).map(([name, flag]) => [flag, name]));
 export const INSTANCE_SHAPES = ['OBJECT', 'DOT', 'CIRCLE', 'CROSS', 'AXIS', 'MESH'];
-export const ID_RECALC_TRANSFORM = 1 << 0, ID_RECALC_GEOMETRY = 1 << 1, ID_RECALC_SHADING = 1 << 7, ID_RECALC_SYNC_TO_EVAL = 1 << 13, ID_RECALC_ALL = 0xffffffff;
+export const ID_RECALC_TRANSFORM = 1 << 0, ID_RECALC_GEOMETRY = 1 << 1, ID_RECALC_SHADING = 1 << 7, ID_RECALC_SELECT = 1 << 9, ID_RECALC_SYNC_TO_EVAL = 1 << 13, ID_RECALC_ALL = 0xffffffff;
 // ID codes (DNA_ID_enums.h): Image.
 const ID_IM = 0x4d49;
 const OBJECT_TYPES = { EMPTY: 0, MESH: 1, CURVE: 2, FONT: 4, LIGHT: 10, CAMERA: 11, ARMATURE: 25 };
@@ -419,6 +419,14 @@ export class BlenderMain {
   editMesh(ob, what = EXTRACT_ALL) {
     const header = x.view_edit_mesh_extract(ob, what) >>> 0;
     return header ? { mesh: extractedMesh(header), selectmode: x.view_edit_mesh_selectmode(ob) } : null;
+  }
+  // The element counts of an object's edit mesh and the selected ones, as its BMesh keeps them (stats_object_edit
+  // reads them so), and its select mode; null outside Edit Mode.
+  editMeshTotals(ob) {
+    const bm = x.object_edit_bmesh(ob) >>> 0;
+    if (!bm) return null;
+    const [verts, edges, loops, faces, vertsSelected, edgesSelected, facesSelected] = new Int32Array(x.memory.buffer, bm >>> 0, 7);
+    return { verts, edges, loops, faces, vertsSelected, edgesSelected, facesSelected, selectmode: x.view_edit_mesh_selectmode(ob) };
   }
   // An object's evaluated mesh as the depsgraph evaluated it (a mesh's with its modifiers, a curve's or text's as Blender
   // draws it), valid until the next call, or null when it has none.

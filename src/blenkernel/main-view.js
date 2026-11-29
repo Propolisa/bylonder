@@ -14,7 +14,7 @@ import { hideFromCamera, hideMesh, meshHidden } from './scene/mesh-hiding.js';
 import { CurveObject } from './curve/curve.js';
 import { mesh_batch_cache_apply } from '../draw/mesh-batch-cache.js';
 import { asObject, setEvaluatedMatrix } from '../runtime/object-transform.js';
-import { ID_RECALC_GEOMETRY, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_ALL } from '../bmesh/bmesh-wasm.js';
+import { ID_RECALC_GEOMETRY, ID_RECALC_SELECT, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_ALL, EXTRACT_ALL, EXTRACT_FLAGS, EXTRACT_POSITIONS, EXTRACT_TOPOLOGY } from '../bmesh/bmesh-wasm.js';
 import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRMaterial, RenderTargetTexture, StandardMaterial, SubMesh, TransformNode, Vector3 } from '@babylonjs/core';
 import { particleShapeMesh, particleShapeMaterial, hairOverlay, particleEditOverlay } from '../draw/overlay-particle.js';
 import { drawPointClouds } from '../draw/pointcloud.js';
@@ -209,11 +209,14 @@ export function createMainView(state) {
   // A mesh object in Blender's Edit Mode in Main: its edit mesh drawn as the edit overlay over its evaluated mesh (which
   // the depsgraph evaluates from the edit mesh, its modifiers shown in Edit Mode included), its mode Main's; leaving it,
   // the Mesh Blender wrote is kept. Returns whether it is in Edit Mode.
+  let moving = false;
   function drawEditMode(entry) {
-    const edit = blender.editMesh(entry.ob), { node } = entry;
-    if (!edit && !entry.overlay) return false;
+    const editing = !!blender.editMeshTotals(entry.ob), { node } = entry;
+    if (!editing && !entry.overlay) return false;
     node.metadata = { ...node.metadata, wbMode: blender.mode(entry.ob) };
-    if (!edit) {
+    if (!editing) {
+      // Its extraction is freed.
+      blender.editMesh(entry.ob, 0);
       entry.overlay.dispose();
       editOverlays.delete(node);
       entry.overlay = null;
@@ -221,10 +224,29 @@ export function createMainView(state) {
       entry.drawn = false;
       return false;
     }
-    entry.overlay ??= editOverlays.get(node) ?? createEditMeshOverlay(node);
-    editOverlays.set(node, entry.overlay);
-    entry.overlay.update(edit.mesh, { selectmode: edit.selectmode });
+    if (!entry.overlay) {
+      entry.overlay = editOverlays.get(node) ?? createEditMeshOverlay(node);
+      editOverlays.set(node, entry.overlay);
+      entry.extracted = null;
+      drawEditMesh(entry, ID_RECALC_ALL);
+    }
     return true;
+  }
+  // The edit overlay refilled with what the depsgraph updated of the edit mesh (`recalc`, its Mesh's), as Blender's
+  // batch cache refills the buffers a tag made dirty: selection alone, or positions alone while a transform moves
+  // elements; anything else, or other element counts, refills it all.
+  function drawEditMesh(entry, recalc) {
+    const totals = blender.editMeshTotals(entry.ob);
+    if (!totals) return;
+    const { selectmode } = totals, last = entry.extracted;
+    const sameTopology = last && ['verts', 'edges', 'loops', 'faces'].every((key) => last.totals[key] === totals[key]);
+    const what = !sameTopology ? EXTRACT_ALL
+      : recalc & ID_RECALC_GEOMETRY ? (moving ? EXTRACT_POSITIONS : EXTRACT_ALL)
+      : recalc & ID_RECALC_SELECT || selectmode !== last.selectmode ? EXTRACT_FLAGS : 0;
+    entry.extracted = { totals, selectmode };
+    if (!what) return;
+    const { mesh } = blender.editMesh(entry.ob, what);
+    entry.overlay.update(mesh, { selectmode, topology: !!(what & EXTRACT_TOPOLOGY), positions: !!(what & EXTRACT_POSITIONS), flags: !!(what & EXTRACT_FLAGS) });
   }
 
   // What the extras overlay draws an object by (overlay-extra.js): an empty's Display As and Size, a camera's Display Size,
@@ -465,9 +487,11 @@ export function createMainView(state) {
   }
 
   // Babylon drawn from Main, after Blender's code ran: what it deleted is deleted, every object's values, relations,
-  // base and tagged geometry, objects it added made, then materials, worlds and the scene.
-  function view() {
+  // base and tagged geometry, objects it added made, then materials, worlds and the scene. `moving`: a transform moved
+  // elements of an edit mesh, which kept its topology and selection.
+  function view({ moving: transforming = false } = {}) {
     let modeChanged = false;
+    moving = transforming;
     state.applying = true;
     try {
       const alive = new Set(blender.ids(ID_OB)), chosen = [];
@@ -519,6 +543,7 @@ export function createMainView(state) {
       for (const entry of objects.values()) if (entry.type === 'ARMATURE') pullArmature(entry);
     } finally {
       state.applying = false;
+      moving = false;
     }
     // Last, as the collections' subscribers (the Outliner) draw from Main as soon as they change.
     if (world.collections) state.readCollections();
@@ -545,6 +570,7 @@ export function createMainView(state) {
       const drawn = new Set();
       for (const entry of objects.values()) {
         const object = updates.get(entry.ob), data = entry.data.ptr ? updates.get(entry.data.ptr) : undefined;
+        if (entry.overlay) drawEditMesh(entry, data ?? 0);
         if (object !== undefined || data !== undefined) {
           drawn.add(entry.ob).add(entry.data.ptr);
           if (entry.type === 'LIGHT') retype(entry);

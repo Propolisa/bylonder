@@ -28,12 +28,14 @@ export function pointSprites(mesh) {
   return mesh;
 }
 
-// Its first `count` points, from per point attributes { kind: [data, size] }; the mesh shows only with points.
+// Its first `count` points, from per point attributes { kind: [data, size] } (bytes are normalized); the mesh shows
+// only with points.
 export function setPoints(mesh, attributes, count) {
   for (const [kind, [values, size]] of Object.entries(attributes)) {
-    const buffer = mesh.getVertexBuffer(kind), data = values instanceof Float32Array ? values : Float32Array.from(values);
-    if (buffer && buffer.getData().length >= data.length) buffer.updateDirectly(data, 0);
-    else mesh.setVerticesBuffer(new VertexBuffer(mesh.getEngine(), data, kind, { updatable: true, size, instanced: true }));
+    const buffer = mesh.getVertexBuffer(kind), data = values instanceof Float32Array || values instanceof Uint8Array ? values : Float32Array.from(values);
+    if (buffer && buffer.getData().length >= data.length && buffer.getData().constructor === data.constructor) buffer.updateDirectly(data, 0);
+    else mesh.setVerticesBuffer(new VertexBuffer(mesh.getEngine(), data, kind, { updatable: true, size, instanced: true,
+      ...(data instanceof Uint8Array && { type: VertexBuffer.UNSIGNED_BYTE, normalized: true }) }));
   }
   mesh.forcedInstanceCount = count;
   mesh.isVisible = count > 0;
