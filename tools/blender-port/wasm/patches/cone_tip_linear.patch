@@ -1,0 +1,33 @@
+port-override: Add > Mesh > Cone collapses its side faces into a tip from the last one back, so each collapse moves a few edges instead of all collapsed so far: linear time, the same mesh (upstream proposal: docs/notes/upstream-cone-tip.md).
+--- a/source/blender/bmesh/operators/bmo_primitive.cc
++++ b/source/blender/bmesh/operators/bmo_primitive.cc
+@@ -1474,24 +1474,25 @@
+     BM_mesh_calc_uvs_cone(bm, mat, rad2, rad1, segs, cap_ends, FACE_MARK, cd_loop_uv_offset);
+   }
+ 
+-  /* Collapse vertices at the first end. */
++  /* Collapse vertices at the first end, from the last side face back: each collapse then removes a vertex with a few
++   * edges into the one kept (the last), rather than the one kept so far, whose edges grow with every collapse. */
+   if (rad1 == 0.0f) {
+     if (cap_ends) {
+       BM_vert_kill(bm, cent1);
+     }
+-    for (int i = 0; i < side_faces_len; i++) {
++    for (int i = side_faces_len - 1; i >= 0; i--) {
+       f = side_faces[i];
+       BMLoop *l = BM_FACE_FIRST_LOOP(f);
+       BM_edge_collapse(bm, l->prev->e, l->prev->v, true, true);
+     }
+   }
+ 
+-  /* Collapse vertices at the second end. */
++  /* Collapse vertices at the second end, from the last side face back (as at the first end). */
+   if (rad2 == 0.0f) {
+     if (cap_ends) {
+       BM_vert_kill(bm, cent2);
+     }
+-    for (int i = 0; i < side_faces_len; i++) {
++    for (int i = side_faces_len - 1; i >= 0; i--) {
+       f = side_faces[i];
+       BMLoop *l = BM_FACE_FIRST_LOOP(f);
+       BM_edge_collapse(bm, l->next->e, l->next->v, true, true);
