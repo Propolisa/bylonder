@@ -25,9 +25,13 @@ export const moves = (idname) => /^transform\.|_(move|slide|shrink_fatten)$/.tes
 // runs it again by exec with what it chose, or, for a properties dialog, runs the operator it kept.
 export function runBlenderOperator(sync, idname, props, options) {
   const { event, keying, notify, commit, wm, pointer } = options;
-  // From one of Blender's own areas (its buttons), it runs in that area's context, which its editor set.
-  if (!event || contextArea()?.blender) return inMain(sync, options, () => sync.blender.run(idname, props));
-  const view = event.view ?? options.view();
+  // From one of Blender's own areas (its buttons), it runs in that area's context, which its editor set; from a 3D
+  // View's menu, in that view (object.camera_add sets a scene without a camera's camera through it).
+  const view = event?.view ?? options.view();
+  if (!event || contextArea()?.blender) {
+    if (view && [undefined, 'VIEW_3D'].includes(contextArea()?.space)) sync.blender.view = regionView3D(view);
+    return inMain(sync, options, () => sync.blender.run(idname, props));
+  }
   if (!view) return inMain(sync, options, () => sync.blender.run(idname, props));
   let invoked = {};
   const moving = moves(idname);

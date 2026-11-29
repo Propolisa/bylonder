@@ -96,6 +96,7 @@
 #include "GPU_material.hh"
 #include "IMB_colormanagement.hh"
 #include "MEM_guardedalloc.h"
+#include "DNA_defaults.h"
 #include "DNA_view3d_types.h"
 #include "area.hh"
 #include "NOD_defaults.hh"
@@ -162,6 +163,9 @@ EXPORT(main_new) BlenderMain *main_new()
   G_MAIN = ctx->bmain;
   ctx->scene = BKE_scene_add(ctx->bmain, "Scene");
   ctx->view_layer = BKE_view_layer_default_view(ctx->scene);
+  /* The editor's 3D View as view3d_create makes it: its DNA defaults, the scene lock on (object.camera_add and
+   * view3d.view_camera set a scene without a camera's camera through it). */
+  ctx->v3d = *DNA_struct_default_get(View3D);
   /* Auto keying is off until the scene sync sets Bylonder's. */
   ctx->scene->toolsettings->autokey_mode = eAutokey_Mode(AUTOKEY_MODE_NORMAL & ~AUTOKEY_ON);
   /* As screen_add names it: an ID RNA types by its code (Screen, for the scripts' context.screen). */
