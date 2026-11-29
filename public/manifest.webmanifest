@@ -1,0 +1,15 @@
+{
+  "name": "Bylonder",
+  "short_name": "Bylonder",
+  "description": "Blender on Babylon.js",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d1d1d",
+  "theme_color": "#8065C6",
+  "icons": [
+    { "src": "logo/bylonder-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "logo/bylonder-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "logo/bylonder-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
