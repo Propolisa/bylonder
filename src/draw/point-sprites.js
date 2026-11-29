@@ -32,8 +32,8 @@ export function pointSprites(mesh) {
 // only with points.
 export function setPoints(mesh, attributes, count) {
   for (const [kind, [values, size]] of Object.entries(attributes)) {
-    const buffer = mesh.getVertexBuffer(kind), data = values instanceof Float32Array || values instanceof Uint8Array ? values : Float32Array.from(values);
-    if (buffer && buffer.getData().length >= data.length && buffer.getData().constructor === data.constructor) buffer.updateDirectly(data, 0);
+    const buffer = mesh.getVertexBuffer(kind), had = buffer?.getData(), data = values instanceof Float32Array || values instanceof Uint8Array ? values : Float32Array.from(values);
+    if (had?.length >= data.length && had.constructor === data.constructor) buffer.updateDirectly(data, 0);
     else mesh.setVerticesBuffer(new VertexBuffer(mesh.getEngine(), data, kind, { updatable: true, size, instanced: true,
       ...(data instanceof Uint8Array && { type: VertexBuffer.UNSIGNED_BYTE, normalized: true }) }));
   }
