@@ -25,7 +25,8 @@ import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const tools = fileURLToPath(new URL('../../.tools/', import.meta.url));
-const out = join(tools, 'cycles-webgpu');
+// CYCLES_WEBGPU_OUT: where its files go, else .tools/cycles-webgpu.
+const out = process.env.CYCLES_WEBGPU_OUT ?? join(tools, 'cycles-webgpu');
 const src = join(out, 'src');
 // Cycles' sources: the tracked Blender's own (intern/cycles at the manifest's tag, whose KernelData the module's Cycles
 // has), its kernel/ and util/ in .tools/cycles-src/blender-<tag>; or a folder given as CYCLES_SOURCE.

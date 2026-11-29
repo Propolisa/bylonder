@@ -147,6 +147,89 @@ class HeapAllocator {
   map<size_t, size_t> free_, used_blocks_;
 };
 
+/* Image textures in pages of a texture array, one array per format class (tools/cycles-webgpu/device/image.h): each
+ * image shelf-packed with a one texel gutter of its edge texels around it. Pages are 4096 square, 8192 once an image
+ * needs it (WebGPU's least maxTextureDimension2D); a page whose images are all freed is packed again from empty. */
+class TextureAtlas {
+ public:
+  struct Place {
+    int page = -1, x = 0, y = 0;
+  };
+  int size = 4096;
+
+  /* The image's corner in its page, or page -1 if it cannot fit even an 8192 page; `grown` if pages became 8192. */
+  Place alloc(const int width, const int height, bool &grown)
+  {
+    const int w = width + 2, h = height + 2;
+    grown = false;
+    if (w > size || h > size) {
+      if (w > 8192 || h > 8192) {
+        return {};
+      }
+      grown = size != 8192;
+      size = 8192;
+    }
+    for (int page = 0;; page++) {
+      if (page == int(pages_.size())) {
+        pages_.emplace_back();
+      }
+      Page &p = pages_[page];
+      for (Shelf &shelf : p.shelves) {
+        if (shelf.height >= h && shelf.x + w <= size) {
+          p.images++;
+          const Place place = {page, shelf.x + 1, shelf.y + 1};
+          shelf.x += w;
+          return place;
+        }
+      }
+      if (p.top + h <= size) {
+        p.shelves.push_back({p.top, h, w});
+        p.top += h;
+        p.images++;
+        return {page, 1, p.top - h + 1};
+      }
+    }
+  }
+
+  void free(const int page)
+  {
+    if (page >= 0 && page < int(pages_.size()) && --pages_[page].images == 0) {
+      pages_[page] = Page();
+    }
+  }
+
+ private:
+  struct Shelf {
+    int y, height, x;
+  };
+  struct Page {
+    vector<Shelf> shelves;
+    int top = 0, images = 0;
+  };
+  vector<Page> pages_;
+};
+
+/* An image's format class: its texture array's (gpu-worker.js FORMATS), or -1 for a type WebGPU textures do not hold. */
+int format_class(const uint data_type)
+{
+  switch (data_type) {
+    case IMAGE_DATA_TYPE_BYTE4:
+      return 0;
+    case IMAGE_DATA_TYPE_FLOAT4:
+    case IMAGE_DATA_TYPE_HALF4:
+    case IMAGE_DATA_TYPE_USHORT4:
+      return 1;
+    case IMAGE_DATA_TYPE_BYTE:
+      return 2;
+    case IMAGE_DATA_TYPE_FLOAT:
+    case IMAGE_DATA_TYPE_HALF:
+    case IMAGE_DATA_TYPE_USHORT:
+      return 3;
+    default:
+      return -1;
+  }
+}
+
 }  // namespace
 
 class WebGPUDevice : public GPUDevice {
@@ -282,16 +365,56 @@ class WebGPUDevice : public GPUDevice {
     const_copy_to(mem.global_name(), &mem.device_pointer, sizeof(mem.device_pointer));
   }
 
-  /* An image's pixels in the heap, unpadded; its texture object is their word offset and its info's index. */
+  /* An image's pixels in its format's texture array, copied by the worker at once; its texture object says where
+   * (image.h): low word its info's index, page, format and page size, high word its corner in the page. */
   void image_copy_to(device_image &mem)
   {
-    if (!mem.device_pointer) {
-      generic_alloc(mem);
+    const int format = format_class(mem.info.data_type);
+    const int width = int(mem.info.width), height = int(max(mem.info.height, 1u));
+    if (format < 0) {
+      set_error(string_printf("WebGPU: image %s is of a type WebGPU textures do not hold", mem.log_name().c_str()));
+      return;
     }
-    generic_copy_to(mem);
-    KernelImageInfo info = mem.info;
-    info.data = (uint64_t(mem.image_info_id) << 32) | uint64_t(mem.device_pointer / 4);
     const thread_scoped_lock lock(image_info_mutex);
+    TextureAtlas &atlas = atlases_[format];
+    auto placed = images_.find(mem.image_info_id);
+    if (placed != images_.end() && (placed->second.width != width || placed->second.height != height)) {
+      atlas.free(placed->second.place.page);
+      images_.erase(placed);
+      placed = images_.end();
+    }
+    if (placed == images_.end()) {
+      bool grown;
+      const TextureAtlas::Place place = atlas.alloc(width, height, grown);
+      if (place.page < 0) {
+        set_error(string_printf("WebGPU: image %s is larger than a texture holds", mem.log_name().c_str()));
+        return;
+      }
+      placed = images_.emplace(mem.image_info_id, Placed{format, width, height, place}).first;
+      if (grown) {
+        for (const auto &[id, image] : images_) {
+          if (image.format == format) {
+            image_info[id].data = texture_object(id, image, atlas.size);
+          }
+        }
+      }
+      mem.device_pointer = device_ptr(mem.image_info_id) + 1;
+      mem.device_size = mem.memory_size();
+      stats.mem_alloc(mem.device_size);
+    }
+    const Placed &image = placed->second;
+    check(post(string_printf("{\"op\":\"texture\",%s,%s,%s,%s,%s,%s,%s,%s,%s}",
+                             field("format", format).c_str(),
+                             field("page", image.place.page).c_str(),
+                             field("size", atlas.size).c_str(),
+                             field("x", image.place.x).c_str(),
+                             field("y", image.place.y).c_str(),
+                             field("width", width).c_str(),
+                             field("height", height).c_str(),
+                             field("data_type", mem.info.data_type).c_str(),
+                             field("from", uintptr_t(mem.host_pointer)).c_str())));
+    KernelImageInfo info = mem.info;
+    info.data = texture_object(mem.image_info_id, image, atlas.size);
     if (mem.image_info_id >= image_info.size()) {
       image_info.host_only_resize(max(size_t(mem.image_info_id) + 128, image_info.size() * 2));
     }
@@ -301,11 +424,19 @@ class WebGPUDevice : public GPUDevice {
 
   void image_free(device_image &mem)
   {
-    if (mem.device_pointer) {
-      const thread_scoped_lock lock(image_info_mutex);
-      image_info[mem.image_info_id] = KernelImageInfo();
+    if (!mem.device_pointer) {
+      return;
     }
-    generic_free(mem);
+    const thread_scoped_lock lock(image_info_mutex);
+    const auto placed = images_.find(mem.image_info_id);
+    if (placed != images_.end()) {
+      atlases_[placed->second.format].free(placed->second.place.page);
+      images_.erase(placed);
+    }
+    image_info[mem.image_info_id] = KernelImageInfo();
+    stats.mem_free(mem.device_size);
+    mem.device_pointer = 0;
+    mem.device_size = 0;
   }
 
   void get_device_memory_info(size_t &total, size_t &free) override
@@ -403,8 +534,21 @@ class WebGPUDevice : public GPUDevice {
     return offsets;
   }
 
+  struct Placed {
+    int format, width, height;
+    TextureAtlas::Place place;
+  };
+  static uint64_t texture_object(const uint id, const Placed &image, const int page_size)
+  {
+    const uint64_t low = (id & 0xffffu) | (uint64_t(image.place.page) << 16) | (uint64_t(image.format) << 28) |
+                         (uint64_t(page_size == 8192) << 30);
+    return low | (uint64_t(image.place.x | (image.place.y << 16)) << 32);
+  }
+
   HeapAllocator heap_;
   KernelDataOffsets data_offsets_ = {};
+  TextureAtlas atlases_[4];
+  map<uint, Placed> images_;
 };
 
 class WebGPUDeviceQueue : public DeviceQueue {
