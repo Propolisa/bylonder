@@ -2,7 +2,8 @@ import { nextTick } from "vue";
 import { preloadIcons } from "./editors/interface/icon.js";
 import { mountNodeEditor } from './editors/space_node/node-editor.js';
 import { crossingLosses } from "./blenkernel/light/light-home.js";
-import { report } from "./windowmanager/wm-reports.js";
+import { report, subscribeReports } from "./windowmanager/wm-reports.js";
+import { catchErrors } from "./windowmanager/wm-errors.js";
 import { loadCycles, sceneEngine } from "./render/cycles.js";
 import { registerCyclesPreferences } from "./render/cycles-panels.js";
 import { syncLightDirections } from "./runtime/object-transform.js";
@@ -195,6 +196,9 @@ window.addEventListener("unhandledrejection", (e) =>
     text: String(e.reason?.stack || e.reason),
   }),
 );
+// Uncaught errors are ERROR reports in the Info log; every ERROR report shows in the app's error tray.
+catchErrors(window, ({ message, ...about }) => { try { report("ERROR", message, about); } catch {} });
+subscribeReports(({ type, message, stack, kind = "report", tray = true }) => { if (type === "ERROR" && tray) send("error", { kind, message, stack }); });
 performance.mark("bl:viewport-input");
 const input = await new Promise((resolve) => {
   window.addEventListener("message", function init(e) {
@@ -403,6 +407,8 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "reset-layout") viewportDock.reset();
   if (e.data.type === "ui-scale") setUiScale(e.data.payload);
   if (e.data.type === "invoke") runOperator(e.data.payload);
+  // The app page's own errors, kept in the Info log; its tray shows them already.
+  if (e.data.type === "error") report("ERROR", e.data.payload.message, { ...e.data.payload, tray: false });
   if (e.data.type === "view-layer") {
     const cols = world.collections, { op, id } = e.data.payload;
     ({ set: () => cols.setViewLayer(id), add: () => cols.createViewLayer(), remove: () => cols.removeViewLayer(cols.layer().id) })[op]?.();
@@ -918,6 +924,7 @@ registerOperators({
   "screen.animation_play": { run: () => animation.play() },
   "render.render": { run: ({ animation: all }) => (all ? renderHost.renderAnimation : renderHost.renderImage)() },
   "render.view_show": { run: () => renderHost.viewRender() },
+  "screen.info_log_show": { run: () => viewportDock.show("info") },
   "view3d.view_camera": { run: () => activeView()?.toggleCameraView() },
   "view3d.toggle_xray": { poll: () => !!activeView(), run: () => { const view = activeView(); view.state.xray = !view.state.xray; view.sync(); } },
   "screen.screen_full_area": { run: ({ use_hide_panels }) => viewportDock.maximize(screenArea(), { hidePanels: !!use_hide_panels }) },
@@ -1029,7 +1036,8 @@ const hoveredScene = () => {
 const inspectorKey = () => !!bylonderPreferences()?.inspector_key;
 // Bylonder's own keys, below Blender's keymaps; a key none of them takes is the browser's.
 const bylonderKeys = createKeymap([
-  { keys: "ESC", poll: () => !world.wm.modal, run: () => renderHost.escape() },
+  // A render's own operator runs in Blender's window meanwhile (Cycles' render.render).
+  { keys: "ESC", poll: () => renderHost.busy || !world.wm.modal, run: () => renderHost.escape() },
   { keys: "Shift Ctrl I", poll: () => inspectorKey() && !!hoveredScene(), run: () => inspector(hoveredScene()) },
 ]);
 // Blender's keymaps a 3D View runs: the active tool's and its fallback's, the mode's (Object Mode, Mesh, Curve, Font, Armature, Pose or Particle), then the

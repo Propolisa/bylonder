@@ -42,6 +42,9 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const blenderDocs = 'https://docs.blender.org/';
   const URL_PRESETS = { MANUAL: blenderDocs + 'manual/en/latest/', API: blenderDocs + 'api/current/', RELEASE_NOTES: 'https://developer.blender.org/docs/release_notes/' };
   const ids = () => workspaces.map((w) => w.id);
+  const confirmReset = () => { if (confirm('Reset App deletes every project, its media and all settings Bylonder keeps in this browser, then restarts. This cannot be undone.')) setTimeout(resetApp); };
+  // A menu's entries while Blender's module cannot lay them out (it stopped on an error).
+  const recovery = [{ label: 'Reload', icon: 'file_refresh', run: () => location.reload() }, { label: 'Reset App...', icon: 'error', run: confirmReset }];
   // File > Export: the scene window asks for its options (io_scene_babylon/export-dialog.js), then writes.
   const exportAs = (format, title) => send('export', { format, title });
   const operators = {
@@ -87,7 +90,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     'bylonder.babylon_docs': { run: url('https://doc.babylonjs.com/') },
     // Deletes every project and setting the app keeps in this browser, once the user confirms, and restarts clean; after
     // the operator returns, as the scene window it runs in goes.
-    'bylonder.app_reset': { run: () => { if (confirm('Reset App deletes every project, its media and all settings Bylonder keeps in this browser, then restarts. This cannot be undone.')) setTimeout(resetApp); } },
+    'bylonder.app_reset': { run: () => confirmReset() },
   };
   registerOperators(operators);
   // Bylonder's entries in Blender's menus, as an add-on's (Menu.append); its settings as check entries.
@@ -123,7 +126,10 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     if (menus.childElementCount || !scene()) return;
     for (const { label, menu } of scene().bar()) {
       const logo = menu === 'TOPBAR_MT_blender';
-      const items = () => { refreshRecent(); const topbarArea = scene(); return topbarArea?.items(menu) ?? []; };
+      const items = () => {
+        refreshRecent();
+        try { return scene()?.items(menu) ?? []; } catch (error) { queueMicrotask(() => { throw error; }); return recovery; }
+      };
       menus.append(menuButton(logo ? '' : label, items, { blender: menu, icon: logo ? 'bylonder' : undefined }));
     }
     bar.querySelector('.bl-logo')?.remove();
@@ -212,6 +218,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const removeViewLayer = iconButton('x', 'Remove View Layer', viewLayerOp('remove'));
   $('view-layer-actions').append(iconButton('duplicate', 'Add View Layer', viewLayerOp('add')), removeViewLayer);
   return {
+    confirmReset,
     sync,
     setWorkspaces,
     screen,

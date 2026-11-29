@@ -1091,6 +1091,7 @@
   "screen.area_swap",
   "screen.frame_jump",
   "screen.frame_offset",
+  "screen.info_log_show",
   "screen.keyframe_jump",
   "screen.redo_last",
   "screen.screen_full_area",

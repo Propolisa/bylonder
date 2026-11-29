@@ -74,39 +74,44 @@ function displayUpdates(cycles, scene) {
 
 const OPERATOR_RUNNING_MODAL = 1 << 0, OPERATOR_FINISHED = 1 << 2;
 
+const cancelled = () => new DOMException('Render cancelled', 'AbortError');
+
 // A frame source (editors/render/host.js) for the scene in `world`, rendered by Cycles in Blender's render job (F12's
-// invoke), on a thread of its own while the page goes on; Cancel stops the job.
+// invoke), on a thread of its own while the page goes on. Cancel stops the job and resolves once the frame's loop has
+// ended the operator, so it ends once and never stays in Blender's window.
 export async function cyclesSource(world) {
   const cycles = await loadCycles();
   const blender = world.mainSync.blender, scene = () => blender.scene;
-  let job = null;
-  return {
-    label: 'Cycles',
-    async renderFrame(frame, progress, show) {
-      await cyclesWarm();
-      const updates = displayUpdates(cycles, scene);
-      job = blender.invoke('render.render', {}, { type: 'F12' });
-      try {
-        if (!(job.status & (OPERATOR_RUNNING_MODAL | OPERATOR_FINISHED))) throw Error(job.report || 'Cycles did not render');
-        while (x.render_job_running(blender.C, scene())) {
-          checkThreads(x);
-          progress?.(0, 1, `Rendering ${Math.round(x.render_job_progress(blender.C, scene()) * 100)}%`);
-          if (show) await updates.show(show);
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        }
-      } finally {
-        updates.dispose();
+  let stopped = false, rendering = null;
+  async function render(progress, show) {
+    await cyclesWarm();
+    if (stopped) throw cancelled();
+    const updates = displayUpdates(cycles, scene);
+    const job = blender.invoke('render.render', {}, { type: 'F12' });
+    try {
+      if (!(job.status & (OPERATOR_RUNNING_MODAL | OPERATOR_FINISHED))) throw Error(job.report || 'Cycles did not render');
+      while (x.render_job_running(blender.C, scene())) {
+        checkThreads(x);
+        if (!stopped) progress?.(0, 1, `Rendering ${Math.round(x.render_job_progress(blender.C, scene()) * 100)}%`);
+        if (show && !stopped) await updates.show(show);
+        await new Promise((resolve) => setTimeout(resolve, stopped ? 20 : 200));
       }
+    } finally {
+      updates.dispose();
       // The job's end ends the operator (screen_render_modal).
       if (job.op) blender.modal(job.op, { type: 'TIMER' });
-      job = null;
-      return resultImage(scene());
-    },
+    }
+    if (stopped) throw cancelled();
+    return resultImage(scene());
+  }
+  return {
+    label: 'Cycles',
+    renderFrame: (frame, progress, show) => (rendering = render(progress, show)),
     save: (name) => savedResult(blender.C, scene(), name),
     dispose() {
-      if (!job) return;
-      x.render_job_stop(blender.C, scene());
-      if (job.op) blender.modal(job.op, { type: 'TIMER' });
+      if (!stopped && rendering) x.render_job_stop(blender.C, scene());
+      stopped = true;
+      return rendering?.catch(() => {});
     },
   };
 }

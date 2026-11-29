@@ -11,9 +11,14 @@ const REGISTER = new Set(registerOperators);
 const listeners = new Set();
 
 // BKE_report: type is one of DEBUG, INFO, OPERATOR, PROPERTY, WARNING, ERROR, ERROR_INVALID_INPUT, ...
-export function report(type, message) {
-  withString(type, (t) => withString(String(message), (m) => x.wm_report(blenderMain().C, t, m)));
-  listeners.forEach((fn) => fn({ type, message: String(message) }));
+// Listeners hear it, with `about` ({ stack, kind } of a script error), even when Blender's module cannot keep it.
+export function report(type, message, about = {}) {
+  const entry = { type, message: String(message), ...about };
+  try {
+    withString(type, (t) => withString(entry.message, (m) => x.wm_report(blenderMain().C, t, m)));
+  } finally {
+    listeners.forEach((fn) => fn(entry));
+  }
 }
 export const subscribeReports = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 

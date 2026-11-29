@@ -20,6 +20,7 @@ import { gzipBase64, gunzipBase64 } from "../runtime/project-gzip.js";
 import { openMenu } from "../editors/interface/menu.js";
 import { defaultFiles, blendProjectSource } from "./default-project";
 import { resetApp } from "./reset.js";
+import { catchErrors, mountErrorTray } from "../windowmanager/wm-errors.js";
 import {
   normalizePath,
   validateFiles,
@@ -55,6 +56,10 @@ mountTouch(window, { scale: {
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
 const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+// The error tray (windowmanager/wm-errors.js): the scene window's errors come as messages; this page's go to its Info log too.
+const toScene = (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin);
+const showError = mountErrorTray({ showLog: () => toScene("invoke", "screen.info_log_show"), reload: () => location.reload(), reset: topbar.confirmReset });
+catchErrors(window, (entry) => { showError(entry); toScene("error", entry); });
 // The open file as the top bar shows it (storage/FileTitle.vue): saved, unsaved, saving or error.
 const file = reactive({ name: "", state: "saved", error: "", savedAt: 0 });
 const setState = (state, error = "") => Object.assign(file, { state, error }, state === "saved" && { savedAt: Date.now() });
@@ -884,6 +889,7 @@ window.addEventListener("message", (e) => {
     return;
   const { type, payload } = e.data;
   if (type === "snapshot-result") snapshotResult(payload);
+  if (type === "error") showError(payload);
   if (type === "rename-scene") renameSceneTo(activeSceneId(project), payload);
   if (type === "ready")
     frame.contentWindow.postMessage(

@@ -1,5 +1,6 @@
 import { createWriter } from '../../render/output.js';
 import { report } from '../../windowmanager/wm-reports.js';
+import { errorText } from '../../windowmanager/wm-errors.js';
 import { outputSpec, encodeSize, fileFormats } from '../../render/formats.js';
 import { outputSize } from '../../blenkernel/scene/render.js';
 import { pointerStruct, structFind } from '../../python/bpy_rna.js';
@@ -97,6 +98,7 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
         if (signal.aborted) throw cancelled();
         // Pre-rolling a simulation (done of total frames), or a stage of the frame (Blender's Compositing).
         const catchingUp = (done, total, stage) => {
+          if (signal.aborted) return;
           setStatus(`Frame ${frames[index]} | ${stage ?? `catching up ${done} / ${total}`} | ${clock(started)}`);
           if (frames.length === 1 && !stage) setProgress(done / total);
         };
@@ -120,12 +122,12 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
       if (kind === 'animation') download(last);
     } catch (error) {
       await writer?.cancel();
-      const failed = 'Render failed: ' + (error.message || error);
-      setStatus(error.name === 'AbortError' ? 'Render cancelled' : failed);
-      if (error.name !== 'AbortError') report('ERROR', failed);
+      const failed = 'Render failed: ' + errorText(error);
+      setStatus(error?.name === 'AbortError' ? 'Render cancelled' : failed);
+      if (error?.name !== 'AbortError') report('ERROR', failed, { stack: error?.stack });
     } finally {
       onPreparing.remove(preparing);
-      source?.dispose();
+      await source?.dispose();
       setProgress(null);
       job = null; sync();
     }
@@ -143,7 +145,8 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
 
   cancelButton.onclick = () => job?.controller.abort();
   saveButton.onclick = () => last && download(last);
-  win.querySelector('[data-close]').onclick = () => { if (!job) win.hidden = true; };
+  // Closing the window during a render cancels it, as closing Blender's render window does.
+  win.querySelector('[data-close]').onclick = () => { job?.controller.abort(); win.hidden = true; };
   return {
     renderImage: () => run('image'),
     renderAnimation: () => run('animation'),

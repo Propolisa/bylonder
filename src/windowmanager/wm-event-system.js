@@ -183,7 +183,15 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
   };
   const contextmenu = (e) => { if (viewAt(e)) e.preventDefault(); };
 
-  const listeners = [['keydown', keydown], ['keyup', keyup], ['pointerdown', pointerdown], ['pointermove', pointermove], ['pointerup', pointerup], ['wheel', wheel, { passive: false }], ['contextmenu', contextmenu]];
+  // A handler's error ends that event alone: the press and modal state reset so the next event starts clean.
+  const contained = (fn) => (e) => {
+    try { fn(e); } catch (error) {
+      press = null; buttons = 0; blenderModal = false;
+      queueMicrotask(() => { throw error; });
+    }
+  };
+  const listeners = [['keydown', keydown], ['keyup', keyup], ['pointerdown', pointerdown], ['pointermove', pointermove], ['pointerup', pointerup], ['wheel', wheel, { passive: false }], ['contextmenu', contextmenu]]
+    .map(([name, fn, options]) => [name, contained(fn), options]);
   for (const [name, fn, options] of listeners) addEventListener(name, fn, { capture: true, ...options });
 
   return {
