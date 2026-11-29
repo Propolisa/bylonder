@@ -38,6 +38,62 @@ function viewOf(camera) {
   const matrix = [0, 1, 2].map((r) => [right[r], up[r], back[r], position[r]]).concat([[0, 0, 0, 1]]);
   return { matrix, halfs: [1 / m[0], 1 / m[5]] };
 }
+// The device the views trace on: Babylon's own where it draws with WebGPU, so the image never leaves the GPU.
+const viewDevice = async (engine) => (engine.isWebGPU ? engine._device : gpuDevice());
+
+// How a film's image reaches its view's post-process, `shown()` once it first has one; `bind(effect)` binds it,
+// `update()` brings it up to date after a sample, `pending` while one is on its way, `behind` while it shows fewer
+// samples than the film has.
+// On Babylon's WebGPU device: a half float texture the film resolves into, wrapped as Babylon's.
+function sharedDisplay(scene, film, shown) {
+  const engine = scene.getEngine();
+  let texture = null, wrapped = null;
+  return {
+    pending: false,
+    behind: false,
+    bind: (effect) => effect._bindTexture('traced', wrapped),
+    update() {
+      const { width, height } = film.size;
+      if (texture?.width !== width || texture?.height !== height) {
+        wrapped?.dispose();
+        texture = engine._device.createTexture({ size: [width, height], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+        wrapped = engine.wrapWebGPUTexture(texture);
+        Object.assign(wrapped, { width, height, baseWidth: width, baseHeight: height, type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE });
+      }
+      film.resolveTo(texture);
+      shown();
+    },
+    dispose: () => wrapped?.dispose(),
+  };
+}
+// Elsewhere (WebGL): the image read back as half floats, at most every READ_EVERY ms once its first samples are in.
+const READ_EVERY = 100, READ_FIRST = 8;
+function readBackDisplay(scene, film, shown) {
+  let texture = null, read = -1, at = 0;
+  const display = {
+    pending: false,
+    get behind() { return read !== film.samples; },
+    bind: (effect) => effect.setTexture('traced', texture),
+    update() {
+      const samples = film.samples;
+      if (display.pending || samples === read || (samples > READ_FIRST && performance.now() - at < READ_EVERY)) return;
+      display.pending = true;
+      at = performance.now();
+      film.readHalves().then(({ halves, width, height }) => {
+        display.pending = false;
+        if (!texture || texture.getSize().width !== width || texture.getSize().height !== height) {
+          texture?.dispose();
+          texture = new RawTexture(halves, width, height, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
+        } else texture.update(halves);
+        read = samples;
+        shown();
+      });
+    },
+    dispose: () => texture?.dispose(),
+  };
+  return display;
+}
+
 const isRendered = (camera) => camera._postProcesses?.some((post) => post?.name?.startsWith('__displayTransform:'));
 
 /**
@@ -60,9 +116,9 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
   let watching = null;
   async function load(kind) {
     const blenderMain = world.mainSync.blender;
-    const [device] = await Promise.all([gpuDevice(), installScene()]);
+    const [device] = await Promise.all([viewDevice(scene.getEngine()), installScene()]);
     if (!device) return;
-    gpu ??= { device, scene: createGpuScene(device), source: null };
+    gpu ??= { device, shared: device === scene.getEngine()._device, scene: createGpuScene(device), source: null };
     const instances = kind === 'move' && gpu.source ? readInstances(blenderMain, gpu.source) : null;
     if (instances && gpu.scene.move(instances)) return;
     const source = readScene(blenderMain);
@@ -74,9 +130,9 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
   }
 
   // The view's image from its first sample on, before the display transform; until then the view draws as it did.
-  const showTraced = (camera, view) => {
+  const showTraced = (view) => {
     const post = new PostProcess(SHADER, SHADER, [], ['traced'], 1, null, Constants.TEXTURE_NEAREST_SAMPLINGMODE, scene.getEngine(), false, null, Constants.TEXTURETYPE_HALF_FLOAT);
-    post.onApply = (effect) => effect.setTexture('traced', view.texture);
+    post.onApply = (effect) => view.display.bind(effect);
     return post;
   };
   // Right before the display transform, again after the camera's pipeline builds its post processes anew.
@@ -91,7 +147,7 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     if (!view) return;
     if (view.post) camera.detachPostProcess(view.post);
     view.post?.dispose();
-    view.texture?.dispose();
+    view.display?.dispose();
     view.film?.dispose();
     views.delete(camera);
   };
@@ -107,9 +163,13 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
       loading = load(kind).then(() => { loading = null; wake(); }, (error) => { loading = null; report('ERROR', `Cycles viewport on the GPU: ${error.message}`); });
     }
     let view = views.get(camera);
-    if (!view) views.set(camera, (view = { post: null, texture: null, film: null, making: null, reading: false, shown: -1 }));
+    if (!view) views.set(camera, (view = { post: null, display: null, film: null, making: null }));
     if (!gpu?.source) return;
-    view.making ??= createFilm(gpu.device, gpu.scene).then((film) => { view.film = film; wake(); }, (error) => report('ERROR', `Cycles viewport on the GPU: ${error.message}`));
+    view.making ??= createFilm(gpu.device, gpu.scene).then((film) => {
+      view.film = film;
+      view.display = (gpu.shared ? sharedDisplay : readBackDisplay)(scene, film, () => { view.post ??= showTraced(view); wake(); });
+      wake();
+    }, (error) => report('ERROR', `Cycles viewport on the GPU: ${error.message}`));
     if (!view.film) return;
     if (view.post) placeTraced(camera, view.post);
     const engine = scene.getEngine();
@@ -117,31 +177,13 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     const { cycles } = settings, limit = cycles.preview_samples || Infinity;
     view.film.view(size, viewOf(camera), Math.min(cycles.max_bounces, cycles.diffuse_bounces));
     if (view.film.samples < limit) view.film.sample(1);
-    if (!view.reading && view.shown !== view.film.samples) {
-      view.reading = true;
-      const samples = view.film.samples;
-      view.film.read().then(({ sums, width, height }) => {
-        view.reading = false;
-        if (views.get(camera) !== view) return;
-        for (let i = 0; i < sums.length; i += 4) {
-          const weight = sums[i + 3] || 1;
-          sums[i] /= weight; sums[i + 1] /= weight; sums[i + 2] /= weight; sums[i + 3] = 1;
-        }
-        if (view.texture?.getSize().width !== width || view.texture?.getSize().height !== height) {
-          view.texture?.dispose();
-          view.texture = new RawTexture(sums, width, height, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
-        } else view.texture.update(sums);
-        view.post ??= showTraced(camera, view);
-        view.shown = samples;
-        wake();
-      });
-    }
-    if (view.film.samples < limit || view.reading) wake();
+    view.display.update();
+    if (view.film.samples < limit || view.display.pending || view.display.behind) wake();
   }
   const observer = scene.onBeforeCameraRenderObservable.add(draw);
 
   // Once Cycles is loaded the viewport's kernel compiles in the background: its compile takes seconds.
-  whenCyclesLoads(() => gpuDevice().then((device) => device && prepareFilm(device)));
+  whenCyclesLoads(() => viewDevice(scene.getEngine()).then((device) => device && prepareFilm(device)));
   whenCyclesLoads(() => registerClass(__class__('CYCLES_RENDER_PT_sampling_viewport_bylonder_gpu', [globalThis.__py_modules['_bpy.types'].Panel], {
     bl_label: 'GPU', bl_space_type: 'PROPERTIES', bl_region_type: 'WINDOW', bl_context: 'render', bl_parent_id: 'CYCLES_RENDER_PT_sampling_viewport',
     draw_header(C) {

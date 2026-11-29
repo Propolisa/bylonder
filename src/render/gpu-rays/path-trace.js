@@ -37,15 +37,46 @@ export function cameraView(matrix, angle, width, height) {
   return { matrix, halfs: width >= height ? [tan, tan * aspect] : [tan / aspect, tan] };
 }
 
+// The film's mean, for display: into a half float texture (the image a view samples where Babylon shares this device),
+// or packed as half floats into a buffer to read back (where it draws with WebGL).
+const RESOLVE = (target) => /* wgsl */ `
+@group(0) @binding(0) var<storage, read> film: array<vec4f>;
+@group(0) @binding(1) var<uniform> size: vec2u;
+${target === 'texture' ? '@group(0) @binding(2) var image: texture_storage_2d<rgba16float, write>;' : '@group(0) @binding(2) var<storage, read_write> image: array<vec2u>;'}
+@compute @workgroup_size(${GROUP}, ${GROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= size.x || id.y >= size.y) { return; }
+  let sum = film[id.y * size.x + id.x];
+  let mean = vec4f(sum.rgb / max(sum.w, 1.0), 1.0);
+  ${target === 'texture' ? 'textureStore(image, id.xy, mean);' : 'image[id.y * size.x + id.x] = vec2u(pack2x16float(mean.rg), pack2x16float(mean.ba));'}
+}`;
+const resolvers = new WeakMap();
+const resolver = (device, target) => {
+  if (!resolvers.has(device)) resolvers.set(device, {});
+  const made = resolvers.get(device);
+  return (made[target] ??= device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: RESOLVE(target) }), entryPoint: 'main' } }));
+};
+
 /** Starts compiling the film's kernel on `device`, so the first film need not wait for it. */
 export const prepareFilm = (device) => kernel(device, RENDER);
 
 /** A film of `scene` (createGpuScene's) on `device`, refined a sample at a time, again from the start when it changes. */
 export async function createFilm(device, scene) {
-  const pipeline = await kernel(device, RENDER);
+  const [pipeline, toTexture, toHalves] = await Promise.all([kernel(device, RENDER), resolver(device, 'texture'), resolver(device, 'buffer')]);
+  const sizeBuffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  let halves = null;
   const frame = device.createBuffer({ size: FRAME_SIZE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const counter = readable(device, 16);
   let film = null, group = null, key = '', width = 0, height = 0, columns = null, halfs = null, bounces = 0, samples = 0, drawn = scene.version;
+  const resolve = (resolvePipeline, target) => {
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(resolvePipeline);
+    pass.setBindGroup(0, device.createBindGroup({ layout: resolvePipeline.getBindGroupLayout(0), entries: [{ buffer: film.buffer }, { buffer: sizeBuffer }, target].map((resource, binding) => ({ binding, resource })) }));
+    pass.dispatchWorkgroups(Math.ceil(width / GROUP), Math.ceil(height / GROUP));
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
   const reset = () => {
     samples = 0;
     if (film) device.queue.writeBuffer(film.buffer, 0, new Float32Array(width * height * 4));
@@ -61,6 +92,9 @@ export async function createFilm(device, scene) {
         [width, height] = size;
         film?.buffer.destroy();
         film = readable(device, Math.max(16, width * height * 16));
+        halves?.buffer.destroy();
+        halves = readable(device, Math.max(16, width * height * 8));
+        device.queue.writeBuffer(sizeBuffer, 0, new Uint32Array([width, height, 0, 0]));
         group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [frame, film.buffer, counter.buffer].map((buffer, binding) => ({ binding, resource: { buffer } })) });
       }
       columns = [0, 1, 2, 3].flatMap((c) => [0, 1, 2, 3].map((r) => camera.matrix[r][c]));
@@ -70,6 +104,7 @@ export async function createFilm(device, scene) {
     },
     reset,
     get samples() { return samples; },
+    get size() { return { width, height }; },
     /** Queues `count` more samples of every pixel. */
     sample(count = 1) {
       // The scene changed: what the film holds is of the scene before.
@@ -88,6 +123,15 @@ export async function createFilm(device, scene) {
         device.queue.submit([encoder.finish()]);
       }
     },
+    /** Writes the film's mean into `texture` (rgba16float, the film's size, storage binding), rows from the top. */
+    resolveTo(texture) {
+      resolve(toTexture, texture.createView());
+    },
+    /** The film's mean as half floats, RGBA per pixel, rows from the top. */
+    async readHalves() {
+      resolve(toHalves, { buffer: halves.buffer });
+      return { halves: new Uint16Array(await halves.read()), width, height };
+    },
     /** The film so far: RGB sums with the samples in w, rows from the top; and the rays traced since the start. */
     async read() {
       const [sums, rays] = await Promise.all([film.read(), counter.read()]);
@@ -95,6 +139,8 @@ export async function createFilm(device, scene) {
     },
     dispose() {
       film?.buffer.destroy();
+      halves?.buffer.destroy();
+      sizeBuffer.destroy();
       frame.destroy();
       counter.buffer.destroy();
     },
