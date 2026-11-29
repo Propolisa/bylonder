@@ -234,8 +234,8 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
   whenCyclesLoads(() => registerClass(__class__('CYCLES_RENDER_PT_sampling_viewport_bylonder_gpu', [globalThis.__py_modules['_bpy.types'].Panel], {
     bl_label: 'GPU', bl_space_type: 'PROPERTIES', bl_region_type: 'WINDOW', bl_context: 'render', bl_parent_id: 'CYCLES_RENDER_PT_sampling_viewport',
     draw_header(C) {
-      this.layout.label(kw({ text: '', icon_value: icon }));
       this.layout.prop(C.scene.bylonder, 'cycles_gpu_viewport', kw({ text: '' }));
+      this.layout.label(kw({ text: '', icon_value: icon }));
     },
     draw() {
       const { layout } = this;
