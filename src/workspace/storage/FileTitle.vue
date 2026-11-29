@@ -33,8 +33,8 @@ const where = computed(() => (place.reconnect
     : { icon: "disk_drive", label: "Browser Storage", tip: `Kept in this browser${place.quota ? `, ${megabytes(place.usage)} of ${megabytes(place.quota)} used` : ""}. Click to download a .blend or change where files are kept.` }));
 const saved = computed(() => (props.file.savedAt ? ` Last saved ${timeAgo(props.file.savedAt)}.` : ""));
 const status = computed(() => ({
-  saved: { label: "Saved", dot: "bg-status-done", tip: (folder.value ? "Every change is written to the folder." : "Changes are saved in this browser as you work.") + saved.value },
-  unsaved: { label: "Unsaved Changes", dot: "bg-status-partial", tip: (folder.value ? "Click or press Ctrl S to write them to the folder." : "They are saved in a moment. Click to save now.") + saved.value },
+  saved: { label: "Saved", dot: "bg-status-done", tip: `Everything is saved ${folder.value ? "to the folder" : "in this browser"}.${saved.value}` },
+  unsaved: { label: "Unsaved Changes", dot: "bg-status-partial", tip: `Click or press Ctrl S to save them ${folder.value ? "to the folder" : "in this browser"}.${saved.value}` },
   saving: { label: "Saving", dot: "bg-primary", tip: "Writing the changes now." },
   error: { label: "Not Saved", dot: "bg-error", tip: props.file.error },
 })[props.file.state]);
@@ -58,7 +58,7 @@ const BUTTON = "flex h-(--bl-row) min-w-0 shrink-0 items-center gap-1 rounded-md
         </button>
       </Tip>
       <Tip :label="status.label" :text="status.tip">
-        <button type="button" :class="BUTTON" :data-save-state="file.state" :aria-label="status.label" @click="emit('save')">
+        <button type="button" :class="BUTTON" :data-save-state="file.state" :data-saved-at="file.savedAt" :aria-label="status.label" @click="emit('save')">
           <span class="size-2 rounded-full" :class="status.dot" />
         </button>
       </Tip>

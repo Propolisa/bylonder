@@ -42,7 +42,7 @@ import "@babylonjs/core/Debug/debugLayer";
 import { createEditor } from "./editors/object/editor";
 import { createHistory, restoreChannels } from "./editors/undo/storage";
 import { createExportEditor } from "./editors/space_export/export-view.js";
-import { projectState, projectStateInWorker } from "./runtime/project-state.js";
+import { projectState } from "./runtime/project-state.js";
 import { createWorld } from "./runtime/world.js";
 import { createRenderHost } from "./editors/render/host.js";
 import { outputSize, renderDefaults } from "./blenkernel/scene/render.js";
@@ -218,7 +218,7 @@ document.body.append(workCanvas);
 const engine = await createEngine(workCanvas, { stencil: true });
 applyRenderSettings(engine);
 sizeToCanvas(engine, canvas);
-let saveOverrides = () => {};
+let changed = () => {};
 let history, exportEditor;
 const commit = () => history?.commit();
 let views;
@@ -240,7 +240,7 @@ try {
   performance.mark("bl:world");
   built = await createWorld({ input, engine, canvas, hooks: {
     commit,
-    saveOverrides: () => saveOverrides(),
+    changed: () => changed(),
     onAnimation: (data) => send("animation", { ...data, sequenceEditor: sequenceEdit() }),
     notify,
     // The scene's name belongs to the project's scene list, kept by the workspace.
@@ -322,8 +322,8 @@ let creator;
 const systems = sdk.systems;
 // Main's scene as Blender's RNA reads it.
 const mainScene = () => pointerStruct(structFind("Scene"), world.mainSync.blender.scene, world.mainSync.blender.scene);
-// Render jobs and scene strips render from a snapshot of the scene, whether or not scene edits are remembered.
-const liveSnapshot = () => ({ ...input, remember: true, overrides: currentOverrides(), animation: animation.serialize() });
+// Render jobs and scene strips render from a snapshot of the scene as it is.
+const liveSnapshot = () => ({ ...input, overrides: currentOverrides(), animation: animation.serialize() });
 const renderHost = createRenderHost({
   world,
   live: createLiveRender({ world: () => built, engine, views: () => views, overlays, gizmos: (on) => { editor.gizmosShown = on; }, loop: () => renderScene,
@@ -347,8 +347,9 @@ const settled = async () => {
   for (let frames = 0; !views.idle && frames < 600; frames++) await nextFrame();
   await world.modifiers.settled();
 };
-// Auto Save and quit.blend, kept by the page in the place's recovery area.
-const recovery = startAutosave(world, (kind, bytes) => send("recovery", { kind, bytes }));
+// Auto Save and quit.blend, kept by the page in the place's recovery area; the bytes move to it, not copied.
+const recovery = startAutosave(world, (kind, bytes) => parent.postMessage({ channel, type: "recovery", payload: { kind, bytes } }, location.origin, [bytes.buffer]),
+  () => bylonderPreferences()?.auto_save_idle_delay ?? 5);
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock, recovery,
   // Blender's invoke of an operator in this window, for the page's own (File > Open and Save As in the place).
   invokeBlender: (idname) => { world.mainSync.flush(); return world.mainSync.blender.invoke(idname, {}, {}); },
@@ -368,69 +369,19 @@ window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreference
   get mainScene() { return mainScene(); },
   // Modules of this window for tests (an import of the page's own would be a second instance).
   modules: { bpyRna, shaderNodes, imageTextures } };
-let remember = input.remember,
-  lastOverride = "";
 const withStores = (scene) => ({ ...scene, stores: sdk.values(), ...documentState.capture({ save: true }) });
 const currentOverrides = () => withStores(projectState(world));
-// A state saved: the scene's revision follows it, and with Remember Scene Edits the workspace's project.
-const deliver = (state) => {
-  sceneChanged(state);
-  if (!remember || creator?.pending || animation.evaluating || animation.playing) return;
-  const serialized = JSON.stringify(state);
-  if (serialized !== lastOverride) {
-    lastOverride = serialized;
-    send("overrides", state);
-  }
-};
-// A change is saved off the interaction's path: once the user has given no input for two seconds and no modal operator
-// runs, its .blend gzipped by a worker, edits in between coalesced into the latest state. Hiding or leaving the page
-// saves what is pending at once.
-const IDLE_SAVE = 2000;
-let saveTimer = 0, saving = false, pending = false, saved = 0, lastInput = 0;
-for (const type of ["pointerdown", "pointermove", "pointerup", "keydown", "keyup", "wheel"])
-  addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
-const scheduleSave = (delay = IDLE_SAVE) => {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const wait = lastInput + IDLE_SAVE - performance.now();
-    if (wait > 0 || world.wm.modal) return scheduleSave(Math.max(wait, 250));
-    saveLatest();
-  }, delay);
-};
-const saveLatest = async () => {
-  if (saving || !pending) return;
-  [saving, pending] = [true, false];
-  const generation = ++saved, stores = withStores({}), scene = await projectStateInWorker(world);
-  saving = false;
-  if (generation === saved) deliver({ ...scene, ...stores });
-  if (pending) scheduleSave();
-};
-saveOverrides = () => {
-  pending = true;
-  scheduleSave();
-};
-const flushSave = () => {
-  if (!pending && !saving) return;
-  clearTimeout(saveTimer);
-  [pending, saved] = [false, saved + 1];
-  deliver(currentOverrides());
-};
-document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flushSave());
-window.addEventListener("pagehide", flushSave);
-const storage = {
-  get enabled() {
-    return remember;
-  },
-  save: saveOverrides,
-  set(value) {
-    remember = value;
-    send("remember", value);
-    if (value) saveOverrides();
-  },
-  clear() {
-    remember = false;
-    send("remember", false);
-  },
+// An edit of the scene: the page marks the file unsaved, Auto Save waits for edits to pause, and the scene's revision
+// (cached scene frames) moves on. Edits are the user's: what the scene does as it opens, playback and an object being
+// created are none.
+let edits = 0, toldPage = 0, used = false;
+for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { used = true; }, { capture: true, passive: true });
+changed = () => {
+  if (!used || creator?.pending || animation.evaluating || animation.playing) return;
+  edits++;
+  sceneChanged({ edits });
+  recovery.changed();
+  if (performance.now() - toldPage > 500) { toldPage = performance.now(); send("changed"); }
 };
 window.addEventListener("message", (e) => {
   if (
@@ -468,11 +419,7 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "snapshot") {
     const requestId = e.data.payload.requestId;
     if (creator?.pending || world.wm.modal) send("snapshot-result",{requestId,error:"Finish or cancel the active edit before sharing."});
-    else send("snapshot-result",{requestId,state:currentOverrides()});
-  }
-  if (e.data.type === "remember") {
-    remember = e.data.payload;
-    if (remember) saveOverrides();
+    else send("snapshot-result",{requestId,state:currentOverrides(),animation:{...animation.serialize(),sequenceEditor:sequenceEdit()}});
   }
   // Another scene became active while this one stays loaded (Keep Scenes Loaded); it waits hidden.
   if (e.data.type === "suspend") animation.pause();
@@ -494,7 +441,7 @@ let ui;
 let sceneChanged = () => {};
 history = createHistory(world.objects, () => {
   exportEditor?.changed();
-  saveOverrides();
+  changed();
   world.particles.refresh();
   registerObjects(animation, objects);
   world.modifiers.refresh();
@@ -598,12 +545,11 @@ const tools = createView3DTools({
   toolSettings: () => blenderRNA.pointer("ToolSettings", world),
   addPreset: (idname, placement) => creator.add(creator.catalog.find((preset) => preset.operator === idname), placement),
 });
-// Blender's Main, which owns the scene and its undo, drawn by Babylon (blenkernel/main-sync.js, main-view.js). Slices hooks
-// do not see (collections, materials, worlds, modifiers) mark it changed.
+// Blender's Main, which owns the scene and its undo, drawn by Babylon (blenkernel/main-sync.js, main-view.js). As in
+// Blender, an edit is an undo step (the history's), not an evaluation, which drawing and selecting cause too.
 world.mainSync = createMainSync({ rna: blenderRNA, ids: animation.ids });
-world.mainSync.onEvaluated(saveOverrides);
 engine.onContextRestoredObservable.add(() => world.mainSync.redrawAll());
-// The video edit is kept with the action, the scene data saved whatever Remember Scene Edits says, and in Main's scene
+// The video edit is kept with the action, with the scene data, and in Main's scene
 // as a custom property, so a .blend carries it too.
 {
   const blender = world.mainSync.blender, property = "bylonder_sequence_editor";
@@ -705,7 +651,7 @@ world.collections.subscribe(() => {
 });
 const beginSelection = editor.selection.begin;
 editor.selection.begin = () => { animation.pause(); beginSelection(); };
-ui = createUI(world, editor, storage, history, systems, sdk.properties, input.files || [], blenderRNA);
+ui = createUI(world, editor, history, systems, sdk.properties, input.files || [], blenderRNA);
 // Blender's add operators leave the object they add selected and active alone, so a scene opens that way (startup.blend's cube).
 const added = world.objects.findLast((n) => n.metadata?.wbCreation?.operator);
 if (added) { editor.selection.replace([added]); editor.reconcile(); }
@@ -861,7 +807,7 @@ const sceneRecords = () => input.scenes || [];
 const scenePayload = (id) => {
   if (id === activeSceneId) return liveSnapshot();
   const { overrides, animation: action, ...scene } = sceneRecords().find((s) => s.id === id);
-  return { ...input, scene, remember: true, overrides, animation: action };
+  return { ...input, scene, overrides, animation: action };
 };
 const hostScenes = () => sceneRecords().map((record) => {
   const live = record.id === activeSceneId;
@@ -1112,11 +1058,11 @@ const perFrame = engine.onBeginFrameObservable.add(() => {
   if (performance.now() - last > 500) {
     world.outliner.refresh();
     nodeEditor.refresh();
-    // What changes outside undo steps and Main: the stores and the document (a view's camera).
-    const rest = JSON.stringify(withStores({}));
+    // What changes outside undo steps and Main: the stores (a view's camera is no edit, though a save keeps it).
+    const rest = JSON.stringify(sdk.values());
     if (rest !== lastRest) {
       lastRest = rest;
-      saveOverrides();
+      changed();
     }
     last = performance.now();
   }
@@ -1127,7 +1073,6 @@ const renderScene = () => (engine.activeView?.camera?.getScene() ?? scene).rende
 engine.runRenderLoop(renderScene);
 
 function dispose() {
-  flushSave();
   animEditors.forEach((animEditor) => animEditor.dispose());
   world.texts.flush();
   scriptingEditors.forEach((area) => area.dispose());

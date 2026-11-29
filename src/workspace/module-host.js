@@ -91,14 +91,13 @@ export async function publishRun(project) {
     base,
     importmap: project.files["importmap.json"]?.content || '{"imports":{}}',
     animation: project.animation || null,
-    remember: !!project.settings.remember,
-    overrides: project.settings.remember ? project.overrides : {},
+    overrides: project.overrides ?? {},
     external: project.settings.external ?? {},
     projectId: project.id,
     code: await hash(JSON.stringify(project.files)),
     // The scene this run builds, and every scene with its saved data so render jobs can build any of them.
     scene: activeScene(project),
-    scenes: sceneRecords(project).map((s) => ({ ...s, overrides: project.settings.remember ? s.overrides : {} })),
+    scenes: sceneRecords(project),
     files: Object.keys(project.files),
     // The text files, Blender's texts (bpy.data.texts) in the scene's window.
     texts: Object.fromEntries(Object.entries(project.files).filter(([, file]) => file.kind === "text").map(([path, file]) => [path, file.content])),

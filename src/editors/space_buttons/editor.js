@@ -27,7 +27,7 @@ import '../interface/components/tailwind.css';
 const { exports: x } = blenderModule;
 const SPACE_PROPERTIES = 4, RGN_TYPE_NAV_BAR = 9;
 
-export function mountProperties(host, { world, editor, history, systems, properties, storage, files = [] }, areaId = 'properties', headerHost) {
+export function mountProperties(host, { world, editor, history, systems, properties, files = [] }, areaId = 'properties', headerHost) {
   const key = 'workbench:properties:' + areaId;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* No saved state: Blender's defaults. */ }
@@ -124,7 +124,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
           h('div', { class: 'bl-navigation-bar flex shrink-0 flex-col', 'data-blender': 'PROPERTIES_PT_navigation_bar' },
             h(PanelsView, { panels: nav.panels, ui: ui[RGN_TYPE_NAV_BAR] })),
           h('div', { class: 'bl-properties-region min-w-0 flex-1 overflow-y-auto' }, h(PanelsView, { panels: main.panels, ui: ui[RGN_TYPE_WINDOW] },
-            () => addonPanels({ world, editor, history, systems, properties, storage, files, tab, node: ob(), state, registered: propertyPanels, ui: addonUI }))),
+            () => addonPanels({ world, editor, history, systems, properties, files, tab, node: ob(), state, registered: propertyPanels, ui: addonUI }))),
         ]),
       ]);
     },

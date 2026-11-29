@@ -85,14 +85,14 @@ export function createFolderRepository(root) {
         animation: null,
         scenes: undefined,
         ...rest,
-        settings: { ...config.settings, remember: true },
+        settings: config.settings ?? {},
         overrides: savedBlend ? { ...overrides, blend: savedBlend } : overrides,
       };
     },
     // An empty folder becomes a project of these files; the .blend comes with the first File > Save.
     async create(name, files) {
       for (const [path, file] of Object.entries(files)) await api.writeFile(path, file);
-      await write(SETTINGS, settingsText({ name, blend: name + ".blend", settings: { remember: true } }));
+      await write(SETTINGS, settingsText({ name, blend: name + ".blend", settings: {} }));
       return api.load();
     },
     async isEmpty() {

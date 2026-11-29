@@ -97,15 +97,14 @@ Edit mode uses the Blender-style camera and transform tools. Scene mode restores
 active camera and native controls. Changes to objects affect the same live scene in both modes.
 Scene selection, outlines, multi-selection, grouping, undo and the Inspector remain available.
 
-## Optional overrides
-Remember scene edits is a project-wide toggle. It persists transform/group changes and all
-registered store values into the project's OPFS snapshots, separately from source files.
-Off clears saved overrides but leaves the current live scene untouched. Clear overrides + Run
-returns to code defaults. Use stable unique names/IDs. Inspector transforms/settings are captured
-periodically when remembering; arbitrary material/code changes are not serialized.
+## Saving
+File > Save (Ctrl S) saves the project: its files and the scene as a .blend, with transform/group
+changes and all registered store values. The top bar's dot shows unsaved changes until then. Use
+stable unique names/IDs. Auto Save (Preferences > Save & Load) writes a recovery file that File >
+Recover opens; it never writes the project.
 
 ## Storage
-Edits autosave after 750ms idle. Run and checkpoint flush changes first. Version history can diff
+Each File > Save is a version in History. Version history can diff
 files and restore any whole snapshot; restoring creates a new version, preserving later history.
 Snapshots deduplicate file bodies by SHA-256. ZIP export/import is portable; export includes
 .workbench.json for settings/overrides. OPFS is local to this origin/browser, not cloud sync.

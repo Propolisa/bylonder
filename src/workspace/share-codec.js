@@ -10,7 +10,6 @@ function validate(payload){
   if(!Array.isArray(payload.folders)||payload.folders.length>2000)throw Error('Invalid shared folders.');
   payload.folders.forEach(normalizePath);
   if(!payload.settings||typeof payload.settings!=='object'||Array.isArray(payload.settings))throw Error('Invalid project settings.');
-  payload.settings={...payload.settings,remember:!!payload.settings.remember};
   if(!payload.overrides||typeof payload.overrides!=='object'||Array.isArray(payload.overrides))throw Error('Invalid scene overrides.');
   if(payload.animation) payload.animation=normalizeAnimation(payload.animation);
   if(payload.scenes&&(!Array.isArray(payload.scenes)||payload.scenes.some(s=>typeof s?.id!=='string'||typeof s.name!=='string')))throw Error('Invalid scenes.');
@@ -18,7 +17,7 @@ function validate(payload){
 }
 const sharedScenes=(project,includeOverrides)=>{const stored=storedScenes(project);return stored.scenes?{scene:stored.scene,scenes:stored.scenes.map(s=>includeOverrides||!s.overrides?s:{...s,overrides:{}})}:{};};
 export function encodeProject(project,{includeOverrides=true,overrides=project.overrides}={}){
-  const payload={animation:project.animation||null,version:1,name:project.name,files:project.files,folders:project.folders||[],sourceVersion:project.head||null,settings:{...project.settings,remember:includeOverrides},overrides:includeOverrides?(overrides||{}):{},...sharedScenes(project,includeOverrides)};
+  const payload={animation:project.animation||null,version:1,name:project.name,files:project.files,folders:project.folders||[],sourceVersion:project.head||null,settings:project.settings,overrides:includeOverrides?(overrides||{}):{},...sharedScenes(project,includeOverrides)};
   validate(payload);
   const bytes=strToU8(JSON.stringify(payload));
   if(bytes.length>MAX_BYTES)throw Error('Project is too large for a link. Export a project ZIP instead.');

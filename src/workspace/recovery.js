@@ -11,8 +11,13 @@ export const recoveryArea = (io, dir) => ({
     return files.filter((f) => f.file).map(({ name, file }) => ({ name, size: file.size, time: file.lastModified })).sort((a, b) => b.time - a.time);
   },
   read: (name) => io.readBytes(`${dir}/${name}`),
-  write: (name, bytes) => io.write(`${dir}/${name}`, bytes),
+  // Written by a worker, off the page's thread; the bytes move there.
+  write: async (name, bytes) => {
+    writer ??= new Worker(new URL("./recovery-worker.js", import.meta.url), { type: "module" });
+    writer.postMessage({ directory: await io.directory(dir), name, bytes }, [bytes.buffer]);
+  },
 });
+let writer = null;
 
 // This tab's process id, as Blender names its autosave by its own (stable over reloads of the tab).
 export function sessionPid() {

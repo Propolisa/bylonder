@@ -34,7 +34,7 @@
         <button id="share-project">Share project</button><button id="stop">Stop scene</button>
         <button id="new-project">New project</button>
         <button id="checkpoint">Checkpoint</button><button id="export">Export project ZIP</button><button id="import">Import project ZIP</button>
-        <button id="toggle-remember">Remember scene edits: off</button><button id="clear-scene-edits">Clear scene edits</button><button id="layout">Arrange panels</button><button id="render-settings">Render resolution</button>
+        <button id="layout">Arrange panels</button><button id="render-settings">Render resolution</button>
         <label><input type="checkbox" id="auto-run">Auto-run</label>
         <a id="app-source" href="app-source.zip" download="babylon-workbench-source.zip">Source</a>
       </div></details>
@@ -72,12 +72,6 @@
         tabindex="0"
       ></div>
       <section id="preview-pane">
-        <div id="preview-toolbar" hidden>
-          <label
-            title="Persist interactive transforms, groups and all generated control values"
-            ><input type="checkbox" id="remember" />Remember scene edits</label
-          ><button id="clear-overrides">Clear overrides</button>
-        </div>
         <div id="frame-host"><p>Run index.js to create the scene.</p></div>
       </section>
     </div>

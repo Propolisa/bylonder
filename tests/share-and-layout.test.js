@@ -4,7 +4,7 @@ import { encodeProject, decodeProject } from '../src/workspace/share-codec.js';
 import { validateLayout, swapSections, focusedSection } from '../src/editors/screen/model.js';
 const project={name:'Unicode é 水',files:{'index.js':{kind:'text',content:'export const createScene = () => {};'},'asset.bin':{kind:'binary',content:'AAEC/w=='}},folders:[],settings:{remember:false},overrides:{transforms:[{id:'a',p:[1,2,3]}],stores:{light:{intensity:0.4}}}};
 const before=JSON.stringify(project),included=decodeProject(encodeProject(project)),excluded=decodeProject(encodeProject(project,{includeOverrides:false}));
-assert.deepEqual(included.files,project.files);assert.deepEqual(included.overrides,project.overrides);assert(included.settings.remember);assert.deepEqual(excluded.overrides,{});assert(!excluded.settings.remember);assert.equal(JSON.stringify(project),before);
+assert.deepEqual(included.files,project.files);assert.deepEqual(included.overrides,project.overrides);assert.deepEqual(excluded.overrides,{});assert(!excluded.settings.remember);assert.equal(JSON.stringify(project),before);
 assert.throws(()=>decodeProject('#project=v1.!'));
 const bomb=gzipSync(new Uint8Array(9*1024*1024));assert.throws(()=>decodeProject('#project=v1.'+Buffer.from(bomb).toString('base64url')),/size limit/);
 const defaults={order:['code','scene'],hidden:[],sizes:{root:[40,60]},horizontal:{root:false}};

@@ -15,6 +15,12 @@ export function directoryIO(root) {
   };
   return {
     root,
+    // The directory at `path`, made where it is missing.
+    async directory(path) {
+      let dir = root;
+      for (const part of path.split("/").filter(Boolean)) dir = await dir.getDirectoryHandle(part, { create: true });
+      return dir;
+    },
     file: (path) => file(path).catch(missing),
     read: (path) => file(path).then((f) => f.text()).catch(missing),
     readBytes: (path) => file(path).then(async (f) => new Uint8Array(await f.arrayBuffer())).catch(missing),

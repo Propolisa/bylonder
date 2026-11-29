@@ -33,7 +33,7 @@ Bylonder uses these words with one meaning each, in code, UI and docs:
 | Scene | Named data in a project: builder, scene edits, animation and time, render and output settings, world, compositor, sequencer edit. One scene is active in the viewport at a time | Scene |
 | Scene builder | The `index.js` export that builds a scene's content (`createScene`), or none for an empty scene | No equivalent; Blender stores objects in the file |
 | Babylon scene | The runtime `BABYLON.Scene` a builder creates for a scene, in the viewport or a render context | Evaluated depsgraph |
-| Scene edits | Changes made in the editor and saved on the scene (Edit > Remember Scene Edits) | Scene data |
+| Scene edits | Changes made in the editor, kept with the project by File > Save | Scene data |
 
 ## Concept map
 
