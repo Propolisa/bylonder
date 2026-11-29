@@ -442,8 +442,9 @@ NULL_DATA = os.path.join(WASM, 'null-data.txt')
 SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_windowmanager', 'bf_imbuf_movie', 'bf_editor_grease_pencil'}
 
 
-# The side module's seams: its start, and its display driver in place of Blender's (which draws with the GPU module).
-CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc')
+# The side module's seams: its start, its display driver in place of Blender's (which draws with the GPU module) and its
+# kernel's warm-up.
+CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc', 'cycles-warm-up.cc')
 CYCLES_REPLACED = ('intern/cycles/blender/display_driver.cpp',)
 
 
