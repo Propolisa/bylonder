@@ -637,11 +637,13 @@ function panel(drawn, ui, sub = false) {
       drawn.preset ? h('div', { class: 'flex items-center' }, layout(drawn.preset, env)) : null,
       sub ? null : icon('GRIP', 'bl-grip'),
     ]),
-    drawn.open ? h('div', { class: 'bl-panel-body' }, [
-      drawn.body ? layout(drawn.body, env) : null,
-      drawn.error ? label(String(drawn.error.message), { className: 'text-[#ff8080]' }) : null,
-      ...drawn.children.map((child) => panel(child, ui, true)),
-    ]) : null,
+    drawn.open ? [
+      drawn.body?.children.length || drawn.error ? h('div', { class: 'bl-panel-body' }, [
+        drawn.body ? layout(drawn.body, env) : null,
+        drawn.error ? label(String(drawn.error.message), { className: 'text-[#ff8080]' }) : null,
+      ]) : null,
+      drawn.children.length ? h('div', { class: 'bl-subpanels' }, drawn.children.map((child) => panel(child, ui, true))) : null,
+    ] : null,
   ]);
 }
 
