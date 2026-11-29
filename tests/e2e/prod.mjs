@@ -665,8 +665,8 @@ try {
     }
   });
 
-  // Where to Keep Files > Choose Folder (folder-repository.js), on a folder in OPFS standing in for one on disk: an empty folder takes the
-  // project's files and, once the scene runs, its .blend; edits made in the folder outside the app are taken when the
+  // Where to Keep Files > Folder (folder-repository.js), on a folder in OPFS standing in for one on disk: an empty folder takes the
+  // project's files and the .blend saved there in Blender's File Browser; edits made in the folder outside the app are taken when the
   // page regains focus; a reload reopens the folder.
   await step("a project opens from a folder on disk and saves to it", async () => {
     const opened = await openApp(browser, server.url, { ...BOOT, persistent: true });
@@ -686,7 +686,8 @@ try {
       await page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
       await page.click("[data-place]");
       await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder..." }).click();
+      await opened.frame().getByRole("button", { name: "Save As", exact: true }).click();
       await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor();
       await page.waitForFunction(async () => {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked");

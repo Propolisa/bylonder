@@ -94,8 +94,13 @@ await assert.rejects(text(root, "src/behaviors/rock.js"));
 await assert.rejects(text(root, "content/icon.png"));
 assert.deepEqual(await folder.changes(), { files: {}, blend: false }, "the app's own moves are not reported back");
 
-// A folder that is not a project says so.
+// A folder without a .blend says so; one of plain .blend files opens its .blend as File > Open does, the code made, not written.
 const other = dirHandle("photos");
 await edit(other, "a.txt", "x");
-await assert.rejects(createFolderRepository(other).load(), /no index.js/);
+await assert.rejects(createFolderRepository(other).load(), /no .blend file/);
+await edit(other, "scene.blend", "BLENDER");
+const plain = createFolderRepository(other);
+assert.match((await plain.load()).files["index.js"].content, /openBlend\("scene.blend"/);
+assert.deepEqual((await plain.changes()).files, {}, "the made code is not taken for a deleted file");
+assert.deepEqual((await plain.blends()).map(([path]) => path), ["scene.blend"]);
 console.log("folder repository: ok");

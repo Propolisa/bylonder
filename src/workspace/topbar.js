@@ -5,7 +5,7 @@ import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, saveAs, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -56,9 +56,9 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     // window, else the browser's file dialog.
     'wm.open_mainfile': { keys: () => 'Ctrl O', run: ({ filepath }) => (filepath ? openProject(filepath) : (sceneWindow()?.invokeBlender('bylonder.open_mainfile') ?? chooseBlend())) },
     'wm.save_mainfile': { keys: () => 'Ctrl S', run: click('checkpoint') },
-    // A .blend of the scene from Blender's writer, named in Blender's File Browser over the place, else downloaded; a
-    // copy too, as the open project stays.
-    'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run: () => sceneWindow()?.invokeBlender('bylonder.save_as_mainfile') ?? send('save-blend') },
+    // Save As: where the file goes from now on (a new .blend, a folder or browser storage, StoragePrompt.vue). Save Copy:
+    // a .blend of the scene from Blender's writer, named in Blender's File Browser over the place, else downloaded.
+    'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run: ({ copy }) => (copy ? sceneWindow()?.invokeBlender('bylonder.save_as_mainfile') ?? send('save-blend') : saveAs()) },
     // File > Recover, from the place's recovery area (workspace/recovery.js).
     'wm.recover_last_session': { run: () => recoverLastSession() },
     'wm.recover_auto_save': { run: () => recoverAutoSave() },

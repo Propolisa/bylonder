@@ -7,6 +7,7 @@ const { exports: x } = blenderModule;
 
 export function createBlenderIDs(blender = blenderMain()) {
   const objects = new Map(); // key -> { ob, type }
+  const adopted = new Map();
   const clearListeners = new Set();
   return {
     blender,
@@ -27,7 +28,7 @@ export function createBlenderIDs(blender = blenderMain()) {
     adopt(key, ob, type) { objects.set(key, { ob, type }); },
     // The Main IDs a read file made Babylon's own of (materials, worlds), by their Babylon owner, for the scene sync
     // to take; and whether a file's scene settings and collections wait for it.
-    adopted: new Map(),
+    adopted,
     read: false,
     has: (key) => objects.has(key),
     find: (key) => objects.get(key)?.ob ?? null,
@@ -43,9 +44,11 @@ export function createBlenderIDs(blender = blenderMain()) {
     },
     // Drops the object for a key that Blender's code freed (an Outliner delete).
     forget: (key) => objects.delete(key),
-    // Forgets every object, as Main was replaced (a .blend read freed them); onClear's listeners drop what they held of Main.
+    // Forgets every object and adopted ID, as Main was replaced (a .blend read freed them); onClear's listeners drop what
+    // they held of Main.
     clear() {
       objects.clear();
+      adopted.clear();
       clearListeners.forEach((fn) => fn());
     },
     onClear: (fn) => clearListeners.add(fn),

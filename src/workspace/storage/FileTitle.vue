@@ -25,16 +25,19 @@ function commit() {
   if (name && name !== props.file.name) emit("rename", name);
 }
 
-const folder = computed(() => place.kind === "folder");
+const PLACES = {
+  file: () => ({ icon: "file_blend", label: `Local File: ${place.label}`, tip: "Saved to this .blend on your disk. Click to change where files are kept.", to: "to the file" }),
+  folder: () => ({ icon: "file_folder", label: `Local Folder: ${place.label}`, tip: "Saved to this folder on your disk. Click to change where files are kept.", to: "to the folder" }),
+  opfs: () => ({ icon: "disk_drive", label: "Browser Storage", tip: `Kept in this browser${place.quota ? `, ${megabytes(place.usage)} of ${megabytes(place.quota)} used` : ""}. Click to download a .blend or change where files are kept.`, to: "in this browser" }),
+};
 const where = computed(() => (place.reconnect
-  ? { icon: "error", label: `Reconnect ${place.reconnect}`, tip: "The browser asks again for access to this folder. Click to allow it." }
-  : folder.value
-    ? { icon: "file_folder", label: `Local Folder: ${place.label}`, tip: "Saved to this folder on your disk. Click to change where files are kept." }
-    : { icon: "disk_drive", label: "Browser Storage", tip: `Kept in this browser${place.quota ? `, ${megabytes(place.usage)} of ${megabytes(place.quota)} used` : ""}. Click to download a .blend or change where files are kept.` }));
+  ? { icon: "error", label: `Reconnect ${place.reconnect}`, tip: `The browser asks again for access to ${place.reconnect}. Click to allow it.`, to: PLACES[place.kind]().to }
+  : place.chosen ? PLACES[place.kind]()
+  : { icon: "file_blank", label: "Not Saved Yet", tip: "This file has no place yet. Click to choose where it is saved; Ctrl S asks too.", to: "where you choose" }));
 const saved = computed(() => (props.file.savedAt ? ` Last saved ${timeAgo(props.file.savedAt)}.` : ""));
 const status = computed(() => ({
-  saved: { label: "Saved", dot: "bg-status-done", tip: `Everything is saved ${folder.value ? "to the folder" : "in this browser"}.${saved.value}` },
-  unsaved: { label: "Unsaved Changes", dot: "bg-status-partial", tip: `Click or press Ctrl S to save them ${folder.value ? "to the folder" : "in this browser"}.${saved.value}` },
+  saved: { label: "Saved", dot: "bg-status-done", tip: `Everything is saved ${where.value.to}.${saved.value}` },
+  unsaved: { label: "Unsaved Changes", dot: "bg-status-partial", tip: `Click or press Ctrl S to save them ${where.value.to}.${saved.value}` },
   saving: { label: "Saving", dot: "bg-primary", tip: "Writing the changes now." },
   error: { label: "Not Saved", dot: "bg-error", tip: props.file.error },
 })[props.file.state]);

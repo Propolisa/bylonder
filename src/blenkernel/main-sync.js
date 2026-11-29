@@ -920,8 +920,12 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // world starts (ids.read).
     readBlend(bytes, scene = world.scene) {
       const read = blender.readBlend(bytes);
-      // The read freed every object Main held.
+      // The read freed every ID Main held: no record may keep its address (a rename of a freed one writes out of bounds).
       for (const [node, entry] of objects) forget(node, entry);
+      materials.clear();
+      worlds.clear();
+      collections.clear();
+      collectionsSynced = null;
       ids.clear();
       const { nodes, warnings } = mainView.adopt(scene);
       if (world.collections) mainView.adoptScene();

@@ -64,7 +64,7 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   const options = { viewport: size, deviceScaleFactor: scale, acceptDownloads: true, ...(touch && { hasTouch: true, isMobile: true }), ...(video && { recordVideo: { dir: video, size } }) };
   const context = await (persistent ? persistentContext(options) : browser.newContext(options));
   if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("workbench:render-resolution:v1") ?? localStorage.setItem("workbench:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
-  if (place) await context.addInitScript((kind) => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", kind); } catch {} }, place);
+  if (place) await context.addInitScript(() => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", "assume"); } catch {} });
   for (const script of init) await context.addInitScript(script);
   const page = await context.newPage();
   const errors = [];

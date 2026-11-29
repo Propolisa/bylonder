@@ -6,6 +6,7 @@ import { gzipBase64, gunzipBase64 } from "../runtime/project-gzip.js";
 import { binaryFile, textFile, validateFiles } from "./project-model.js";
 import { directoryIO } from "./opfs.js";
 import { recoveryArea } from "./recovery.js";
+import { blendProjectSource } from "./default-project.js";
 
 const SETTINGS = "bylonder.json", STATE = ".bylonder/state.json", RECOVERY = ".bylonder/recovery";
 const TEXT = /\.(m?[jt]sx?|json|md|ink|txt|css|html|glsl|wgsl|fx|csv|xml|svg|ya?ml)$/i;
@@ -34,7 +35,7 @@ export function createFolderRepository(root) {
   const id = "folder:" + root.name, io = directoryIO(root);
   // What the folder held when last read or written: path to stamp, and to content for dirty checks.
   const stamps = new Map(), saved = new Map();
-  let blendName = null, savedBlend = null, savedSettings = null, savedState = null;
+  let blendName = null, savedBlend = null, savedSettings = null, savedState = null, generatedCode = false;
 
   const readText = io.read;
   const write = async (path, data) => stamps.set(path, stamp(await (await io.write(path, data)).getFile()));
@@ -62,13 +63,20 @@ export function createFolderRepository(root) {
       const state = JSON.parse((await readText(STATE)) ?? "{}");
       const { files: handles, folders } = await walk(root);
       blendName = config.blend ?? [...handles.keys()].find((p) => !p.includes("/") && p.endsWith(".blend")) ?? (config.name ?? root.name) + ".blend";
+      // A folder of .blend files without code: its .blend opens as File > Open opens one.
+      const code = handles.has("index.js");
+      if (!code && !handles.has(blendName)) throw Error(`${root.name} has no .blend file.`);
       const files = {};
       for (const [path, handle] of handles) {
-        if (path === blendName || path === SETTINGS) continue;
+        if ((code && path === blendName) || path === SETTINGS) continue;
         files[path] = await readFile(path, handle);
         saved.set(path, files[path].content);
       }
-      if (!files["index.js"]) throw Error(`${root.name} has no index.js: open a project folder, or an empty folder to start one.`);
+      if (!code) {
+        files["index.js"] = textFile(blendProjectSource(blendName));
+        saved.set("index.js", files["index.js"].content);
+      }
+      generatedCode = !code;
       validateFiles(files);
       const blend = handles.get(blendName);
       savedBlend = blend ? gzipBase64(new Uint8Array(await (await blend.getFile()).arrayBuffer())) : null;
@@ -104,8 +112,17 @@ export function createFolderRepository(root) {
     get savedBlend() { return savedBlend; },
     // The project's .blend, and another of the folder's made it, for the next load.
     get blend() { return blendName; },
-    async useBlend(path) {
-      await write(SETTINGS, (savedSettings = settingsText({ ...JSON.parse(savedSettings), blend: path })));
+    // bytes: a new .blend written there first.
+    async useBlend(path, bytes) {
+      if (bytes) await write(path, bytes);
+      const config = savedSettings ? JSON.parse(savedSettings) : JSON.parse((await readText(SETTINGS)) ?? `{"name":${JSON.stringify(root.name)}}`);
+      await write(SETTINGS, (savedSettings = settingsText({ ...config, blend: path })));
+    },
+    // The folder's .blend files, as [path, bytes].
+    async blends() {
+      const { files: handles } = await walk(root);
+      const blends = [...handles].filter(([path]) => path.endsWith(".blend"));
+      return Promise.all(blends.map(async ([path, handle]) => [path, new Uint8Array(await (await handle.getFile()).arrayBuffer())]));
     },
     async writeFile(path, file) {
       await write(path, file.kind === "text" ? file.content : base64Bytes(file.content));
@@ -155,7 +172,7 @@ export function createFolderRepository(root) {
         if (saved.get(path) === files[path].content) delete files[path];
         else saved.set(path, files[path].content);
       }
-      for (const path of saved.keys()) if (!handles.has(path)) { files[path] = null; saved.delete(path); stamps.delete(path); }
+      for (const path of saved.keys()) if (!handles.has(path) && !(generatedCode && path === "index.js")) { files[path] = null; saved.delete(path); stamps.delete(path); }
       return { files, blend };
     },
   };

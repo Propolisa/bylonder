@@ -402,23 +402,24 @@ const checks = {
 
   // Where files are kept (workspace/place.js) is asked at the first save, not before. A browser without the File System
   // Access API keeps them in its own storage (OPFS): the dialog offers that and Upload Folder only, and a folder too big
-  // for the free space is refused with the sizes.
-  "the first save asks where to keep files; without folder access they stay in the browser": {
-    open: { example: null, node: "sphere", place: null, init: [() => { delete window.showDirectoryPicker; }] },
+  // for the free space is refused with the sizes. Browser Storage saves the scene there in Blender's File Browser.
+  "the first save asks where to keep files; without file access they stay in the browser": {
+    open: { example: null, node: "sphere", place: null, init: [() => { delete window.showDirectoryPicker; delete window.showOpenFilePicker; delete window.showSaveFilePicker; }] },
     async run() {
       const prompt = app.page.locator("dialog.bl-storage-dialog");
       assert.equal(await prompt.count(), 0, "nothing asked before a save");
       await app.page.click("[data-save-state]");
       await prompt.waitFor();
-      assert.equal(await prompt.getByRole("button", { name: "Choose Folder..." }).count(), 0, "no folders without the API");
-      await prompt.getByText("cannot open folders on disk").waitFor();
+      for (const name of ["Open...", "Folder..."]) assert.equal(await prompt.getByRole("button", { name }).count(), 0, `no ${name} without the API`);
+      await prompt.getByText("cannot open files on disk").waitFor();
       await app.page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 0, quota: 1024 }); });
       const chooser = app.page.waitForEvent("filechooser");
       await prompt.getByRole("button", { name: "Upload Folder..." }).click();
       await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
       await prompt.getByText(/more than the .* browser storage has free/).waitFor();
-      await prompt.getByRole("button", { name: "Use Browser Storage" }).click();
+      await prompt.getByRole("button", { name: "Browser Storage..." }).click();
       await prompt.waitFor({ state: "detached" });
+      await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
       await app.page.locator("[data-place=opfs]").waitFor();
       await app.page.locator("[data-save-state=saved]").waitFor();
     },
@@ -436,12 +437,14 @@ const checks = {
     assert.ok(await app.page.evaluate(() => window.bylonderPlace.files().some(([path]) => path === "content/menu.txt")), "the folder's files are the project's");
   } },
 
-  // A folder picked in the dialog (one in OPFS stands in for one on disk) holds the project; the top bar shows its icon
-  // and name in the tooltip, and Auto Save writes into the folder's recovery area, not over its .blend.
-  "Choose Folder keeps the project in the folder, and Auto Save writes beside it": { open: { example: null, node: "sphere", place: null }, async run() {
+  // A folder picked in the dialog (one in OPFS stands in for one on disk) holds the project once its .blend is saved there
+  // in Blender's File Browser; the top bar shows its icon and name in the tooltip, and Auto Save writes into the folder's
+  // recovery area, not over its .blend.
+  "a Folder keeps the project once its .blend is saved there, and Auto Save writes beside it": { open: { example: null, node: "sphere", place: null }, async run() {
     await app.page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
     await app.page.click("[data-save-state]");
-    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder..." }).click();
+    await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 60000 });
     await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.recovery, null, { timeout: 120000 });
     await app.bylonder((b) => b.recovery.autosave());
@@ -475,11 +478,17 @@ const checks = {
     assert.equal((await download).suggestedFilename(), "Counter Scene.blend");
   } },
 
-  // File > Save As in Blender's File Browser over the place writes a .blend there, which File > Open then lists.
-  "File > Save As writes a .blend into the place in Blender's File Browser": { open: { example: null, node: "sphere" }, async run() {
-    await menu("TOPBAR_MT_file", "Save As...");
+  // File > Save Copy in Blender's File Browser over the place writes a .blend there, which File > Open then lists. File >
+  // Save As asks where the file goes from now on: Browser Storage saves it there under the name given in the File Browser.
+  "File > Save Copy writes a .blend into the place, and Save As moves the file to the place chosen": { open: { example: null, node: "sphere" }, async run() {
+    await menu("TOPBAR_MT_file", "Save Copy...");
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
+    await menu("TOPBAR_MT_file", "Save As...");
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Browser Storage..." }).click();
+    await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
+    await app.page.locator("[data-place=opfs]").waitFor();
+    await app.page.locator("[data-save-state=saved]").waitFor();
   } },
 
   // Auto Save (Preferences > Save & Load) writes the recovery file once edits pause for its Idle Delay, never the

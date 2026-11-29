@@ -143,8 +143,10 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   const world = { engine, scene, objects, animation, notify };
   // Saved scene edits: Main's .blend with what Babylon owns (project-state.js); a project saved before keeps its
   // objects' rows, which are applied once and saved in the new form.
-  if (input.overrides?.blend) openProject(world, animation.ids, input.overrides);
-  else if (input.overrides?.transforms) apply(objects, input.overrides.transforms, { partial: true });
+  if (input.overrides?.blend) {
+    // A saved scene that cannot be read is reported; the scene opens as the project's code makes it.
+    try { openProject(world, animation.ids, input.overrides); } catch (error) { report("ERROR", `Cannot read the saved scene: ${error.message}`); }
+  } else if (input.overrides?.transforms) apply(objects, input.overrides.transforms, { partial: true });
   registerObjects(animation, objects);
   const documentState = createDocument();
   world.materials = documentState.register("materials", createMaterialLibrary(world, { commit, asset: (path) => sdk.asset(path), files: input.files || [] }));

@@ -120,6 +120,7 @@ import * as shaderNodes from "./nodes/blender/shader-nodes.js";
 import { variantRuns } from "./coverage/variants.js";
 import { preferencesOperators } from "./editors/space_userpref/support.js";
 import { blenderMain, blenderModule, workbenchObjectColor } from "./bmesh/bmesh-wasm.js";
+import { files as moduleFiles } from "./port/wasm.js";
 import { createTopbarArea } from "./editors/space_topbar/topbar-area.js";
 import * as blenderAreas from "./windowmanager/wm-areas.js";
 import { mountTextEditor } from "./editors/space_text/text-editor.js";
@@ -354,6 +355,14 @@ const recovery = startAutosave(world, (kind, bytes) => parent.postMessage({ chan
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock, recovery,
   // Blender's invoke of an operator in this window, for the page's own (File > Open and Save As in the place).
   invokeBlender: (idname) => { world.mainSync.flush(); return world.mainSync.blender.invoke(idname, {}, {}); },
+  // Files dropped on the app, [path, bytes] each, put side by side in the module's files; then each [path, idname] runs
+  // its operator on it (an importer, with its default options).
+  dropFiles(dropped, runs) {
+    dropped.forEach(([path, bytes]) => moduleFiles.set(path, bytes));
+    const sync = world.mainSync;
+    for (const [path, idname] of runs) sync.run(() => sync.blender.run(idname, { filepath: path }));
+    sync.view();
+  },
   // The Export editor's Game mode's play mode, for tests.
   get game() { return exportEditor?.game ?? null; },
   get exports() { return exportEditor; },

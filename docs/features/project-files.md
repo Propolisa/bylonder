@@ -1,8 +1,8 @@
 ---
 id: project-files
 title: Project Files
-summary: A project's files in the code editor's Explorer and Blender's File Browser, kept in a folder on disk or in the browser's storage, where the .blend, the code and the content are plain files other tools can edit.
-expect: The first save asks where to keep files; the top bar shows where, the file's name (click to rename) and whether it is saved. Blender's File Browser opens and saves inside that place for Open, Save As, Link, Append, Import and Export, and Auto Save with File > Recover works as in Blender. Folders on disk need Chromium's File System Access API; elsewhere files stay in the browser.
+summary: A project's files in the code editor's Explorer and Blender's File Browser, kept in one .blend on disk, a folder on disk or the browser's storage, where the .blend, the code and the content are plain files other tools can edit.
+expect: The first save asks where to keep files. Open a .blend on disk or save as a new one, and Ctrl S writes to it. A folder or the browser's storage shows its .blend files in Blender's File Browser to open or save one; cancelling changes nothing. Files dropped on the app open (a .blend offers Open, Link and Append) or go to Blender's importers. The top bar shows where files are kept, the file's name (click to rename) and whether it is saved. Blender's File Browser opens and saves inside that place for Open, Save As, Link, Append, Import and Export, and Auto Save with File > Recover works as in Blender. Files and folders on disk need Chromium's File System Access API; elsewhere files stay in the browser.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/files/blend/save_load.html
@@ -28,6 +28,8 @@ code:
   - src/workspace/place.js
   - src/workspace/storage/FileTitle.vue
   - src/workspace/storage/StoragePrompt.vue
+  - src/workspace/storage/DropZone.vue
+  - src/workspace/blend-file.js
   - src/workspace/recovery.js
   - src/windowmanager/wm-place.js
   - src/windowmanager/wm-place-ops.js
@@ -51,8 +53,12 @@ tests:
   - tests/e2e/prod.mjs
   - tests/e2e/smoke.mjs
 limits:
-  - Folders on disk need the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser's storage.
-  - Choosing a folder for the first time copies the open project into it and opens it again; the dialog that asked closes without running.
+  - Files and folders on disk need the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser's storage.
+  - A .blend on disk keeps its project's code and settings in the browser's storage; the file holds the scene.
+  - Saving into an empty folder copies the open project's files there too.
+  - Browser storage lists only projects with a saved scene as .blend files.
+  - Dropped models are imported with the importer's default options, without its options dialog. A dropped image becomes an Image Empty. glTF has no importer yet, so a dropped .gltf or .glb is only kept.
+  - A new file (File > New, an example) has no place until its first save, which asks where as Save As does.
   - Blender's File Browser shows the place's top folder as / under Volumes, not by its name, and shows no file dates.
   - File > Open of a .blend in browser storage opens it as a project of its own; in a folder it becomes the folder's .blend.
   - Recover opens the recovered scene into the open project, unsaved: File > Save keeps it.
@@ -111,13 +117,12 @@ The demo, Project Files, is a café counter and a cup built by `index.js` with i
 
    ![New folder, new file, rename, drag and the right-click menu](../media/features/project-files/explorer.gif)
 
-2. **Choose a folder.** Choose Folder, when asked where to keep files or from the top bar's place icon (Where to Keep
-   Files), picks a folder on disk. An
-   empty folder takes the open project's files, and its .blend once the scene runs; a folder that holds a project
-   opens it. The top bar shows the folder's icon, and File > Save (Ctrl S) writes the .blend and every changed file,
+2. **Choose a folder.** Folder, when asked where to keep files or from the top bar's place icon (Where to Keep
+   Files), picks a folder on disk and opens Blender's File Browser in it: open one of its .blend files, or Save As one
+   when it has none. An empty folder takes the open project's files too. Cancel leaves everything as it was. The top bar shows the folder's icon, and File > Save (Ctrl S) writes the .blend and every changed file,
    while Ctrl S in the code editor writes its file.
 
-   ![The top bar after Choose Folder](../media/features/project-files/open-folder.png)
+   ![The top bar after choosing a folder](../media/features/project-files/open-folder.png)
 
 3. **Save and open in the folder.** File > Save As opens Blender's File Browser in the folder; Save As writes the .blend
    there. File > Open, Link and Append browse the same folder, and From Disk brings in a file from elsewhere.
