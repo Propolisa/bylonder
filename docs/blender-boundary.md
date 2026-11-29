@@ -266,8 +266,11 @@ OpenColorIO, OpenEXR, oneTBB, OpenVDB, OpenSubdiv, Python) are the module's own,
 build without `WITH_CYCLES`. The configure gives Cycles its CPU device only, without Embree, OpenImageDenoise, OSL,
 NanoVDB or path guiding. On wasm32 Cycles' headers define none of its x86 or Arm SIMD paths, so the CPU kernel is its
 plain (scalar) one. Its SSE4.2 kernel on WebAssembly SIMD128 (SSE through SIMDe, as Blender's Arm build runs it through
-sse2neon; branch `cycles-simd128-reference`) rendered Window Light the same and only 1 to 6% faster, so the scalar kernel
-stays: without Embree, Cycles' CPU time is mostly scalar per-ray work. `wasm/cycles-api.cc` starts it as Blender's
+sse2neon; branch `cycles-simd128-reference`) rendered Window Light the same and only 1 to 6% faster. Measured again at
+5.2.3 (Window Light at 320 x 240, 32 samples, in Node, interleaved with a local build of the scalar kernel) it was slower:
+0.82x at 2 threads, and plain `-msimd128` (LLVM vectorizing the scalar kernel) 0.89x at 4. So the scalar kernel stays:
+without Embree, Cycles' CPU time is mostly scalar per-ray work, and a CPU profile of a render shows its threads busy in
+Cycles' own code, not waiting on locks. `wasm/cycles-api.cc` starts it as Blender's
 `main()` does and puts its Python module `_cycles` in `sys.modules` before enabling its add-on.
 
 ### Adding a subsystem
