@@ -76,6 +76,7 @@ path = [
   "src/draw/light-probe-pbr.js",
   "src/draw/light-probe-operators.js",
   "src/draw/light-probes.js",
+  "src/draw/sphere-parallax.js",
   "src/draw/overlay-armature.js",
   "src/draw/overlay-edit-mesh.js",
   "src/draw/overlay-extra.js",
