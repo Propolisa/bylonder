@@ -93,7 +93,7 @@ try {
     device.addEventListener('uncapturederror', (event) => console.error(event.error.message));
     const arrays = new Float32Array(sceneArrays);
     const start = performance.now();
-    const scene = uploadScene(device, withArrays(meta, arrays));
+    const scene = await uploadScene(device, withArrays(meta, arrays));
     const upload = (performance.now() - start) / 1000;
     const canvas = document.createElement('canvas');
     canvas.width = size * 3; canvas.height = size * bakes.length;

@@ -2,7 +2,7 @@
 id: cycles
 title: Cycles
 summary: Render Image with Blender's own Cycles path tracer, run in the page on all its processors and fetched the first time the render engine becomes Cycles.
-expect: A still renders as Blender's Cycles renders it on the CPU (the same image for the same samples and seed), several times slower than desktop Blender, without denoising; the page stays usable while it renders. Rendered shading in the 3D Viewport path-traces on the GPU with WebGPU and refines as Cycles' viewport does, about 50 times faster than the CPU, but shades metal, glass, emission and textures as plain Principled base colours until Cycles' own kernels run there.
+expect: A still renders as Blender's Cycles renders it on the CPU (the same image for the same samples and seed), several times slower than desktop Blender, without denoising; the page stays usable while it renders. Rendered shading in the 3D Viewport can path-trace on the GPU with WebGPU (an opt-in setting) and refines as Cycles' viewport does, about 50 times faster than the CPU, but shades metal, glass, emission and textures as plain Principled base colours until Cycles' own kernels run there.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -46,7 +46,7 @@ limits:
   - Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured only 1 to 6% faster, so it is not used.
   - No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.
   - Render Image of a still only; Render Animation is not done yet.
-  - The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, on by default) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.
+  - The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, off by default while in progress) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.
   - Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about half a second on Window Light; moving objects afterwards only rebuilds the instances' hierarchy.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
 ---
@@ -80,8 +80,9 @@ of the EEVEE look.
 
    ![The Render Result window](../media/features/cycles/render-result.png)
 
-4. **Rendered shading.** In the 3D Viewport, Z > Rendered (Shift Z) path-traces the view on the GPU and refines it a
-   sample a frame up to Sampling > Viewport > Max Samples, starting over when the view or the scene changes.
+4. **Rendered shading on the GPU.** Properties > Render > Sampling > Viewport > GPU on, then in the 3D Viewport,
+   Z > Rendered (Shift Z) path-traces the view on the GPU and refines it a sample a frame up to Max Samples, starting
+   over when the view or the scene changes.
 
    ![Rendered shading with Cycles on the GPU](../media/features/cycles/viewport-gpu.gif)
 

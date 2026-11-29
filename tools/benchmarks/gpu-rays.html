@@ -24,7 +24,7 @@ window.run = async ({ scene, arrays, sizes, samples, bounces, power, cycles }) =
   const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize } });
   device.addEventListener('uncapturederror', (event) => console.error(event.error.message));
   const info = adapter.info ?? {};
-  const uploaded = uploadScene(device, withArrays(scene, new Float32Array(arrays)));
+  const uploaded = await uploadScene(device, withArrays(scene, new Float32Array(arrays)));
   const film = await createFilm(device, uploaded);
   // Traces `samples` per pixel; resolves with the film, the rays and the seconds taken.
   const render = async (width, height, samples, bounces) => {

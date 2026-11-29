@@ -34,7 +34,7 @@ export async function gpuLightmaps(blender, run) {
     return null;
   }
   const source = readScene(blender);
-  const scene = uploadScene(device, source);
+  const scene = await uploadScene(device, source);
   return {
     async light(samples) {
       const texels = '/bylonder-gpu-texels.f32', light = '/bylonder-gpu-light.f32';

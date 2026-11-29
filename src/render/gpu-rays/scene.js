@@ -4,7 +4,7 @@
 // sampled by a shadow ray, a uniform world. Surfaces are Cycles' Diffuse BSDF or a dielectric Principled BSDF: a
 // diffuse base under a GGX specular layer with dielectric Fresnel (the one closure written here; Cycles' own kernels
 // are to replace it). Light units are Blender's (sun W/m², point W).
-import { buildBLAS, buildTLAS, packNodes, transformBox } from './bvh.js';
+import { buildBLAS, buildTLAS, packNodes, relocateNodes, transformBox } from './bvh.js';
 import { traceWGSL } from './trace.wgsl.js';
 
 /** Kernels' workgroup: 64 invocations. */
@@ -222,6 +222,23 @@ function lightData(lights) {
   return data;
 }
 
+// Objects' hierarchies, in a worker where the page has workers (its build of a large object takes a while), else here.
+let worker = null, asked = 0;
+const waiting = new Map();
+function buildObject({ positions, normals }) {
+  if (!globalThis.Worker) {
+    const { nodes, ...rest } = buildBLAS(positions, normals);
+    return { nodes: packNodes(nodes), ...rest };
+  }
+  if (!worker) {
+    worker = new Worker(new URL('./bvh-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: { id, ...blas } }) => { waiting.get(id)(blas); waiting.delete(id); };
+  }
+  const id = ++asked;
+  worker.postMessage({ id, positions: positions.slice(), normals: normals.slice() });
+  return new Promise((resolve) => waiting.set(id, resolve));
+}
+
 /**
  * The scene on `device`, kept as bylonder_gpu_scene gives it: `update(source)` takes a whole scene (building only the
  * objects whose geometry changed), `move(instances)` only new instance transforms (the instances' hierarchy built again,
@@ -266,33 +283,33 @@ export function createGpuScene(device) {
   return {
     get triangles() { return layout?.triangles ?? 0; },
     get version() { return version; },
-    update(next) {
+    /** Takes a whole scene; resolves once on the GPU, the objects whose geometry changed built again off the page's thread. */
+    async update(next) {
+      const kept = new Map();
+      await Promise.all(next.objects.map(async (object) => {
+        const known = objects.get(object.key);
+        kept.set(object.key, { hash: object.hash, object, blas: known?.hash === object.hash ? known.blas : await buildObject(object) });
+      }));
       source = { ...next, lights: next.lights.filter((l) => l.type === 'SUN' || l.type === 'POINT') };
       buffers ??= {};
-      const kept = new Map();
-      for (const object of next.objects) {
-        const known = objects.get(object.key);
-        kept.set(object.key, known?.hash === object.hash ? known : { hash: object.hash, blas: buildBLAS(object.positions, object.normals), object });
-        kept.get(object.key).object = object;
-      }
       objects.clear();
       for (const [key, value] of kept) objects.set(key, value);
       // Every object's nodes and triangles one after another, their leaves and roots offset to their place.
       const parts = next.objects.map((object) => objects.get(object.key));
-      const nodeCount = parts.reduce((sum, { blas }) => sum + blas.nodes.length, 0);
+      const nodeCount = parts.reduce((sum, { blas }) => sum + blas.nodes.length / 16, 0);
       const triangleCount = parts.reduce((sum, { blas }) => sum + blas.triangles.length / 12, 0);
       const nodes = new Float32Array(Math.max(1, nodeCount) * 16), triangles = new Float32Array(triangleCount * 12), normals = new Float32Array(triangleCount * 12);
       const roots = [];
       let nodeAt = 0, triangleAt = 0;
       for (const { blas, object } of parts) {
         roots.push(nodeAt);
-        nodes.set(packNodes(blas.nodes, nodeAt, triangleAt), nodeAt * 16);
+        nodes.set(relocateNodes(blas.nodes, nodeAt, triangleAt), nodeAt * 16);
         const own = new Uint32Array(blas.triangles.slice().buffer), count = own.length / 12;
         // Triangles name their source triangle: its material's index and the ray kinds that see it instead.
         for (let i = 3; i < own.length; i += 12) own[i] = object.materials[own[i]];
         triangles.set(new Float32Array(own.buffer), triangleAt * 12);
         normals.set(blas.normals, triangleAt * 12);
-        nodeAt += blas.nodes.length;
+        nodeAt += blas.nodes.length / 16;
         triangleAt += count;
       }
       layout = { roots, triangles: triangleCount };
@@ -328,10 +345,10 @@ export function createGpuScene(device) {
   };
 }
 
-/** A scene uploaded once (createGpuScene's). */
-export function uploadScene(device, source) {
+/** A scene uploaded once (createGpuScene's), resolved once it is on the GPU. */
+export async function uploadScene(device, source) {
   const scene = createGpuScene(device);
-  scene.update(source);
+  await scene.update(source);
   return scene;
 }
 

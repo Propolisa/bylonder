@@ -16,6 +16,12 @@ await record("cycles", { example: "rendering", node: "Carafe" }, async (r) => {
   await app.hover();
   await app.page.keyboard.press("Numpad0");
   await app.bylonder((b) => { b.views.input.state.overlays = false; });
+  // Sampling > Viewport > GPU on: off by default while in progress.
+  await app.frame().evaluate(async () => {
+    const { files } = await import("/src/port/wasm.js");
+    files.set("/gpu-viewport.py", new TextEncoder().encode(["import bpy", "bpy.context.scene.bylonder.cycles_gpu_viewport = True", ""].join(String.fromCharCode(10))));
+    window.__bylonder.world.mainSync.blender.run("script.python_file_run", { filepath: "/gpu-viewport.py" });
+  });
   // The page's frames while the view turns to Rendered: the first read of the scene must not hold the page.
   await app.page.evaluate(() => {
     window.__frames = [];

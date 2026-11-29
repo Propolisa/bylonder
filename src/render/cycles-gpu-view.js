@@ -24,7 +24,7 @@ void main(void) { gl_FragColor = texture2D(traced, vec2(vUV.x, 1.0 - vUV.y)); }`
 
 registerSettings('Scene', {
   settings: (props) => ({
-    cycles_gpu_viewport: props.BoolProperty(kw({ name: 'GPU', description: "Path-trace Cycles' Rendered shading in the 3D Viewport on the GPU with WebGPU: diffuse and Principled surfaces, sun and point lights and a uniform world, as Cycles shades them", default: true, options: new Set() })),
+    cycles_gpu_viewport: props.BoolProperty(kw({ name: 'GPU', description: "Path-trace Cycles' Rendered shading in the 3D Viewport on the GPU with WebGPU: diffuse and Principled surfaces, sun and point lights and a uniform world, as Cycles shades them", default: false, options: new Set() })),
   }),
 });
 
@@ -65,8 +65,9 @@ export function registerCyclesGpuView({ world, scene, wake, icon }) {
     gpu ??= { device, scene: createGpuScene(device), source: null };
     const instances = kind === 'move' && gpu.source ? readInstances(blenderMain, gpu.source) : null;
     if (instances && gpu.scene.move(instances)) return;
-    gpu.source = readScene(blenderMain);
-    gpu.scene.update(gpu.source);
+    const source = readScene(blenderMain);
+    await gpu.scene.update(source);
+    gpu.source = source;
     const { issues } = gpu.source;
     if (issues.length && issues.join() !== approximated.join()) report('WARNING', `Cycles viewport on the GPU shades as plain diffuse or leaves out: ${issues.join('; ')}`);
     approximated = issues;

@@ -87,6 +87,16 @@ function hierarchy(bounds, leaf) {
   return { nodes, order, box: boxOf(0, count) };
 }
 
+/** Packed nodes (packNodes') moved: their children `nodeOffset` on and their leaves' first `firstOffset` on. */
+export function relocateNodes(packed, nodeOffset, firstOffset) {
+  const moved = packed.slice(), ints = new Int32Array(moved.buffer);
+  for (let i = 3; i < ints.length; i += (i % 16 === 3 ? 4 : 12)) {
+    const child = ints[i];
+    ints[i] = child >= 0 ? child + nodeOffset : -1 - ((((-1 - child) >> 3) + firstOffset) << 3 | ((-1 - child) & 7));
+  }
+  return moved;
+}
+
 /** Nodes of `hierarchy` packed for WGSL, their children `nodeOffset` on and their leaves' first `firstOffset` on. */
 export function packNodes(nodes, nodeOffset = 0, firstOffset = 0) {
   const packed = new Float32Array(nodes.length * 16), ints = new Int32Array(packed.buffer);
