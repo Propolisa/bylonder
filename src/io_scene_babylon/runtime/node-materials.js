@@ -412,12 +412,18 @@ function skyArrayTexture(sky, scene) {
   return skyTextures.get(key);
 }
 
-// What an Image without pixels yet samples (pink, as Blender draws a missing image).
-const empties = new WeakMap();
+// What an Image without pixels yet samples (pink, as Blender draws a missing image): a 2D texture, or a 2D array for a
+// tiled image's tiles, whose sampler takes no other kind (WebGPU drops the whole frame's commands for a mismatch).
+const empties = new WeakMap(), emptyArrays = new WeakMap(), PINK = new Uint8Array([255, 0, 255, 255]);
 /** @param {Any} scene */
 function emptyTexture(scene) {
-  if (!empties.has(scene)) empties.set(scene, new RawTexture(new Uint8Array([255, 0, 255, 255]), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene));
+  if (!empties.has(scene)) empties.set(scene, new RawTexture(PINK, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene));
   return empties.get(scene);
+}
+/** @param {Any} scene */
+function emptyArrayTexture(scene) {
+  if (!emptyArrays.has(scene)) emptyArrays.set(scene, new RawTexture2DArray(PINK, 1, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene, false));
+  return emptyArrays.get(scene);
 }
 
 const BLENDER = Symbol('blender');
@@ -567,7 +573,7 @@ export const blenderShader = (Base) => class extends Base {
             else state._emit2DSampler(name, '', false, undefined, false, 'highp');
             const mode = this.properties.interpolation === 'Closest' ? Texture.NEAREST_NEAREST_MIPLINEAR : Texture.TRILINEAR_SAMPLINGMODE;
             // Made as it is first bound; an export writes the image's tiles instead (node-material-export.js).
-            this._textures.push([name, Object.assign(() => shaderHost.tiledImageTextures(image, scene, { sampling: mode })?.[tiled] ?? emptyTexture(scene), { tiled, image })]);
+            this._textures.push([name, Object.assign(() => shaderHost.tiledImageTextures(image, scene, { sampling: mode })?.[tiled] ?? (tiled === 'array' ? emptyArrayTexture(scene) : emptyTexture(scene)), { tiled, image })]);
             return name;
           }
           const name = state._getFreeVariableName(table ? 'bl_table' : 'bl_image');
