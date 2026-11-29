@@ -307,5 +307,125 @@ export function wideShorts(text) {
   return out.join('\n');
 }
 
+/** Full 32 by 32 bit products (OpUMulExtended, which clspv makes of a 64-bit product's halves and WGSL lacks) from
+ * 16-bit halves: the low word is the plain product, the high one the carries of the halves' products. */
+export function splitWideProducts(text) {
+  if (!/ OpUMulExtended /.test(text)) return text;
+  const lines = text.split('\n');
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  const products = new Map();
+  const out = lines.flatMap((line) => {
+    const product = /^(\s*)(%\w+) = OpUMulExtended %\w+ (%\w+) (%\w+)$/.exec(line);
+    if (product) {
+      const [, indent, name, a, b] = product;
+      products.set(name, name);
+      const v = (suffix) => `${name}_${suffix}`;
+      const op = (result, code, x, y) => `${indent}${v(result)} = ${code} ${uint} ${x} ${y}`;
+      return [
+        op('lo', 'OpIMul', a, b),
+        op('a0', 'OpBitwiseAnd', a, '%wide_low'), op('a1', 'OpShiftRightLogical', a, '%wide_shift'),
+        op('b0', 'OpBitwiseAnd', b, '%wide_low'), op('b1', 'OpShiftRightLogical', b, '%wide_shift'),
+        op('p00', 'OpIMul', v('a0'), v('b0')), op('p01', 'OpIMul', v('a0'), v('b1')),
+        op('p10', 'OpIMul', v('a1'), v('b0')), op('p11', 'OpIMul', v('a1'), v('b1')),
+        op('c0', 'OpShiftRightLogical', v('p00'), '%wide_shift'),
+        op('m', 'OpIAdd', v('p01'), v('c0')),
+        op('m0', 'OpBitwiseAnd', v('m'), '%wide_low'), op('m1', 'OpShiftRightLogical', v('m'), '%wide_shift'),
+        op('n', 'OpIAdd', v('p10'), v('m0')),
+        op('n1', 'OpShiftRightLogical', v('n'), '%wide_shift'),
+        op('h0', 'OpIAdd', v('p11'), v('m1')),
+        op('hi', 'OpIAdd', v('h0'), v('n1')),
+      ];
+    }
+    const part = /^(\s*%\w+) = OpCompositeExtract %\w+ (%\w+) ([01])$/.exec(line);
+    if (part && products.has(part[2])) return [`${part[1]} = OpCopyObject ${uint} ${part[2]}_${part[3] === '0' ? 'lo' : 'hi'}`];
+    return [line];
+  });
+  const at = out.findIndex((line) => / OpFunction /.test(line));
+  out.splice(at, 0, `%wide_low = OpConstant ${uint} 65535`, `%wide_shift = OpConstant ${uint} 16`);
+  return out.join('\n');
+}
+
+/** A scalar NaN test (OpIsNan, which WGSL has no builtin for) as a test of the float's bits: exponent all ones and a
+ * mantissa that is not zero. */
+export function bitNaNTests(text) {
+  if (!/ OpIsNan %\w+ /.test(text)) return text;
+  const lines = text.split('\n');
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  const out = lines.flatMap((line) => {
+    const test = /^(\s*)(%\w+) = OpIsNan (%\w+) (%\w+)$/.exec(line);
+    if (!test) return [line];
+    const [, indent, name, type, value] = test;
+    return [
+      `${indent}${name}_bits = OpBitcast ${uint} ${value}`,
+      `${indent}${name}_magnitude = OpBitwiseAnd ${uint} ${name}_bits %nan_magnitude`,
+      `${indent}${name} = OpUGreaterThan ${type} ${name}_magnitude %nan_infinity`,
+    ];
+  });
+  const at = out.findIndex((line) => / OpFunction /.test(line));
+  out.splice(at, 0, `%nan_magnitude = OpConstant ${uint} 2147483647`, `%nan_infinity = OpConstant ${uint} 2139095040`);
+  return out.join('\n');
+}
+
+/** Phis of buffer pointers (clspv's own optimizations make them, Tint cannot read them) as phis of the last index
+ * into the buffer, and the pointer made after the block's phis: each incoming pointer is an access chain into the same
+ * buffer by the same leading indices, another such phi, or null or undefined on a path that never reads through it
+ * (index 0). A phi of pointers of another shape is left, for Tint to name. */
+export function pointerPhis(text) {
+  const lines = text.split('\n');
+  const definitions = new Map(lines.map((line) => /^\s*(%\w+) = (.*)$/.exec(line)).filter(Boolean).map(([, name, value]) => [name, value]));
+  const storage = (type) => /^OpTypePointer StorageBuffer /.test(definitions.get(type) ?? '');
+  const empty = new Set([...definitions].filter(([, value]) => /^Op(?:ConstantNull|Undef) (%\w+)$/.test(value) && storage(value.split(' ')[1])).map(([name]) => name));
+  const uint = lines.map((line) => /^\s*(%\w+) = OpTypeInt 32 0$/.exec(line)?.[1]).find(Boolean);
+  // Each pointer phi's shape: base and leading indices, from its incoming chains (phis among them resolved in turn).
+  const phis = new Map(lines.map((line) => /^\s*(%\w+) = OpPhi (%\w+) (.*)$/.exec(line)).filter((match) => match && storage(match[2])).map(([, name, type, rest]) => [name, { type, pairs: rest.split(' ') }]));
+  if (!phis.size) return text;
+  const chainOf = (id) => /^OpAccessChain %\w+ (%\w+)((?: %\w+)*) (%\w+)$/.exec(definitions.get(id) ?? '');
+  const shapeOf = (name, seen = new Set()) => {
+    if (seen.has(name)) return null;
+    seen.add(name);
+    for (let i = 0; i < phis.get(name).pairs.length; i += 2) {
+      const id = phis.get(name).pairs[i];
+      const chain = chainOf(id);
+      if (chain) return { base: chain[1], lead: chain[2] };
+      if (phis.has(id)) {
+        const shape = shapeOf(id, seen);
+        if (shape) return shape;
+      }
+    }
+    return null;
+  };
+  const shapes = new Map([...phis.keys()].map((name) => [name, shapeOf(name)]));
+  const indexOf = (id, shape) => {
+    const chain = chainOf(id);
+    if (chain && chain[1] === shape.base && chain[2] === shape.lead) return chain[3];
+    if (shapes.has(id) && shapes.get(id)?.base === shape.base && shapes.get(id)?.lead === shape.lead) return `${id}_index`;
+    if (empty.has(id)) return '%phi_zero';
+    return null;
+  };
+  const converted = new Set([...phis.keys()].filter((name) => shapes.get(name) && phis.get(name).pairs.every((id, i) => i % 2 || indexOf(id, shapes.get(name)))));
+  const out = [];
+  let pending = [];
+  for (const line of lines) {
+    const phi = /^(\s*)(%\w+) = OpPhi /.exec(line);
+    if (!phi && pending.length) {
+      out.push(...pending);
+      pending = [];
+    }
+    if (phi && converted.has(phi[2])) {
+      const [, indent, name] = phi;
+      const { type, pairs } = phis.get(name), shape = shapes.get(name);
+      out.push(`${indent}${name}_index = OpPhi ${uint} ${pairs.map((id, i) => (i % 2 ? id : indexOf(id, shape))).join(' ')}`);
+      pending.push(`${indent}${name} = OpAccessChain ${type} ${shape.base}${shape.lead} ${name}_index`);
+      continue;
+    }
+    out.push(line);
+  }
+  const at = out.findIndex((line) => / OpFunction /.test(line));
+  out.splice(at, 0, `%phi_zero = OpConstant ${uint} 0`);
+  // Null or undefined pointers go once nothing reads them: Tint rejects one even unused.
+  const used = (name) => out.some((line) => !line.trimStart().startsWith(`${name} =`) && new RegExp(`${name}\\b`).test(line));
+  return out.filter((line) => !(/^\s*(%\w+) = Op(?:ConstantNull|Undef) /.test(line) && empty.has(/^\s*(%\w+)/.exec(line)[1]) && !used(/^\s*(%\w+)/.exec(line)[1]))).join('\n');
+}
+
 /** The disassembled SPIR-V as Tint can convert it. */
-export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(wordPairTests(wideShorts(text)))))));
+export const forWGSL = (text) => chainPerAtomicUse(uniqueBufferTypes(replaceUndefs(replaceNaNs(replaceInfinities(wordPairTests(wideShorts(splitWideProducts(bitNaNTests(pointerPhis(text))))))))));

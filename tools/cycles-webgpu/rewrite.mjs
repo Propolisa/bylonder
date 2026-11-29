@@ -43,9 +43,10 @@ export const SUBSTITUTIONS = [
   [/^kernel\/data_arrays\.h$/, /KERNEL_DATA_ARRAY_WRITABLE\(uint8_t, image_texture_tile_access_state\)/, '#ifdef __KERNEL_WEBGPU__\nKERNEL_DATA_ARRAY_WRITABLE(uint, image_texture_tile_access_state)\n#else\nKERNEL_DATA_ARRAY_WRITABLE(uint8_t, image_texture_tile_access_state)\n#endif'],
   // The scene's node types alone, when the tool compiles for one (transpile.mjs CYCLES_SVM_USAGE): the others' cases
   // fold away, as Metal's specialization leaves out the nodes a scene does not use.
+  // Static: svm.h is read inside the kernels' context class (context_begin.h).
   [/^kernel\/svm\/svm\.h$/, /#ifdef __KERNEL_USE_DATA_CONSTANTS__\n#  define SVM_CASE\(node\)/, `#if defined(__KERNEL_WEBGPU__) && defined(WEBGPU_SVM_NODES)
-constexpr uint webgpu_svm_nodes[] = {WEBGPU_SVM_NODES};
-constexpr bool webgpu_svm_uses(const uint node)
+static constexpr uint webgpu_svm_nodes[] = {WEBGPU_SVM_NODES};
+static constexpr bool webgpu_svm_uses(const uint node)
 {
   for (const uint used : webgpu_svm_nodes) {
     if (used == node) {

@@ -22,7 +22,7 @@ import { legalizeNarrow } from './legalize-narrow.mjs';
 import { chooseInlining } from './inlining.mjs';
 import { bindTextures } from './textures.mjs';
 import { heapArguments } from './heap-arguments.mjs';
-import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocalGEPs, wordLocals } from './word-geps.mjs';
+import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocalGEPs, wordLocals, wordPointerChoices } from './word-geps.mjs';
 import { boolSplats, constantGlobals, dynamicLanes, nullablePointers, wideVectorLocals, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
@@ -134,7 +134,7 @@ function ir(kernel) {
   const legal = atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow));
   // Then as clspv takes it: offsets in the units read, vector lanes and locals as it lowers them.
   const structs = structTypes(legal);
-  writeFileSync(file.ll, perFunction(legal, (text) => nullablePointers(wideVectorLocals(dynamicLanes(boolSplats(wordLocalGEPs(wordGEPs(dynamicWordGEPs(flatStructGEPs(wordLocals(text, structs), structs)), structs))))))));
+  writeFileSync(file.ll, perFunction(legal, (text) => wordPointerChoices(nullablePointers(wideVectorLocals(dynamicLanes(boolSplats(wordLocalGEPs(wordGEPs(dynamicWordGEPs(flatStructGEPs(wordLocals(text, structs), structs)), structs)))))))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));

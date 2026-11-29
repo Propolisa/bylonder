@@ -183,6 +183,66 @@ export function wordLocalGEPs(text) {
   }).join('\n');
 }
 
+/** A choice between buffer pointers (phi, select) as a choice between word indices into the buffer they point into:
+ * clspv turns a phi of storage-buffer pointers into one with a null pointer, which WGSL cannot hold. Each GEP into a
+ * buffer gets its word index from the buffer's start beside it, a choice of pointers becomes a choice of those, and
+ * the pointer is made from the chosen index after the block's phis. Run on one function at a time, last. */
+export function wordPointerChoices(text) {
+  const lines = text.split('\n');
+  const units = { i32: 1, float: 1, '<2 x float>': 2, '<2 x i32>': 2, '<4 x float>': 4, '<4 x i32>': 4 };
+  // Each buffer pointer's start (a kernel argument or a value not made here by a GEP) and word index.
+  const words = new Map();
+  const choices = lines.filter((line) => /= (phi|select i1 [^,]+,) ptr addrspace\(1\) /.test(line));
+  if (!choices.length) return text;
+  const rootOf = (pointer) => words.get(pointer)?.root ?? pointer;
+  const wordOf = (pointer) => (words.has(pointer) ? words.get(pointer).word : '0');
+  const out = [];
+  let pending = [];
+  for (const line of lines) {
+    const gep = /^(\s*)(%(?:"[^"]+"|[\w.]+)) = getelementptr (?:inbounds )?(?:nuw )?([^,]+), ptr addrspace\(1\) (%(?:"[^"]+"|[\w.]+)), i32 (-?\d+|%(?:"[^"]+"|[\w.]+))(?:, i32 (\d+))?$/.exec(line);
+    const phi = /^(\s*)(%(?:"[^"]+"|[\w.]+)) = phi ptr addrspace\(1\) (.*)$/.exec(line);
+    const select = /^(\s*)(%(?:"[^"]+"|[\w.]+)) = select i1 ([^,]+), ptr addrspace\(1\) (%(?:"[^"]+"|[\w.]+)), ptr addrspace\(1\) (%(?:"[^"]+"|[\w.]+))$/.exec(line);
+    if (!phi && pending.length && !/^\s*$/.test(line)) {
+      out.push(...pending);
+      pending = [];
+    }
+    if (gep && units[gep[3].trim()]) {
+      const [, indent, name, type, base, index, lane] = gep;
+      const word = `%"${name.slice(1).replace(/"/g, '')}.word"`;
+      const scaled = `%"${name.slice(1).replace(/"/g, '')}.scaled"`;
+      const steps = /^-?\d+$/.test(index) ? [`${indent}${scaled} = add i32 0, ${Number(index) * units[type.trim()] + Number(lane ?? 0)}`]
+        : [`${indent}${scaled.replace(/"$/, '0"')} = mul i32 ${index}, ${units[type.trim()]}`, `${indent}${scaled} = add i32 ${scaled.replace(/"$/, '0"')}, ${lane ?? 0}`];
+      words.set(name, { root: rootOf(base), word });
+      out.push(line, ...steps, `${indent}${word} = add i32 ${wordOf(base)}, ${scaled}`);
+      continue;
+    }
+    if (phi) {
+      const [, indent, name, incoming] = phi;
+      const values = [...incoming.matchAll(/\[ (%(?:"[^"]+"|[\w.]+)), (%(?:"[^"]+"|[\w.]+)) \]/g)];
+      const roots = new Set(values.map(([, value]) => rootOf(value)));
+      if (roots.size !== 1 || values.length !== incoming.split('],').length) {
+        out.push(line);
+        continue;
+      }
+      const word = `%"${name.slice(1).replace(/"/g, '')}.word"`;
+      const [root] = roots;
+      words.set(name, { root, word });
+      out.push(`${indent}${word} = phi i32 ${values.map(([, value, block]) => `[ ${wordOf(value)}, ${block} ]`).join(', ')}`);
+      pending.push(`${indent}${name} = getelementptr i32, ptr addrspace(1) ${root}, i32 ${word}`);
+      continue;
+    }
+    if (select && rootOf(select[4]) === rootOf(select[5])) {
+      const [, indent, name, condition, a, b] = select;
+      const word = `%"${name.slice(1).replace(/"/g, '')}.word"`;
+      words.set(name, { root: rootOf(a), word });
+      out.push(`${indent}${word} = select i1 ${condition}, i32 ${wordOf(a)}, i32 ${wordOf(b)}`, `${indent}${name} = getelementptr i32, ptr addrspace(1) ${rootOf(a)}, i32 ${word}`);
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 /** The module's struct types, name to body. */
 export const structTypes = (text) => new Map([...text.matchAll(/^(%"[^"]+"|%[\w.]+) = type (.*)$/gm)].map(([, name, body]) => [name, body]));
 
@@ -215,7 +275,17 @@ export function wordGEPs(text, structs = new Map()) {
     units.set(at, unit);
     if (SIZES[unit] === 16 && / addrspace\(1\) /.test(line)) vectorBases.add(pointer);
   });
+  let fresh = 0;
   return lines.flatMap((line, at) => {
+    // A read or write at a vector buffer's start: through its first lane or vector, as clspv otherwise gives it a
+    // step of its own each round without end.
+    const direct = /^(\s*)(.*(?:load ([^,]+)|store (\S+) .+?), ptr addrspace\(1\) )(%[\w.]+)(, align .*)$/.exec(line);
+    if (direct && vectorBases.has(direct[5])) {
+      const [, indent, head, loaded, stored, base, rest] = direct;
+      const start = `%"start.${fresh++}"`;
+      const lane = SIZES[(loaded ?? stored).trim()] === 16 ? '' : ', i32 0';
+      return [`${indent}${start} = getelementptr inbounds <4 x float>, ptr addrspace(1) ${base}, i32 0${lane}`, `${indent}${head}${start}${rest}`];
+    }
     const unit = units.get(at);
     if (!unit) return [line];
     const [, head, name, base, pointer, text] = GEP.exec(line);

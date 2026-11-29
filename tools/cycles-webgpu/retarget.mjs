@@ -257,11 +257,20 @@ export function nullablePointers(text) {
   });
   const resolve = (name) => (chosen.has(name) ? resolve(chosen.get(name)) : name);
   if (chosen.size) text = text.replace(/%[\w.]+(?![\w.])/g, (name) => resolve(name));
-  // The local a pointer points into (through GEPs), whose own address stands in for null: clspv takes a choice between
-  // two places in one local, not one with poison.
-  const geps = new Map([...text.matchAll(/^\s*(%[\w.]+) = getelementptr [^,]+, ptr (%[\w.]+)/gm)].map(([, name, base]) => [name, base]));
-  const locals = new Set([...text.matchAll(/^\s*(%[\w.]+) = alloca /gm)].map(([, name]) => name));
-  const localOf = (pointer) => (locals.has(pointer) ? pointer : geps.has(pointer) ? localOf(geps.get(pointer)) : null);
+  // The local or buffer a pointer points into (through GEPs), whose start stands in for null: clspv takes a choice
+  // between two places in one object, not one with poison, which Tint cannot take.
+  const geps = new Map([...text.matchAll(/^\s*(%[\w.]+) = getelementptr [^,]+, ptr(?: addrspace\(\d\))? (%[\w.]+)/gm)].map(([, name, base]) => [name, base]));
+  // Through GEPs and choices to what they start from: a local or an argument, which dominate every use.
+  const phis = new Map([...text.matchAll(/^\s*(%[\w.]+) = phi ptr(?: addrspace\(\d\))? \[ (%[\w.]+), /gm)].map(([, name, first]) => [name, first]));
+  const roots = new Set([...text.matchAll(/^\s*(%[\w.]+) = alloca /gm)].map(([, name]) => name));
+  for (const [, name] of /^define [^(]*\((.*)\)/m.exec(text)?.[1].matchAll(/(%[\w.]+)(?=,|$)/g) ?? []) roots.add(name);
+  const localOf = (pointer, seen = new Set()) => {
+    if (roots.has(pointer)) return pointer;
+    if (seen.has(pointer)) return null;
+    seen.add(pointer);
+    const from = geps.get(pointer) ?? phis.get(pointer);
+    return from ? localOf(from, seen) : null;
+  };
   const lines = text.split('\n');
   // Null, or a field of null (LLVM folds `&sc->field` of a null closure into a constant address).
   const NULLISH = /\[ (null|inttoptr \(i32 \d+ to ptr\)), /g;
@@ -275,7 +284,7 @@ export function nullablePointers(text) {
     const phi = /^(\s*)(%[\w.]+) = phi ptr (.*)$/.exec(line);
     if (phi && nullable.has(phi[2])) {
       const [, indent, name, incoming] = phi;
-      const set = incoming.replace(/\[ (null|inttoptr \(i32 \d+ to ptr\)|[^,]+), (%[\w.]+) \]/g, (pair, value, block) => `[ ${/^(null|inttoptr)/.test(value) ? 'false' : 'true'}, ${block} ]`);
+      const set = incoming.replace(/\[ (null|inttoptr \(i32 \d+ to ptr\)|[^,]+), (%[\w.]+) \]/g, (pair, value, block) => `[ ${/^(null|inttoptr)/.test(value) ? 'false' : nullable.has(value) ? suffixed(value, 'set') : 'true'}, ${block} ]`);
       const local = [...incoming.matchAll(/\[ (%[\w.]+), /g)].map(([, value]) => localOf(value)).find(Boolean);
       return [`${indent}${name} = phi ptr ${incoming.replace(NULLISH, `[ ${local ?? 'poison'}, `)}`, `${indent}${suffixed(name, 'set')} = phi i1 ${set}`];
     }
