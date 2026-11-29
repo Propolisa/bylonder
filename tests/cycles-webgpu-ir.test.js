@@ -9,7 +9,7 @@ import { legalizeNarrow } from '../tools/cycles-webgpu/legalize-narrow.mjs';
 import { chooseInlining } from '../tools/cycles-webgpu/inlining.mjs';
 import { bindTextures } from '../tools/cycles-webgpu/textures.mjs';
 import { heapArguments } from '../tools/cycles-webgpu/heap-arguments.mjs';
-import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocals } from '../tools/cycles-webgpu/word-geps.mjs';
+import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocalGEPs, wordLocals } from '../tools/cycles-webgpu/word-geps.mjs';
 import { boolSplats, constantGlobals, dynamicLanes, mergeAllocas, nullTests, retarget, scalarizeSingleVectors, workgroupSizes } from '../tools/cycles-webgpu/retarget.mjs';
 import { forWGSL, kernelLayout } from '../tools/cycles-webgpu/spirv-wgsl.mjs';
 
@@ -128,7 +128,10 @@ const structs = structTypes('%struct.O = type <{ [4 x float], float, i16, i16, i
 const flat = flatStructGEPs(lines('  %a = getelementptr inbounds %struct.O, ptr addrspace(1) %p, i32 %i, i32 4', '  %b = getelementptr inbounds %struct.O, ptr %l, i32 2'), structs);
 assert.match(flat, /%"a\.words" = mul i32 %i, 7\n\s*%"a\.index" = add i32 %"a\.words", 6\n\s*%a = getelementptr inbounds i32, ptr addrspace\(1\) %p, i32 %"a\.index"/);
 assert.match(flat, /%b = getelementptr inbounds i32, ptr %l, i32 14/);
-assert.match(wordLocals('  %s = alloca %struct.O, align 1', structs), /%s = alloca \[7 x i32\], align 4/);
+assert.match(wordLocals('  %s = alloca %struct.O, align 1', structs), /%s = alloca \[2 x <4 x float>\], align 16/);
+const lanes = wordLocalGEPs(lines('  %l = alloca [2 x <4 x float>], align 16', '  %a = load <4 x float>, ptr %l, align 16', '  %f = getelementptr inbounds float, ptr %l, i32 5', '  %g = load float, ptr %f, align 4'));
+assert.match(lanes, /%"lane\.0" = getelementptr inbounds <4 x float>, ptr %l, i32 0\n\s*%a = load <4 x float>, ptr %"lane\.0"/);
+assert.match(lanes, /%f = getelementptr inbounds <4 x float>, ptr %l, i32 1, i32 1/);
 assert.match(dynamicWordGEPs(lines('  %o = select i1 %c, i32 8, i32 16', '  %g = getelementptr i8, ptr addrspace(1) %p, i32 %o')), /%"words\.0" = select i1 %c, i32 2, i32 4\n\s*%g = getelementptr i32, ptr addrspace\(1\) %p, i32 %"words\.0"/);
 
 const splat = boolSplats(lines('  %i = insertelement <3 x i1> poison, i1 %s, i64 0', '  %v = shufflevector <3 x i1> %i, <3 x i1> poison, <3 x i32> zeroinitializer'));

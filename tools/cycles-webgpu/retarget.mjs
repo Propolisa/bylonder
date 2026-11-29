@@ -248,19 +248,30 @@ export const wideVectorLocals = (text) => text.replace(/^(\s*%[\w.]+ = alloca )<
  * cannot compare a pointer to a local with null. The phi of the pointer takes poison where it took null, a phi of
  * booleans says which, and comparisons with null read that. Run on one function at a time. */
 export function nullablePointers(text) {
+  // A choice between a pointer and a field of null is the pointer: Cycles reads through it only once its closure is
+  // known not to be null.
+  const chosen = new Map();
+  text = text.replace(/^\s*(%[\w.]+) = select i1 [^,]+, ptr (?:null|inttoptr \(i32 \d+ to ptr\)), ptr (%[\w.]+)\n|^\s*(%[\w.]+) = select i1 [^,]+, ptr (%[\w.]+), ptr (?:null|inttoptr \(i32 \d+ to ptr\))\n/gm, (line, a, x, b, y) => {
+    chosen.set(a ?? b, x ?? y);
+    return '';
+  });
+  const resolve = (name) => (chosen.has(name) ? resolve(chosen.get(name)) : name);
+  if (chosen.size) text = text.replace(/%[\w.]+(?![\w.])/g, (name) => resolve(name));
   const lines = text.split('\n');
+  // Null, or a field of null (LLVM folds `&sc->field` of a null closure into a constant address).
+  const NULLISH = /\[ (null|inttoptr \(i32 \d+ to ptr\)), /g;
   const nullable = new Map();
   for (const line of lines) {
     const phi = /^\s*(%[\w.]+) = phi ptr (.*)$/.exec(line);
-    if (phi && /\[ null, /.test(phi[2])) nullable.set(phi[1], phi[2]);
+    if (phi && new RegExp(NULLISH.source).test(phi[2])) nullable.set(phi[1], phi[2]);
   }
   if (!nullable.size) return text;
   return lines.flatMap((line) => {
     const phi = /^(\s*)(%[\w.]+) = phi ptr (.*)$/.exec(line);
     if (phi && nullable.has(phi[2])) {
       const [, indent, name, incoming] = phi;
-      const set = incoming.replace(/\[ (null|[^,]+), (%[\w.]+) \]/g, (pair, value, block) => `[ ${value === 'null' ? 'false' : 'true'}, ${block} ]`);
-      return [`${indent}${name} = phi ptr ${incoming.replace(/\[ null, /g, '[ poison, ')}`, `${indent}${suffixed(name, 'set')} = phi i1 ${set}`];
+      const set = incoming.replace(/\[ (null|inttoptr \(i32 \d+ to ptr\)|[^,]+), (%[\w.]+) \]/g, (pair, value, block) => `[ ${/^(null|inttoptr)/.test(value) ? 'false' : 'true'}, ${block} ]`);
+      return [`${indent}${name} = phi ptr ${incoming.replace(NULLISH, '[ poison, ')}`, `${indent}${suffixed(name, 'set')} = phi i1 ${set}`];
     }
     const test = /^(\s*)(%[\w.]+) = icmp (eq|ne) ptr (%[\w.]+), null$/.exec(line);
     if (!test || !nullable.has(test[4])) return [line];

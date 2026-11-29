@@ -126,18 +126,65 @@ export function dynamicWordGEPs(text) {
   }).join('\n');
 }
 
-/** Locals of struct type as arrays of words, so clspv sees words where Cycles reads one struct as another (a closure
- * as each kind of BSDF) rather than bytes, which it would read and write one at a time. Run on one function at a time,
- * with flatStructGEPs. */
+/** Locals of struct type as arrays of four-lane float vectors, so clspv sees one type where Cycles reads one struct as
+ * another (a closure as each kind of BSDF): as the structs, it reads and writes them a byte at a time; as words read
+ * as floats and vectors, it retypes them back and forth one round of the module at a time without end. Run on one
+ * function at a time, then wordLocalGEPs. */
 export function wordLocals(text, structs) {
-  return text.replace(/^(\s*%[\w.]+ = alloca )(%[\w."]+)(, align )(\d+)$/gm, (line, head, type, align, value) => {
+  return text.replace(/^(\s*%[\w.]+ = alloca )(%"[^"]+"|%[\w.]+)(, align )(\d+)$/gm, (line, head, type, align, value) => {
     const { size } = typeLayout(type, structs);
-    return size % 4 ? line : `${head}[${size / 4} x i32]${align}${Math.max(Number(value), 4)}`;
+    return size % 4 ? line : `${head}[${Math.ceil(size / 16)} x <4 x float>]${align}${Math.max(Number(value), 16)}`;
   });
 }
 
+/** Each GEP into a vector local (wordLocals), and into what is made from it, as a lane of its vectors counted from the
+ * local's start, and each read or write at the local's start through such a lane. Run on one function at a time. */
+export function wordLocalGEPs(text) {
+  // Each pointer into a local: the local, and its word index (a number, or a value made here).
+  const pointers = new Map([...text.matchAll(/^\s*(%[\w.]+) = alloca \[\d+ x <4 x float>\]/gm)].map(([, name]) => [name, { root: name, word: 0 }]));
+  let fresh = 0;
+  const value = () => `%"lane.${fresh++}"`;
+  // Pointers read or written only as whole vectors, which point at a vector rather than at its first lane.
+  const accesses = new Map();
+  for (const line of text.split('\n')) {
+    const access = LOAD.exec(line) ?? STORE.exec(line);
+    if (access) accesses.set(access[2], [...(accesses.get(access[2]) ?? []), access[1].trim()]);
+  }
+  const wholeVectors = (name) => (accesses.get(name) ?? []).length > 0 && accesses.get(name).every((type) => SIZES[type] === 16);
+  const lane = (indent, name, { root, word }, whole = wholeVectors(name)) => {
+    if (typeof word === 'number' && whole && word % 4 === 0) return [`${indent}${name} = getelementptr inbounds <4 x float>, ptr ${root}, i32 ${word >> 2}`];
+    if (typeof word === 'number') return [`${indent}${name} = getelementptr inbounds <4 x float>, ptr ${root}, i32 ${word >> 2}, i32 ${word & 3}`];
+    const vector = value(), element = value();
+    return [`${indent}${vector} = lshr i32 ${word}, 2`, `${indent}${element} = and i32 ${word}, 3`, `${indent}${name} = getelementptr inbounds <4 x float>, ptr ${root}, i32 ${vector}, i32 ${element}`];
+  };
+  return text.split('\n').flatMap((line) => {
+    const indent = /^\s*/.exec(line)[0];
+    const direct = /^(\s*)(.*(?:load [^,]+|store .+?), ptr )(%[\w.]+)(, align .*)$/.exec(line);
+    if (direct && pointers.get(direct[3])?.root === direct[3]) {
+      const start = value();
+      const type = /(?:load (?:volatile )?([^,]+)|store (?:volatile )?(<[^>]+>|\S+) )/.exec(direct[2]);
+      return [...lane(indent, start, pointers.get(direct[3]), SIZES[(type[1] ?? type[2]).trim()] === 16), `${direct[1]}${direct[2]}${start}${direct[4]}`];
+    }
+    const gep = /^\s*(%[\w.]+) = getelementptr (?:inbounds )?(?:nuw )?(float|i32|<\d+ x (?:float|i32)>|i8), ptr (%[\w.]+), i32 (-?\d+|%[\w.]+)$/.exec(line);
+    const from = gep && pointers.get(gep[3]);
+    if (!from) return [line];
+    const [, name, type, , index] = gep;
+    const words = type === 'i8' ? 0.25 : SIZES[type] / 4;
+    if (/^-?\d+$/.test(index) && typeof from.word === 'number' && Number.isInteger(Number(index) * words)) {
+      const pointer = { root: from.root, word: from.word + Number(index) * words };
+      pointers.set(name, pointer);
+      return lane(indent, name, pointer);
+    }
+    if (type === 'i8') return [line];
+    const scaled = value(), word = value();
+    const pointer = { root: from.root, word };
+    pointers.set(name, pointer);
+    return [`${indent}${scaled} = mul i32 ${index}, ${words}`, `${indent}${word} = add i32 ${scaled}, ${from.word}`, ...lane(indent, name, pointer)];
+  }).join('\n');
+}
+
 /** The module's struct types, name to body. */
-export const structTypes = (text) => new Map([...text.matchAll(/^(%[\w."]+) = type (.*)$/gm)].map(([, name, body]) => [name, body]));
+export const structTypes = (text) => new Map([...text.matchAll(/^(%"[^"]+"|%[\w.]+) = type (.*)$/gm)].map(([, name, body]) => [name, body]));
 
 /** The function's constant byte GEPs at word offsets in the units of what is loaded or stored through them. */
 export function wordGEPs(text, structs = new Map()) {
