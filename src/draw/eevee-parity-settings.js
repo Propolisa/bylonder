@@ -62,13 +62,12 @@ export function registerEeveeParityTypes(icon) {
       layout.use_property_split = true;
       layout.use_property_decorate = false;
       layout.prop(context.scene.bylonder_render, 'use_eevee_parity', kw({ text: 'Materials as EEVEE' }));
-      const shapes = layout.row();
-      shapes.active = context.scene.bylonder_render.use_eevee_parity;
-      shapes.prop(context.scene.bylonder_render, 'use_eevee_light_shapes', kw({ text: 'Light Shapes' }));
-      shapes.prop(context.scene.bylonder_render, 'use_eevee_trace_roughness', kw({ text: 'Rough Reflections' }));
-      shapes.prop(context.scene.bylonder_render, 'use_eevee_shadow_offset', kw({ text: 'Shadow Offset' }));
-      shapes.prop(context.scene.bylonder_render, 'use_eevee_translucency', kw({ text: 'Translucency' }));
-      layout.label(kw({ text: context.scene.bylonder_render.use_eevee_parity ? 'Lobes, view direction and subsurface scattering as EEVEE' : 'Plain Babylon PBR', icon: 'INFO' }));
+      // One switch a row, each explained in its tooltip.
+      const parts = layout.column();
+      parts.active = context.scene.bylonder_render.use_eevee_parity;
+      for (const name of ['use_eevee_light_shapes', 'use_eevee_trace_roughness', 'use_eevee_shadow_offset', 'use_eevee_translucency']) {
+        parts.prop(context.scene.bylonder_render, name);
+      }
     },
   }));
 }
