@@ -1,0 +1,245 @@
+port-override: BMesh operators keep room for more tool flag layers and clear their own in place, instead of copying every element's flags into new pools as each operator starts and ends: the same results, faster nested operators (upstream proposal: docs/notes/upstream-bmo-flag-layers.md).
+--- a/source/blender/bmesh/intern/bmesh_operators.cc
++++ b/source/blender/bmesh/intern/bmesh_operators.cc
+@@ -24,9 +24,9 @@
+ namespace blender {
+ 
+ /* forward declarations */
+-static void bmo_flag_layer_alloc(BMesh *bm);
+-static void bmo_flag_layer_free(BMesh *bm);
+-static void bmo_flag_layer_clear(BMesh *bm);
++static void bmo_flag_layer_grow(BMesh *bm);
++static void bmo_flag_layer_clear(BMesh *bm, bool clear_api_flags);
++static void bmo_flag_layer_reindex(BMesh *bm);
+ static int bmo_name_to_slotcode(const BMOpSlot slot_args[BMO_OP_MAX_SLOTS],
+                                 const char *identifier);
+ static int bmo_name_to_slotcode_check(const BMOpSlot slot_args[BMO_OP_MAX_SLOTS],
+@@ -59,25 +59,25 @@
+   op->flag &= ~op_flag;
+ }
+ 
++/* The tool flag records keep room for more layers than are in use (`totflags`, doubled when an operator nests deeper
++ * than it), so an operator's layer is cleared in place instead of every record being copied into new pools as it
++ * starts and again as it ends. */
+ void BMO_push(BMesh *bm, BMOperator * /*op*/)
+ {
+   bm->toolflag_index++;
+ 
+   BLI_assert(bm->totflags > 0);
+ 
+-  /* add flag layer, if appropriate */
+-  if (bm->toolflag_index > 0) {
+-    bmo_flag_layer_alloc(bm);
+-  }
+-  else {
+-    bmo_flag_layer_clear(bm);
++  if (bm->toolflag_index >= bm->totflags) {
++    bmo_flag_layer_grow(bm);
+   }
++  bmo_flag_layer_clear(bm, bm->toolflag_index > 0);
+ }
+ 
+ void BMO_pop(BMesh *bm)
+ {
+   if (bm->toolflag_index > 0) {
+-    bmo_flag_layer_free(bm);
++    bmo_flag_layer_reindex(bm);
+   }
+ 
+   bm->toolflag_index--;
+@@ -1193,19 +1193,16 @@
+  * all operators have been executed. This would
+  * save a lot of realloc potentially.
+  */
+-static void bmo_flag_layer_alloc(BMesh *bm)
++/* Room for twice the layers: each record copied into pools of the larger size, the new layers cleared. */
++static void bmo_flag_layer_grow(BMesh *bm)
+ {
+-  /* set the index values since we are looping over all data anyway,
+-   * may save time later on */
+-
+-  BLI_mempool *voldpool = bm->vtoolflagpool; /* old flag pool */
+-  BLI_mempool *eoldpool = bm->etoolflagpool; /* old flag pool */
+-  BLI_mempool *foldpool = bm->ftoolflagpool; /* old flag pool */
++  BLI_mempool *voldpool = bm->vtoolflagpool;
++  BLI_mempool *eoldpool = bm->etoolflagpool;
++  BLI_mempool *foldpool = bm->ftoolflagpool;
+ 
+-  /* store memcpy size for reuse */
+   const size_t old_totflags_size = (bm->totflags * sizeof(BMFlagLayer));
+ 
+-  bm->totflags++;
++  bm->totflags *= 2;
+ 
+   bm->vtoolflagpool = BLI_mempool_create(
+       sizeof(BMFlagLayer) * bm->totflags, bm->totvert, 512, BLI_MEMPOOL_NOP);
+@@ -1214,114 +1211,67 @@
+   bm->ftoolflagpool = BLI_mempool_create(
+       sizeof(BMFlagLayer) * bm->totflags, bm->totface, 512, BLI_MEMPOOL_NOP);
+ 
+-  /* now go through and memcpy all the flags. Loops don't get a flag layer at this time. */
++  /* Loops don't get a flag layer at this time. */
+   BMIter iter;
+-  int i;
+ 
+   BMVert_OFlag *v_oflag;
+-  BLI_mempool *newpool = bm->vtoolflagpool;
+-  BM_ITER_MESH_INDEX (v_oflag, &iter, bm, BM_VERTS_OF_MESH, i) {
++  BM_ITER_MESH (v_oflag, &iter, bm, BM_VERTS_OF_MESH) {
+     void *oldflags = v_oflag->oflags;
+-    v_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(newpool));
++    v_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(bm->vtoolflagpool));
+     memcpy(v_oflag->oflags, oldflags, old_totflags_size);
+-    BM_elem_index_set(&v_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)v_oflag);
+   }
+ 
+   BMEdge_OFlag *e_oflag;
+-  newpool = bm->etoolflagpool;
+-  BM_ITER_MESH_INDEX (e_oflag, &iter, bm, BM_EDGES_OF_MESH, i) {
++  BM_ITER_MESH (e_oflag, &iter, bm, BM_EDGES_OF_MESH) {
+     void *oldflags = e_oflag->oflags;
+-    e_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(newpool));
++    e_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(bm->etoolflagpool));
+     memcpy(e_oflag->oflags, oldflags, old_totflags_size);
+-    BM_elem_index_set(&e_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)e_oflag);
+   }
+ 
+   BMFace_OFlag *f_oflag;
+-  newpool = bm->ftoolflagpool;
+-  BM_ITER_MESH_INDEX (f_oflag, &iter, bm, BM_FACES_OF_MESH, i) {
++  BM_ITER_MESH (f_oflag, &iter, bm, BM_FACES_OF_MESH) {
+     void *oldflags = f_oflag->oflags;
+-    f_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(newpool));
++    f_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_calloc(bm->ftoolflagpool));
+     memcpy(f_oflag->oflags, oldflags, old_totflags_size);
+-    BM_elem_index_set(&f_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)f_oflag);
+   }
+ 
+   BLI_mempool_destroy(voldpool);
+   BLI_mempool_destroy(eoldpool);
+   BLI_mempool_destroy(foldpool);
+-
+-  bm->elem_index_dirty &= ~(BM_VERT | BM_EDGE | BM_FACE);
+ }
+ 
+-static void bmo_flag_layer_free(BMesh *bm)
++/* As an operator ends: the elements' indices set and their API flags cleared, as when its layer was freed. */
++static void bmo_flag_layer_reindex(BMesh *bm)
+ {
+-  /* set the index values since we are looping over all data anyway,
+-   * may save time later on */
+-
+-  BLI_mempool *voldpool = bm->vtoolflagpool;
+-  BLI_mempool *eoldpool = bm->etoolflagpool;
+-  BLI_mempool *foldpool = bm->ftoolflagpool;
+-
+-  /* store memcpy size for reuse */
+-  const size_t new_totflags_size = ((bm->totflags - 1) * sizeof(BMFlagLayer));
+-
+-  /* de-increment the totflags first. */
+-  bm->totflags--;
+-
+-  bm->vtoolflagpool = BLI_mempool_create(new_totflags_size, bm->totvert, 512, BLI_MEMPOOL_NOP);
+-  bm->etoolflagpool = BLI_mempool_create(new_totflags_size, bm->totedge, 512, BLI_MEMPOOL_NOP);
+-  bm->ftoolflagpool = BLI_mempool_create(new_totflags_size, bm->totface, 512, BLI_MEMPOOL_NOP);
+-
+-  /* now go through and memcpy all the flag */
+   BMIter iter;
+   int i;
+ 
+-  BMVert_OFlag *v_oflag;
+-  BLI_mempool *newpool = bm->vtoolflagpool;
+-  BM_ITER_MESH_INDEX (v_oflag, &iter, bm, BM_VERTS_OF_MESH, i) {
+-    void *oldflags = v_oflag->oflags;
+-    v_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_alloc(newpool));
+-    memcpy(v_oflag->oflags, oldflags, new_totflags_size);
+-    BM_elem_index_set(&v_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)v_oflag);
+-  }
+-
+-  BMEdge_OFlag *e_oflag;
+-  newpool = bm->etoolflagpool;
+-  BM_ITER_MESH_INDEX (e_oflag, &iter, bm, BM_EDGES_OF_MESH, i) {
+-    void *oldflags = e_oflag->oflags;
+-    e_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_alloc(newpool));
+-    memcpy(e_oflag->oflags, oldflags, new_totflags_size);
+-    BM_elem_index_set(&e_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)e_oflag);
+-  }
+-
+-  BMFace_OFlag *f_oflag;
+-  newpool = bm->ftoolflagpool;
+-  BM_ITER_MESH_INDEX (f_oflag, &iter, bm, BM_FACES_OF_MESH, i) {
+-    void *oldflags = f_oflag->oflags;
+-    f_oflag->oflags = static_cast<BMFlagLayer *>(BLI_mempool_alloc(newpool));
+-    memcpy(f_oflag->oflags, oldflags, new_totflags_size);
+-    BM_elem_index_set(&f_oflag->base, i); /* set_inline */
+-    BM_ELEM_API_FLAG_CLEAR((BMElemF *)f_oflag);
++  BMElemF *ele;
++  BM_ITER_MESH_INDEX (ele, &iter, bm, BM_VERTS_OF_MESH, i) {
++    BM_elem_index_set(ele, i); /* set_inline */
++    BM_ELEM_API_FLAG_CLEAR(ele);
++  }
++  BM_ITER_MESH_INDEX (ele, &iter, bm, BM_EDGES_OF_MESH, i) {
++    BM_elem_index_set(ele, i); /* set_inline */
++    BM_ELEM_API_FLAG_CLEAR(ele);
++  }
++  BM_ITER_MESH_INDEX (ele, &iter, bm, BM_FACES_OF_MESH, i) {
++    BM_elem_index_set(ele, i); /* set_inline */
++    BM_ELEM_API_FLAG_CLEAR(ele);
+   }
+ 
+-  BLI_mempool_destroy(voldpool);
+-  BLI_mempool_destroy(eoldpool);
+-  BLI_mempool_destroy(foldpool);
+-
+   bm->elem_index_dirty &= ~(BM_VERT | BM_EDGE | BM_FACE);
+ }
+ 
+-static void bmo_flag_layer_clear(BMesh *bm)
++/* The current operator's layer cleared, the elements' indices set (and their API flags cleared, as a nested operator
++ * starts). */
++static void bmo_flag_layer_clear(BMesh *bm, const bool clear_api_flags)
+ {
+   /* set the index values since we are looping over all data anyway,
+    * may save time later on */
+   const BMFlagLayer zero_flag = {0};
+ 
+-  const int totflags_offset = bm->totflags - 1;
++  const int totflags_offset = bm->toolflag_index;
+ 
+   /* now go through and memcpy all the flag */
+   {
+@@ -1331,6 +1281,9 @@
+     BM_ITER_MESH_INDEX (ele, &iter, bm, BM_VERTS_OF_MESH, i) {
+       ele->oflags[totflags_offset] = zero_flag;
+       BM_elem_index_set(&ele->base, i); /* set_inline */
++      if (clear_api_flags) {
++        BM_ELEM_API_FLAG_CLEAR((BMElemF *)ele);
++      }
+     }
+   }
+   {
+@@ -1340,6 +1293,9 @@
+     BM_ITER_MESH_INDEX (ele, &iter, bm, BM_EDGES_OF_MESH, i) {
+       ele->oflags[totflags_offset] = zero_flag;
+       BM_elem_index_set(&ele->base, i); /* set_inline */
++      if (clear_api_flags) {
++        BM_ELEM_API_FLAG_CLEAR((BMElemF *)ele);
++      }
+     }
+   }
+   {
+@@ -1349,6 +1305,9 @@
+     BM_ITER_MESH_INDEX (ele, &iter, bm, BM_FACES_OF_MESH, i) {
+       ele->oflags[totflags_offset] = zero_flag;
+       BM_elem_index_set(&ele->base, i); /* set_inline */
++      if (clear_api_flags) {
++        BM_ELEM_API_FLAG_CLEAR((BMElemF *)ele);
++      }
+     }
+   }
+ 
