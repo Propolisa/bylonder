@@ -180,10 +180,16 @@ def dependencies(build, deps, build_all=True):
 def dependency_archives(paths, deps):
     """The archives the built dependencies give the module's link (build.archives), a user's before what it uses (numpy's
     before CPython's), as the linker reads each once, and their link flags (build.link)."""
-    built = {n: d['build'] for n, d in deps.items() if 'build' in d}
+    built = {n: d['build'] for n, d in deps.items() if 'build' in d and not d['build'].get('side_module')}
     depth = lambda n: 1 + max((depth(u) for u in built[n].get('uses', []) if u in built), default=0)
     archives = [os.path.join(paths[n], a) for n in sorted(built, key=depth, reverse=True) for a in built[n].get('archives', [])]
     return archives, [f for d in deps.values() for f in d.get('build', {}).get('link', [])]
+
+
+def side_module_archives(paths, deps):
+    """The archives of the built dependencies only Cycles' side module links (build.side_module: Embree)."""
+    return [os.path.join(paths[n], a) for n, d in sorted(deps.items()) if d.get('build', {}).get('side_module')
+            for a in d['build'].get('archives', [])]
 
 
 def apply_patches(path, patches):
