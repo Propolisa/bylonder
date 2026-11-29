@@ -351,7 +351,7 @@ const settled = async () => {
 };
 // Auto Save and quit.blend, kept by the page in the place's recovery area; the bytes move to it, not copied.
 const recovery = startAutosave(world, (kind, bytes) => parent.postMessage({ channel, type: "recovery", payload: { kind, bytes } }, location.origin, [bytes.buffer]),
-  { idleDelay: () => bylonderPreferences()?.auto_save_idle_delay ?? 5, compatible: () => !world.editMode?.active && !world.mainModes?.mode() });
+  { idleDelay: () => bylonderPreferences()?.auto_save_idle_delay ?? 5, compatible: () => !world.editMode?.active && [undefined, null, "TEXTURE_PAINT"].includes(world.mainModes?.mode()) });
 window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock, recovery,
   // Blender's invoke of an operator in this window, for the page's own (File > Open and Save As in the place).
   invokeBlender: (idname) => { world.mainSync.flush(); return world.mainSync.blender.invoke(idname, {}, {}); },
