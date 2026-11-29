@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      web_only:
+        description: Web-only deploy for changes known not to touch the engine; uses the published module and skips the tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,6 +80,7 @@ jobs:
             public/babylon-assets
           key: babylon-assets-${{ hashFiles('scripts/babylon-assets.mjs') }}
       - run: npm test
+        if: ${{ !inputs.web_only }}
       - run: npm run build
         env:
           BASE_PATH: ./
@@ -88,6 +94,7 @@ jobs:
       # Some failures only happen in the production build: boot it in headless Chromium, open the menus and every
       # workspace, and fail before deploying on any page or console error (tests/e2e/prod.mjs).
       - name: Check the production build
+        if: ${{ !inputs.web_only }}
         timeout-minutes: 30
         run: npm run test:prod
       - uses: actions/configure-pages@v5
