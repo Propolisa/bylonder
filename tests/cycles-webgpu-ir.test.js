@@ -149,7 +149,7 @@ assert.deepEqual(kernelLayout(lines(
   '%p = OpExtInst %void %r ArgumentPodUniform %k %uint_12 %uint_0 %uint_1 %uint_4 %uint_4 %j',
 )), {
   workgroupSize: [256, 1, 1], kernelData: 0, heap: null, offsets: null, atomics: null, stateOffsets: null,
-  textures: [null, null, null, null], samplers: [null, null], uniform: 1, args: [null, { name: 'render_buffer', kind: 'atomics', uniformOffset: 4 }],
+  textures: [null, null, null, null], samplers: [null, null], uniform: 1, args: [null, { name: 'render_buffer.offset', kind: 'pod', uniformOffset: 4 }],
 });
 
 const spirv = forWGSL(lines(

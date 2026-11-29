@@ -39,7 +39,9 @@ const { blender: TAG } = JSON.parse(readFileSync(join(here, '../blender-port/man
 const cycles = process.env.CYCLES_SOURCE ?? join(tools, `cycles-src/blender-${TAG}`);
 const steps = wanted.length ? wanted : ['sources', 'front', 'ir', 'spirv', 'wgsl', 'chrome'];
 const ENTRY = join(src, 'kernel/device/webgpu/kernel.cpp');
-const FRONT = join(out, 'kernels.front.ll');
+const FRONT = join(out, 'kernels.front.ll'), FRONT_BITCODE = join(out, 'kernels.front.bc');
+// Each kernel's own arguments, by name and kind (heap-arguments.mjs), for its launch layout.
+const ARGUMENTS = join(out, 'kernels.arguments.json');
 // CYCLES_FEATURES: the scene's kernel features (Cycles' KERNEL_FEATURE_* mask), compiled in alone, as Cycles' adaptive
 // compilation does for CUDA and HIP; unset, every feature.
 const FEATURES = process.env.CYCLES_FEATURES ? [`-D__KERNEL_FEATURES__=${BigInt(process.env.CYCLES_FEATURES)}ULL`] : [];
@@ -93,8 +95,12 @@ function sources() {
 function front() {
   execFileSync(llvm('clang'), [...CLANG_ARGS, '-Xclang', '-disable-llvm-passes', '-ferror-limit=60', '-S', '-emit-llvm', ENTRY, '-o', FRONT], { stdio: 'inherit' });
   // Sizes first, while the annotations still name their strings plainly.
-  const text = constantGlobals(heapArguments(workgroupSizes(lowerAtomics(readFileSync(FRONT, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32'))));
+  const kinds = new Map();
+  const text = constantGlobals(heapArguments(workgroupSizes(lowerAtomics(readFileSync(FRONT, 'utf8')).replace(/(target datalayout = "[^"]*)-n16:32:64/, '$1-n32')), kinds));
+  writeFileSync(ARGUMENTS, JSON.stringify(Object.fromEntries(kinds)));
   writeFileSync(FRONT, text);
+  // As bitcode too, which opt reads without its value names (clang's names are kept only for the kernels' arguments).
+  execFileSync(llvm('llvm-as'), [FRONT, '-o', FRONT_BITCODE]);
   console.log(`front: ${FRONT} (${kernelNames().length} kernels)`);
 }
 
@@ -109,7 +115,7 @@ function ir(kernel) {
   // from a buffer and from a local into one load through a pointer that could be either.
   // First the kernel alone, its functions without the context they do not use, so inlining.mjs can choose.
   const opt = (passes, input, output, extra = []) => execFileSync(llvm('opt'), ['-S', ...extra, `-passes=${passes}`, input, '-o', output], { stdio: 'inherit', timeout: STEP_SECONDS * 1000 });
-  opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`]);
+  opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT_BITCODE, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`, '--discard-value-names']);
   writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
   opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
   writeFileSync(file.ll, perFunction(atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow)), (text) => wideVectorLocals(dynamicLanes(boolSplats(wordGEPs(text))))));
@@ -138,7 +144,7 @@ function spirv(kernel) {
   // Then as Tint can take it (spirv-wgsl.mjs): disassembled, rewritten, assembled and validated again.
   spirvTool('spirv-dis', [file.spv, '-o', file.spvasm]);
   // Its launch layout, for the device (WebGPUDevice): workgroup size and each argument's binding.
-  writeFileSync(file.json, JSON.stringify(kernelLayout(readFileSync(file.spvasm, 'utf8'))));
+  writeFileSync(file.json, JSON.stringify(kernelLayout(readFileSync(file.spvasm, 'utf8'), JSON.parse(readFileSync(ARGUMENTS, 'utf8'))[kernel])));
   writeFileSync(file.spvasm, forWGSL(readFileSync(file.spvasm, 'utf8')));
   spirvTool('spirv-as', ['--target-env', 'vulkan1.1', file.spvasm, '-o', file.spv]);
   spirvTool('spirv-val', ['--target-env', 'vulkan1.1', file.spv]);
