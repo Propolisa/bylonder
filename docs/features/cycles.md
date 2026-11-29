@@ -26,6 +26,7 @@ code:
   - src/editors/render/cycles-source.js
   - src/port/side-modules.js
   - tools/blender-port/wasm/cycles-api.cc
+  - tools/blender-port/wasm/cycles-display.cc
   - tools/blender-port/wasm/render-api.cc
 tests:
   - tests/cycles-wasm.test.js
@@ -33,7 +34,7 @@ tests:
 limits:
   - Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.
   - The CPU device only, on Cycles' plain kernel, several times slower than desktop Blender's CPU render, mostly for want of Embree; no GPU devices.
-  - Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured only 1 to 6% faster, so it is not used.
+  - Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured 1 to 6% faster at first and 0.82x at 5.2.3, so it is not used.
   - No denoising (OpenImageDenoise), no Open Shading Language, no Embree, no path guiding and no NanoVDB volumes yet.
   - Render Image of a still only; Render Animation, the 3D Viewport's Rendered shading and baking with Cycles are not done yet.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
@@ -43,7 +44,7 @@ limits:
 Cycles is Blender's path tracer, built from Blender's own sources as a module of its own that the page fetches the
 first time the render engine becomes Cycles (about 1 MB compressed, with its add-on). It runs Blender's render job on
 a thread of its own and traces on all the processors the page has, while the page goes on; Render Image shows the
-result in the Render Result window, through the scene's view transform, as Blender shows it.
+render refining in the Render Result window as Cycles traces, through the scene's view transform, as Blender shows it.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=rendering)
 
@@ -60,7 +61,7 @@ of the EEVEE look.
    ![Cycles as the render engine](../media/features/cycles/engine.png)
 
 2. **Render Image.** Render > Render Image (F12) renders through the scene camera at the output's resolution, here a
-   quarter of it, in the Render Result window, which shows how far Cycles is; Cancel stops it.
+   quarter of it, in the Render Result window, which shows the picture refine and how far Cycles is; Cancel stops it.
 
    ![Render > Render Image with Cycles](../media/features/cycles/render-image.gif)
 

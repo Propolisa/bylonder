@@ -2,9 +2,12 @@
  * GPU module into the Image Editor) on the CPU. Each display update Cycles makes while it renders lands in a frame of
  * linear RGBA floats that the page reads (cycles_display_frame) and draws through the scene's view transform
  * (render_display_pixels in render-api.cc), so Render Image refines as desktop Blender's does. */
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <vector>
+
+#include "DNA_view3d_types.h"
 
 #include "blender/display_driver.h"
 #include "util/half.h"
