@@ -21,7 +21,7 @@ const engine = { _cacheRenderPipeline: cache, _device: device, _draw(effect) { d
 cache._device = device;
 asyncPipelines(engine);
 let redone = true;
-engine._drawsAgain = () => redone;
+engine._waitFor = () => (redone ? () => {} : null);
 let ready = 0;
 engine.onPipelinesReadyObservable.add(() => ready++);
 
@@ -47,7 +47,13 @@ engine._draw(bad);
 await settle();
 assert.deepEqual(bad.failures, ['FXC compile failed with error: E_FAIL'], 'reported once, as a compile error');
 assert.equal(bad.isReady(), false, 'its meshes are skipped');
+// A render target's draw waits too, and has its target drawn again.
+let again = 0;
+engine._waitFor = () => () => again++;
+engine._draw(effect('shadow'));
+assert.equal(again, 1, 'its target is drawn again once the pipeline is there');
 redone = false;
+engine._waitFor = () => (redone ? () => {} : null);
 engine._draw(effect('bake'));
 assert.equal(drawn.at(-1), 'bake at once', "a bake's draw is made at once, never skipped");
 console.log('WebGPU pipelines: made asynchronously, a draw waiting for its own; one the GPU rejects fails its effect once');
