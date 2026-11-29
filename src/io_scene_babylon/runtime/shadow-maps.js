@@ -132,6 +132,12 @@ export function shadowJitter(index, radius, axis = null) {
 /** @type {Placement} */
 const POSITIONED = { matrixOf: () => null, setMatrix: () => {} };
 
+// Where each jittered light rests, for what draws the light itself (its overlay) rather than its shadow.
+/** @type {WeakMap<Light, Vector3>} */
+const resting = new WeakMap();
+/** A light's world position without a film sample's shadow jitter. @param {Light} light */
+export const restingPosition = (light) => resting.get(light);
+
 /**
  * Moves a point or spot light within its radius for the film's sample while its shadow map and the view draw, and back
  * after.
@@ -147,6 +153,7 @@ function jitterPerSample(scene, sample, { matrixOf, setMatrix }) {
     const axis = lightType(light) !== 'SPOT' ? null : matrix ? Vector3.TransformNormal(forward, matrix).normalize() : light.direction;
     const offset = shadowJitter(sample(scene), light.radius, axis);
     if (!offset) return;
+    resting.set(light, matrix ? matrix.getTranslation() : light.computeWorldMatrix(true).getTranslation());
     if (matrix) {
       moved.set(light, () => setMatrix(light, matrix));
       setMatrix(light, matrix.clone().addTranslationFromFloats(offset.x, offset.y, offset.z));
@@ -157,7 +164,11 @@ function jitterPerSample(scene, sample, { matrixOf, setMatrix }) {
     }
   };
   const restore = () => {
-    for (const back of moved.values()) back();
+    for (const [light, back] of moved) {
+      back();
+      light.computeWorldMatrix(true);
+      resting.delete(light);
+    }
     moved.clear();
   };
   // After the camera's draw, or after the frame where a frame graph draws it (no camera observables fire then).
