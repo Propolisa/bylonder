@@ -20,9 +20,11 @@ import { checkIR } from './check-ir.mjs';
 import { legalizeI64 } from './legalize-i64.mjs';
 import { legalizeNarrow } from './legalize-narrow.mjs';
 import { chooseInlining } from './inlining.mjs';
+import { contextParameters } from './context.mjs';
+import { markWholeLocals, wholeLocalArguments } from './whole-locals.mjs';
 import { bindTextures } from './textures.mjs';
 import { heapArguments } from './heap-arguments.mjs';
-import { dynamicWordGEPs, flatStructGEPs, structTypes, wordGEPs, wordLocalGEPs, wordLocals, wordPointerChoices } from './word-geps.mjs';
+import { dynamicWordGEPs, flatStructGEPs, sharedLocals, structTypes, wordGEPs, wordLocalGEPs, wordLocals, wordPointerChoices } from './word-geps.mjs';
 import { boolSplats, constantGlobals, dynamicLanes, nullablePointers, wideVectorLocals, perFunction, retarget, workgroupSizes } from './retarget.mjs';
 import { rewriteFile } from './rewrite.mjs';
 import { forWGSL, kernelLayout } from './spirv-wgsl.mjs';
@@ -116,6 +118,7 @@ function front() {
 
 const kernelNames = () => [...readFileSync(FRONT, 'utf8').matchAll(/^define [^@]*@(kernel_gpu_\w+)\(/gm)].map(([, name]) => name);
 const isKernel = (name) => name.startsWith('kernel_gpu_');
+const perFunctionNames = (text) => [...text.matchAll(/^define [^@\n]*@("[^"]+"|[\w.$]+)\(.*\n([\s\S]*?)\n\}$/gm)].map(([, name, body]) => [name, body]);
 // LLVM's text as opt writes it, which on Windows ends its lines with CRLF.
 const readIR = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 
@@ -126,15 +129,28 @@ function ir(kernel) {
   // First the kernel alone, its functions without the context they do not use, so inlining.mjs can choose.
   const opt = (passes, input, output, extra = []) => execFileSync(llvm('opt'), ['-S', ...extra, `-passes=${passes}`, input, '-o', output], { stdio: 'inherit', timeout: STEP_SECONDS * 1000 });
   opt('internalize,globaldce,function(sroa,early-cse),ipsccp,deadargelim', FRONT_BITCODE, file['inferred.ll'], [`-internalize-public-api-list=${kernel}`, '--discard-value-names']);
-  writeFileSync(file['inferred.ll'], chooseInlining(readIR(file['inferred.ll'])));
-  opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
+  writeFileSync(file['inferred.ll'], contextParameters(readIR(file['inferred.ll'])));
+  opt('deadargelim', file['inferred.ll'], file['inferred.ll']);
+  const chosen = wholeLocalArguments(readIR(file['inferred.ll']));
+  // A function left whole that chooses between a local and a buffer (a pointer of either) is inlined after all, as
+  // only its caller tells which.
+  for (const inlined = new Set(); ;) {
+    // Functions taking a whole local stay functions only on request (CYCLES_OUTLINE_LOCALS=1): clspv crashes lowering
+    // a choice of pointers into a local that is also passed to a call.
+    writeFileSync(file['inferred.ll'], chooseInlining(chosen, { inlined, locals: process.env.CYCLES_OUTLINE_LOCALS === '1' }));
+    opt('always-inline,function(sroa,early-cse,infer-address-spaces),default<O2>,infer-address-spaces,instcombine,simplifycfg', file['inferred.ll'], file['inferred.ll'], EXTRA('CYCLES_OPT_FLAGS'));
+    const mixed = perFunctionNames(readIR(file['inferred.ll'])).filter(([name, body]) => !isKernel(name) && /addrspacecast/.test(body)).map(([name]) => name);
+    if (!mixed.length || mixed.every((name) => inlined.has(name))) break;
+    mixed.forEach((name) => inlined.add(name));
+  }
   // The lookup tables the optimizations made of switches, constants too.
   writeFileSync(file['inferred.ll'], constantGlobals(readIR(file['inferred.ll'])));
   opt('infer-address-spaces,instcombine', file['inferred.ll'], file['inferred.ll']);
   const legal = atomicsToBuiltins(perFunction(perFunction(retarget(bindTextures(readIR(file['inferred.ll'])), isKernel), legalizeI64), legalizeNarrow));
   // Then as clspv takes it: offsets in the units read, vector lanes and locals as it lowers them.
   const structs = structTypes(legal);
-  writeFileSync(file.ll, perFunction(legal, (text) => wordPointerChoices(nullablePointers(wideVectorLocals(dynamicLanes(boolSplats(wordLocalGEPs(wordGEPs(dynamicWordGEPs(flatStructGEPs(wordLocals(text, structs), structs)), structs)))))))));
+  const locals = markWholeLocals(perFunction(legal, (text) => sharedLocals(wordLocals(text, structs))));
+  writeFileSync(file.ll, perFunction(locals, (text) => wordPointerChoices(wideVectorLocals(dynamicLanes(boolSplats(wordLocalGEPs(nullablePointers(wordGEPs(dynamicWordGEPs(flatStructGEPs(text, structs)), structs)))))))));
   // What the rewrites left unused (a split load's select and cast) goes; also checks the IR is well formed.
   execFileSync(llvm('opt'), ['-S', '-passes=adce', file.ll, '-o', file.ll], { stdio: ['ignore', 'inherit', 'pipe'] });
   const problems = checkIR(readFileSync(file.ll, 'utf8')).filter((problem) => !/a private array/.test(problem));
@@ -233,10 +249,11 @@ async function kernels() {
   const previous = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];
   const merged = new Map([...previous, ...table].map((row) => [row.kernel, row]));
   writeFileSync(path, JSON.stringify([...merged.values()], null, 1));
-  // Those Chrome takes, with their launch layouts, where the app's WebGPU device loads them (src/render/cycles-webgpu).
+  // Those Chrome takes (or, with CYCLES_SHIP=wgsl while iterating, those Tint takes), with their launch layouts, where
+  // the app's WebGPU device loads them (src/render/cycles-webgpu).
   const ship = fileURLToPath(new URL('../../src/bmesh/cycles-webgpu/', import.meta.url));
   mkdirSync(ship, { recursive: true });
-  const shipped = [...merged.values()].filter((row) => row.reached === 'chrome');
+  const shipped = [...merged.values()].filter((row) => row.reached === 'chrome' || (process.env.CYCLES_SHIP === 'wgsl' && row.reached === 'wgsl'));
   for (const row of shipped) {
     for (const ext of ['wgsl', 'json']) cpSync(files_(`kernel_gpu_${row.kernel}`)[ext], join(ship, `kernel_gpu_${row.kernel}.${ext}`));
   }

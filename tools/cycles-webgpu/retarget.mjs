@@ -99,6 +99,7 @@ export function scalarizeSingleVectors(text) {
     }
     // A scalar made a one-element vector, and its element read back: the scalar itself (a copy keeps the name).
     if ((match = /^(\s*%[\w.]+) = bitcast (\w+) (%[\w.]+) to <1 x \2>(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
+    if ((match = /^(\s*%[\w.]+ = bitcast )(?:<1 x )?(\w+)>? (%[\w.]+) to <1 x (\w+)>(.*)$/.exec(line))) return [`${match[1]}${match[2]} ${match[3]} to ${match[4]}${match[5]}`];
     if ((match = /^(\s*%[\w.]+) = insertelement <1 x ([^>]+)> (?:poison|undef), [^ ]+ (%[\w.]+), i(?:32|64) 0(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
     if ((match = /^(\s*%[\w.]+) = extractelement <1 x ([^>]+)> (%[\w.]+), i(?:32|64) 0(.*)$/.exec(line))) return copy(match[1], match[2], match[3], match[4]);
     throw Error(`scalarize: ${line.trim()}`);
