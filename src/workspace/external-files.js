@@ -3,6 +3,8 @@
 // copied into the project, at the path Blender opens it at (blenkernel/bpath.js). The project keeps that mapping in
 // its settings (`external`, which the scene mounts before reading the .blend) and remembers the folder for next time.
 
+import { handleStore, uploadFolder } from './place.js';
+
 // Folders a search skips.
 const skipped = (name) => name.startsWith('.') || name === 'node_modules';
 const segments = (path) => path.toLowerCase().split('/').filter(Boolean);
@@ -45,11 +47,8 @@ export async function pickFolder() {
     const handle = await showDirectoryPicker({ id: 'bylonder-external', mode: 'read' }).catch((e) => { if (e.name !== 'AbortError') throw e; });
     return handle ? folderOf(handle) : null;
   }
-  const input = Object.assign(document.createElement('input'), { type: 'file', webkitdirectory: true });
-  const picked = await new Promise((done) => { input.onchange = () => done([...input.files]); input.oncancel = () => done([]); input.click(); });
-  if (!picked.length) return null;
-  const strip = (file) => file.webkitRelativePath.split('/').slice(1).join('/');
-  return { name: picked[0].webkitRelativePath.split('/')[0], files: new Map(picked.filter((f) => !strip(f).split('/').some(skipped)).map((f) => [strip(f), async () => f])) };
+  const picked = await uploadFolder();
+  return picked && { name: picked.name, files: new Map(picked.files.map(([path, file]) => [path, async () => file])) };
 }
 export const folderOf = async (handle) => ({ name: handle.name, handle, files: await listed(walkHandle(handle)) });
 
@@ -62,18 +61,8 @@ export async function droppedFolder(transfer) {
   return entry?.isDirectory ? { name: entry.name, files: await listed(walkEntry(entry)) } : null;
 }
 
-// The folder a project last found its files in, kept by project id (handles survive in IndexedDB only).
-const DB = 'bylonder-external-folders';
-const store = (mode, use) => new Promise((done, fail) => {
-  const open = indexedDB.open(DB, 1);
-  open.onupgradeneeded = () => open.result.createObjectStore('folders');
-  open.onerror = () => fail(open.error);
-  open.onsuccess = () => {
-    const request = use(open.result.transaction('folders', mode).objectStore('folders'));
-    request.onsuccess = () => { done(request.result); open.result.close(); };
-    request.onerror = () => fail(request.error);
-  };
-});
+// The folder a project last found its files in, kept by project id.
+const store = handleStore('bylonder-external-folders', 'folders');
 export const rememberedFolder = (projectId) => store('readonly', (s) => s.get(projectId)).catch(() => null);
 export const rememberFolder = (projectId, handle) => handle && store('readwrite', (s) => s.put(handle, projectId)).catch(() => {});
 

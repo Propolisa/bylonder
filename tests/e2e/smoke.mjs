@@ -380,35 +380,132 @@ const checks = {
     await app.until(() => /Exportfailed:noroomforthefile/.test(document.querySelector('[data-blender="INFO"]')?.textContent.replace(/\s+/g, "")), null, 10000);
   },
 
-  // Blender's own importer and exporter through the browser's file dialogs: the chosen files, the operator's options in
-  // a dialog drawn from its ui, then the import in Main and in the view; the export downloads with its .mtl beside it.
+  // Blender's own importer and exporter through Blender's File Browser over the project's place: the files brought in
+  // From Disk, then the import in Main and in the view; the export writes its .obj and the .mtl beside it into the place.
   async "File > Import > Wavefront (.obj) and File > Export > Wavefront (.obj) run Blender's importer and exporter"() {
     const fileMenu = async (submenu, item) => {
       await app.page.click('[data-blender="TOPBAR_MT_file"]');
       await app.page.getByRole("menuitem", { name: new RegExp(`^${submenu}`) }).first().hover();
       await app.page.getByRole("menuitem", { name: item }).click();
     };
-    const confirm = (title) => app.frame().getByRole("dialog", { name: title }).getByRole("button", { name: title }).click();
-    const chooser = app.page.waitForEvent("filechooser");
     await fileMenu("Import", "Wavefront (.obj)");
-    await (await chooser).setFiles(["suzanne.obj", "suzanne.mtl"].map((name) => fileURLToPath(new URL(`../fixtures/io/${name}`, import.meta.url))));
-    await confirm("Import Wavefront OBJ");
+    await fromDisk(["suzanne.obj", "suzanne.mtl"].map((name) => fileURLToPath(new URL(`../fixtures/io/${name}`, import.meta.url))));
     await app.until((b) => b.world.objects.some((node) => node.name === "Suzanne" && node.getTotalVertices() === 1968));
-    // Without the save picker the export downloads, as in browsers that lack it.
-    await app.page.evaluate(() => { window.showSaveFilePicker = undefined; });
-    const downloads = [];
-    app.page.on("download", (download) => downloads.push(download));
     await fileMenu("Export", "Wavefront (.obj)");
-    await confirm("Export Wavefront OBJ");
-    for (let i = 0; i < 100 && downloads.length < 2; i++) await app.page.waitForTimeout(100);
-    const names = downloads.map((download) => download.suggestedFilename()).sort();
-    assert.deepEqual(names.map((name) => name.split(".").pop()), ["mtl", "obj"], `the .obj and its .mtl (${names})`);
-    const chunks = [];
-    for await (const chunk of await downloads.find((download) => download.suggestedFilename().endsWith(".obj")).createReadStream()) chunks.push(chunk);
-    const obj = Buffer.concat(chunks).toString();
+    await app.frame().getByRole("button", { name: "Export Wavefront OBJ", exact: true }).click();
+    const written = () => app.page.evaluate(() => Object.fromEntries(window.bylonderPlace.files().filter(([path]) => /^(?!suzanne).*\.(obj|mtl)$/i.test(path)).map(([path, bytes]) => [path.split(".").pop(), new TextDecoder().decode(bytes)])));
+    await app.page.waitForFunction(() => window.bylonderPlace.files().filter(([path]) => /^(?!suzanne).*\.(obj|mtl)$/i.test(path)).length === 2, null, { timeout: 30000 });
+    const { obj } = await written();
     assert.match(obj, /^o Suzanne$/m);
     assert.ok(obj.match(/^f /gm).length >= 500, "with Suzanne's faces");
   },
+
+  // Where files are kept (workspace/place.js) is asked at the first save, not before. A browser without the File System
+  // Access API keeps them in its own storage (OPFS): the dialog offers that and Upload Folder only, and a folder too big
+  // for the free space is refused with the sizes.
+  "the first save asks where to keep files; without folder access they stay in the browser": {
+    open: { example: null, node: "sphere", place: null, init: [() => { delete window.showDirectoryPicker; }] },
+    async run() {
+      const prompt = app.page.locator("dialog.bl-storage-dialog");
+      assert.equal(await prompt.count(), 0, "nothing asked before a save");
+      await app.page.click("[data-save-state]");
+      await prompt.waitFor();
+      assert.equal(await prompt.getByRole("button", { name: "Choose Folder..." }).count(), 0, "no folders without the API");
+      await prompt.getByText("cannot open folders on disk").waitFor();
+      await app.page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 0, quota: 1024 }); });
+      const chooser = app.page.waitForEvent("filechooser");
+      await prompt.getByRole("button", { name: "Upload Folder..." }).click();
+      await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
+      await prompt.getByText(/more than the .* browser storage has free/).waitFor();
+      await prompt.getByRole("button", { name: "Use Browser Storage" }).click();
+      await prompt.waitFor({ state: "detached" });
+      await app.page.locator("[data-place=opfs]").waitFor();
+      await app.page.locator("[data-save-state=saved]").waitFor();
+    },
+  },
+
+  // Upload Folder copies a folder from disk into browser storage as a new project when it fits.
+  "Upload Folder opens a folder from disk as a project in browser storage": { open: { example: null, node: "sphere", place: null }, async run() {
+    await app.page.click("[data-place]");
+    await app.page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
+    const chooser = app.page.waitForEvent("filechooser");
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Upload Folder..." }).click();
+    await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
+    await app.page.waitForFunction(() => document.title === "project-files - Bylonder", null, { timeout: 60000 });
+    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Counter"), null, { timeout: 120000 });
+    assert.ok(await app.page.evaluate(() => window.bylonderPlace.files().some(([path]) => path === "content/menu.txt")), "the folder's files are the project's");
+  } },
+
+  // A folder picked in the dialog (one in OPFS stands in for one on disk) holds the project; the top bar shows its icon
+  // and name in the tooltip, and Auto Save writes into the folder's recovery area, not over its .blend.
+  "Choose Folder keeps the project in the folder, and Auto Save writes beside it": { open: { example: null, node: "sphere", place: null }, async run() {
+    await app.page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
+    await app.page.click("[data-save-state]");
+    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+    await app.page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 60000 });
+    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.recovery, null, { timeout: 120000 });
+    await app.bylonder((b) => b.recovery.autosave());
+    const recovery = () => app.page.evaluate(async () => {
+      const dir = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked")).getDirectoryHandle(".bylonder")).getDirectoryHandle("recovery");
+      return Array.fromAsync(dir.keys());
+    }).catch(() => []);
+    for (let i = 0; i < 50 && !(await recovery()).length; i++) await app.page.waitForTimeout(200);
+    assert.match((await recovery()).join(), /^Untitled_\d+_autosave\.blend$/, "Blender's autosave name in the recovery area");
+    await app.page.locator("[data-place]").hover();
+    await app.page.getByText("Saved to this folder on your disk").first().waitFor();
+  } },
+
+  // The top bar's file name renames the project; its dot shows the save state, and on browser storage the place menu
+  // downloads the scene as a .blend of that name.
+  "the top bar renames the file, shows it saved and downloads it": { open: { example: null, node: "sphere" }, async run() {
+    await app.page.click("[data-file-name]");
+    await app.page.keyboard.press("Control+a");
+    await app.page.keyboard.type("Counter Scene");
+    await app.page.keyboard.press("Enter");
+    await app.page.waitForFunction(() => document.title === "Counter Scene - Bylonder");
+    await app.page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
+    await app.page.locator("[data-save-state]").hover();
+    await app.page.getByText("Changes are saved in this browser as you work.").first().waitFor();
+    const download = app.page.waitForEvent("download", { timeout: 60000 });
+    await app.page.click("[data-place]");
+    await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
+    assert.equal((await download).suggestedFilename(), "Counter Scene.blend");
+  } },
+
+  // File > Save As in Blender's File Browser over the place writes a .blend there, which File > Open then lists.
+  "File > Save As writes a .blend into the place in Blender's File Browser": { open: { example: null, node: "sphere" }, async run() {
+    await menu("TOPBAR_MT_file", "Save As...");
+    await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
+    await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
+  } },
+
+  // Auto Save (Preferences > Save & Load) and the quit.blend a session leaves, recovered by File > Recover: Last Session
+  // brings back the scene as it was when the page was left, unsaved.
+  "Auto Save and File > Recover > Last Session bring the scene back": { open: { example: null, node: "sphere", persistent: true }, async run() {
+    const lightZ = () => app.bylonder((b) => [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light").location[2]);
+    await app.click();
+    for (const key of ["g", "z", "2", "Enter"]) await app.page.keyboard.press(key);
+    await app.settled();
+    assert.equal(await lightZ(), 2, "the light moved");
+    await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.recovery.autosave(); b.recovery.quit(); });
+    await app.page.waitForTimeout(1500);
+    await app.page.click('[data-blender="TOPBAR_MT_file"]');
+    await app.page.getByRole("menuitem", { name: /^Recover/ }).hover();
+    await app.page.getByRole("menuitem", { name: "Auto Save..." }).click();
+    await app.page.getByRole("menuitem", { name: /^Untitled_\d+_autosave\.blend$/ }).waitFor();
+    await app.page.keyboard.press("Escape");
+    await app.page.reload();
+    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
+    await app.page.keyboard.press("Escape");
+    assert.notEqual(await lightZ(), 2, "a reload without Remember Scene Edits starts from the code");
+    await menu("TOPBAR_MT_file", /^Recover/);
+    await app.page.getByRole("menuitem", { name: "Last Session" }).click();
+    // Asked of the page: the scene runs again in a new frame.
+    await app.page.waitForFunction(() => {
+      const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder;
+      return b?.editor && [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light")?.location[2] === 2;
+    }, null, { timeout: 120000 });
+  } },
 
   async "topbar File menu and 3D View Object menu open"() {
     await app.page.click('[data-blender="TOPBAR_MT_file"]');
@@ -2101,9 +2198,8 @@ const checks = {
   // Shading switched while Dithered node materials rebuild for the new lights (point, spot, area, with shadows): their
   // shadows and surfaces draw once rebuilt, with no shader or binding errors (on WebGPU too).
   "Dithered node materials draw with their lights' shadows from Material Preview to Rendered": { open: { example: null, node: "sphere" }, async run() {
-    const chooser = app.page.waitForEvent("filechooser");
     await menu("TOPBAR_MT_file", "Open...");
-    await (await chooser).setFiles(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
+    await fromDisk(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube.003"), null, { timeout: 120000 });
     // A software renderer (CI) takes minutes over these shaders and their shadow maps, seconds per sample: a few do.
     await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 4));
@@ -2138,9 +2234,8 @@ const checks = {
 
   // A .blend whose scene has no camera (Blender's demo files often have none) opens into a working 3D Viewport.
   "File > Open of a .blend without a camera shows its scene": { open: { example: null, node: "sphere" }, async run() {
-    const chooser = app.page.waitForEvent("filechooser");
     await menu("TOPBAR_MT_file", "Open...");
-    await (await chooser).setFiles(fileURLToPath(new URL("../fixtures/io/no-camera.blend", import.meta.url)));
+    await fromDisk(fileURLToPath(new URL("../fixtures/io/no-camera.blend", import.meta.url)));
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube"), null, { timeout: 120000 });
     await app.settled();
     assert.equal(await app.bylonder((b) => b.world.scene.getNodeByName("Camera")), null);
@@ -2201,12 +2296,12 @@ const checks = {
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
 
     const blend = app.page.waitForEvent("download", { timeout: 60000 });
-    await menu("TOPBAR_MT_file", "Save As...");
+    await app.page.click("[data-place]");
+    await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
     const blendFile = `${tmpdir()}/smoke-vse.blend`;
     await (await blend).saveAs(blendFile);
-    const chooser = app.page.waitForEvent("filechooser");
     await menu("TOPBAR_MT_file", "Open...");
-    await (await chooser).setFiles(blendFile);
+    await fromDisk(blendFile);
     await app.page.waitForTimeout(2000);
     await ready();
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
@@ -2286,12 +2381,13 @@ const checks = {
     await section(prefs, "Add-ons");
     const region = prefs.locator(".bl-preferences-region");
     for (const name of ["Bylonder", "Pose Library", "Node Wrangler"]) await region.getByText(name).first().waitFor({ timeout: 180000 });
-    const chooser = app.page.waitForEvent("filechooser");
     await prefs.locator('[data-blender="USERPREF_MT_addons_settings"]').first().click();
     await app.frame().getByRole("menuitem", { name: "Install from Disk..." }).first().click();
-    await (await chooser).setFiles(fileURLToPath(new URL("../../examples/python/scatter_cubes.py", import.meta.url)));
-    // The operator's options (Enable on Install), confirmed as the File Browser's sidebar confirms them.
-    await app.frame().getByRole("button", { name: "Install from Disk" }).last().click();
+    // The operator's options (Enable on Install) in the File Browser's sidebar, then the file From Disk.
+    const enable = app.frame().locator('[data-blender="FILE_BROWSER"]').getByRole("checkbox", { name: "Enable on Install" });
+    await enable.check();
+    await app.until(() => document.querySelector('[data-blender="FILE_BROWSER"] input[aria-label="Enable on Install"]')?.checked);
+    await fromDisk(fileURLToPath(new URL("../../examples/python/scatter_cubes.py", import.meta.url)));
     await region.getByText("Scatter Cubes").first().waitFor({ timeout: 30000 });
     await app.until((b) => b.modules.bpyRna.contextStruct().preferences.addons.get("scatter_cubes"), null, 30000);
     await prefs.press("Escape").catch(() => {});
@@ -2394,7 +2490,7 @@ async function addClipStrip() {
 async function reloadWithEdit() {
   const strips = await app.bylonder((b) => b.world.sequenceEditor.state.edit.timeline.items.length);
   await app.page.waitForTimeout(1500);
-  await app.page.waitForFunction(() => document.getElementById("save-status").textContent === "Saved locally", null, { timeout: 30000 });
+  await app.page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
   await app.page.reload();
   await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
   await app.until((b, n) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === n, strips, 30000);
@@ -2438,10 +2534,9 @@ async function editMeshTool(tool, { group, label } = {}) {
 
 // File > Open of a .blend, waiting until its 3D Viewport (a new frame for a large file) is ready.
 async function openFile(path) {
-  const chooser = app.page.waitForEvent("filechooser");
   await app.page.click('[data-blender="TOPBAR_MT_file"]');
   await app.page.getByRole("menuitem", { name: "Open..." }).click();
-  await (await chooser).setFiles(path);
+  await fromDisk(path);
   await app.page.waitForTimeout(3000);
   await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
 }
@@ -2493,6 +2588,14 @@ async function rightClick(x, y) {
 async function center(locator) {
   const box = await locator.boundingBox();
   return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+// Blender's File Browser over the project's place (windowmanager/wm-place.js): files from disk brought in with From
+// Disk, which runs the operator with them.
+async function fromDisk(paths) {
+  const chooser = app.page.waitForEvent("filechooser");
+  await app.frame().locator("[data-from-disk]").click();
+  await (await chooser).setFiles(paths);
 }
 
 async function menu(id, item) {

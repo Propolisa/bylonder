@@ -5,7 +5,7 @@ import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFolder, findMissingFiles, resetApp }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -52,14 +52,16 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const exportAs = (format, title) => send('export', { format, title });
   const operators = {
     'wm.read_homefile': { keys: () => 'Ctrl N', run: ({ app_template: name = '' }) => (name ? openExample(examples.find((e) => e.title === name)) : click('new-project')()) },
-    'wm.open_mainfile': { keys: () => 'Ctrl O', run: ({ filepath }) => (filepath ? openProject(filepath) : chooseBlend()) },
-    'bylonder.project_open': { run: openProjects },
-    // A project folder on disk (File System Access API), where the browser has it.
-    'bylonder.folder_open': { run: () => openFolder?.() },
+    // A recent project by id, else Blender's File Browser over the place (windowmanager/wm-place-ops.js) in the scene's
+    // window, else the browser's file dialog.
+    'wm.open_mainfile': { keys: () => 'Ctrl O', run: ({ filepath }) => (filepath ? openProject(filepath) : (sceneWindow()?.invokeBlender('bylonder.open_mainfile') ?? chooseBlend())) },
     'wm.save_mainfile': { keys: () => 'Ctrl S', run: click('checkpoint') },
-    // A .blend file of the scene, from Blender's writer in the scene window; a copy too, as the open project stays.
-    'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run: () => send('save-blend') },
-    'bylonder.project_fork': { run: click('fork-project') },
+    // A .blend of the scene from Blender's writer, named in Blender's File Browser over the place, else downloaded; a
+    // copy too, as the open project stays.
+    'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run: () => sceneWindow()?.invokeBlender('bylonder.save_as_mainfile') ?? send('save-blend') },
+    // File > Recover, from the place's recovery area (workspace/recovery.js).
+    'wm.recover_last_session': { run: () => recoverLastSession() },
+    'wm.recover_auto_save': { run: () => recoverAutoSave() },
     // File > External Data > Find Missing Files: one folder, picked or dropped, searched for every missing file.
     'file.find_missing_files': { run: () => findMissingFiles() },
     'ed.undo': { keys: () => 'Ctrl Z', run: () => send('invoke', 'ed.undo') },
@@ -72,7 +74,6 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     'wm.splash': { run: () => splash() },
     'wm.url_open_preset': { supports: ({ type }) => type in URL_PRESETS, run: ({ type }) => url(URL_PRESETS[type])() },
     'wm.url_open': { run: ({ url: href }) => url(href)() },
-    'bylonder.project_rename': { run: click('rename-project') },
     'bylonder.project_share': { run: click('share-project') },
     'bylonder.project_import': { run: click('import') },
     'bylonder.project_export': { run: click('export') },
@@ -101,7 +102,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const op = (layout, idname, text, icon) => layout.operator(idname, kw({ text, ...(icon === 'BYLONDER' ? { icon_value: scene().bylonderIcon() } : icon && { icon }) }));
   const check = (layout, idname, text, on) => op(layout, idname, text, on ? 'CHECKBOX_HLT' : 'CHECKBOX_DEHLT');
   const extensions = [
-    ['TOPBAR_MT_file', 'append', ({ layout }) => { layout.separator(); op(layout, 'bylonder.project_open', 'Open Project...'); if (openFolder) op(layout, 'bylonder.folder_open', 'Open Folder...', 'BYLONDER'); op(layout, 'bylonder.project_fork', 'Save Project As...'); op(layout, 'bylonder.project_rename', 'Rename Project...'); op(layout, 'bylonder.project_share', 'Share Project Link...'); op(layout, 'bylonder.app_source', 'Download App Source'); }],
+    ['TOPBAR_MT_file', 'append', ({ layout }) => { layout.separator(); op(layout, 'bylonder.project_share', 'Share Project Link...'); op(layout, 'bylonder.app_source', 'Download App Source'); }],
     // Open Recent lists Bylonder's recent projects.
     ['TOPBAR_MT_file_open_recent', 'append', ({ layout }) => { for (const project of recent) op(layout, 'wm.open_mainfile', project.name, 'FILE_BLEND').filepath = project.id; }],
     ['TOPBAR_MT_file_import', 'append', ({ layout }) => op(layout, 'bylonder.project_import', 'Project ZIP (.zip)')],

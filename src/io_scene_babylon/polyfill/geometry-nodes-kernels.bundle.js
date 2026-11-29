@@ -107,6 +107,7 @@ function serveFiles(shared, wasi) {
 // src/port/wasm.js
 var files = /* @__PURE__ */ new Map();
 var directories = /* @__PURE__ */ new Set();
+var shownAtRoot = /* @__PURE__ */ new Set();
 var ESUCCESS = 0;
 var EBADF = 8;
 var EEXIST = 20;
@@ -130,7 +131,7 @@ function wasiFor(memory) {
   const path = (pointer, length, dir = ROOT) => {
     const name = string(pointer, length);
     const base = dir === ROOT || name.startsWith("/") ? "/" : open.get(dir)?.directory?.replace(/\/?$/, "/") ?? "/";
-    return base + name.replace(/^\/+/, "");
+    return "/" + (base + name).split("/").filter((part) => part && part !== ".").join("/");
   };
   const paths = function* () {
     yield* files.keys();
@@ -214,7 +215,7 @@ function wasiFor(memory) {
       const entries = [...new Map(paths().filter((file) => file.startsWith(prefix)).map((file) => {
         const [name, ...rest] = file.slice(prefix.length).split("/");
         return [name, rest.length || directories.has(file) ? FILETYPE_DIRECTORY : FILETYPE_REGULAR];
-      }))];
+      }))].filter(([name]) => prefix !== "/" || !shownAtRoot.size || shownAtRoot.has(name));
       let used = 0;
       for (let i = Number(cookie); i < entries.length && used < length; i++) {
         const [name, type] = entries[i], encoded = encoder.encode(name), record = new Uint8Array(24 + encoded.length), v = new DataView(record.buffer);
@@ -313,6 +314,7 @@ function wasiFor(memory) {
       const name = path(at, length, dir).replace(/\/$/, "");
       if (files.has(name) || isDirectory(name)) return EEXIST;
       directories.add(name);
+      if (shownAtRoot.size && name.lastIndexOf("/") === 0) shownAtRoot.add(name.slice(1));
       return ESUCCESS;
     },
     path_remove_directory(dir, at, length) {

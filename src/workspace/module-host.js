@@ -1,5 +1,6 @@
 import { activeScene, sceneRecords } from "./scenes.js";
 import { hash } from "./opfs.js";
+import { fileBytes } from "./project-model.js";
 import { esbuildService } from "./esbuild.js";
 import { installFailure } from "../overrides/browser/service-worker-install.js";
 export const RUN_CACHE = "babylon-workspace-runs-v1";
@@ -72,7 +73,7 @@ export async function publishRun(project) {
   for (const [path, file] of Object.entries(project.files)) {
     const body =
       file.kind === "binary"
-        ? Uint8Array.from(atob(file.content), (c) => c.charCodeAt(0))
+        ? fileBytes(file)
         : await transform(file.content, path);
     await cache.put(
       new URL(base + path, location.origin),

@@ -81,3 +81,5 @@ export function binaryFile(bytes, mime) {
   for (let i = 0; i < bytes.length; i += 32768) result += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return { kind: "binary", content: btoa(result), ...(mime ? { mime } : {}) };
 }
+// A file's bytes.
+export const fileBytes = (file) => (file.kind === "text" ? new TextEncoder().encode(file.content) : Uint8Array.from(atob(file.content), (c) => c.charCodeAt(0)));

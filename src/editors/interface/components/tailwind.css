@@ -89,3 +89,5 @@
 :where(.bl-ui) header, :where(.bl-ui) nav, :where(.bl-ui) label { display: block; height: auto; gap: 0; padding: 0; background: none; border: 0 solid var(--color-border); font-size: inherit; white-space: normal; }
 :where(.bl-ui) ul, :where(.bl-ui) ol { list-style: none; }
 :where(.bl-ui) { font: var(--bl-font); color: var(--bl-text); }
+/* A tooltip (ui/tooltip/Tip.vue) never takes the pointer from the controls under it. */
+[data-reka-popper-content-wrapper]:has([data-tip]), [data-reka-popper-content-wrapper]:has([data-tip]) * { pointer-events: none !important; }

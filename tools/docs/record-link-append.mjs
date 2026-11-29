@@ -22,13 +22,14 @@ await record("link-append", { node: "Cube" }, async (r) => {
     await app.page.mouse.move(1, 1);
     for (const where of [app.page, app.frame()]) await where.evaluate(() => document.querySelectorAll("div[style*='border-radius: 50%']").forEach((d) => (d.style.display = "none")));
   };
-  // File > Link... or Append..., library.blend chosen, the File Browser opened inside it.
+  // File > Link... or Append..., library.blend brought in From Disk, the File Browser opened inside it.
   const browse = async (label) => {
-    const chooser = app.page.waitForEvent("filechooser");
     await app.page.click('[data-blender="TOPBAR_MT_file"]');
     await app.page.getByRole("menuitem", { name: label }).first().click();
-    await (await chooser).setFiles(LIBRARY);
     await app.locator(BROWSER).waitFor();
+    const chooser = app.page.waitForEvent("filechooser");
+    await app.locator("[data-from-disk]").click();
+    await (await chooser).setFiles(LIBRARY);
     // Blender's filelist reads the library, then the list is laid out.
     await r.pause(1000);
   };

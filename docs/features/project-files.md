@@ -1,8 +1,8 @@
 ---
 id: project-files
 title: Project Files
-summary: A project's files in the code editor's Explorer, kept in the browser or in a folder on disk opened with File > Open Folder, where the .blend, the code and the content are plain files other tools can edit.
-expect: The Explorer works as VS Code's (new, rename, delete, drag, a right-click menu, keys, dots on unsaved files); a folder on disk holds the project as plain files and its scene as a .blend, File > Save writes them, and edits made there show when the page has the focus again. Open Folder needs Chromium's File System Access API.
+summary: A project's files in the code editor's Explorer and Blender's File Browser, kept in a folder on disk or in the browser's storage, where the .blend, the code and the content are plain files other tools can edit.
+expect: The first save asks where to keep files; the top bar shows where, the file's name (click to rename) and whether it is saved. Blender's File Browser opens and saves inside that place for Open, Save As, Link, Append, Import and Export, and Auto Save with File > Recover works as in Blender. Folders on disk need Chromium's File System Access API; elsewhere files stay in the browser.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/files/blend/save_load.html
@@ -11,13 +11,29 @@ thumbnail: project-files/thumbnail.png
 media:
   - project-files/explorer.gif
   - project-files/open-folder.png
+  - project-files/file-browser.png
   - project-files/outside-edit.gif
 ui:
   - TOPBAR_MT_file
+  - TOPBAR_MT_file_recover
+  - FILEBROWSER_PT*
 operators:
   - wm.save_mainfile
+  - wm.save_as_mainfile
+  - wm.open_mainfile
+  - wm.recover_last_session
+  - wm.recover_auto_save
   - file.find_missing_files
 code:
+  - src/workspace/place.js
+  - src/workspace/storage/FileTitle.vue
+  - src/workspace/storage/StoragePrompt.vue
+  - src/workspace/recovery.js
+  - src/windowmanager/wm-place.js
+  - src/windowmanager/wm-place-ops.js
+  - src/windowmanager/wm-autosave.js
+  - src/windowmanager/wm-fileselect.js
+  - src/workspace/opfs.js
   - src/workspace/folder-repository.js
   - src/workspace/external-files.js
   - src/blenkernel/bpath.js
@@ -33,10 +49,16 @@ tests:
   - tests/menu-icon-fallback.test.js
   - tests/external-files-wasm.test.js
   - tests/e2e/prod.mjs
+  - tests/e2e/smoke.mjs
 limits:
-  - Open Folder needs the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser.
+  - Folders on disk need the File System Access API, which Chromium browsers have; elsewhere projects stay in the browser's storage.
+  - Choosing a folder for the first time copies the open project into it and opens it again; the dialog that asked closes without running.
+  - Blender's File Browser shows the place's top folder as / under Volumes, not by its name, and shows no file dates.
+  - File > Open of a .blend in browser storage opens it as a project of its own; in a folder it becomes the folder's .blend.
+  - Recover opens the recovered scene into the open project, unsaved, and turns on Remember Scene Edits to keep it.
+  - quit.blend is written when the page is hidden or left, which a closing browser may cut short.
   - A folder keeps no versions of its own; History lists none, and git or another tool keeps them.
-  - The browser asks again for a folder's permission after a reload, with Reconnect in the status bar.
+  - The browser asks again for a folder's permission after a reload: the top bar's place icon asks for it with one click.
   - Edits made outside the app show when the page regains focus; Chromium's FileSystemObserver reports them sooner where it has it.
   - A folder holds the active scene as its .blend; the project's other scenes are kept in .bylonder/state.json.
   - Renames do not rewrite import statements.
@@ -46,10 +68,25 @@ limits:
 # Project Files
 
 A project is its files: the entry `index.js`, modules in folders such as `src/`, content such as text in `content/`,
-and its scene. The code editor's Explorer shows them as VS Code's does. A project lives in the browser by default, or
-in a folder on disk opened with File > Open Folder: the folder holds the project's files as they are, its scene as a
-.blend (File > Save writes it, as desktop Blender's does) and `bylonder.json`, the project's settings, so the
-folder works with git and any editor.
+and its scene. The code editor's Explorer shows them as VS Code's does, and Blender's File Browser shows them for
+File > Open, Save As, Link, Append, Import and Export.
+
+Where they are kept is asked the first time it matters: at the first save, or when a File Browser opens. A folder on
+disk suits big projects with external resources and linked libraries: choose one, or create one in the picker, and
+everything is stored there. Avoid giving access to huge or private folders such as your home or Documents. The folder
+holds the project's files as they are, its scene as a .blend (File > Save writes it, as desktop Blender's does) and
+`bylonder.json`, the project's settings, so it works with git and any editor. Without a folder the files stay in the
+browser's storage, saved as you work; Upload Folder copies a folder from disk in when it fits the free space.
+
+The top bar shows the open file: an icon for where it lives (its tooltip names the place, a click offers Download .blend
+in browser storage and Where to Keep Files), its name (a click renames it) and a dot that is green when saved, orange
+with unsaved changes, blue while saving and red when a save failed. After a reload the browser asks again for a
+folder's permission; the icon then asks for it with one click.
+
+Preferences > Save & Load > Auto Save writes the scene every Timer (Minutes) as Blender names it,
+`<name>_<pid>_autosave.blend`, and leaving the page writes `quit.blend`, both in a recovery folder of the place
+(`.bylonder/recovery/` in a folder), never over the project's own file. File > Recover > Last Session and Auto Save
+open them.
 
 A .blend from desktop Blender often uses files beside it: textures, sounds, fonts, linked libraries. When one opens
 without them, Find Missing Files asks for the folder that holds them, picked or dropped on the dialog. Bylonder
@@ -72,13 +109,20 @@ The demo, Project Files, is a café counter and a cup built by `index.js` with i
 
    ![New folder, new file, rename, drag and the right-click menu](../media/features/project-files/explorer.gif)
 
-2. **Open a folder.** File > Open Folder picks a folder on disk. An empty folder takes the open project's files, and
-   its .blend once the scene runs; a folder that holds a project opens it. The status bar names the folder, and File >
-   Save (Ctrl S) writes the .blend and every changed file, while Ctrl S in the code editor writes its file.
+2. **Choose a folder.** Choose Folder, when asked where to keep files or from the top bar's place icon (Where to Keep
+   Files), picks a folder on disk. An
+   empty folder takes the open project's files, and its .blend once the scene runs; a folder that holds a project
+   opens it. The top bar shows the folder's icon, and File > Save (Ctrl S) writes the .blend and every changed file,
+   while Ctrl S in the code editor writes its file.
 
-   ![The status bar after File > Open Folder](../media/features/project-files/open-folder.png)
+   ![The top bar after Choose Folder](../media/features/project-files/open-folder.png)
 
-3. **Edit outside the app.** Change a file in the folder with any other tool. When the page has the focus again, the
+3. **Save and open in the folder.** File > Save As opens Blender's File Browser in the folder; Save As writes the .blend
+   there. File > Open, Link and Append browse the same folder, and From Disk brings in a file from elsewhere.
+
+   ![Blender's File Browser over the folder](../media/features/project-files/file-browser.png)
+
+4. **Edit outside the app.** Change a file in the folder with any other tool. When the page has the focus again, the
    Explorer and the code editor show the change; a file with unsaved edits in the app keeps them, and a changed .blend
    opens the project again.
 

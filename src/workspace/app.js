@@ -9,12 +9,19 @@ import { mountTopbar } from "./topbar.js";
 import { examples } from "./examples.js";
 import { openOPFS } from "./opfs";
 import { createRepository } from "./repository";
-import { createFolderRepository, rememberFolder, rememberedFolder, folderAccess, canOpenFolders } from "./folder-repository.js";
+import { createFolderRepository } from "./folder-repository.js";
+import { place, choosePlace, rememberFolder, rememberedFolder, folderAccess, pickFolder, updateStorage, uploadFolder, freeSpace, megabytes } from "./place.js";
+import { mountStorageUI } from "./storage/storage-ui.js";
+import { QUIT_BLEND, autosaveName } from "./recovery.js";
+import { timeAgo } from "./relative-time.js";
+import { gzipBase64, gunzipBase64 } from "../runtime/project-gzip.js";
+import { openMenu } from "../editors/interface/menu.js";
 import { defaultFiles, blendProjectSource } from "./default-project";
 import { resetApp } from "./reset.js";
 import {
   normalizePath,
   validateFiles,
+  fileBytes,
   textFile,
   binaryFile,
   renamePath,
@@ -45,7 +52,10 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFolder: canOpenFolders() && (() => chooseFolder()), findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; clearTimeout(saveTimer); document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; clearTimeout(saveTimer); document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+// The open file as the top bar shows it (storage/FileTitle.vue): saved, unsaved, saving or error.
+const file = reactive({ name: "", state: "saved", error: "", savedAt: 0 });
+const setState = (state, error = "") => Object.assign(file, { state, error }, state === "saved" && { savedAt: Date.now() });
 let repo,
   // The open project's folder on disk (folder-repository.js), or null for one kept in OPFS.
   folder = null,
@@ -193,8 +203,6 @@ function failure(error) {
   reveal();
   console.error(error);
   log(error.message || String(error), "error");
-  $("save-status").textContent = error.message || String(error);
-  $("save-status").classList.add("error");
 }
 const action =
   (fn) =>
@@ -220,8 +228,7 @@ function scheduleTypes() {
 function markDirty(source = true) {
   dirty = true;
   editGeneration++;
-  $("save-status").classList.remove("error");
-  $("save-status").textContent = "Unsaved changes";
+  setState("unsaved");
   clearTimeout(saveTimer);
   showUnsaved();
   if (!folder) saveTimer = setTimeout(() => save().catch(failure), 750);
@@ -307,7 +314,7 @@ function renderTabs() {
     button.className = path === active ? "active" : "";
     button.textContent = path.split("/").pop();
     button.title = path;
-    if ((folder ? folder.saved(path) : savedText.get(path)) !== project.files[path].content) button.classList.add("dirty");
+    if (store().saved(path) !== project.files[path].content) button.classList.add("dirty");
     button.onclick = () => openFile(path);
     if (path !== "index.js") {
       const close = document.createElement("span");
@@ -344,9 +351,7 @@ function renderTree() {
   explorerTree = view;
 }
 // The files whose text differs from what was last saved: to OPFS, or to the project's folder.
-let savedText = new Map();
-const unsavedPaths = () => Object.keys(project.files).filter((path) => project.files[path].kind === "text" && (folder ? folder.saved(path) : savedText.get(path)) !== project.files[path].content);
-const rememberSaved = (files) => (savedText = new Map(Object.entries(files).map(([path, file]) => [path, file.content])));
+const unsavedPaths = () => Object.keys(project.files).filter((path) => project.files[path].kind === "text" && store().saved(path) !== project.files[path].content);
 // A rename or a move of a file or folder.
 async function moveTo(path, to) {
   normalizePath(to);
@@ -383,54 +388,41 @@ async function remove(path, isFolder) {
   renderTree();
   markDirty();
 }
+// The project's backend: its folder, else this browser's storage.
+const store = () => folder ?? repo;
+// File > Save, and the autosave of a project kept in this browser; a folder's project is written when saved, as a
+// .blend on disk is, its scene as its .blend.
 function save(label = "Autosave") {
   clearTimeout(saveTimer);
-  if (folder) return label === "Autosave" ? saveQueue : (saveQueue = saveQueue.catch(() => {}).then(saveFolder));
+  if (folder && label === "Autosave") return saveQueue;
   const work = async () => {
     if (!project || (!dirty && label === "Autosave")) return;
+    if (folder && frame && $("run-status").textContent === "Running") project.overrides = await sceneSnapshot();
     const captured = structuredClone(project),
       generation = editGeneration;
-    captured.head = project.head;
-    $("save-status").textContent = "Saving…";
+    setState("saving");
     try {
-      const head = await repo.commit(captured, project.head, label);
-      project.head = head;
-      rememberSaved(captured.files);
-      showUnsaved();
+      project.head = await store().commit(captured, project.head, label);
       if (generation === editGeneration) dirty = false;
-      $("save-status").classList.remove("error");
-      $("save-status").textContent = dirty
-        ? "Unsaved changes"
-        : "Saved locally";
-      if (dirty) {
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => save().catch(failure), 750);
-      }
+      setState(dirty ? "unsaved" : "saved");
+      showUnsaved();
+      if (dirty && !folder) saveTimer = setTimeout(() => save().catch(failure), 750);
       await updateQuota();
-      return head;
+      return project.head;
     } catch (e) {
       dirty = true;
+      setState("error", e.message || String(e));
       throw e;
     }
   };
   saveQueue = saveQueue.catch(() => {}).then(work);
   return saveQueue;
 }
-// File > Save of a project in a folder: the scene as its .blend, and every changed file.
-async function saveFolder() {
-  if (frame && $("run-status").textContent === "Running") project.overrides = await sceneSnapshot();
-  const generation = editGeneration;
-  $("save-status").textContent = "Saving…";
-  await folder.commit(project);
-  if (generation === editGeneration) dirty = false;
-  $("save-status").textContent = dirty ? "Unsaved changes" : "Saved to folder";
-  showUnsaved();
-}
 // Ctrl S in the code editor: its file only.
 async function saveActiveFile() {
   await folder.writeFile(active, project.files[active]);
   dirty = unsavedPaths().length > 0;
-  $("save-status").textContent = dirty ? "Unsaved changes" : "Saved to folder";
+  setState(dirty ? "unsaved" : "saved");
   showUnsaved();
 }
 function showUnsaved() {
@@ -481,28 +473,101 @@ async function openFolder(handle) {
   await load(opened.id);
 }
 const chooseFolder = action(async () => {
-  const handle = await showDirectoryPicker({ id: "bylonder-project", mode: "readwrite" }).catch((e) => { if (e.name !== "AbortError") throw e; });
-  if (handle) await openFolder(handle);
+  const handle = await pickFolder();
+  if (!handle) return;
+  await openFolder(handle);
+  choosePlace("folder");
 });
-// A folder opened on an earlier visit: the browser asks for its permission again on a click.
+// A folder opened on an earlier visit: the browser asks for its permission again on a click (the top bar's Reconnect).
+let waitingFolder = null;
 async function reconnectFolder(id) {
-  const handle = await rememberedFolder(id.slice("folder:".length)).catch(() => null);
+  const handle = await rememberedFolder(id.slice("folder:".length));
   if (!handle) return false;
   if ((await folderAccess(handle)) === "granted") return openFolder(handle).then(() => true);
-  const button = $("storage-status");
-  button.textContent = "Reconnect " + handle.name;
-  button.classList.add("reconnect");
-  button.onclick = action(async () => {
-    if ((await folderAccess(handle, true)) !== "granted") return;
-    button.onclick = null;
-    button.classList.remove("reconnect");
-    await openFolder(handle);
-  });
+  waitingFolder = handle;
+  place.reconnect = handle.name;
   return false;
 }
+const reconnect = action(async () => {
+  if (!waitingFolder || (await folderAccess(waitingFolder, true)) !== "granted") return;
+  const handle = waitingFolder;
+  waitingFolder = null;
+  place.reconnect = null;
+  await openFolder(handle);
+});
+// Browser storage chosen: a folder's project goes on there as a copy of it.
+const useBrowserStorage = action(async () => {
+  choosePlace("opfs");
+  place.reconnect = waitingFolder = null;
+  if (!folder) return;
+  await save("Save");
+  await load((await repo.create(project.name, structuredClone(project.files), projectExtras())).id);
+});
+// A folder from disk uploaded into browser storage as a new project, when it fits: one without index.js opens its .blend.
+async function uploadProjectFolder() {
+  const picked = await uploadFolder();
+  if (!picked) return;
+  await updateStorage();
+  if (place.quota && picked.size > freeSpace())
+    return `${picked.name} is ${megabytes(picked.size)}, more than the ${megabytes(freeSpace())} browser storage has free. Choose a folder on disk instead.`;
+  const files = {};
+  for (const [path, file] of picked.files) files[normalizePath(path)] = importedFile(path, new Uint8Array(await file.arrayBuffer()), file.type);
+  const blend = Object.keys(files).find((path) => !path.includes("/") && path.endsWith(".blend"));
+  files["index.js"] ??= blend ? textFile(blendProjectSource(blend)) : defaultFiles()["index.js"];
+  validateFiles(files);
+  choosePlace("opfs");
+  await save();
+  await load((await repo.create(picked.name, files)).id);
+}
+// The scene's Auto Save and quit.blend (windowmanager/wm-autosave.js), kept in the place's recovery area.
+const keepRecovery = ({ kind, bytes }) => store().recovery.write(kind === "quit" ? QUIT_BLEND : autosaveName(project.name), bytes);
+// File > Recover: a recovery file's scene opened into the open project, unsaved, as Blender opens a recovered file
+// under the name of the file it recovers.
+async function recoverBlend(name) {
+  const bytes = await store().recovery.read(name);
+  if (!bytes) throw Error(`There is no ${name} to recover in ${store().label}.`);
+  if (!project.settings.remember) setRemember(true);
+  project.overrides = { ...project.overrides, blend: gzipBase64(bytes) };
+  markDirty(false);
+  await run();
+}
+const recoverLastSession = action(() => recoverBlend(QUIT_BLEND));
+const recoverAutoSave = action(async () => {
+  const saved = (await store().recovery.list()).filter((f) => f.name !== QUIT_BLEND);
+  if (!saved.length) throw Error(`There are no Auto Save files in ${store().label} yet.`);
+  openMenu(saved.map((f) => ({ label: f.name, icon: "file_blend", title: `Saved ${timeAgo(f.time)}`, run: action(() => recoverBlend(f.name)) })), { x: innerWidth / 2 - 120, y: 60 }, "Recover Auto Save");
+});
+// The place as the scene's File Browser sees it (windowmanager/wm-place.js): the project's files, a folder's .blend
+// with them; a file written there joins the project, and a .blend chosen there opens.
+window.bylonderPlace = {
+  files: () => [...Object.entries(project.files).map(([path, file]) => [path, fileBytes(file)]), ...(folder?.savedBlend ? [[folder.blend, gunzipBase64(folder.savedBlend)]] : [])],
+  keep: (path, bytes) => keepFile(path, bytes).catch(failure),
+  open: action(openInPlace),
+  get name() { return project.name; },
+  // Where to keep files, asked when not chosen yet: whether there is a place.
+  ensure: () => storageUI.ensurePlace(),
+};
+// A file the scene wrote into the place: a library Main links from, a file saved in the File Browser. A folder's .blend
+// written there is its File > Save.
+async function keepFile(path, bytes) {
+  if (folder && path === folder.blend) return save("Save");
+  project.files[normalizePath(path)] = importedFile(path, bytes);
+  await folder?.writeFile(path, project.files[path]);
+  syncModels();
+  renderTree();
+  markDirty(false);
+}
+// A .blend of the place opened: a folder's becomes its .blend; one in browser storage opens as a project of its own.
+async function openInPlace(path) {
+  if (!folder) return openBlend(new File([fileBytes(project.files[path])], path.split("/").pop()));
+  if (path === folder.blend) return;
+  if (dirty && !confirm(`Discard the unsaved changes to ${folder.label}?`)) return;
+  await folder.useBlend(path);
+  dirty = false;
+  await load(folder.id);
+}
 function showStorage() {
-  $("storage-status").textContent = folder ? "Folder: " + folder.label : "Local workspace";
-  $("storage-status").title = folder ? `The project's files are in the folder ${folder.label}; File > Save writes them` : "Projects are kept in this browser";
+  Object.assign(place, { kind: store().kind, label: store().label });
 }
 async function updateProjects() {
   const projects = [...(await repo.list()), ...(folder ? await folder.list() : [])];
@@ -517,6 +582,7 @@ async function updateProjects() {
   if (project) $("project").value = project.id;
   // Blender's window title names the open file.
   document.title = project ? `${project.name} - Bylonder` : "Bylonder";
+  file.name = project?.name ?? "";
 }
 function renderScenes() {
   const select = $("scene");
@@ -595,7 +661,6 @@ async function load(id, autoRun = true) {
   stop();
   if (folder?.id !== id) folder = null;
   project = await (folder ?? repo).load(id);
-  rememberSaved(project.files);
   watchFolder();
   showStorage();
   renderScenes();
@@ -611,7 +676,7 @@ async function load(id, autoRun = true) {
   $("remember").checked = !!project.settings.remember;
   $("toggle-remember").textContent = "Remember scene edits: " + (project.settings.remember ? "on" : "off");
   localStorage.setItem("babylon-active-project", id);
-  $("save-status").textContent = folder ? "Saved to folder" : "Saved locally";
+  setState("saved");
   await updateProjects();
   scheduleTypes();
   if (autoRun) await run();
@@ -703,8 +768,9 @@ window.addEventListener("message", (e) => {
     );
   if (type === "text") textChanged(payload);
   // A library Main links from (blenkernel/libraries.js), kept with the project.
-  if (type === "library") { project.files[payload.path] = binaryFile(payload.bytes); renderTree(); markDirty(false); }
+  if (type === "library") keepFile(payload.path, payload.bytes).catch(failure);
   if (type === "missing-files") findMissingFiles(payload).catch(failure);
+  if (type === "recovery") keepRecovery(payload).catch(failure);
   if (type === "preferences" && !payload.keep_scenes_loaded) unloadParked();
   if (type === "running" || type === "run-error") requestAnimationFrame(() => requestAnimationFrame(() => { reveal(); setTimeout(code, 0); }));
   // A folder's project always has its .blend: one opened without it gets it once the scene runs.
@@ -873,11 +939,7 @@ function download(bytes, name) {
 }
 async function exportZip() {
   const files = {};
-  for (const [path, file] of Object.entries(project.files))
-    files[path] =
-      file.kind === "text"
-        ? strToU8(file.content)
-        : Uint8Array.from(atob(file.content), (c) => c.charCodeAt(0));
+  for (const [path, file] of Object.entries(project.files)) files[path] = fileBytes(file);
   files[".workbench.json"] = strToU8(
     JSON.stringify(
       {
@@ -932,15 +994,8 @@ async function importZip(file) {
   await load(created.id);
 }
 async function updateQuota() {
-  const estimate = await navigator.storage.estimate();
-  $("quota").textContent =
-    (estimate.usage / 1048576).toFixed(1) +
-    " MB / " +
-    (estimate.quota / 1073741824).toFixed(1) +
-    " GB";
-  $("storage-status").textContent = (await navigator.storage.persisted())
-    ? "OPFS · durable"
-    : "OPFS · browser managed";
+  await updateStorage();
+  $("quota").textContent = `${megabytes(place.usage)} / ${megabytes(place.quota)}${place.persisted ? ", durable" : ""}`;
 }
 const openRenderSettings = setupRenderSettings(value => {
   frame?.contentWindow.postMessage({channel,type:"render-settings",payload:value},location.origin);
@@ -1048,22 +1103,9 @@ window.addEventListener("hashchange", () => {
   const example = linkedExample();
   if (example) openExample(example);
 });
-$("fork-project").onclick = action(async () => {
-  const name = await askText("Fork Project", "Name", project.name + " copy");
-  if (!name) return;
-  await save();
-  const created = await repo.create(name, structuredClone(project.files), {
-    folders: project.folders,
-    settings: project.settings,
-    animation: project.animation || null,
-        overrides: project.overrides,
-    ...structuredClone(storedScenes(project)),
-  });
-  await load(created.id);
-});
-$("rename-project").onclick = action(async () => {
-  const name = await askText("Rename Project", "Name", project.name);
-  if (!name) return;
+// What a copy of the project keeps besides its files.
+const projectExtras = () => structuredClone({ folders: project.folders, settings: project.settings, animation: project.animation || null, overrides: project.overrides, ...storedScenes(project) });
+const renameProject = action(async (name) => {
   project.name = name;
   markDirty();
   await save("Rename project");
@@ -1090,6 +1132,7 @@ async function createFolder(path) {
 $("run").onclick = action(run);
 $("stop").onclick = stop;
 $("checkpoint").onclick = action(async () => {
+  if (!(await storageUI.ensurePlace())) return;
   if (folder) return save("Save");
   const label = await askText("Save Checkpoint", "Label", "Checkpoint");
   if (label) await save(label);
@@ -1169,8 +1212,23 @@ window.addEventListener("keydown", (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
-    (!folder ? save() : editor?.hasTextFocus() ? saveActiveFile() : save("Save")).catch(failure);
+    saveFile();
   }
+});
+// Ctrl S: where to keep files asked first when not chosen yet; then the folder's file in the code editor, else its
+// project, or browser storage's save.
+const saveFile = action(async () => {
+  if (!(await storageUI.ensurePlace())) return;
+  await (!folder ? save() : editor?.hasTextFocus() ? saveActiveFile() : save("Save"));
+});
+const storageUI = mountStorageUI($("file-title"), file, {
+  rename: renameProject,
+  save: saveFile,
+  download: () => frame?.contentWindow.postMessage({ channel, type: "save-blend", payload: { name: project.name } }, location.origin),
+  reconnect,
+  folder: chooseFolder,
+  browser: useBrowserStorage,
+  upload: () => uploadProjectFolder().catch((e) => { failure(e); return e.message; }),
 });
 const startExample = linkedExample();
 installBack(window, { unsaved: () => dirty });
@@ -1180,8 +1238,11 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
+// Leaving the page: the project saved where it autosaves, and the session's quit.blend kept for Recover Last Session.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && dirty) save().catch(failure);
+  if (!document.hidden) return;
+  if (dirty) save().catch(failure);
+  frame?.contentWindow.postMessage({ channel, type: "quit-blend" }, location.origin);
 });
 (async () => {
   try {

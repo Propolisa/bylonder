@@ -110,6 +110,8 @@ import { exportScene } from "./io_scene_babylon/export.js";
 import { compositorLosses } from "./io_scene_babylon/compositor-export.js";
 import { exportDialog } from "./io_scene_babylon/export-dialog.js";
 import { saveBlend } from "./windowmanager/wm-files.js";
+import { startAutosave } from "./windowmanager/wm-autosave.js";
+import { registerPlaceOperators } from "./windowmanager/wm-place-ops.js";
 import { createTextFiles } from "./blenkernel/text-files.js";
 import * as bpyRna from "./python/bpy_rna.js";
 const { setContextPointer, pointerStruct, structFind } = bpyRna;
@@ -345,7 +347,11 @@ const settled = async () => {
   for (let frames = 0; !views.idle && frames < 600; frames++) await nextFrame();
   await world.modifiers.settled();
 };
-window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock,
+// Auto Save and quit.blend, kept by the page in the place's recovery area.
+const recovery = startAutosave(world, (kind, bytes) => send("recovery", { kind, bytes }));
+window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreferences, dock: viewportDock, recovery,
+  // Blender's invoke of an operator in this window, for the page's own (File > Open and Save As in the place).
+  invokeBlender: (idname) => { world.mainSync.flush(); return world.mainSync.blender.invoke(idname, {}, {}); },
   // The Export editor's Game mode's play mode, for tests.
   get game() { return exportEditor?.game ?? null; },
   get exports() { return exportEditor; },
@@ -442,9 +448,10 @@ window.addEventListener("message", (e) => {
       : exportScene(world, { format, selected: editor.selection.nodes, ...options }).catch((error) => { failed(error); throw error; }));
     exportDialog(world, format, title, run).catch(failed);
   }
+  if (e.data.type === "quit-blend") recovery.quit();
   if (e.data.type === "save-blend") {
     crossingLosses(world.objects, "BLENDER").forEach((loss) => report("WARNING", loss));
-    try { notify(`Saved .blend (${Math.ceil(saveBlend(world) / 1024)} KiB)`); } catch (error) { console.error(error); notify("Save failed: " + error.message); }
+    try { notify(`Saved .blend (${Math.ceil(saveBlend(world, e.data.payload?.name) / 1024)} KiB)`); } catch (error) { console.error(error); notify("Save failed: " + error.message); }
   }
   if (e.data.type === "render") ({ image: renderHost.renderImage, animation: renderHost.renderAnimation, view: renderHost.viewRender })[e.data.payload]?.();
   if (e.data.type === "snapshot") {
@@ -610,6 +617,7 @@ registerObjectOperators(world.objectActions, { sync: world.mainSync, ...objectOp
 registerCurveAddOperators({ sync: world.mainSync, host: objectOperatorHost, editCurve });
 registerLightProbeOperators(world, () => commit());
 registerPythonOperators((idname, props, event) => runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event }), () => world.mainSync.flush());
+registerPlaceOperators((path) => world.mainSync.writeBlend(path));
 // The runtimes' properties and panels (docs/runtimes.md), as an add-on registers its classes.
 registerRuntimeTypes(bylonderIcon());
 registerEeveeParityTypes(bylonderIcon());
@@ -665,7 +673,7 @@ registerOperators({
 const keptLibraries = new Set(input.files ?? []);
 setFileselectHost(async (run, { save }) => {
   const sync = world.mainSync, step = sync.blender.undoStep;
-  if (save) sync.withMeshes(run);
+  if (save) await sync.withMeshes(run);
   else { sync.flush(); await run(); }
   sync.view();
   if (sync.blender.undoStep !== step) commit();
