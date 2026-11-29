@@ -1,0 +1,27 @@
+--- a/common/sys/sysinfo.cpp
++++ b/common/sys/sysinfo.cpp
+@@ -699,9 +699,13 @@ namespace embree
+ 
+   int getTerminalWidth() 
+   {
++#if defined(__wasi__) // wasi: no terminal
++    return 80;
++#else
+     struct winsize info;
+     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &info) < 0) return 80;
+     return info.ws_col;
++#endif
+   }
+ 
+   double getSeconds() {
+--- a/common/sys/thread.cpp
++++ b/common/sys/thread.cpp
+@@ -437,7 +437,7 @@ namespace embree
+ 
+   /*! destroy a hardware thread by its handle */
+   void destroyThread(thread_t tid) {
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__wasi__)
+     FATAL("Can't destroy threads on Android."); // pthread_cancel not implemented.
+ #else
+     pthread_cancel(*(pthread_t*)tid);
