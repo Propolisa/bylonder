@@ -404,6 +404,8 @@ function save(label = "Save") {
       project.head = await store().commit(captured, project.head, label);
       if (generation === editGeneration) dirty = false;
       setState(dirty ? "unsaved" : "saved");
+      // Auto Save skips a file saved since its edits.
+      if (!dirty) frame?.contentWindow?.postMessage({ channel, type: "saved" }, location.origin);
       showUnsaved();
       await updateQuota();
       return project.head;
