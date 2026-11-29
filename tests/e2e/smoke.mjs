@@ -486,7 +486,15 @@ const checks = {
   // project; the quit.blend a session leaves is recovered by File > Recover > Last Session, the scene back as it was
   // when the page was left, unsaved.
   "Auto Save and File > Recover > Last Session bring the scene back": { open: { example: null, node: "sphere", persistent: true }, async run() {
-    const lightZ = () => app.bylonder((b) => [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light").location[2]);
+    // The light's height as text (0 too) once the scene's startup, which spreads over frames, has made Main's RNA.
+    const lightHeight = () => {
+      try {
+        const b = document.querySelector('iframe[src*="viewport.html"]').contentWindow.__bylonder;
+        const z = [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light")?.location[2];
+        return z === undefined ? undefined : String(z);
+      } catch { return undefined; }
+    };
+    const lightZ = () => app.page.waitForFunction(lightHeight, null, { timeout: 120000 }).then((h) => h.jsonValue()).then(Number);
     await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.bylonderPreferences().auto_save_idle_delay = 1; });
     const recoveryFiles = () => app.page.evaluate(async () => {
       const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("babylon-workspace-v1");
@@ -516,10 +524,7 @@ const checks = {
     await menu("TOPBAR_MT_file", /^Recover/);
     await app.page.getByRole("menuitem", { name: "Last Session" }).click();
     // Asked of the page: the scene runs again in a new frame.
-    await app.page.waitForFunction(() => {
-      const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder;
-      return b?.editor && [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light")?.location[2] === 2;
-    }, null, { timeout: 120000 });
+    await app.page.waitForFunction(`(${lightHeight})() === "2"`, null, { timeout: 120000 });
   } },
 
   async "topbar File menu and 3D View Object menu open"() {
