@@ -1,0 +1,94 @@
+port-override: mesh.primitive_uv_sphere_add makes its meridians and quads directly, the same vertices in the same order, instead of an extrude and a rotate per segment that each pass over the whole mesh (upstream proposal: docs/notes/upstream-uv-sphere.md).
+--- a/source/blender/bmesh/operators/bmo_primitive.cc
++++ b/source/blender/bmesh/operators/bmo_primitive.cc
+@@ -12,6 +12,7 @@
+ 
+ #include "MEM_guardedalloc.h"
+ 
++#include "BLI_array.hh"
+ #include "BLI_math_base_safe.h"
+ #include "BLI_math_matrix.h"
+ #include "BLI_math_rotation.h"
+@@ -852,9 +853,7 @@
+   const int cd_loop_uv_offset = CustomData_get_offset(&bm->ldata, CD_PROP_FLOAT2);
+   const bool calc_uvs = (cd_loop_uv_offset != -1) && BMO_slot_bool_get(op->slots_in, "calc_uvs");
+ 
+-  BMOperator bmop, prevop;
+-  BMVert *eve, *preveve;
+-  BMEdge *e;
++  BMVert *eve;
+   BMIter iter;
+   const float axis[3] = {0, 0, 1};
+   float vec[3], mat[4][4], cmat[3][3];
+@@ -865,48 +864,46 @@
+   const float phid = float(M_PI) / tot;
+   // const float phi = 0.25f * float(M_PI); /* UNUSED. */
+ 
+-  /* one segment first */
++  /* One segment first: a meridian from the north pole to the south pole. */
++  Array<BMVert *> meridian(tot + 1), next(tot + 1);
+   for (a = 0; a <= tot; a++) {
+-    /* Going in this direction, then edge extruding, makes normals face outward */
++    /* Going in this direction makes normals face outward. */
+     float sin_phi, cos_phi;
+     sin_cos_from_fraction(a, 2 * tot, &sin_phi, &cos_phi);
+ 
+     vec[0] = 0.0f;
+     vec[1] = rad * sin_phi;
+     vec[2] = rad * cos_phi;
+-    eve = BM_vert_create(bm, vec, nullptr, BM_CREATE_NOP);
+-    BMO_vert_flag_enable(bm, eve, VERT_MARK);
++    meridian[a] = BM_vert_create(bm, vec, nullptr, BM_CREATE_NOP);
++    BMO_vert_flag_enable(bm, meridian[a], VERT_MARK);
+ 
+     if (a != 0) {
+-      e = BM_edge_create(bm, preveve, eve, nullptr, BM_CREATE_NOP);
+-      BMO_edge_flag_enable(bm, e, EDGE_ORIG);
++      BM_edge_create(bm, meridian[a - 1], meridian[a], nullptr, BM_CREATE_NOP);
+     }
+-
+-    preveve = eve;
+   }
+ 
+-  /* extrude and rotate; negative phi to make normals face outward */
++  /* Each next meridian is the last one rotated about the south pole (negative phi to make normals face outward) and
++   * joined to it by quads, made directly rather than by an extrude and a rotate per segment, which pass over the whole
++   * mesh each: the vertices are created in the same order with the same coordinates, so the merge below keeps the same
++   * ones. */
+   axis_angle_to_mat3(cmat, axis, -(M_PI * 2) / seg);
++  float rotate[4][4];
++  copy_m4_m3(rotate, cmat);
++  transform_pivot_set_m4(rotate, vec);
+ 
+   for (a = 0; a < seg; a++) {
+-    if (a) {
+-      BMO_op_initf(bm, &bmop, op->flag, "extrude_edge_only edges=%S", &prevop, "geom.out");
+-      BMO_op_exec(bm, &bmop);
+-      BMO_op_finish(bm, &prevop);
++    for (int ring = 0; ring <= tot; ring++) {
++      float co[3];
++      copy_v3_v3(co, meridian[ring]->co);
++      mul_m4_v3(rotate, co);
++      next[ring] = BM_vert_create(bm, co, nullptr, BM_CREATE_NOP);
++      BMO_vert_flag_enable(bm, next[ring], VERT_MARK);
+     }
+-    else {
+-      BMO_op_initf(bm, &bmop, op->flag, "extrude_edge_only edges=%fe", EDGE_ORIG);
+-      BMO_op_exec(bm, &bmop);
++    for (int ring = 0; ring < tot; ring++) {
++      BMVert *quad[4] = {meridian[ring + 1], meridian[ring], next[ring], next[ring + 1]};
++      BM_face_create_verts(bm, quad, 4, nullptr, BM_CREATE_NOP, true);
+     }
+-
+-    BMO_slot_buffer_flag_enable(bm, bmop.slots_out, "geom.out", BM_VERT, VERT_MARK);
+-    BMO_op_callf(bm, op->flag, "rotate cent=%v matrix=%m3 verts=%S", vec, cmat, &bmop, "geom.out");
+-
+-    prevop = bmop;
+-  }
+-
+-  if (a) {
+-    BMO_op_finish(bm, &bmop);
++    std::swap(meridian, next);
+   }
+ 
+   {
