@@ -10,8 +10,7 @@ const keepAlive = new Agent({ keepAlive: true, maxSockets: 64 });
 import { connect } from "node:net";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch as fsWatch, writeFileSync } from "node:fs";
-import { networkInterfaces } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch as fsWatch } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import zlib, { createBrotliCompress } from "node:zlib";
 import { pipeline } from "node:stream";
@@ -21,49 +20,18 @@ import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { blenderIcons } from "../scripts/blender-icons.mjs";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
-import { TOOLS } from "../tests/e2e/tools.mjs";
 import { ffmpeg } from "./media.mjs";
+import { authority, certificateDir, kept, lan, lanCertificate } from "./lan-certificate.mjs";
 
-const forge = createRequire(import.meta.url)("node-forge");
 const root = fileURLToPath(new URL("..", import.meta.url)), parent = dirname(root.replace(/[\\/]$/, ""));
 const args = process.argv.slice(2);
 const PORT = Number(args.includes("--port") ? args[args.indexOf("--port") + 1] : 8443);
 const DEV_PORTS = [5173, 5205, ...Array.from({ length: 20 }, (_, i) => 5300 + i)];
 const OFFSET = 3000;
-const dir = join(TOOLS.root, "dev-gallery");
-mkdirSync(dir, { recursive: true });
+const dir = certificateDir;
 
-const lan = Object.values(networkInterfaces()).flat().find((a) => a.family === "IPv4" && !a.internal && /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address ?? "localhost";
-const kept = (name, make) => (existsSync(join(dir, name)) || writeFileSync(join(dir, name), make()), readFileSync(join(dir, name), "utf8"));
 const key = kept("key", () => randomBytes(24).toString("base64url"));
-
-// A certificate signed by `issuer` (itself when none: the authority's own).
-function certificate(subject, keys, issuer, extensions, years) {
-  const cert = forge.pki.createCertificate();
-  cert.publicKey = keys.publicKey;
-  cert.serialNumber = randomBytes(8).toString("hex");
-  cert.validity.notBefore = new Date(Date.now() - 86400000);
-  cert.validity.notAfter = new Date(Date.now() + years * 365 * 86400000);
-  cert.setSubject([{ name: "commonName", value: subject }]);
-  cert.setIssuer([{ name: "commonName", value: issuer?.subject ?? subject }]);
-  cert.setExtensions(extensions);
-  cert.sign(issuer?.key ?? keys.privateKey, forge.md.sha256.create());
-  return cert;
-}
-const authority = JSON.parse(kept("ca.json", () => {
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const cert = certificate("Bylonder dev gallery CA", keys, null, [{ name: "basicConstraints", cA: true }, { name: "keyUsage", keyCertSign: true, cRLSign: true }], 10);
-  return JSON.stringify({ key: forge.pki.privateKeyToPem(keys.privateKey), cert: forge.pki.certificateToPem(cert) });
-}));
-kept("ca.crt", () => authority.cert);
-// The server's certificate for this machine's address, made again when the address changes.
-const server = JSON.parse(kept(`server-${lan}.json`, () => {
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const cert = certificate(lan, keys, { subject: "Bylonder dev gallery CA", key: forge.pki.privateKeyFromPem(authority.key) },
-    [{ name: "subjectAltName", altNames: [{ type: 7, ip: lan }, { type: 2, value: "localhost" }] }, { name: "extKeyUsage", serverAuth: true }], 2);
-  return JSON.stringify({ key: forge.pki.privateKeyToPem(keys.privateKey), cert: forge.pki.certificateToPem(cert) + authority.cert });
-}));
+const authorityCert = authority().cert, server = lanCertificate();
 
 const COOKIE = "bylonder_gallery";
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -230,7 +198,7 @@ function next() { while (running < 4 && waiting.length) waiting.shift()(); }
 
 const send = (res, type, body) => { res.writeHead(200, { "Content-Type": type }); res.end(body); };
 const PUBLIC = { "/manifest.json": ["application/manifest+json", MANIFEST], "/icon.svg": ["image/svg+xml", ICON], "/sw.js": ["text/javascript", WORKER],
-  "/ca.crt": ["application/x-x509-ca-cert", authority.cert] };
+  "/ca.crt": ["application/x-x509-ca-cert", authorityCert] };
 function signInPage(res, failed) {
   res.writeHead(failed ? 401 : 200, { "Content-Type": "text/html; charset=utf-8" });
   res.end(page(`<form method=post action="/sign-in"><h2>Bylonder dev</h2><p>${failed ? "Wrong key." : "Enter the shared key."}</p>

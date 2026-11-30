@@ -10,6 +10,7 @@ import { zipSync } from "fflate";
 import { babylonArchive } from "./src/io_scene_babylon/babylon-sources.js";
 import { GAME_LIBRARIES } from "./src/io_scene_babylon/game-export.js";
 import { GAME_LIBRARIES_ARCHIVE } from "./src/io_scene_babylon/game-libraries.js";
+import { lanCertificate } from "./tools/lan-certificate.mjs";
 import { demoFile } from "./scripts/demo-files.mjs";
 import { bundleDemo, demoGames } from "./tools/docs/demo-bundle.mjs";
 import { staleModule } from "./scripts/module.mjs";
@@ -180,9 +181,20 @@ const isolation = () => ({
   },
 });
 
+// npm run dev:https and npm run preview:https (--mode https): the app over HTTPS on the home network, with the dev
+// gallery's certificate authority (tools/lan-certificate.mjs), which a device trusts once it installs its ca.crt.
+const lanHttps = () => ({
+  name: "bylonder-lan-https",
+  config: (_, { mode }) => {
+    if (mode !== "https") return;
+    const https = lanCertificate();
+    return { server: { https, host: true }, preview: { https, host: true } };
+  },
+});
+
 export default defineConfig({
   base: process.env.BASE_PATH || "/",
-  plugins: [vue(), tailwindcss(), blenderCoverage(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
+  plugins: [lanHttps(), vue(), tailwindcss(), blenderCoverage(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
   define: { __BYLONDER_VERSION__: JSON.stringify(pkg.version), __BYLONDER_CHANGE__: JSON.stringify(commits()[0] ?? null) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Agents' worktrees live under .claude/: their edits must not reload this checkout's pages (a worktree's own server
