@@ -24,7 +24,7 @@ const scaled = (engine) => { const { mode, ratio } = renderSettings(); if (mode 
 
 // The app's modules a package's scene.js imports (runtime-files.js appSource), by src/ path.
 const sources = import.meta.glob(['../../io_scene_babylon/runtime/**/*.js', '../../overrides/**/*.js', '../../blenkernel/light/area-specular.js', '../../compositor/fog-glow.js',
-  '../../io_scene_babylon/panel-icons.js', '../../io_scene_babylon/polyfill/volumes.js', '../../draw/curves-blocks.js', '../../draw/pointcloud.js']);
+  '../../io_scene_babylon/panel-icons.js', '../../io_scene_babylon/polyfill/volumes.js', '../../io_scene_babylon/polyfill/node-materials.js', '../../draw/curves-blocks.js', '../../draw/pointcloud.js']);
 // Havok (@babylonjs/havok, MIT) for a game with physics: the app's own copy, its wasm fetched on the first such run.
 const havok = () => import('@babylonjs/havok').then((m) => m.default());
 const appModule = (source) => (source === '@babylonjs/core' ? core : sources[`../../${source}`]());
