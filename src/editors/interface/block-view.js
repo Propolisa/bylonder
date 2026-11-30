@@ -28,11 +28,23 @@ import { parse as parseUnit, editText as unitText } from '../../blenkernel/unit.
 import { hoverButton, leaveButton } from '../animation/keyframing-button.js';
 import { operatorTip } from '../../windowmanager/wm-operators.js';
 import { PreviewImage, iconSource, isRendered } from './preview-image.js';
+import rnaOperators from '../../makesrna/rna-operators.json' with { type: 'json' };
 
 const W = 'bl-widget';
 const struct = ({ pointer }) => pointerStruct(...pointer);
 // The enum item a row or tab button sets, from its property's RNA.
 const enumItem = (b) => (b.rna ? [...struct(b.rna).bl_rna.properties.get(b.rna.prop).enum_items].find((item) => item.value === b.value) : undefined);
+
+// A button's tooltip as Blender's gives it (ui_tooltip_data_from_button): its name where the button shows none, its
+// operator's or property's description, and the enum item it sets.
+function buttonTip(b) {
+  const custom = b.operator && operatorTip(b.operator, b.properties);
+  if (custom) return custom;
+  const rna = b.operator ? rnaOperators[b.operator] : b.rna && struct(b.rna).bl_rna.properties.get(b.rna.prop);
+  const item = (b.type === 'ROW' || b.type === 'TAB') && enumItem(b), tip = b.tip || rna?.description || '';
+  const name = !item && !(b.display ?? b.text) && rna?.name !== tip && rna?.name;
+  return [name, tip && (item ? `${tip}: ${item.name}` : `${tip}.`), item?.description].filter(Boolean).join('\n') || undefined;
+}
 
 // The corners a button squares where it is aligned with its neighbours (ui_block_align_calc).
 function corners(aligned = '') {
@@ -190,7 +202,7 @@ function widgetNode(b, env) {
   const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
   // A scaled layout's buttons (scale_y), and a tree view's spacer labels, keep the height Blender gave them.
   const style = { ...corners(b.aligned), ...((b.h > 1 || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
-  const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active, title: (b.operator && operatorTip(b.operator, b.properties)) || b.tip };
+  const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active, title: buttonTip(b) };
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };
   switch (b.type) {
@@ -228,7 +240,7 @@ function widgetNode(b, env) {
     case 'PREVIEW_TILE': return previewTile(b, shown || (b.icon === 'NONE' ? env.tileLabel : ''), style);
     case 'TAB': {
       const item = enumItem(b), name = shown || item?.name || b.tip;
-      return h('button', { type: 'button', class: 'bl-tab', role: 'tab', 'aria-selected': String(!!b.selected), 'aria-label': name, title: b.tip || name,
+      return h('button', { type: 'button', class: 'bl-tab', role: 'tab', 'aria-selected': String(!!b.selected), 'aria-label': name, title: buttonTip(b) || name,
         'data-value': item?.identifier, 'data-blender': b.rna?.prop, disabled: common.disabled, onClick: () => press(b, ui) }, icon(iconName));
     }
     case 'ROW': case 'LISTROW': case 'VIEW_ITEM': {
