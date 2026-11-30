@@ -56,6 +56,7 @@ export function openExample(id) {
   if (existsSync(libraries)) for (const name of readdirSync(libraries).filter((f) => f.endsWith('.blend'))) files.set(`${LIBRARY_FOLDER}/${name}`, readFileSync(new URL(name, libraries)));
   const opening = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
   objects.push(...opening.readBlend(readFileSync(id instanceof URL || id.endsWith('.blend') ? id : exampleBlend(id)), scene).nodes);
+  opening.dispose();
   return withSlices(world);
 }
 

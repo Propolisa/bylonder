@@ -4,8 +4,9 @@
 // - One mapping: the RNA bindings marked `sync` (makesrna/rna-bylonder.js), at the DNA field Blender's RNA names
 //   (makesrna/dna-struct.js). What is not a value (names, parents, object data, materials, collections, modifiers,
 //   bases) is written here under the same RNA names (an object's in RELATIONS).
-// - Babylon to Main: hooks on Babylon's setters and observables mark an object changed (main-sync-hooks.js); flush()
-//   writes what differs from what was last written, at the end of the task and before any of Blender's code runs.
+// - Babylon to Main: hooks on Babylon's setters and observables mark an object changed (main-sync-hooks.js), the
+//   selection and the slices mark the bases and the scene; flush() writes what was marked, where it differs from what
+//   was last written, at the end of the task and before any of Blender's code runs. Nothing marked, nothing written.
 // - Main to Babylon: after Blender's code ran (run(), view()) or an undo step loaded (undoLoad), the view writes what
 //   Main holds. Writing it does not echo into Main.
 // - Geometry: Main's Meshes own it. A mesh object's Mesh data goes into Main once, and again only when Bylonder's code
@@ -138,7 +139,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   const tools = { struct: 'ToolSettings', get ptr() { return dnaGet('Scene', blender.scene, 'tool_settings'); }, get holder() { return blender.scene; }, shadow: new Map() };
   // The scene's records, over the world: the scene, its render, EEVEE, unit and tool settings and 3D cursor, those whose
   // slices it has.
-  const sceneRecords = () => [scene, ...(world.renderSettings ? [render, eevee, raytrace, view] : []), ...(world.sceneSettings ? [units, cursor] : []), tools, display];
+  const sceneRecords = () => [...(world.animation ? [scene, tools] : []), ...(world.renderSettings ? [render, eevee, raytrace, view] : []), ...(world.sceneSettings ? [units, cursor] : []), display];
   // The scene's view transform and look as Blender names them (Bylonder's are Babylon's tone maps).
   const viewNames = () => {
     const settings = rna.pointer('Scene', world).view_settings;
@@ -158,7 +159,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     settings.look = Object.keys(looks).find((key) => main.look === looks[key][0] || main.look.endsWith(` - ${looks[key][0]}`)) ?? 'NONE';
     viewShown = viewNames();
   }
-  let scheduled = false, sceneChanged = true, listed = -1;
+  let scheduled = false, sceneChanged = true, basesChanged = true, listed = -1;
   // The objects hooks saw change since the last flush.
   const dirty = new Set();
   const animationData = new BlenderAnimation(blender);
@@ -259,7 +260,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   function write(record, values) {
     const entries = Object.entries(values).map(([name, value]) => [name, plain(value)]);
     if (!entries.every(([name, value]) => holds(dnaProperty(record.struct, name), value))) return false;
-    flush(false);
+    flush();
     const struct = pointerStruct(structFind(record.struct), record.holder ?? record.ptr, record.ptr);
     for (const [name, value] of entries) struct[name] = value;
     evaluate();
@@ -294,7 +295,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       const entry = { struct: 'Object', ptr: ob, node, key: key(node), type, ob, shadow: new Map() };
       entry.data = { struct: dataStruct(node), ptr: blender.data(entry.ob), shadow: new Map() };
       entry.name = blender.name(entry.ob);
-      entry.unwatch = watchObject(node, () => changed(entry));
+      entry.unwatch = watch(entry);
       if (type === 'MESH' && !meshData(node)) blender.setProperty(ob, PROPERTIES.standin, '1');
       dirty.add(entry);
       objects.set(node, entry);
@@ -303,13 +304,17 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   }
   // An object Main no longer holds (Blender's code deleted it, or an undo step does not have it): deleted, its children
   // without it, as Main's are.
+  // Main's change, drawn: nothing to write back.
   function forget(node, entry) {
+    const was = state.applying;
+    state.applying = true;
+    entry.unwatch();
     node.metadata = { ...node.metadata, wbDeleted: true };
     node.setEnabled(false);
     for (const child of objects.keys()) if (child.parent === node) child.parent = null;
+    state.applying = was;
     objects.delete(node);
     dirty.delete(entry);
-    entry.unwatch();
     ids.forget(entry.key);
   }
   // A hook saw an object change (or, without one, something no hook sees): it goes to Main at the end of the task.
@@ -324,10 +329,23 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       for (const e of objects.values()) dirty.add(e);
       sceneChanged = true;
     }
-    if (!scheduled) {
-      scheduled = true;
-      queueMicrotask(() => { scheduled = false; flush(false); });
-    }
+    schedule();
+  }
+  // The bases follow the selection and the active object; the scene's records the slices they read (its frame and
+  // range, its settings, its render settings).
+  const marking = (mark) => () => {
+    if (state.applying) return;
+    mark();
+    schedule();
+  };
+  selection?.subscribe?.(marking(() => { basesChanged = true; }));
+  for (const slice of [world.animation?.time, world.sceneSettings, world.renderSettings]) slice?.subscribe(marking(() => { sceneChanged = true; }));
+  // The slices whose edits reach objects too (a material assigned, a modifier added): every object is looked at.
+  for (const slice of [world.collections, world.materials, world.worlds, world.textures, world.modifiers]) slice?.subscribe(() => changed(null));
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => { scheduled = false; flush(); });
   }
 
   // A name is Blender's, unique among its IDs ("Cube.001" for a second "Cube"); a linked ID keeps its library's.
@@ -360,10 +378,11 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   }
   // An armature object's bones and pose (its edit bones in Edit Mode), live in Main as in Babylon, drawn as Blender
   // evaluates them.
+  // Its recipe is replaced, never changed in place (pullArmature's from Main, the code's): a new one is written.
   function pushArmature(entry) {
-    const data = entry.type === 'ARMATURE' && entry.node.metadata?.wbCreation?.armature, signature = JSON.stringify(data);
-    if (!data || signature === entry.armature) return;
-    entry.armature = signature;
+    const data = entry.type === 'ARMATURE' && entry.node.metadata?.wbCreation?.armature;
+    if (!data || data === entry.armatureRecipe) return;
+    entry.armatureRecipe = data;
     setArmatureData(blender.bmain, entry.ob, data);
     blender.evaluate();
     armatureChanged(entry.node);
@@ -414,7 +433,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   // Blender's code tags what it changes in its Main, and the relations only where they change (a pointer set, a modifier
   // added).
   function edit(node, fn) {
-    flush(false);
+    flush();
     const entry = objects.get(node);
     if (!entry) return undefined;
     ownMesh(entry);
@@ -423,7 +442,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     return result;
   }
   // An object's base in the view layer; its collections' visibility and selectability are Blender's view layer sync's.
-  function pushBase({ node, ob }, active = selection.active) {
+  function pushBase({ node, ob }, active = selection?.active ?? null) {
     const data = rna.pointer('Object', node), status = world.collections?.status(node) ?? { visible: true };
     blender.setBase(ob, { visible: status.visible, hidden: data.hide_get(), hide_select: data.hide_select, select: data.select_get(), active: node === active });
   }
@@ -451,7 +470,9 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   // the Babylon one from Main. A node material's graph is Babylon's, held in Main as a stand-in.
   function pushMaterials() {
     const all = new Set(world.materials?.all() ?? []);
-    for (const [material, record] of materials) if (!all.has(material)) { blender.removeID(record.ma); materials.delete(material); }
+    // A material Babylon dropped leaves Main, unless Main freed it already (a file read).
+    const alive = new Set(blender.ids(ID_MA));
+    for (const [material, record] of materials) if (!all.has(material)) { if (alive.has(record.ma)) blender.removeID(record.ma); materials.delete(material); }
     for (const material of all) {
       if (!materials.has(material)) {
         const held = ids.adopted.get(material) ?? unclaimed(ID_MA, material.name, materials, 'ma');
@@ -628,10 +649,9 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     collectionsSynced = JSON.stringify(cols.state);
   }
 
-  // Babylon into Main: what hooks marked changed, or `all` of it before Blender's code runs (so what no hook sees, the
-  // selection and the slices' state, is in Main too), each value compared with what was last synced; then Main
-  // evaluated by its depsgraph, as Blender's window evaluates after each event.
-  function flush(all = true, draw = true) {
+  // Babylon into Main: what was marked changed (or `all` of it), each value compared with what was last synced; then
+  // Main evaluated by its depsgraph, as Blender's window evaluates after each event (nothing tagged, nothing evaluated).
+  function flush(all = false, draw = true) {
     if (state.applying) return;
     // Objects come and go by the world's list and by deleting (metadata, which hooks see).
     let came = false;
@@ -643,12 +663,11 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       pushMaterials();
       pushWorlds();
     }
-    const active = selection.active;
-    for (const entry of all ? objects.values() : dirty) {
-      pushObject(entry);
-      pushBase(entry, active);
-    }
+    const active = selection?.active ?? null;
+    for (const entry of all ? objects.values() : dirty) pushObject(entry);
+    for (const entry of all || basesChanged ? objects.values() : dirty) pushBase(entry, active);
     dirty.clear();
+    basesChanged = false;
     if (all || sceneChanged) {
       pushCollections();
       pushScene();
@@ -657,12 +676,13 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // Main put new objects in the active collection, as Blender adds them, and deleted ones left theirs.
     if (came && world.collections) readCollections();
     evaluate(draw);
-    if (all && api.debug) assertEqual('flush');
+    if (api.debug) assertEqual('flush');
   }
   // Main evaluated by its depsgraph and what it updated drawn (main-view.js).
+  // Gives what it updated (drawEvaluated's), by ID.
   function evaluate(draw = true) {
     blender.evaluate();
-    if (draw) mainView.drawEvaluated();
+    return draw ? mainView.drawEvaluated() : new Map();
   }
 
   const curveObject = (entry) => new CurveObject(entry.type, entry.node.name, entry.ob, blender);
@@ -728,7 +748,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     };
     const nodes = live();
     if (nodes.length !== objects.size || nodes.some((node) => !objects.has(node))) diffs.push('objects: Babylon and Main hold different objects');
-    const active = selection.active;
+    const active = selection?.active ?? null;
     for (const [node, entry] of objects) {
       const label = `Object "${node.name}"`;
       if (!sameName(node.name, blender.name(entry.ob))) diffs.push(`${label}.name: Main "${blender.name(entry.ob)}"`);
@@ -835,7 +855,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // A change of the scene's data no hook sees (a texture's settings): Main takes it, evaluates and draws it.
     sceneChanged() {
       sceneChanged = true;
-      flush(false);
+      flush();
     },
     edit,
     collectionEdits,
@@ -843,7 +863,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     worldMatrix: (node) => (objects.has(node) ? babylonMatrix(blender.transform(objects.get(node).ob).matrix_world) : null),
     // An object placed at a world matrix (Babylon's axes) as Blender's transform applies one, then evaluated and drawn.
     place(node, matrix) {
-      flush(false);
+      flush();
       blender.applyWorldMatrix(objects.get(node).ob, blenderMatrix(matrix));
       evaluate();
     },
@@ -854,7 +874,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // does not hold.
     rename(node, name) {
       if (!objects.has(node)) return false;
-      flush(false);
+      flush();
       rename(objects.get(node), name);
       return true;
     },
@@ -902,7 +922,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     objectChanged(node) {
       const entry = objects.get(node);
       if (entry) dirty.add(entry);
-      flush(false);
+      flush();
     },
     // For code that reads Main's geometry: fn runs with the stand-ins filled.
     withMeshes(fn, nodes) {
@@ -992,11 +1012,19 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       return () => evaluatedListeners.delete(fn);
     },
     // Stops drawing into the scene (a sync that only read a file into it).
-    dispose: () => mainView.dispose(),
+    // Done with (a file read for another sync): its hooks stop and nothing it saw reaches Main again.
+    dispose() {
+      mainView.dispose();
+      for (const entry of objects.values()) entry.unwatch();
+      dirty.clear();
+      state.applying = true;
+    },
   };
   const evaluatedListeners = new Set();
+  // Its hooks: what Bylonder's editors write on it reaches Main (Babylon's objects and those Main's view adopted alike).
+  const watch = (entry) => watchObject(entry.node, () => changed(entry));
   const state = {
-    rna, world, selection, blender, ids, objects, materials, worlds, animationData, applying: false,
+    rna, world, selection, blender, ids, objects, materials, worlds, animationData, applying: false, watch,
     sceneRecords, readCollections, relations, nodeOf, forget, evaluate, evaluated: (updates) => evaluatedListeners.forEach((fn) => fn(updates)),
   };
   const mainView = createMainView(state);
@@ -1009,9 +1037,11 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   world.objects.push(...nodes);
   const adopted = [...nodes, ...revived], baseOf = (node) => blender.base(objects.get(node).ob);
   const selected = adopted.filter((node) => baseOf(node)?.selected), active = adopted.find((node) => baseOf(node)?.active);
+  // Main's selection and active object (view_layer.objects.active, selected or not), drawn: nothing to write back.
+  state.applying = true;
   if (selected.length) selection?.replace(selected);
-  // The active object, selected or not (view_layer.objects.active).
   if (active) selection?.setActive(active);
+  state.applying = false;
   if (ids.read && world.collections) {
     mainView.adoptScene();
     // A read file's scene without a World renders black behind its objects, as Blender's does, not the page's own.

@@ -589,7 +589,6 @@ engine.onContextRestoredObservable.add(() => world.mainSync.redrawAll());
 animation.evaluateMain = (frame) => world.mainSync.frameChanged(frame);
 // Python drivers waiting for Python evaluate once it has started.
 whenPythonStarts(() => world.mainSync.frameChanged(animation.time.frame));
-for (const slice of [world.collections, world.materials, world.worlds, world.textures, world.modifiers]) slice?.subscribe(() => world.mainSync.changed());
 world.mainSync.debug = new URLSearchParams(location.search).has("sync-check");
 history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.

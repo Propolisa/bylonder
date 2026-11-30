@@ -146,10 +146,11 @@ const steps = [
   ['exclude a collection', () => { world.collections.setLayer(world.collections.state.collections.at(-1).id, { exclude: true }); }],
   ['a modifier', () => { addModifier(other, 'SUBSURF', { levels: 2 }); world.modifiers.refresh(); sync.changed(); }],
   ['Blender: clear rotation', () => { selection.replace([other]); blenderSide(() => blender.run('object.rotation_clear')); }],
-  ['Blender: rename, flags and a collection flag without tags', () => blenderSide(() => {
+  // As Blender's code changes them: a rename, and flags through RNA, whose updates tag what the view reads.
+  ['Blender: rename, flags and a collection flag', () => blenderSide(() => {
     blender.rename(ob(lamp), 'Lamp Renamed');
-    dnaSet('Object', ob(spot), 'hide_select', true);
-    dnaSet('Collection', blender.ids(ID_GR).find((c) => blender.name(c) === 'Props'), 'hide_render', true);
+    idStruct(ob(spot)).hide_select = true;
+    idStruct(blender.ids(ID_GR).find((c) => blender.name(c) === 'Props')).hide_render = true;
   })],
   ['Blender: select by base', () => blenderSide(() => { blender.setBase(ob(camera), { select: true, active: true }); blender.setBase(ob(other), { select: false }); }),
     () => assert.deepEqual(selection.nodes.map((node) => node.name), ['Camera'], "the base's selection comes back")],
@@ -157,7 +158,7 @@ const steps = [
   ['Blender: apply scale with geometry', () => { cube.scaling.set(1, 3, 1); selection.replace([cube]); sync.run(() => blender.run('object.transform_apply', { location: false, rotation: false, scale: true }), { meshes: [cube] }); }],
   ['add an object', () => { box('Added', [0, 0, -4]); }],
   ['scene time', () => animation.time.configure({ frameCurrent: 42, frameEnd: 120, autoKey: true })],
-  ['Blender: the frame and range', () => blenderSide(() => { dnaSet('Scene', blender.scene, 'frame_current', 7); dnaSet('Scene', blender.scene, 'frame_start', 3); }),
+  ['Blender: the frame and range', () => blenderSide(() => { Object.assign(idStruct(blender.scene), { frame_current: 7, frame_start: 3 }); }),
     () => assert.deepEqual([animation.time.frame, animation.time.state.frameStart], [7, 3], "Blender's frame and range come back")],
 ];
 // What each step leaves, as the scene shows it: undo and redo must show the same.
@@ -183,7 +184,7 @@ for (const [name, edit, expect] of steps) {
   states.push(shown());
 }
 assert.equal(lamp.name, 'Lamp Renamed', "Blender's rename comes back");
-assert.equal(spot.metadata.wbLocked, true, "Blender's hide_select comes back without a tag");
+assert.equal(spot.metadata.wbLocked, true, "Blender's hide_select comes back");
 assert(world.collections.state.collections.at(-1).hideRender, "a collection's flag comes back");
 assert(empty.metadata.wbDeleted, 'an object Blender deleted is deleted');
 assert.deepEqual(other.rotationQuaternion.asArray().map(Math.abs), [0, 0, 0, 1], 'rotation_clear comes back');
@@ -295,10 +296,13 @@ assert.deepEqual(sync.check(), []);
 // Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read.
 for (let i = 0; i < 300; i++) box('Many ' + i, [i, 0, 0]);
 sync.flush();
-// This process's own CPU time, which other tests running alongside do not stretch.
+// This process's own CPU time, which other tests running alongside do not stretch; without debug's check after each
+// flush, as the app runs.
+sync.debug = false;
 const start = process.cpuUsage();
 for (let i = 0; i < 100; i++) { cube.position.x = i; await null; }
 const { user, system } = process.cpuUsage(start), perEdit = (user + system) / 1000 / 100;
+sync.debug = true;
 assert.equal(location(cube)[0], 99);
 assert(perEdit < 10, `an edit takes ${perEdit.toFixed(2)} ms to reach Main`);
 

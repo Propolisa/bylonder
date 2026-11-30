@@ -205,6 +205,7 @@ export function createMainView(state) {
     if (!always && signature === entry.armature && mode === node.metadata.wbMode) return;
     entry.armature = signature;
     node.metadata = { ...node.metadata, wbCreation: { armature: data }, wbMode: mode };
+    entry.armatureRecipe = data;
   }
 
   // A mesh object in Blender's Edit Mode in Main: its edit mesh drawn as the edit overlay over its evaluated mesh (which
@@ -276,8 +277,7 @@ export function createMainView(state) {
     // The data's type is the Babylon object's own (a light's class).
     if (entry.data.struct === 'Light') entry.data.shadow.set('type', dnaGet('Light', entry.data.ptr, 'type'));
     ids.adopt(entry.key, ob, type);
-    // Without hooks: a full flush writes what Babylon changed of it before Blender's code runs or an undo step is pushed.
-    entry.unwatch = () => {};
+    entry.unwatch = state.watch(entry);
     objects.set(node, entry);
     return entry;
   }
@@ -496,24 +496,33 @@ export function createMainView(state) {
     if (node && node !== world.sceneSettings?.camera()) world.sceneSettings.set('camera', node, false);
   }
 
-  // Babylon drawn from Main, after Blender's code ran: what it deleted is deleted, every object's values, relations,
-  // base and tagged geometry, objects it added made, then materials, worlds and the scene. `moving`: a transform moved
-  // elements of an edit mesh, which kept its topology and selection.
+  // Babylon drawn from Main, after Blender's code ran, as Blender's editors follow it (docs/model.md): only what the
+  // depsgraph is tagged to update is read. What it deleted is deleted, objects it added made; an object or its data
+  // tagged has its values, display and relations read; every object's name, mode and base (selection, active, hidden),
+  // which Blender's notifiers carry, not its tags. Materials, worlds, armatures and the scene are drawEvaluated's, by
+  // their tags. Navigation tags nothing, so it reads nothing. `moving`: a transform moved elements of an edit mesh,
+  // which kept its topology and selection.
   function view({ moving: transforming = false } = {}) {
-    let modeChanged = false;
+    let modeChanged = false, updates = new Map(), sceneUpdated = false;
     moving = transforming;
     state.applying = true;
     try {
       const alive = new Set(blender.ids(ID_OB)), chosen = [];
       let active = null;
       blender.cleanMasterCollection();
-      const kept = [...objects].filter(([node, entry]) => alive.has(entry.ob) || state.forget(node, entry));
+      const before = objects.size, kept = [...objects].filter(([node, entry]) => alive.has(entry.ob) || state.forget(node, entry));
+      const tagged = new Set();
       for (const [node, entry] of kept) {
-        const { ob } = entry, tags = blender.tags(ob);
-        entry.data.ptr = blender.data(ob);
+        const { ob } = entry, tags = blender.tags(ob), data = blender.data(ob);
+        // A new data-block (an object given another mesh) is read whole, as one tagged.
+        if (tags.object | tags.data || data !== entry.data.ptr || !entry.viewed) tagged.add(entry);
+        entry.data.ptr = data;
+        entry.viewed = true;
         foldUndrawn(entry);
-        pull(entry, node);
-        if (entry.data.ptr && entry.data.struct) pull(entry.data, node);
+        if (tagged.has(entry)) {
+          pull(entry, node);
+          if (entry.data.ptr && entry.data.struct) pull(entry.data, node);
+        }
         const name = blender.name(ob);
         if (name !== entry.name) [node.name, entry.name, entry.babylonName] = [name, name, name];
         // Its mode is Main's (an armature's, with its record, pullArmature's).
@@ -522,13 +531,14 @@ export function createMainView(state) {
           node.metadata = { ...node.metadata, wbMode: mode };
           modeChanged = true;
         }
-        const base = blender.base(ob), data = rna.pointer('Object', node);
+        const base = blender.base(ob), object = rna.pointer('Object', node);
         if (base?.selected) chosen.push(node);
         if (base?.active) active = node;
-        if (base && data.hide_get() !== base.hidden) setHidden(node, base.hidden);
-        showEnabled(node, ob, blender, !!world.collections?.rendering);
-        if (entry.type === 'MESH') displayAs(node, idStruct(ob).display_type);
-        extraDisplay(entry);
+        if (base && object.hide_get() !== base.hidden) setHidden(node, base.hidden);
+        if (tagged.has(entry)) {
+          if (entry.type === 'MESH') displayAs(node, idStruct(ob).display_type);
+          extraDisplay(entry);
+        }
         // A stand-in Blender's code changed becomes Main's; one an undo step read again stays Babylon's.
         const changed = ((tags.object | tags.data) & ID_RECALC_GEOMETRY) || (entry.owned && tags.data & ID_RECALC_SYNC_TO_EVAL) || sculpted(entry, tags.object);
         if (entry.type === 'MESH' && drawEditMode(entry)) continue;
@@ -538,7 +548,7 @@ export function createMainView(state) {
       const { nodes: added, revived } = adopt();
       world.objects.push(...added);
       // Once every object Main holds is drawn: a parent an undo step brought back is one.
-      for (const [, entry] of kept) pullRelations(entry);
+      for (const entry of tagged) pullRelations(entry);
       for (const node of [...added, ...revived]) {
         const base = blender.base(objects.get(node).ob);
         if (base?.selected) chosen.push(node);
@@ -547,18 +557,25 @@ export function createMainView(state) {
       // The active object is Main's, selected or not (view_layer.objects.active).
       selection.replace(chosen);
       selection.setActive(active);
-      pullShading();
-      for (const record of state.sceneRecords()) pull(record, world);
       pullSceneCamera();
-      state.evaluate();
-      for (const entry of objects.values()) if (entry.type === 'ARMATURE') pullArmature(entry);
+      updates = state.evaluate();
+      // Whether bases and collections may have changed: the scene tagged (its base flags, a collection's sync), or
+      // objects came or went.
+      sceneUpdated = updates.has(blender.scene) || added.length + revived.length > 0 || kept.length !== before;
+      for (const [node, entry] of objects) if (sceneUpdated || tagged.has(entry)) showEnabled(node, entry.ob, blender, !!world.collections?.rendering);
+      // An armature's mode (Pose Mode entered) with its record, which the mode's notifier carries; in Edit Mode its edit
+      // bones, which Blender's operators change without a tag (its drawing reads them directly).
+      for (const entry of objects.values()) {
+        const mode = entry.type === 'ARMATURE' && blender.mode(entry.ob);
+        if (mode && (mode === 'EDIT' || mode !== entry.node.metadata?.wbMode)) pullArmature(entry);
+      }
     } finally {
       state.applying = false;
       moving = false;
     }
     // Last, as the collections' subscribers (the Outliner) draw from Main as soon as they change.
-    if (world.collections) state.readCollections();
-    world.modifiers?.refresh();
+    if (world.collections && sceneUpdated) state.readCollections();
+    if (updates.size) world.modifiers?.refresh();
     if (modeChanged) {
       for (const node of objects.keys()) world.workbench?.refresh(node);
       world.onModeChange?.();
@@ -597,7 +614,7 @@ export function createMainView(state) {
         else setEvaluatedMatrix(entry.node, matrix);
         if ((recalc & ID_RECALC_GEOMETRY || sculpted(entry, recalc)) && drawsGeometry(entry) && !runtimes.evaluates(entry) && !movedInPlace(entry)) drawGeometry(entry);
       }
-      runtimes.evaluated({ ...runtimeView, updates });
+      if (updates.size) runtimes.evaluated({ ...runtimeView, updates });
       const shading = [...materials.values()].map((record) => record.ma).concat([...worlds.values()].map((record) => record.wo));
       const nodeTrees = [...updates.keys()].some((id) => !drawn.has(id) && id !== blender.scene && !shading.includes(id));
       for (const [material, record] of materials) if (nodeTrees || updates.has(record.ma)) drawShading(record, material, 'Material');
@@ -618,6 +635,7 @@ export function createMainView(state) {
       if (redrawProbesDrawnOnce(world.scene)) world.views?.wake();
       state.evaluated(updates);
     }
+    return updates;
   }
   // The light probes EEVEE lights with (draw/light-probes.js): each Light Probe object's matrix and settings.
   function drawLightProbes() {
@@ -780,7 +798,8 @@ function redrawProbesDrawnOnce(scene) {
     for (const child of old.getChildren(undefined, true)) child.parent = node;
     world.objects.splice(world.objects.indexOf(old), 1, node);
     objects.delete(old);
-    objects.set(node, Object.assign(entry, { node, drawn: false }));
+    // A new node holds none of Main's values yet: all are read onto it.
+    objects.set(node, Object.assign(entry, { node, drawn: false, shadow: new Map() }));
     entry.data = { struct: rna.pointer('Object', node).data?.[INFO].struct ?? null, ptr: entry.data.ptr, shadow: new Map() };
     if (selection.has(old)) selection.replace(selection.nodes.map((n) => (n === old ? node : n)));
     entry.unwatch();
@@ -847,11 +866,6 @@ function redrawProbesDrawnOnce(scene) {
   // What a runtime other than Blender's evaluates from (runtimes.js): Main, the objects' entries and how they draw.
   const runtimeView = { world, scene: world.scene, blender, entries: () => objects.values(), drawGeometry, drawMesh, drawsGeometry };
 
-  // Materials and worlds as Main holds them: their values and their node trees' inputs, Babylon's derived from them.
-  function pullShading() {
-    for (const [material, record] of materials) drawShading(record, material, 'Material');
-    for (const [id, record] of worlds) if (world.worlds.byId(id)) drawShading(record, world.worlds.byId(id), 'World');
-  }
   // What is drawn from the module's memory, drawn again from Blender: after a lost GPU context, whose restore keeps no
   // view of that memory.
   function redrawAll() {

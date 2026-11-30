@@ -34,6 +34,7 @@ const objects = Object.assign([], { scene });
 const world = { scene, objects, animation };
 const opening = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
 objects.push(...opening.readBlend(readFileSync(new URL('../examples/drivers-and-graph-editor/drivers-and-graph-editor.blend', import.meta.url)), scene).nodes);
+opening.dispose();
 let camera = scene.activeCamera;
 world.sceneSettings = createSceneSettings(world, { cameras: { list: () => scene.cameras, get: () => camera, set: (c) => { camera = c; } } });
 world.renderSettings = createRenderSettings(world);

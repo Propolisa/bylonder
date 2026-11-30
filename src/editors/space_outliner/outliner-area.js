@@ -55,14 +55,16 @@ export class OutlinerArea {
   // The header region's size in pixels.
   layoutHeader(width, height) { x.anim_region_layout(this.main.C, x.anim_area_region(this.pointer, RGN_TYPE_HEADER), 0, 0, width, height); }
 
-  inContext(fn, regiontype = RGN_TYPE_WINDOW) {
+  // `changes`: fn may change Main (an undoable operator, a drop, a button), after which its collections are resynced:
+  // the module's scene is not in Main's scenes, which BKE_main_collection_sync resyncs after IDs change. A hover, a
+  // scroll, a poll or a draw changes nothing, and resyncing (a depsgraph rebuild) after each would cost every one.
+  inContext(fn, regiontype = RGN_TYPE_WINDOW, changes = false) {
     x.wm_area_context_set(this.main.C, this.pointer, regiontype);
     try {
       return fn(this.main.C);
     } finally {
       x.wm_area_context_set(this.main.C, 0, 0);
-      // The module's scene is not in Main's scenes, which BKE_main_collection_sync resyncs after IDs change.
-      this.main.syncCollections();
+      if (changes) this.main.syncCollections();
     }
   }
   #event(C, { type, value = 'PRESS', region: [rx, ry] = [0, 0], modifier = 0, text = '' }) {
@@ -75,8 +77,9 @@ export class OutlinerArea {
   run(idname, props = {}, event = null) {
     this.cancel();
     const op = newOperator(idname, props);
-    const status = this.inContext((C) => (event ? x.operator_invoke(C, op, this.#event(C, event)) : x.operator_exec(C, op)));
-    const modal = x.operator_modal_added(this.main.C) >>> 0, gesture = GESTURES[x.operator_gesture()], undo = !!(x.operator_type_flag(op) & OPTYPE_UNDO);
+    const undo = !!(x.operator_type_flag(op) & OPTYPE_UNDO);
+    const status = this.inContext((C) => (event ? x.operator_invoke(C, op, this.#event(C, event)) : x.operator_exec(C, op)), RGN_TYPE_WINDOW, undo);
+    const modal = x.operator_modal_added(this.main.C) >>> 0, gesture = GESTURES[x.operator_gesture()];
     if (status & OPERATOR_RUNNING_MODAL && modal && gesture) this.gesture = { type: gesture, op, undo };
     else if (status & OPERATOR_RUNNING_MODAL && modal) this.modal = { op, undo };
     else x.operator_free(op);
@@ -85,7 +88,7 @@ export class OutlinerArea {
   // Gives the running modal operator an event; returns its status, and frees it once it ends.
   handle(event) {
     const { op, undo } = this.modal;
-    const status = this.inContext((C) => x.operator_modal(C, op, this.#event(C, event)));
+    const status = this.inContext((C) => x.operator_modal(C, op, this.#event(C, event)), RGN_TYPE_WINDOW, undo);
     if (!(status & OPERATOR_RUNNING_MODAL)) {
       this.modal = null;
       x.operator_free(op);
@@ -100,7 +103,7 @@ export class OutlinerArea {
     try {
       if (!props) return { status: OPERATOR_CANCELLED, undo };
       setOperatorProperties(op, props);
-      return { status: this.inContext((C) => x.operator_exec(C, op)), undo };
+      return { status: this.inContext((C) => x.operator_exec(C, op), RGN_TYPE_WINDOW, undo), undo };
     } finally {
       x.operator_free(op);
     }
@@ -115,14 +118,14 @@ export class OutlinerArea {
   // would make there; dropped there (the drop operator's status, 0 when none); or cancelled.
   get dragging() { return !!x.drag_running(this.main.C); }
   dragUpdate(event) { return this.inContext((C) => cString(x.drag_update(C, this.#event(C, event)))); }
-  drop(event) { return { status: this.inContext((C) => x.drag_drop(C, this.#event(C, event))), undo: true }; }
+  drop(event) { return { status: this.inContext((C) => x.drag_drop(C, this.#event(C, event)), RGN_TYPE_WINDOW, true), undo: true }; }
   dragCancel() { x.drag_cancel(this.main.C); }
 
   // A button of the last draw pressed as Blender's handlers apply it: a toggle set to `value` (or flipped when not
   // given), with the keys held (KM_*). Returns the toggle's state after.
-  press(index, { value = -1, modifier = 0 } = {}) { return !!this.inContext((C) => x.region_button_press(C, index, value, modifier)); }
+  press(index, { value = -1, modifier = 0 } = {}) { return !!this.inContext((C) => x.region_button_press(C, index, value, modifier), RGN_TYPE_WINDOW, true); }
   // A text button's edit applied, or cancelled (null).
   editText(index, text) {
-    this.inContext((C) => (text === null ? x.region_button_text(C, index, 0) : withString(text, (p) => x.region_button_text(C, index, p))));
+    this.inContext((C) => (text === null ? x.region_button_text(C, index, 0) : withString(text, (p) => x.region_button_text(C, index, p))), RGN_TYPE_WINDOW, true);
   }
 }

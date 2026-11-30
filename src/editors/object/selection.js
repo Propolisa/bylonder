@@ -1,7 +1,8 @@
 import { nodeId, deleted } from "./identity.js";
 import { Matrix, Quaternion, TransformNode, Vector3 } from "@babylonjs/core";
 export function createSelection(scene, objects, world) {
-  const ids = new Set();
+  const ids = new Set(), subscribers = new Set();
+  const changed = () => subscribers.forEach((fn) => fn());
   // The active object (view_layer.objects.active), which may be unselected: deselecting keeps it, as Blender's does.
   let activeId = null;
   const pivot = new TransformNode("__selectionPivot", scene);
@@ -44,6 +45,7 @@ export function createSelection(scene, objects, world) {
       pivot.position.scaleInPlace(1 / selected.length);
     }
     baseline = null;
+    changed();
   }
   function begin() {
     pivot.computeWorldMatrix(true);
@@ -93,6 +95,12 @@ export function createSelection(scene, objects, world) {
     },
     setActive(n) {
       activeId = n ? nodeId(n) : null;
+      changed();
+    },
+    // fn() after each change of the selection or the active object; returns the unsubscriber.
+    subscribe(fn) {
+      subscribers.add(fn);
+      return () => subscribers.delete(fn);
     },
     get roots() {
       return roots();

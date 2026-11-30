@@ -62,6 +62,7 @@ const opening = (bytes, report = []) => async (scene, animation) => {
   const sync = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
   const { nodes, warnings } = sync.readBlend(bytes, scene);
   report.push(...warnings);
+  sync.dispose();
   return nodes;
 };
 const rna = (world) => createRNA({ world });
@@ -87,6 +88,7 @@ const saved = await makeWorld(async (scene, animation) => {
 });
 saved.world.animation.insert([saved.world.animation.ref('object:cube', 'position.x')], 1);
 const bytes = saved.sync.writeBlend('/round.blend');
+saved.sync.dispose();
 const warnings = [];
 const opened = await makeWorld(opening(bytes, warnings));
 assert.deepEqual(warnings, [], 'a file Bylonder wrote opens whole');
