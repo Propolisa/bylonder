@@ -47,6 +47,8 @@ performance.mark("bl:workspace-imported");
 await preloadIcons();
 // The window shows once the scene's interface has drawn, or failed to (and in any case after a while: index.html).
 const reveal = () => document.body.classList.remove("bl-loading");
+// The start's step on the loading screen (index.html bootProgress), its share of the way done.
+const boot = (text, fraction) => globalThis.bootProgress?.(text, fraction);
 const $ = (id) => document.getElementById(id);
 const dock = mountWorkspaceLayout();
 // Touch in the topbar (docs/mobile.md): a pinch scales the UI as over the scene's, whose window keeps the Preferences.
@@ -823,6 +825,7 @@ async function run({ keepParked = false, keepScene = true } = {}) {
   const generation = ++runGeneration;
   clearTimeout(runTimer);
   $("run-status").textContent = "Preparing modules…";
+  boot("Preparing the project", 0.1);
   performance.mark("bl:run");
   const next = await publishRun(structuredClone(project)).catch((error) => {
     $("run-status").textContent = "Run failed";
@@ -845,6 +848,7 @@ async function run({ keepParked = false, keepScene = true } = {}) {
   frame.src = APP_BASE + "viewport.html?channel=" + encodeURIComponent(channel);
   $("frame-host").append(frame);
   $("run-status").textContent = "Running createScene…";
+  boot("Loading the app's code", 0.15);
   if (old) removeRun(old.base).catch(console.warn);
 }
 // A new GPU Backend: the scene runs again on it as it is, its 3D Views as they look, and the `gpu` URL parameter gives

@@ -161,8 +161,8 @@ Blender's module is ${stale}, built for another source tree: run npm run module
   },
   transformIndexHtml() {
     const stale = staleModule();
-    return stale ? [{ tag: "div", injectTo: "body-prepend", attrs: { style: "position:fixed;inset:0 0 auto 0;z-index:99999;padding:8px 16px;background:#7a1f1f;color:#fff;font:14px system-ui" },
-      children: `Blender's module (${stale}) is out of date for this source tree: run npm run module, then reload.` }] : [];
+    return stale ? [{ tag: "div", injectTo: "body-prepend", attrs: { onclick: "this.remove()", title: "Click to dismiss", style: "position:fixed;right:8px;bottom:28px;z-index:99999;max-width:420px;padding:6px 10px;border-radius:4px;background:#7a1f1f;color:#fff;font:12px system-ui;cursor:pointer" },
+      children: `Blender's module (${stale}) is out of date for this source tree: run npm run module, then reload. Click to dismiss.` }] : [];
   },
 });
 

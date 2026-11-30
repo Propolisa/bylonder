@@ -139,8 +139,10 @@ import { createPreviewRenderer } from "./editors/render/render-preview.js";
 import { setPreviewRenderer } from "./editors/interface/preview-image.js";
 import { mountInfo } from "./editors/space_info/info.js";
 import { mountSpreadsheet } from "./editors/space_spreadsheet/spreadsheet.js";
+import { bootStep } from "./boot-progress.js";
 // Boot phases, as performance marks (the workspace marks its own).
 performance.mark("bl:viewport-imported");
+bootStep("Loading preferences and icons", 0.55);
 await Promise.all([preloadIcons(), restorePreferences()]);
 const viewportDock = mountRuntimeLayout();
 // Back (wm-back.js) reaches the scene's window, and a maximized area goes back to the layout as Back to Previous does.
@@ -222,6 +224,7 @@ viewportDock.setScreen(input.screen);
 const workCanvas = Object.assign(document.createElement("canvas"), { className: "engine-working-canvas" });
 workCanvas.setAttribute("aria-hidden", "true");
 document.body.append(workCanvas);
+bootStep("Starting the GPU", 0.62);
 const engine = await createEngine(workCanvas, { stencil: true });
 applyRenderSettings(engine);
 sizeToCanvas(engine, canvas);
@@ -245,6 +248,7 @@ function refreshUI() {
 let built, sequenceEdit = () => input.animation?.sequenceEditor ?? null;
 try {
   performance.mark("bl:world");
+  bootStep("Building the scene", 0.7);
   built = await createWorld({ input, engine, canvas, hooks: {
     commit,
     changed: () => changed(),
@@ -1154,6 +1158,7 @@ function dispose() {
 }
 for (const view of viewports()) if (input.views?.[view.id]) view.setLook(input.views[view.id]);
 performance.mark("bl:viewport-running");
+bootStep("Drawing the first frame", 0.95);
 send("running", {});
 reportMissingFiles();
 window.addEventListener("pagehide", dispose, { once: true });

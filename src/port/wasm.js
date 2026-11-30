@@ -4,6 +4,7 @@
 
 import { hardwareThreads, startThreads, threadsAvailable } from './wasm-threads.js';
 import { filesBuffer, serveFiles, threadFiles } from './thread-files.js';
+import { bootStep } from '../boot-progress.js';
 
 // Files Blender's code writes and reads (a .blend Blender's writer saves), by absolute path: the module's file system,
 // in memory. JS puts files in and takes them out.
@@ -314,18 +315,37 @@ function importedMemory(bytes) {
 // Compiled modules by URL with their imported memory (importedMemory), compiled once per realm; a worker is given its
 // creator's (provideModule) instead of compiling the bytes again.
 const compiled = new Map();
+// The module's name on the loading screen.
+const moduleName = (url) => (url.pathname.endsWith('/bmesh.wasm') ? 'Blender' : url.pathname.split('/').pop());
+const megabytes = (bytes) => (bytes / 1048576).toFixed(0);
+// The bytes at `url`, their download shown on the loading screen: of the whole where the response says its size.
 export async function read(url) {
   if (url.protocol === 'file:') return process.getBuiltinModule('fs/promises').readFile(url);
   const response = await fetch(url);
   if (!response.ok) throw Error(`${url}: ${response.status} ${response.statusText}`);
-  return response.arrayBuffer();
+  const name = moduleName(url), total = response.headers.get('content-encoding') ? 0 : +response.headers.get('content-length');
+  const chunks = [], reader = response.body.getReader();
+  let received = 0;
+  for (let part; !(part = await reader.read()).done;) {
+    chunks.push(part.value);
+    received += part.value.length;
+    if (received >= 1048576) bootStep(`Downloading ${name}, ${megabytes(received)}${total ? ` of ${megabytes(total)}` : ''} MB`, 0.2 + 0.2 * (total ? received / total : 0.5));
+  }
+  const bytes = new Uint8Array(received);
+  chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
+  return bytes.buffer;
 }
 // The app's window compiles and keeps them for every scene window, so a scene run again (a GPU Backend switch) does not
 // compile them again.
 const app = (() => { try { return top.document && top; } catch { return null; } })();
 const kept = app ? (app.bylonderCompiled ??= new Map()) : new Map();
 const compileBytes = async (bytes) => { const memory = importedMemory(bytes); return { module: await (app ?? globalThis).WebAssembly.compile(bytes), memory }; };
-const compileKept = async (url) => kept.get(url.href) ?? kept.set(url.href, await compileBytes(await read(url))).get(url.href);
+const compileKept = async (url) => {
+  if (kept.has(url.href)) return kept.get(url.href);
+  const bytes = await read(url);
+  bootStep(`Compiling ${moduleName(url)}`, 0.42);
+  return kept.set(url.href, await compileBytes(bytes)).get(url.href);
+};
 export const compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, compileKept(url)).get(url.href);
 export const provideModule = (url, module) => compiled.set(url.href, Promise.resolve(module));
 
@@ -366,6 +386,7 @@ export async function instantiate(url, threads = hardwareThreads(), options) {
   if (threads > 1) {
     try {
       workers = pool;
+      bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
       spawn = await startThreads(module, memory, workers, { ...options, files, serve });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;

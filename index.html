@@ -7,21 +7,36 @@
     <link rel="icon" type="image/svg+xml" href="logo/bylonder-32.svg"><link rel="icon" type="image/png" sizes="32x32" href="logo/bylonder-32.png"><link rel="apple-touch-icon" href="logo/bylonder-256.png"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#8065C6">
     <title>Bylonder</title>
     <link rel="stylesheet" href="/src/theme.css" />
-    <!-- The window stays empty, with the logo, until the scene's interface has drawn (app.js reveal). -->
+    <!-- The window stays empty, with the logo and the start's progress, until the scene's interface has drawn (app.js reveal). -->
     <style>
       body.bl-loading { background: var(--bl-gap); }
-      body.bl-loading > :not(#fatal) { visibility: hidden; }
+      body.bl-loading > :not(#fatal, #boot) { visibility: hidden; }
+      #boot { position: fixed; top: calc(50% + 52px); left: 50%; width: 200px; transform: translateX(-50%); text-align: center; font: 11px var(--bl-font-family); color: var(--bl-text-off); }
+      body:not(.bl-loading) #boot { display: none; }
+      #boot-bar { height: 2px; margin-bottom: 8px; border-radius: 1px; background: var(--bl-widget-line); overflow: hidden; }
+      #boot-bar > i { display: block; height: 100%; width: 4%; background: var(--bl-text-off); transition: width 0.4s ease-out; }
       body.bl-loading::after { content: ""; position: fixed; inset: 0; margin: auto; width: 64px; height: 64px; background: var(--bl-text-off); mask: url(logo/bylonder.svg) center / contain no-repeat; animation: bl-loading 1.2s ease-in-out infinite alternate; }
       @keyframes bl-loading { from { opacity: 0.25; } to { opacity: 0.6; } }
     </style>
   </head>
   <body class="bl-loading">
-    <!-- Shown anyway when the app cannot start, so its error is seen. -->
+    <div id="boot" role="progressbar" aria-label="Starting Bylonder"><div id="boot-bar"><i></i></div><span id="boot-text">Starting…</span></div>
+    <!-- Shown anyway when the app cannot start, so its error is seen. bootProgress(text, fraction): the start's step. -->
     <script>
       const reveal = () => document.body.classList.remove("bl-loading");
       addEventListener("error", reveal);
       addEventListener("unhandledrejection", reveal);
-      setTimeout(reveal, 10000);
+      // The step shown with how long it has taken so far, so a slow one says where the time goes.
+      let step = "", since = performance.now(), shown = "Starting…";
+      const draw = () => { document.getElementById("boot-text").textContent = `${shown} · ${((performance.now() - since) / 1000).toFixed(1)} s`; };
+      const ticking = setInterval(() => (document.body.classList.contains("bl-loading") ? draw() : clearInterval(ticking)), 100);
+      window.bootProgress = (text, fraction) => {
+        const name = text.split(",")[0];
+        if (name !== step) [step, since] = [name, performance.now()];
+        shown = text;
+        draw();
+        document.querySelector("#boot-bar > i").style.width = `${Math.round(4 + 96 * fraction)}%`;
+      };
     </script>
     <header id="appbar">
       <span class="bl-logo"></span><nav id="topbar-menus" aria-label="Main menu"></nav>
