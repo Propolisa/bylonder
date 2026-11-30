@@ -36,7 +36,7 @@ import "./style.css";
 import "./theme.css";
 import "./editors/space_view3d/viewport.css";
 import { createViewportOverlays, createViewportStatus } from "./editors/space_view3d/viewport-ui.js";
-import { createViews } from "./editors/space_view3d/views.js";
+import { createViews, rememberLowLatency } from "./editors/space_view3d/views.js";
 import { createView3D } from "./editors/space_view3d/view3d.js";
 import "@babylonjs/core/Debug/debugLayer";
 
@@ -633,7 +633,7 @@ const themed = () => {
 themed();
 followPixelRatio(window, [document, parent.document]);
 const setUiScale = (value) => { preferences().view.ui_scale = value; preferencesChanged(); };
-onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
+onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
 // The Preferences editor: an area's editor (Editor Type), mounted once it is first shown, and Edit > Preferences.
 const mountWhenShown = (host, mount) => {

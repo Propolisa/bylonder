@@ -10,8 +10,11 @@ const STAGES = [['drawn', 'Changed to drawn'], ['swapped', 'Changed to swapped']
 const quantile = (a, k) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(k * s.length))]; };
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 
-/** Per view change, microseconds to the end of the first draw after it, and in Chrome to that draw's frame's swap and presentation. */
-export function stagesOf({ changes, draws, frames }) {
+/**
+ * Per view change, microseconds to the end of the first draw after it, and in Chrome to that draw's frame's swap and
+ * presentation; with a low-latency canvas (its own presents), to the first present after the draw.
+ */
+export function stagesOf({ changes, draws, frames, presents = [] }) {
   const sorted = [...frames].sort((a, b) => a[1] - b[1]), out = { drawn: [], swapped: [], shown: [] };
   let d = 0, f = 0;
   for (const change of changes) {
@@ -19,6 +22,11 @@ export function stagesOf({ changes, draws, frames }) {
     if (d >= draws.length) break;
     const end = draws[d][1];
     out.drawn.push(end - change);
+    if (presents.length) {
+      const present = presents.find((t) => t >= end);
+      if (present) out.swapped.push(present - change);
+      continue;
+    }
     while (f < sorted.length && sorted[f][1] < end) f++;
     const frame = sorted.slice(f, f + 4).find((x) => x[0] <= end) ?? sorted[f];
     if (!frame) continue;
@@ -57,7 +65,7 @@ function platformOrder(a, b) {
 
 const ms = (us) => (us / 1000).toFixed(1);
 const label = (platform) => platform.replace(/^chrome-/, 'Chrome ').replace(/^blender-/, 'Blender ').replace(/^cold-/, 'Chrome cold start ').replace(/^reloaded-/, 'Chrome reloaded ')
-  .replace('low-power', 'low-power GPU').replace('high-performance', 'high-performance GPU').replace(/-webgl2$/, ', WebGL 2').replace(/-webgpu$/, ', WebGPU');
+  .replace('low-power', 'low-power GPU').replace('high-performance', 'high-performance GPU').replace(/-low-latency$/, ', low-latency').replace(/-webgl2/, ', WebGL 2').replace(/-webgpu/, ', WebGPU');
 
 function text({ cases, loads }) {
   const lines = ['Frame timeliness from a view change, ms: best / mean / p99 / worst (Blender: to drawn only)', ''];

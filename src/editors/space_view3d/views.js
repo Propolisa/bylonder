@@ -11,6 +11,12 @@ import { Viewport } from '@babylonjs/core';
 //
 // A view is { canvas, camera, active (bool, renders or not), wantsCompositor (bool), beforeRender(), afterRender(), input
 // (bool, default true: a 3D View taking the scene's input; an editor drawing a scene of its own takes none) }.
+// Preferences > System > Bylonder > Low-Latency Views as last set, remembered for the views made before the preferences
+// load (as the GPU backend is): a view added then draws straight to the screen, past the browser's compositor queue.
+const LOW_LATENCY = 'bylonder-low-latency-views';
+export const rememberLowLatency = (on) => { try { localStorage.setItem(LOW_LATENCY, on ? '1' : '0'); } catch { /* private window */ } };
+const lowLatency = () => { try { return localStorage.getItem(LOW_LATENCY) === '1'; } catch { return false; } };
+
 // settle(): whether the views draw one more frame when they would go idle.
 export function createViews({ engine, scene, live = () => false, settle = () => false }) {
   const views = new Map(); // canvas -> { view, engineView }
@@ -92,6 +98,8 @@ export function createViews({ engine, scene, live = () => false, settle = () => 
   const api = {
     add(view) {
       view.cssSize = () => cssSize(view);
+      // Babylon copies each frame into the view with the canvas's 2D context, which keeps the attributes it was first made with.
+      if (lowLatency()) view.canvas.getContext('2d', { desynchronized: true, alpha: false });
       const engineView = engine.registerView(view.canvas, view.camera);
       // Our layout owns sizes; Babylon must not resize per view.
       engineView.customResize = () => {};

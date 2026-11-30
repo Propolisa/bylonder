@@ -7,6 +7,7 @@
 // timings, a screenshot of each case, summary.txt and report.html (every case side by side) to the output directory.
 // usage: node bench/frame-latency.mjs [--runs 3] [--gpus low-power,high-performance] [--backends webgl2,webgpu]
 //   [--apps chrome,blender] [--scenes small,large] [--modes object,edit] [--shadings solid,wireframe] [--cache]
+//   [--low-latency]   (also Chrome with Preferences > System > Bylonder > Low-Latency Views on)
 //   [--out dir] [--report dir]   (E2E_URL: a running app, else dist/ is built and served; E2E_CHROME: the Chrome)
 // Windows: Chrome is a copy of the installed one in .tools/chrome, so its GPU preference is its own; the windows open
 // off the screen, on Desktop 2 when .tools/virtualdesktop/VirtualDesktop.exe is there.
@@ -60,10 +61,13 @@ function chromeExecutable() {
   return existsSync(copy) ? copy : undefined;
 }
 
-async function openChrome(executablePath, url) {
+async function openChrome(executablePath, url, lowLatency = false) {
   const browser = await chromium.launch({ headless: false, executablePath, args: ['--window-size=1280,800', '--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion',
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-unsafe-webgpu', '--no-first-run'] });
-  const page = await (await browser.newContext({ viewport: null })).newPage(), title = `frame-latency-${process.pid}-${Date.now()}`;
+  const context = await browser.newContext({ viewport: null });
+  // Low-Latency Views as the preference remembers it for the next start (views.js).
+  await context.addInitScript((on) => { try { localStorage.setItem('bylonder-low-latency-views', on ? '1' : '0'); } catch {} }, lowLatency);
+  const page = await context.newPage(), title = `frame-latency-${process.pid}-${Date.now()}`;
   await page.setContent(`<title>${title}</title>`);
   const moved = await toDesktop(() => run('powershell', ['-NoProfile', '-Command', `(Get-Process chrome | Where-Object { $_.MainWindowTitle -like '${title}*' } | Select-Object -First 1).MainWindowHandle`]));
   const cdp = await page.context().newCDPSession(page), { windowId } = await cdp.send('Browser.getWindowForTarget');
@@ -137,7 +141,7 @@ async function measure(frame, cdp) {
   const chunks = [], collect = ({ value }) => chunks.push(...value);
   cdp.on('Tracing.dataCollected', collect);
   const traced = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
-  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['blink.user_timing', 'cc', 'benchmark', 'disabled-by-default-devtools.timeline.frame'] }, transferMode: 'ReportEvents' });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['blink.user_timing', 'cc', 'benchmark', 'disabled-by-default-devtools.timeline.frame', 'gpu'] }, transferMode: 'ReportEvents' });
   const page = await frame.evaluate(() => new Promise((done) => {
     const camera = window.__bylonder.views.input.editorCamera, scene = camera.getScene(), engine = scene.getEngine(), draws = [], changes = [], base = camera.alpha;
     const gl = engine._gl, info = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -177,14 +181,16 @@ async function measure(frame, cdp) {
     const main = inside.find((s) => s.name === 'SendBeginMainFrameToCommit'), swap = inside.find((s) => s.name === 'Swap') ?? inside.find((s) => s.name === 'StartDrawToSwapStart');
     return main && swap && [main.ts, main.end, swap.end, r.end];
   }).filter(Boolean);
-  return { renderer: page.renderer, size: page.size, changes: page.changes.map(us), draws: page.draws.map(([a, b]) => [us(a), us(b)]), frames };
+  // A low-latency canvas hands its frames to Windows itself, past the compositor: when each present ended.
+  const presents = chunks.filter((e) => e.name === 'D3DImageBacking::PresentSwapChain' && (e.ph === 'X' || e.ph === 'E')).map((e) => e.ts + (e.dur ?? 0)).sort((a, b) => a - b);
+  return { renderer: page.renderer, size: page.size, changes: page.changes.map(us), draws: page.draws.map(([a, b]) => [us(a), us(b)]), frames, presents };
 }
 
 const save = (platform, name, data) => { mkdirSync(join(OUT, platform), { recursive: true }); writeFileSync(join(OUT, platform, `${name}.json`), JSON.stringify(data)); };
 const CASES = PLAN.scenes.flatMap((s) => PLAN.modes.flatMap((m) => PLAN.shadings.map((sh) => [s, m, sh])));
 
-async function chromeMatrix(executable, url, gpu, backend) {
-  const platform = `chrome-${gpu}-${backend}`, { browser, page, cdp, loaded } = await openChrome(executable, `${url}${backend === 'webgpu' ? '?gpu=webgpu' : ''}`);
+async function chromeMatrix(executable, url, gpu, backend, lowLatency) {
+  const platform = `chrome-${gpu}-${backend}${lowLatency ? '-low-latency' : ''}`, { browser, page, cdp, loaded } = await openChrome(executable, `${url}${backend === 'webgpu' ? '?gpu=webgpu' : ''}`, lowLatency);
   mkdirSync(join(OUT, platform), { recursive: true });
   try {
     for (const c of CASES) {
@@ -242,7 +248,7 @@ if (!option('report', null)) {
   try {
     for (const gpu of PLAN.gpus) {
       if (PLAN.apps.includes('chrome')) await withGpu(chrome ?? '', gpu, async () => {
-        for (const backend of PLAN.backends) await chromeMatrix(chrome, server.url, gpu, backend);
+        for (const backend of PLAN.backends) for (const lowLatency of process.argv.includes('--low-latency') ? [false, true] : [false]) await chromeMatrix(chrome, server.url, gpu, backend, lowLatency);
         if (process.argv.includes('--cache') && gpu === PLAN.gpus[0]) await chromeCache(chrome, server.url, gpu, PLAN.backends[0]);
       });
       if (PLAN.apps.includes('blender')) await blenderMatrix(gpu);
