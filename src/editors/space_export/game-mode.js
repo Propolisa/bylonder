@@ -7,6 +7,7 @@
 // Play takes the area into Focus Mode (`fullscreen`), and the game draws only while its area is shown. The project's
 // game code (`code`, game-code.js) is the editor's, shared by its areas.
 import * as core from '@babylonjs/core';
+import { lowLatencyContext } from '../../render/low-latency.js';
 import { reactive } from 'vue';
 import { createGameRun } from './game-run.js';
 import { createPackagePreview } from './package-preview.js';
@@ -41,7 +42,7 @@ export function createGameMode({ world, options, code, assets, fullscreen }) {
   };
   let canvas = newCanvas();
   // At the resolution the 3D View is set to (Viewport resolution), when one is set.
-  const game = createGameRun({ appModule, exportAgain: () => preview.reload(), engine: async (createEngine) => scaled(await createEngine(canvas)) });
+  const game = createGameRun({ appModule, exportAgain: () => preview.reload(), engine: async (createEngine) => scaled(await createEngine(canvas, lowLatencyContext())) });
   // The area's size is the game's, as a page's canvas is its engine's.
   // The new size is taken at the start of the next frame, never between a frame's encoding and its submit, where a
   // WebGPU canvas texture the resize replaced would be submitted.

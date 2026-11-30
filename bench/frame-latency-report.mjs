@@ -65,7 +65,7 @@ function platformOrder(a, b) {
 
 const ms = (us) => (us / 1000).toFixed(1);
 const label = (platform) => platform.replace(/^chrome-/, 'Chrome ').replace(/^blender-/, 'Blender ').replace(/^cold-/, 'Chrome cold start ').replace(/^reloaded-/, 'Chrome reloaded ')
-  .replace('low-power', 'low-power GPU').replace('high-performance', 'high-performance GPU').replace(/-low-latency$/, ', low-latency').replace(/-webgl2/, ', WebGL 2').replace(/-webgpu/, ', WebGPU');
+  .replace('low-power', 'low-power GPU').replace('high-performance', 'high-performance GPU').replace(/-compositor$/, ', through the compositor').replace(/-webgl2/, ', WebGL 2').replace(/-webgpu/, ', WebGPU');
 
 function text({ cases, loads }) {
   const lines = ['Frame timeliness from a view change, ms: best / mean / p99 / worst (Blender: to drawn only)', ''];

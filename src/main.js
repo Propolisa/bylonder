@@ -36,7 +36,8 @@ import "./style.css";
 import "./theme.css";
 import "./editors/space_view3d/viewport.css";
 import { createViewportOverlays, createViewportStatus } from "./editors/space_view3d/viewport-ui.js";
-import { createViews, rememberLowLatency } from "./editors/space_view3d/views.js";
+import { createViews } from "./editors/space_view3d/views.js";
+import { rememberLowLatency } from "./render/low-latency.js";
 import { createView3D } from "./editors/space_view3d/view3d.js";
 import "@babylonjs/core/Debug/debugLayer";
 

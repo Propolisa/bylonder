@@ -7,7 +7,7 @@
 // timings, a screenshot of each case, summary.txt and report.html (every case side by side) to the output directory.
 // usage: node bench/frame-latency.mjs [--runs 3] [--gpus low-power,high-performance] [--backends webgl2,webgpu]
 //   [--apps chrome,blender] [--scenes small,large] [--modes object,edit] [--shadings solid,wireframe] [--cache]
-//   [--low-latency]   (also Chrome with Preferences > System > Bylonder > Low-Latency Views on)
+//   [--compositor]   (also Chrome with Preferences > System > Bylonder > Low-Latency Views off, through the compositor)
 //   [--out dir] [--report dir]   (E2E_URL: a running app, else dist/ is built and served; E2E_CHROME: the Chrome)
 // Windows: Chrome is a copy of the installed one in .tools/chrome, so its GPU preference is its own; the windows open
 // off the screen, on Desktop 2 when .tools/virtualdesktop/VirtualDesktop.exe is there.
@@ -61,7 +61,7 @@ function chromeExecutable() {
   return existsSync(copy) ? copy : undefined;
 }
 
-async function openChrome(executablePath, url, lowLatency = false) {
+async function openChrome(executablePath, url, lowLatency = true) {
   const browser = await chromium.launch({ headless: false, executablePath, args: ['--window-size=1280,800', '--window-position=-32000,-32000', '--disable-features=CalculateNativeWinOcclusion',
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-unsafe-webgpu', '--no-first-run'] });
   const context = await browser.newContext({ viewport: null });
@@ -190,7 +190,7 @@ const save = (platform, name, data) => { mkdirSync(join(OUT, platform), { recurs
 const CASES = PLAN.scenes.flatMap((s) => PLAN.modes.flatMap((m) => PLAN.shadings.map((sh) => [s, m, sh])));
 
 async function chromeMatrix(executable, url, gpu, backend, lowLatency) {
-  const platform = `chrome-${gpu}-${backend}${lowLatency ? '-low-latency' : ''}`, { browser, page, cdp, loaded } = await openChrome(executable, `${url}${backend === 'webgpu' ? '?gpu=webgpu' : ''}`, lowLatency);
+  const platform = `chrome-${gpu}-${backend}${lowLatency ? '' : '-compositor'}`, { browser, page, cdp, loaded } = await openChrome(executable, `${url}${backend === 'webgpu' ? '?gpu=webgpu' : ''}`, lowLatency);
   mkdirSync(join(OUT, platform), { recursive: true });
   try {
     for (const c of CASES) {
@@ -248,7 +248,7 @@ if (!option('report', null)) {
   try {
     for (const gpu of PLAN.gpus) {
       if (PLAN.apps.includes('chrome')) await withGpu(chrome ?? '', gpu, async () => {
-        for (const backend of PLAN.backends) for (const lowLatency of process.argv.includes('--low-latency') ? [false, true] : [false]) await chromeMatrix(chrome, server.url, gpu, backend, lowLatency);
+        for (const backend of PLAN.backends) for (const lowLatency of process.argv.includes('--compositor') ? [true, false] : [true]) await chromeMatrix(chrome, server.url, gpu, backend, lowLatency);
         if (process.argv.includes('--cache') && gpu === PLAN.gpus[0]) await chromeCache(chrome, server.url, gpu, PLAN.backends[0]);
       });
       if (PLAN.apps.includes('blender')) await blenderMatrix(gpu);

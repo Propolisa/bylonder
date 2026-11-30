@@ -1,4 +1,5 @@
 import { Viewport } from '@babylonjs/core';
+import { lowLatency } from '../../render/low-latency.js';
 
 // Renders one scene into several viewport canvases (Babylon engine views) at the cost of one scene render per
 // visible view and no per-frame engine resizes:
@@ -11,12 +12,6 @@ import { Viewport } from '@babylonjs/core';
 //
 // A view is { canvas, camera, active (bool, renders or not), wantsCompositor (bool), beforeRender(), afterRender(), input
 // (bool, default true: a 3D View taking the scene's input; an editor drawing a scene of its own takes none) }.
-// Preferences > System > Bylonder > Low-Latency Views as last set, remembered for the views made before the preferences
-// load (as the GPU backend is): a view added then draws straight to the screen, past the browser's compositor queue.
-const LOW_LATENCY = 'bylonder-low-latency-views';
-export const rememberLowLatency = (on) => { try { localStorage.setItem(LOW_LATENCY, on ? '1' : '0'); } catch { /* private window */ } };
-const lowLatency = () => { try { return localStorage.getItem(LOW_LATENCY) === '1'; } catch { return false; } };
-
 // settle(): whether the views draw one more frame when they would go idle.
 export function createViews({ engine, scene, live = () => false, settle = () => false }) {
   const views = new Map(); // canvas -> { view, engineView }

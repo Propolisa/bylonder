@@ -10,6 +10,7 @@ import { exportChanged, keyOfPointer } from '../../io_scene_babylon/scoped-expor
 import { referencesIn } from '../../io_scene_babylon/runtime/ir.js';
 import { float32 } from '../../io_scene_babylon/ir-export.js';
 import { dataPathValue } from '../../python/bpy_rna.js';
+import { LOW_LATENCY_CONTEXT_SOURCE } from '../../render/low-latency.js';
 
 /** A control's value as an export reads it: its RNA path's from bpy.data, a float at its float32 text; else undefined. */
 function controlValue(path) {
@@ -145,7 +146,7 @@ export const previewPage = (channel, babylon) => `<!doctype html>
 <body><canvas id="view"></canvas>
 <script type="module">
 import { createEngine, load, readPatch } from './scene.js';
-const canvas = document.getElementById('view'), engine = await createEngine(canvas);
+const canvas = document.getElementById('view'), engine = await createEngine(canvas, ${LOW_LATENCY_CONTEXT_SOURCE});
 // At the resolution the app's 3D View is set to (Viewport resolution), when one is set.
 try { const { mode, ratio } = JSON.parse(localStorage.getItem('workbench:render-resolution:v1')) ?? {}; if (mode === 'custom') engine.setHardwareScalingLevel(ratio); } catch {}
 let blend = await load(engine);
