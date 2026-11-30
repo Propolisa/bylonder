@@ -76,7 +76,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   if (from) { editorCamera.upVector = from.upVector.clone(); editorCamera.setTarget(from.target.clone()); editorCamera.setPosition(from.position.clone()); editorCamera.mode = from.mode; }
   // The view's own state, and its regions' as SpaceView3D's show_region_* (Blender's startup: no sidebar), and the
   // overlay's Bones and Weight Paint settings (View3DOverlay's defaults).
-  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: false, studiolight_rotate_z: 0, studiolight_intensity: 1, studiolight_background_alpha: 0, studiolight_background_blur: 0.5, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
+  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: false, studiolight_rotate_z: 0, studiolight_intensity: 1, studiolight_background_alpha: 0, studiolight_background_blur: 0.5, use_scene_lights: false, use_scene_world: false, use_scene_lights_render: true, use_scene_world_render: true, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
     show_region_ui: false, weight_paint_mode_opacity: 1, show_wpaint_contours: false };
   const view = {
     id: headerId, section, canvas, editorCamera, state, active: true, wantsCompositor: false,
@@ -85,6 +85,12 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     get rendered() { return state.shading === 'rendered'; },
     // Material Preview: the scene's materials in studio lighting.
     get preview() { return state.shading === 'material'; },
+    // Material Preview's and Rendered's lighting: the studio light in place of the scene's world, and the scene's lights
+    // on or off (View3DShading.use_scene_world, use_scene_lights and their _render twins).
+    get lookdev() {
+      if (view.preview) return { world: !state.use_scene_world, lights: state.use_scene_lights };
+      if (view.rendered) return { world: !state.use_scene_world_render, lights: state.use_scene_lights_render };
+    },
     // Viewport Shading > Compositor (View3DShading.use_compositor): whether Rendered shading shows the composite.
     get composites() { return state.use_compositor === 'ALWAYS' || (state.use_compositor === 'CAMERA' && state.cameraView); },
   };
@@ -138,6 +144,8 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     if (cameraView) view.enterCameraView();
     view.setShading(state.shading);
   };
+  // Scene Lights and Scene World (use_scene_lights, use_scene_world and their _render twins), shared by the views.
+  view.setSceneLighting = (key, value) => { state[key] = value; ctx.shadingChanged(); };
   // The scene camera changed while this view looks through it.
   view.sceneCameraChanged = (next, previous) => { if (!state.cameraView) return; previous?.detachControl(); if (takesInput(next)) next.attachControl(canvas, true); sync(); ctx.shadingChanged(); };
 
@@ -301,12 +309,12 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     editorCamera.fov = 2 * Math.atan(LENS_HALF_TAN / Math.max(1, aspect));
     if (editorCamera.mode) nav.updateBounds();
     const rendered = view.rendered;
-    // Rendered and Material Preview draw through the camera's film, Material Preview's background the view's own, which
+    // Rendered and Material Preview draw through the camera's film, the studio light's background the view's own, which
     // the display transform puts under what the film covers; Solid and Wireframe through their own, over their background.
-    const eevee = rendered || view.preview;
+    const eevee = rendered || view.preview, studioWorld = !!view.lookdev?.world;
     const film = eevee ? (!scene.frameGraph ? world.renderSettings.film(view.camera) : null) : solidFilm;
     authored = null;
-    if (!rendered) { authored = scene.clearColor; scene.clearColor = eevee && film ? CLEAR : viewBackground; }
+    if (!rendered || studioWorld) { authored = scene.clearColor; scene.clearColor = eevee && film ? CLEAR : viewBackground; }
     // Camera view shows the scene's output framed in the region, the passepartout darkening around it.
     const area = state.cameraView && world.renderSettings && world.view3dArea?.(view);
     const frame = area ? world.mainSync?.viewCamera(view.camera, outputSize(world.renderSettings.state.render), area.camera(), { width, height }) : null;
@@ -326,9 +334,9 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       cameraBorder.classList.toggle('passepartout', frame.passepartout > 0);
       cameraBorder.classList.toggle('guides', !!state.overlays);
     }
-    world.beforeViewRender({ rendered, preview: !!film && view.preview, background, compositor: view.wantsCompositor, frame, studio: {
+    world.beforeViewRender({ rendered, preview: !!film && (view.preview || studioWorld), background, compositor: view.wantsCompositor, frame, studio: {
       viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
-      intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: state.shading === 'material' } });
+      intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: studioWorld } });
     // Rendered and Material Preview draw the overlays after the film (and the compositor), as Blender does; a compositor graph of Babylon's own
     // that draws the scene has no pass for them.
     ctx.overlays.setEnabled(state.overlays && (!rendered || !!film), state);

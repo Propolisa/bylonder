@@ -802,7 +802,9 @@ const viewportCtx = {
     const compositorView = world.compositor.enabled ? (compositing.includes(preferred) ? preferred : compositing[0]) || null : null;
     for (const v of all) v.wantsCompositor = v === compositorView;
     const previews = all.filter((v) => v.preview && v.active !== false);
-    world.setViewShading({ renderedCameras: rendered.map((v) => v.camera), previewCameras: previews.map((v) => v.camera), compositorCamera: compositorView?.camera, preview: previews.length > 0 });
+    // The scene's lighting is shared: a rendered view's world and lights over Material Preview's.
+    const lookdev = (rendered[0] ?? previews[0])?.lookdev;
+    world.setViewShading({ renderedCameras: rendered.map((v) => v.camera), previewCameras: previews.map((v) => v.camera), compositorCamera: compositorView?.camera, lookdev });
     const cameraView = !!views.input?.state.cameraView;
     document.body.classList.toggle("scene-mode", cameraView);
     views.relayout();

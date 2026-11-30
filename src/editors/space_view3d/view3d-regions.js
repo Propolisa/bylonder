@@ -35,9 +35,10 @@ const SPACE_STATE = [
   ['shading', ['shading', 'type'], (value) => SHADING[value], (type) => Object.keys(SHADING).find((id) => SHADING[id] === type)],
   ['weight_paint_mode_opacity', ['overlay', 'weight_paint_mode_opacity']],
   // Material Preview's studio light (its own studio light in Solid) and its Strength, World Opacity, Blur and Rotation,
-  // and Solid's World Space Lighting.
+  // Solid's World Space Lighting, and Material Preview's and Rendered's Scene Lights and Scene World.
   ...['studio_light', 'studiolight_intensity', 'studiolight_background_alpha', 'studiolight_background_blur', 'studiolight_rotate_z',
-    'use_studiolight_view_rotation', 'use_world_space_lighting'].map((name) => [name, ['shading', name]]),
+    'use_studiolight_view_rotation', 'use_world_space_lighting', 'use_scene_lights', 'use_scene_world', 'use_scene_lights_render',
+    'use_scene_world_render'].map((name) => [name, ['shading', name]]),
   ['show_wpaint_contours', ['overlay', 'show_wpaint_contours']],
 ];
 // A value Blender's enum does not list now is left as the space has it, as Python's `except TypeError` would: Rendered
@@ -128,7 +129,8 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
       const raw = path.reduce((o, name) => o[name], data), value = back(raw);
       if (raw === synced[key]) continue;
       synced[key] = raw;
-      if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value) : (view.state[key] = value));
+      if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value)
+        : key.startsWith('use_scene_') ? view.setSceneLighting(key, value) : (view.state[key] = value));
     }
     for (const key of REGION_STATE) if (data[key] !== laidOut[key]) view.state[key] = data[key];
     view.sync?.();

@@ -66,15 +66,16 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
     }
     return textures.get(key);
   };
-  // The world's background and volume show only where a view is rendered. Content (skybox, fog settings) is
-  // built once per world change; gate() only flips visibility, so views with different shading can alternate
-  // every frame at no cost.
+  // The world's background and volume show only where a view is rendered with the scene's world. Content (skybox,
+  // fog settings) is built once per world change; gate() only flips visibility, so views with different shading can
+  // alternate every frame at no cost.
   const gate = () => {
-    authoredSkyboxes.forEach(mesh => mesh.setEnabled(useAuthored && rendered));
-    skybox?.setEnabled(rendered);
-    scene.fogEnabled = rendered;
-    // A view not rendered draws its own background.
-    if (rendered) showBackground();
+    const shown = rendered && !preview?.world;
+    authoredSkyboxes.forEach(mesh => mesh.setEnabled(useAuthored && shown));
+    skybox?.setEnabled(shown);
+    scene.fogEnabled = shown;
+    // A view not showing the world draws its own background.
+    if (shown) showBackground();
   };
   const showBackground = () => {
     scene.clearColor = Color4.FromColor3(rendered && sceneLinear ? backgroundColor : backgroundColor.toGammaSpace().clampToRef(0, 1, new Color3()));
@@ -92,10 +93,11 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
     skybox.material.reflectionTexture.rotationY = background.rotation;
     skybox.material.environmentIntensity = background.strength;
   };
-  // Material Preview: its studio light (the shading's, forest.exr by default, at its Strength) lighting the scene, with
-  // neither the scene's lights nor its world, behind the scene at its World Opacity and Blur. Set when shading or the
-  // studio light changes, not per view: switching the environment or lights recompiles materials. The scene's lights
-  // are left out by a layer no mesh is on, which leaves their settings as they are.
+  // Material Preview and Rendered without the scene's world or lights (View3DShading.use_scene_world, use_scene_lights
+  // and their _render twins): the studio light (the shading's, forest.exr by default, at its Strength) lighting the
+  // scene in place of the world, behind the scene at its World Opacity and Blur, and the scene's lights left out. Set
+  // when shading or the studio light changes, not per view: switching the environment or lights recompiles materials.
+  // The scene's lights are left out by a layer no mesh is on, which leaves their settings as they are.
   let preview = null, lookdev = studioLight, lookdevSky = null;
   // blender-port: eevee_lookdev.cc LookdevModule::rotate_world: the studio light (its probe and sun) turned by the
   // view's Rotation (studiolight_rotate_z), fixed in the world unless it turns with the view
@@ -126,30 +128,31 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
     if (!studio.isReady()) await new Promise((resolve) => studio.onLoadObservable.addOnce(resolve));
     if (!firstBandOnly.has(studio) && studio.sphericalPolynomial) { studio.sphericalPolynomial = firstBand(studio.sphericalPolynomial); firstBandOnly.add(studio); }
     const { sun } = studio;
-    if (!preview || studio !== texture(lookdev)) return;
+    if (!preview?.world || studio !== texture(lookdev)) return;
     if (!lookdevSun) makeLookdevSun();
     if (!sun) { lookdevSun.light.dispose(); lookdevSun = null; return; }
     const strength = Math.max(sun.color.r, sun.color.g, sun.color.b);
-    Object.assign(lightRecord(lookdevSun.light), { energy: strength, color: sun.color.asArray().map((c) => c / strength) });
+    Object.assign(lightRecord(lookdevSun.light), { energy: strength * (studio.intensity ?? 1), color: sun.color.asArray().map((c) => c / strength) });
     deriveBabylonLight(lookdevSun.light);
     lookdevSun.cubeDirection = sun.direction;
   };
   let orienting = null;
   const applyPreview = () => {
+    if (!preview.lights) for (const light of scene.lights) if (!preview.masked.has(light) && light !== lookdevSun?.light) { preview.masked.set(light, light.includeOnlyWithLayerMask); light.includeOnlyWithLayerMask = NO_MESH_LAYER; }
+    showLookdevSky();
+    if (!preview.world) return;
     scene.environmentTexture = texture(lookdev);
     orienting ??= scene.onBeforeCameraRenderObservable.add(orientStudio);
     scene.environmentIntensity = studio.intensity ?? 1;
-    for (const light of scene.lights) if (!preview.lights.has(light) && light !== lookdevSun?.light) { preview.lights.set(light, light.includeOnlyWithLayerMask); light.includeOnlyWithLayerMask = NO_MESH_LAYER; }
     if (lookdevSun) lookdevSun.light.setEnabled(true);
     else makeLookdevSun();
     studioSun(texture(lookdev));
-    showLookdevSky();
   };
   // blender-port: eevee_lookdev.cc LookdevWorld and eevee_film.cc background_opacity: the studio light behind the
   // scene, blurred by its mips (studiolight_background_blur) and as opaque as World Opacity
   // (studiolight_background_alpha), over the view's own background; per view.
   const showLookdevSky = () => {
-    const light = texture(lookdev), shown = !!preview && studio.preview && studio.opacity > 0 && light.isReady();
+    const light = texture(lookdev), shown = !!preview?.world && studio.preview && studio.opacity > 0 && light.isReady();
     if (!shown) return lookdevSky?.setEnabled(false);
     if (lookdevSky?.metadata.light !== light) {
       lookdevSky?.dispose(false, true);
@@ -158,27 +161,30 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
     lookdevSky.setEnabled(true);
     Object.assign(lookdevSky.material, { alpha: studio.opacity, reflectionBlur: studio.blur, reflectionAmount: studio.intensity ?? 1 });
   };
-  const setPreview = (value) => {
-    if (!!preview === value) return;
-    if (value) {
-      preview = { env: scene.environmentTexture, intensity: scene.environmentIntensity, lights: new Map() };
-      applyPreview();
-      return;
-    }
+  const endPreview = () => {
     scene.environmentTexture = preview.env;
     scene.environmentIntensity = preview.intensity;
     lookdevSky?.setEnabled(false);
-    for (const [light, mask] of preview.lights) light.includeOnlyWithLayerMask = mask;
+    for (const [light, mask] of preview.masked) light.includeOnlyWithLayerMask = mask;
     preview = null;
     // Kept, off: its shadow generator's depth programs stay valid for the materials that drew with it.
     lookdevSun?.light.setEnabled(false);
     scene.onBeforeCameraRenderObservable.remove(orienting);
     orienting = null;
   };
+  const setPreview = ({ world = false, lights = true } = {}) => {
+    if ((preview?.world ?? false) === world && (preview?.lights ?? true) === lights) return;
+    if (preview) endPreview();
+    if (world || !lights) {
+      preview = { world, lights, env: scene.environmentTexture, intensity: scene.environmentIntensity, masked: new Map() };
+      applyPreview();
+    }
+    gate();
+  };
   return {
     hasAuthoredTexture: !!authoredTexture,
     // Material Preview's studio light for the view about to render ({ viewRotation, rotateZ, light: its image's URL,
-    // intensity, opacity, blur, preview: whether the view shows Material Preview }). Cheap unless the light or its
+    // intensity, opacity, blur, preview: whether the view shows the studio light }). Cheap unless the light or its
     // Strength changes; per view.
     setStudio(value) {
       const light = value.light ?? studioLight, relit = light !== lookdev || (value.intensity ?? 1) !== (studio.intensity ?? 1);
@@ -187,7 +193,8 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
       if (preview && relit) applyPreview();
       else showLookdevSky();
     },
-    // Material Preview's lighting for the scene, while a view shows it.
+    // The studio light in place of the world ({ world }) and the scene's lights on or off ({ lights }), while a view
+    // shows them; none: the scene's own.
     setPreview,
     // Rebuilds the world's Babylon state. Solid and Wireframe views show no world background or volume, as in Blender.
     render(world) {

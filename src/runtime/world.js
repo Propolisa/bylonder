@@ -170,14 +170,14 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   // (in one view at a time) the compositor. setViewShading runs when view shading or cameras change: it attaches
   // effects to the rendered cameras and binds the compositor camera. beforeViewRender runs per view, per frame,
   // and only flips switches.
-  world.setViewShading = ({ renderedCameras = [], previewCameras = [], compositorCamera = null, preview = false }) => {
-    world.worlds.setPreview(preview && !renderedCameras.length);
+  world.setViewShading = ({ renderedCameras = [], previewCameras = [], compositorCamera = null, lookdev }) => {
+    world.worlds.setPreview(lookdev);
     world.renderSettings.setRenderedCameras(renderedCameras, previewCameras);
     world.compositor?.bindCamera(compositorCamera);
   };
   world.shadows = createLightShadows(scene, { warn: (message) => report('WARNING', message) });
-  // A Material Preview view (preview) draws in scene linear through its film too, over its own background (a display
-  // color) where nothing is drawn, as EEVEE's film with the world's opacity 0.
+  // A Material Preview view or one showing the studio light (preview) draws in scene linear through its film too, over
+  // its own background (a display color) where nothing is drawn, as EEVEE's film with the world's opacity 0.
   world.beforeViewRender = ({ rendered, preview = false, background = null, compositor, frame = null, studio = { viewRotation: false, rotateZ: 0 } }) => {
     world.shadows.setActive(rendered || preview, world.renderSettings.state.eevee.shadowRayCount);
     setCameraRays(rendered || preview);
@@ -185,7 +185,7 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
     // A rendered view draws in scene linear and displays through its camera's final post-process (the compositor works
     // before it); a compositor graph of Babylon's own displays what its blocks draw.
     const sceneLinear = rendered ? !world.compositor?.drawsScene : preview;
-    world.renderSettings.setView({ rendered, sceneLinear, background: !rendered && preview ? background : null });
+    world.renderSettings.setView({ rendered, sceneLinear, background: preview ? background : null });
     world.worlds.setViewportActive(rendered, sceneLinear);
     world.worlds.setStudio(studio);
   };
