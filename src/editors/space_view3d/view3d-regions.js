@@ -108,20 +108,26 @@ export function createRegions({ view, area, scene, legacy, context, ui, menu, te
 
   // The view's state into the area's space before Blender reads it, and back after Blender changed it.
   const space = (layout) => area(layout).inContext(RGN_TYPE_WINDOW, () => contextStruct().space_data);
-  let laidOut = {};
+  // `synced`: each setting as the view and the space last agreed on it, so only what one side changed since goes to the
+  // other: a button's edit of the space (set through RNA before the module runs) stays, and so does the view's own.
+  let laidOut = {}, synced = {};
   const toSpace = () => {
     const data = space();
     laidOut = Object.fromEntries(REGION_STATE.map((key) => [key, data[key]]));
     for (const [key, path, out = (v) => v] of SPACE_STATE) {
       const owner = path.slice(0, -1).reduce((o, name) => o[name], data), value = out(view.state[key]);
       // A setting the view has not taken from the space yet is the space's.
-      if (value !== undefined && owner[path.at(-1)] !== value) assign(owner, path.at(-1), value);
+      if (value === undefined || value === synced[key]) continue;
+      if (owner[path.at(-1)] !== value) assign(owner, path.at(-1), value);
+      synced[key] = owner[path.at(-1)];
     }
   };
   const fromSpace = () => {
     const data = space(false);
     for (const [key, path, , back = (v) => v] of SPACE_STATE) {
-      const value = back(path.reduce((o, name) => o[name], data));
+      const raw = path.reduce((o, name) => o[name], data), value = back(raw);
+      if (raw === synced[key]) continue;
+      synced[key] = raw;
       if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value) : (view.state[key] = value));
     }
     for (const key of REGION_STATE) if (data[key] !== laidOut[key]) view.state[key] = data[key];
