@@ -46,7 +46,7 @@ const BUTTON = "flex h-(--bl-row) min-w-0 shrink-0 items-center gap-1 rounded-md
 
 <template>
   <TooltipProvider>
-    <div class="bl-ui flex min-w-0 items-center text-xs" data-file-title>
+    <div class="bl-ui flex min-w-0 items-center gap-0.5 text-xs" data-file-title>
       <Tip :label="where.label" :text="where.tip">
         <button type="button" :class="[BUTTON, place.reconnect && 'bg-primary text-primary-foreground hover:bg-primary']" :aria-label="where.label" :data-place="place.kind"
           @click="(e) => emit('place', e.currentTarget)">
