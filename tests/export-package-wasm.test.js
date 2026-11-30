@@ -73,7 +73,7 @@ assert.doesNotMatch(packageFiles(files)['scene.js'], /^import .*\b(Engine|WebGPU
 assert.ok(webgpuOverrides.includes('bylonder/overrides/webgpu/maximum-limits.js'), 'by default the WebGPU overrides ship');
 const webgl2 = await exportModule(world, { target: 'WEBGL2' });
 assert.doesNotMatch(webgl2['scene.js'], /WebGPU|overrides\/webgpu\/(?!float-world-cube|samplers|missing-attributes)/, 'a WebGL 2 page imports no WebGPU code');
-assert.match(webgl2['scene.js'], /createEngine = async \(canvas, options = \{\}\) => new Engine\(canvas, true, options\)/);
+assert.match(webgl2['scene.js'], /createEngine = async \(canvas, options = \{\}\) => new Engine\(canvas, true, \{ desynchronized: true, \.\.\.options \}\)/, 'a WebGL 2 page asks for a low-latency canvas unless its options say otherwise');
 assert.deepEqual(shipped(webgl2).filter((path) => !/float-world-cube|samplers|missing-attributes/.test(path)), [], 'a WebGL 2 package ships only the WebGPU overrides its runtime files import');
 const webgpu = await exportModule(world, { target: 'WEBGPU' });
 assert.match(webgpu['scene.js'], /createEngine = \(canvas, options = \{\}\) => webgpuEngine\(WebGPUEngine, canvas, options\)/);

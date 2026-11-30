@@ -14,7 +14,7 @@ const at = (level) => {
     setSize: (w, h) => { size = [w, h]; }, registerView: () => ({}), unRegisterView() {},
   };
   const scene = { onNewLightAddedObservable: new Observable(), isReady: () => true, getWaitingItemsCount: () => 0 };
-  const canvas = { width: 0, height: 0, clientWidth: 800, clientHeight: 600, isConnected: true, addEventListener() {}, removeEventListener() {},
+  const canvas = { width: 0, height: 0, clientWidth: 800, clientHeight: 600, isConnected: true, addEventListener() {}, removeEventListener() {}, getContext() {},
     getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) };
   const views = createViews({ engine, scene }), view = views.add({ canvas, camera: { getScene: () => ({}) }, active: true, input: false });
   engine.onBeginFrameObservable.notifyObservers();
