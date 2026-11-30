@@ -8,25 +8,39 @@
 // usage: node bench/frame-latency.mjs [--runs 3] [--gpus low-power,high-performance] [--backends webgl2,webgpu]
 //   [--apps chrome,blender] [--scenes small,large] [--modes object,edit] [--shadings solid,wireframe] [--cache]
 //   [--compositor]   (also Chrome with Preferences > System > Bylonder > Low-Latency Views off, through the compositor)
+//   [--blend file.blend]   (that file in both apps, through File > Open in Bylonder, in place of the built-in scenes)
+//   [--case "name: path=value; ..."]...   (each case also with these assignments, made the same way in both apps through
+//     Blender's RNA: space. is the 3D View's SpaceView3D, data. is bpy.data, [key=value] keeps a collection's matching
+//     items, values are Python literals; e.g. --case "no-bones: space.overlay.show_bones=False" --case
+//     "rig-hidden: data.objects[type=ARMATURE].hide_viewport=True"; undone before the next case)
+//   [--profile]   (a CPU profile of each run, its self time by file and function summarized: Chrome's as
+//     <case>-<run>.cpuprofile, Blender's main thread sampled with its symbols (native-sampler.ps1, Windows) as
+//     <case>-<run>.collapsed.txt, collapsed stacks for speedscope or a flame graph)
 //   [--out dir] [--report dir]   (E2E_URL: a running app, else dist/ is built and served; E2E_CHROME: the Chrome)
 // Windows: Chrome is a copy of the installed one in .tools/chrome, so its GPU preference is its own; the windows open
 // off the screen, on Desktop 2 when .tools/virtualdesktop/VirtualDesktop.exe is there.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, startServer } from '../tests/e2e/app.mjs';
 import { TOOLS } from '../tests/e2e/tools.mjs';
 import { referenceBlender } from '../tests/blender-reference.js';
 import { report } from './frame-latency-report.mjs';
 
+// A --case argument: its name and assignments.
+const caseOf = (text) => { const [name, sets = ''] = text.split(/:(.*)/s); return { name: name.trim(), sets: sets.split(';').map((s) => s.trim()).filter(Boolean) }; };
 const option = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1]; };
 const list = (name, fallback) => option(name, fallback).split(',');
 const windows = process.platform === 'win32';
 const PLAN = {
   runs: +option('runs', '3'), gpus: windows ? list('gpus', 'low-power,high-performance') : ['default'], backends: list('backends', 'webgl2,webgpu'),
-  apps: list('apps', 'chrome,blender'), scenes: list('scenes', 'small,large'), modes: list('modes', 'object,edit'), shadings: list('shadings', 'solid,wireframe'),
+  apps: list('apps', 'chrome,blender'), modes: list('modes', 'object,edit'), shadings: list('shadings', 'solid,wireframe'),
+  cases: [{ name: 'as-opened', sets: [] }, ...process.argv.flatMap((a, i) => (process.argv[i - 1] === '--case' ? [caseOf(a)] : []))],
+  blend: option('blend', null), profile: process.argv.includes('--profile'),
 };
+// A .blend replaces the built-in scenes, named by its file.
+PLAN.scenes = PLAN.blend ? [PLAN.blend.split(/[\\/]/).pop().replace(/\.blend$/, '')] : list('scenes', 'small,large');
 const OUT = option('report', null) ?? option('out', fileURLToPath(new URL(`results/frame-latency-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}/`, import.meta.url)));
 const MOVER = join(TOOLS.root, 'virtualdesktop', 'VirtualDesktop.exe');
 const GPU_PREFERENCE = { 'low-power': 1, 'high-performance': 2 };
@@ -90,6 +104,46 @@ async function load(page, url) {
   return { ms: Date.now() - started, frame };
 }
 
+// A .blend opened with File > Open, as the e2e tests open one: its folder (the .blend and the files beside it, which
+// Find Missing Files is pointed at, as a user picks it) written to the browser's storage, then picked there. The files
+// reach the page through a route, not as arguments.
+const FOLDER_SKIPS = /\.(blend\d+|glb|gltf|fbx|zip)$/i;
+async function openBlend(page, path) {
+  const folder = dirname(path), files = filesIn(folder).filter((p) => !FOLDER_SKIPS.test(p) && (!/\.blend$/i.test(p) || p === basename(path)));
+  await page.route('**/__frame-latency/**', (route) => route.fulfill({ body: readFileSync(join(folder, decodeURIComponent(new URL(route.request().url()).pathname.split('/__frame-latency/')[1]))) }));
+  await page.evaluate(async ([name, files]) => {
+    const root = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('disk', { create: true })).getDirectoryHandle(name, { create: true });
+    for (const file of files) {
+      const parts = file.split('/');
+      let dir = root;
+      for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
+      const writer = await (await dir.getFileHandle(parts.at(-1), { create: true })).createWritable();
+      await (await fetch(`/__frame-latency/${file.split('/').map(encodeURIComponent).join('/')}`)).body.pipeTo(writer);
+    }
+  }, [basename(folder), files]);
+  await page.evaluate(async ([name, blend]) => {
+    const root = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('disk')).getDirectoryHandle(name);
+    const handle = await root.getFileHandle(blend);
+    window.showOpenFilePicker = async () => [handle];
+    window.showDirectoryPicker = async () => root;
+  }, [basename(folder), basename(path)]);
+  await page.click('[data-blender="TOPBAR_MT_file"]');
+  await page.getByRole('menuitem', { name: 'Open...' }).click();
+  await page.locator('dialog.bl-storage-dialog').getByRole('button', { name: 'Open .blend...', exact: true }).click();
+  const missing = page.getByRole('button', { name: 'Choose Folder...' });
+  if (await missing.waitFor({ timeout: 120000 }).then(() => true, () => false)) await missing.click();
+  // A large file opens in a new 3D View frame, and the files found may load it again: settled once the newest frame
+  // has kept the scene for a few seconds.
+  for (let stable = 0, last = null; stable < 5; await page.waitForTimeout(1000)) {
+    const frame = viewFrame(page), ready = await frame?.evaluate(() => !!window.__bylonder?.views && window.__bylonder.world.scene.meshes.length > 0).catch(() => false);
+    stable = ready && frame === last ? stable + 1 : 0;
+    last = frame;
+  }
+}
+const viewFrame = (page) => page.frames().filter((f) => f.url().includes('viewport.html')).at(-1);
+const filesIn = (dir, prefix = '') => readdirSync(join(dir, prefix), { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? filesIn(dir, `${prefix}${e.name}/`) : [`${prefix}${e.name}`]));
+
 // The 3D View maximized, the window sized until the view draws VIEW pixels, as Blender's is (frame-latency.py).
 const VIEW = [1280, 720];
 async function fitView(page, frame, cdp, windowId) {
@@ -105,16 +159,32 @@ async function fitView(page, frame, cdp, windowId) {
 
 // The scene, mode and shading; shading through the header's Viewport Shading buttons, which set the space's
 // shading.type as Blender's do.
-async function prepare(frame, [scene, mode, shading]) {
-  await frame.evaluate(([scene, mode]) => {
-    const b = window.__bylonder;
+// The scene, mode, shading and case, through Blender's RNA as frame-latency.py sets them: the last case's assignments
+// undone, this one's made (space. the 3D View's SpaceView3D, data. bpy.data, [key=value] a collection's matching items).
+async function prepare(frame, [scene, mode, shading, sets]) {
+  await frame.evaluate(([scene, mode, shading, sets]) => {
+    const b = window.__bylonder, bpy = b.modules.bpyRna, context = bpy.contextStruct();
     if (scene === 'large' && !b.world.scene.getMeshByName('Sphere')) {
       b.runOperator('object.mode_set', { mode: 'OBJECT' });
       b.runOperator('mesh.primitive_uv_sphere_add', { segments: 512, ring_count: 256, radius: 1.5, location: [3, 0, 0] });
     }
     b.runOperator('object.mode_set', { mode: mode.toUpperCase() });
-  }, [scene, mode]);
-  await frame.locator(`button[data-blender=type][data-value=${shading.toUpperCase()}]`).first().click();
+    const view = [...context.screen.areas].filter((a) => a.type === 'VIEW_3D').sort((a, c) => c.width * c.height - a.width * a.height)[0];
+    const roots = { space: view.spaces.active, data: bpy.blendData() };
+    const literal = (v) => (v === 'True' ? true : v === 'False' ? false : v === 'None' ? null : /^-?\d+(\.\d+)?(e-?\d+)?$/.test(v) ? Number(v) : v.replace(/^(['"])(.*)\1$/, '$2'));
+    for (const [target, key, value] of window.__frameLatencyUndo ?? []) target[key] = value;
+    window.__frameLatencyUndo = [];
+    for (const set of [`space.shading.type='${shading.toUpperCase()}'`, ...sets]) {
+      const at = [...set].reduce((found, ch, i, all) => (ch === '=' && all.slice(0, i).filter((c) => c === '[').length === all.slice(0, i).filter((c) => c === ']').length ? i : found), -1);
+      const [root, ...path] = set.slice(0, at).trim().split(/\.(?![^[]*\])/), key = path.pop(), value = literal(set.slice(at + 1).trim());
+      let targets = [roots[root]];
+      for (const part of path) {
+        const [, name, field, match] = part.match(/^(\w+)(?:\[(\w+)=([^\]]+)\])?$/);
+        targets = targets.flatMap((t) => (field ? [...t[name]].filter((item) => String(item[field]) === String(literal(match))) : [t[name]]));
+      }
+      for (const target of targets) { window.__frameLatencyUndo.push([target, key, target[key]]); target[key] = value; }
+    }
+  }, [scene, mode, shading, sets]);
 }
 
 // Settled: every effect of the view's scene compiled (Babylon's whenReadyAsync), then the views idle for a second, as
@@ -137,8 +207,9 @@ const settle = (frame) => frame.evaluate(async () => {
 
 // One run: 600 view changes from inside the page, its renders, and Chrome's frames (main-frame span, swap end,
 // presentation), all on the trace clock in microseconds.
-async function measure(frame, cdp) {
+async function measure(frame, cdp, profile = false) {
   const chunks = [], collect = ({ value }) => chunks.push(...value);
+  if (profile) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); }
   cdp.on('Tracing.dataCollected', collect);
   const traced = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
   await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['blink.user_timing', 'cc', 'benchmark', 'disabled-by-default-devtools.timeline.frame', 'gpu'] }, transferMode: 'ReportEvents' });
@@ -169,6 +240,7 @@ async function measure(frame, cdp) {
   await cdp.send('Tracing.end');
   await traced;
   cdp.off('Tracing.dataCollected', collect);
+  const cpu = profile ? (await cdp.send('Profiler.stop')).profile : null;
   const offset = chunks.find((e) => e.name === 'frame-latency-sync').ts - page.sync * 1000, us = (ms) => Math.round(ms * 1000 + offset);
   const open = new Map(), spans = [];
   for (const e of chunks) {
@@ -183,26 +255,73 @@ async function measure(frame, cdp) {
   }).filter(Boolean);
   // A low-latency canvas hands its frames to Windows itself, past the compositor: when each present ended.
   const presents = chunks.filter((e) => e.name === 'D3DImageBacking::PresentSwapChain' && (e.ph === 'X' || e.ph === 'E')).map((e) => e.ts + (e.dur ?? 0)).sort((a, b) => a - b);
-  return { renderer: page.renderer, size: page.size, changes: page.changes.map(us), draws: page.draws.map(([a, b]) => [us(a), us(b)]), frames, presents };
+  return { renderer: page.renderer, size: page.size, changes: page.changes.map(us), draws: page.draws.map(([a, b]) => [us(a), us(b)]), frames, presents, ...(cpu && { cpu, selfTime: selfTime(cpu) }) };
 }
 
-const save = (platform, name, data) => { mkdirSync(join(OUT, platform), { recursive: true }); writeFileSync(join(OUT, platform, `${name}.json`), JSON.stringify(data)); };
-const CASES = PLAN.scenes.flatMap((s) => PLAN.modes.flatMap((m) => PLAN.shadings.map((sh) => [s, m, sh])));
+// A CPU profile's self time, as shares of its samples: by source file and by function, the largest first.
+function selfTime({ nodes, samples }) {
+  const byId = new Map(nodes.map((n) => [n.id, n.callFrame])), files = new Map(), functions = new Map();
+  for (const id of samples) {
+    const { url, functionName, lineNumber } = byId.get(id), file = url.split('/').pop().replace(/-[\w-]{8}\.js$/, '.js') || '(native)';
+    const name = `${functionName || '(anonymous)'} ${file}:${lineNumber + 1}`;
+    files.set(file, (files.get(file) ?? 0) + 1);
+    functions.set(name, (functions.get(name) ?? 0) + 1);
+  }
+  return shares(files, functions, samples.length);
+}
+const shares = (files, functions, total) => {
+  const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([key, count]) => [key, count / total]);
+  return { files: top(files, 12), functions: top(functions, 20) };
+};
+
+// Blender's samples (native-sampler.ps1: QPC microseconds, then frames leaf first as module!function) given to the
+// runs they fall in: each run's self time by module and function, and its stacks collapsed, root first.
+function nativeProfiles(platform, samplesFile) {
+  const samples = readFileSync(samplesFile, 'utf8').split('\n').filter(Boolean).map((line) => { const [at, stack] = line.split('\t'); return [+at, stack.split(';')]; });
+  for (const name of readdirSync(join(OUT, platform)).filter((f) => /-\d+\.json$/.test(f))) {
+    const path = join(OUT, platform, name), data = JSON.parse(readFileSync(path, 'utf8'));
+    const from = data.changes[0], to = data.changes.at(-1) + 300000, stacks = samples.filter(([at]) => at >= from && at <= to).map(([, stack]) => stack);
+    if (!stacks.length) continue;
+    const files = new Map(), functions = new Map(), collapsed = new Map();
+    for (const stack of stacks) {
+      files.set(stack[0].split('!')[0], (files.get(stack[0].split('!')[0]) ?? 0) + 1);
+      functions.set(stack[0], (functions.get(stack[0]) ?? 0) + 1);
+      const key = [...stack].reverse().join(';');
+      collapsed.set(key, (collapsed.get(key) ?? 0) + 1);
+    }
+    writeFileSync(path, JSON.stringify({ ...data, selfTime: shares(files, functions, stacks.length) }));
+    writeFileSync(path.replace(/\.json$/, '.collapsed.txt'), [...collapsed].map(([key, count]) => `${key} ${count}`).join('\n'));
+  }
+}
+
+// A run's timings, and its CPU profile beside them (open it in Chrome's DevTools, Performance).
+function save(platform, name, { cpu, ...data }) {
+  mkdirSync(join(OUT, platform), { recursive: true });
+  writeFileSync(join(OUT, platform, `${name}.json`), JSON.stringify(data));
+  if (cpu) writeFileSync(join(OUT, platform, `${name}.cpuprofile`), JSON.stringify(cpu));
+}
+const CASES = PLAN.scenes.flatMap((s) => PLAN.modes.flatMap((m) => PLAN.shadings.flatMap((sh) => PLAN.cases.map(({ name, sets }) => [s, m, sh, sets, name]))));
+const caseName = ([scene, mode, shading, , name]) => [scene, mode, shading, ...(name === 'as-opened' ? [] : [name])].join('-');
 
 async function chromeMatrix(executable, url, gpu, backend, lowLatency) {
   const platform = `chrome-${gpu}-${backend}${lowLatency ? '' : '-compositor'}`, { browser, page, cdp, loaded } = await openChrome(executable, `${url}${backend === 'webgpu' ? '?gpu=webgpu' : ''}`, lowLatency);
   mkdirSync(join(OUT, platform), { recursive: true });
   try {
+    if (PLAN.blend) {
+      await openBlend(page, PLAN.blend);
+      await fitView(page, viewFrame(page), cdp, (await cdp.send('Browser.getWindowForTarget')).windowId);
+    }
     for (const c of CASES) {
-      await prepare(loaded.frame, c);
-      const settled = await settle(loaded.frame);
-      await page.locator('iframe[src*="viewport.html"]').screenshot({ path: join(OUT, platform, `${c.join('-')}.png`) });
+      const frame = viewFrame(page);
+      await prepare(frame, c);
+      const settled = await settle(frame);
+      await page.locator('iframe[src*="viewport.html"]').screenshot({ path: join(OUT, platform, `${caseName(c)}.png`) });
       // A discarded spin compiles whatever only a moving view needs.
-      await measure(loaded.frame, cdp);
+      await measure(frame, cdp);
       for (let r = 1; r <= PLAN.runs; r++) {
-        const wait = await settle(loaded.frame), data = await measure(loaded.frame, cdp);
-        save(platform, `${c.join('-')}-${r}`, data);
-        console.log(platform, c.join('-'), r, `settled in ${r === 1 ? settled : wait} ms, ${data.draws.length} draws, ${data.frames.length} frames`);
+        const wait = await settle(frame), data = await measure(frame, cdp, PLAN.profile);
+        save(platform, `${caseName(c)}-${r}`, data);
+        console.log(platform, caseName(c), r, `settled in ${r === 1 ? settled : wait} ms, ${data.draws.length} draws, ${data.frames.length} frames`);
       }
     }
   } finally { await browser.close(); }
@@ -230,14 +349,18 @@ function blenderMatrix(gpu) {
   const exe = referenceBlender(), platform = `blender-${gpu}`;
   if (!exe) return console.log('No reference Blender (npm run tools, or BLENDER_REFERENCE): Blender skipped');
   // Blender's built-in default scene saved to a file, opened so that no splash covers the view.
-  const startup = join(OUT, 'default-cube.blend');
+  const startup = PLAN.blend ?? join(OUT, 'default-cube.blend');
   if (!existsSync(startup)) execFileSync(exe, ['-b', '--factory-startup', '--python-expr', `import bpy; bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(startup)})`], { stdio: 'ignore' });
   return withGpu(exe, gpu, () => new Promise((done) => {
     const env = { ...process.env, LATENCY_OUT: join(OUT, platform), LATENCY_PLAN: JSON.stringify(PLAN) };
     const child = spawn(exe, ['--factory-startup', '--window-geometry', '-32000', '-32000', '1280', '800', startup, '--python', fileURLToPath(new URL('frame-latency.py', import.meta.url))], { env, stdio: 'ignore' });
     if (windows) toDesktop(() => run('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child.pid}).MainWindowHandle`])).then((moved) => moved && run('powershell', ['-NoProfile', '-Command',
       `Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);'; [U.W]::SetWindowPos((Get-Process -Id ${child.pid}).MainWindowHandle, [IntPtr]::Zero, 40, 40, 0, 0, 0x15)`]));
-    child.on('exit', () => { console.log(platform, readdirSync(join(OUT, platform)).length, 'files'); done(); });
+    const samples = join(OUT, `${platform}.samples.txt`);
+    const sampler = PLAN.profile && windows && spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('native-sampler.ps1', import.meta.url)),
+      '-ProcessId', String(child.pid), '-Out', samples, '-SymbolCache', join(TOOLS.root, 'symbols')], { stdio: 'ignore' });
+    const finished = () => { if (sampler && existsSync(samples)) nativeProfiles(platform, samples); console.log(platform, readdirSync(join(OUT, platform)).length, 'files'); done(); };
+    child.on('exit', () => (sampler && sampler.exitCode === null ? sampler.on('exit', finished) : finished()));
   }));
 }
 

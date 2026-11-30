@@ -1,8 +1,8 @@
 # Blender's side of bench/frame-latency.mjs, on its default cube scene: the 3D View turned every 4 ms from a timer, 600
 # times per run, for each scene, mode and shading (the large scene adds a 512 x 256 UV sphere, as Bylonder's does);
 # each change and each viewport draw logged on QPC microseconds, one JSON file per run.
-# Environment: LATENCY_OUT (the directory), LATENCY_PLAN (JSON: scenes, modes, shadings, runs).
-import bpy, gpu, ctypes, os, json, time, mathutils
+# Environment: LATENCY_OUT (the directory), LATENCY_PLAN (JSON: scenes, modes, shadings, cases, runs).
+import ast, bpy, gpu, ctypes, os, json, re, time, mathutils
 
 OUT, PLAN = os.environ["LATENCY_OUT"], json.loads(os.environ["LATENCY_PLAN"])
 STEPS, INTERVAL = 600, 0.004
@@ -21,7 +21,30 @@ def microseconds():
 draws, changes, start = [], [], [0.0]
 bpy.types.SpaceView3D.draw_handler_add(lambda: start.__setitem__(0, microseconds()), (), 'WINDOW', 'PRE_VIEW')
 bpy.types.SpaceView3D.draw_handler_add(lambda: draws.append((start[0], microseconds())), (), 'WINDOW', 'POST_PIXEL')
-CASES = [(s, m, sh, r) for s in PLAN["scenes"] for m in PLAN["modes"] for sh in PLAN["shadings"] for r in range(1, PLAN["runs"] + 1)]
+CASES = [(s, m, sh, c, r) for s in PLAN["scenes"] for m in PLAN["modes"] for sh in PLAN["shadings"] for c in PLAN["cases"] for r in range(1, PLAN["runs"] + 1)]
+undo = []
+
+
+def literal(text):
+    return {"True": True, "False": False, "None": None}.get(text) if text in ("True", "False", "None") else ast.literal_eval(text)
+
+
+def assign(roots, text):
+    """A case's assignment, as Bylonder's prepare makes it: root.path[key=value].name=value, each change kept to undo."""
+    depth, at = 0, -1
+    for i, ch in enumerate(text):
+        depth += (ch == "[") - (ch == "]")
+        if ch == "=" and depth == 0:
+            at = i
+    path = re.split(r"\.(?![^[]*\])", text[:at].strip())
+    root, parts, key, value = path[0], path[1:-1], path[-1], literal(text[at + 1:].strip())
+    targets = [roots[root]]
+    for part in parts:
+        name, field, match = re.match(r"^(\w+)(?:\[(\w+)=([^\]]+)\])?$", part).groups()
+        targets = [item for t in targets for item in getattr(t, name) if str(getattr(item, field)) == str(literal(match))] if field else [getattr(t, name) for t in targets]
+    for target in targets:
+        undo.append((target, key, getattr(target, key)))
+        setattr(target, key, value)
 
 
 def view():
@@ -30,14 +53,20 @@ def view():
     return win, area, next(r for r in area.regions if r.type == 'WINDOW')
 
 
-def prepare(scene, mode, shading):
+def prepare(scene, mode, shading, sets):
+    """The case as Bylonder's prepare sets it: the last case's assignments undone, this one's made."""
     win, area, region = view()
     with bpy.context.temp_override(window=win, area=area, region=region):
         if scene == 'large' and 'Sphere' not in bpy.data.objects:
             bpy.ops.object.mode_set(mode='OBJECT')
             bpy.ops.mesh.primitive_uv_sphere_add(segments=512, ring_count=256, radius=1.5, location=(3, 0, 0))
         bpy.ops.object.mode_set(mode=mode.upper())
-    area.spaces[0].shading.type = shading.upper()
+    while undo:
+        target, key, value = undo.pop()
+        setattr(target, key, value)
+    roots = {"space": area.spaces.active, "data": bpy.data}
+    for text in [f"space.shading.type='{shading.upper()}'", *sets]:
+        assign(roots, text)
 
 
 def measure(name, then):
@@ -117,12 +146,12 @@ def run(index=0):
     if index >= len(CASES):
         bpy.ops.wm.quit_blender()
         return
-    scene, mode, shading, r = CASES[index]
-    case = f"{scene}-{mode}-{shading}"
+    scene, mode, shading, kind, r = CASES[index]
+    case = f"{scene}-{mode}-{shading}" + ("" if kind["name"] == "as-opened" else f"-{kind['name']}")
     measured = lambda: settle(lambda: measure(f"{case}-{r}", lambda: run(index + 1)))
     if r > 1:
         return measured()
-    prepare(scene, mode, shading)
+    prepare(scene, mode, shading, kind["sets"])
     # Settled, pictured, then a discarded spin compiles whatever only a moving view needs.
     settle(lambda: (screenshot(case), measure(None, measured)))
 

@@ -46,12 +46,13 @@ function collect(dir) {
     const entry = cases.get(name) ?? cases.set(name, new Map()).get(name);
     const runs = entry.get(platform) ?? entry.set(platform, { renderer: data.renderer, size: data.size, runs: [] }).get(platform);
     const stages = stagesOf(data), seconds = (data.draws.at(-1)?.[0] - data.draws[0]?.[0]) / 1e6;
-    runs.runs.push({ stages, fps: data.draws.length / seconds });
+    runs.runs.push({ stages, fps: data.draws.length / seconds, selfTime: data.selfTime });
   }
   for (const entry of cases.values()) for (const p of entry.values()) {
     p.summary = Object.fromEntries(STAGES.map(([k]) => [k, summarize(p.runs.flatMap((r) => r.stages[k]))]));
     p.runMeans = Object.fromEntries(STAGES.map(([k]) => [k, p.runs.map((r) => r.stages[k].length ? mean(r.stages[k]) : null)]));
     p.fps = mean(p.runs.map((r) => r.fps));
+    p.selfTime = profiled(p.runs.map((r) => r.selfTime).filter(Boolean));
   }
   const loads = platforms.filter((p) => existsSync(join(dir, p, 'loads.json'))).map((p) => ({ platform: p, loads: JSON.parse(readFileSync(join(dir, p, 'loads.json'), 'utf8')) }));
   return { platforms, cases, loads };
@@ -67,6 +68,18 @@ const ms = (us) => (us / 1000).toFixed(1);
 const label = (platform) => platform.replace(/^chrome-/, 'Chrome ').replace(/^blender-/, 'Blender ').replace(/^cold-/, 'Chrome cold start ').replace(/^reloaded-/, 'Chrome reloaded ')
   .replace('low-power', 'low-power GPU').replace('high-performance', 'high-performance GPU').replace(/-compositor$/, ', through the compositor').replace(/-webgl2/, ', WebGL 2').replace(/-webgpu/, ', WebGPU');
 
+// The runs' CPU self time (bench/frame-latency.mjs --profile), each file's and function's share averaged over them.
+function profiled(profiles) {
+  if (!profiles.length) return null;
+  const average = (kind) => {
+    const shares = new Map();
+    for (const p of profiles) for (const [key, share] of p[kind]) shares.set(key, (shares.get(key) ?? 0) + share / profiles.length);
+    return [...shares].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  };
+  return { files: average('files'), functions: average('functions') };
+}
+const percent = (share) => `${(share * 100).toFixed(1)}%`;
+
 function text({ cases, loads }) {
   const lines = ['Frame timeliness from a view change, ms: best / mean / p99 / worst (Blender: to drawn only)', ''];
   for (const [name, entry] of cases) {
@@ -74,6 +87,10 @@ function text({ cases, loads }) {
     for (const [platform, p] of entry) for (const [key, title] of STAGES) {
       const s = p.summary[key];
       if (s) lines.push(`  ${label(platform).padEnd(44)} ${title.padEnd(22)} ${[s.best, s.mean, s.p99, s.worst].map(ms).map((v) => v.padStart(6)).join(' ')}   runs ${p.runMeans[key].map((v) => ms(v)).join(' ')}${key === 'drawn' ? `   ${p.fps.toFixed(0)} fps` : ''}`);
+    }
+    for (const [platform, p] of entry) if (p.selfTime) {
+      lines.push(`  ${label(platform)} CPU self time by file: ${p.selfTime.files.slice(0, 6).map(([k, v]) => `${k} ${percent(v)}`).join(', ')}`);
+      for (const [k, v] of p.selfTime.functions.slice(0, 8)) lines.push(`    ${percent(v).padStart(6)} ${k}`);
     }
   }
   for (const { platform, loads: l } of loads) lines.push('', `${label(platform)} load to first frame, ms: cold ${l.map((x) => x.cold).join(' ')}, warm ${l.map((x) => x.warm).join(' ')}`);
@@ -89,7 +106,7 @@ export function report(dir) {
   const payload = {
     order, labels: Object.fromEntries(order.map((p) => [p, label(p)])),
     cases: [...data.cases].map(([name, entry]) => ({ name, platforms: [...entry].map(([platform, p]) => ({
-      platform, renderer: p.renderer, size: p.size, fps: p.fps, summary: p.summary, runMeans: p.runMeans,
+      platform, renderer: p.renderer, size: p.size, fps: p.fps, selfTime: p.selfTime, summary: p.summary, runMeans: p.runMeans,
       shot: existsSync(join(dir, platform, `${name}.png`)) ? `${platform}/${name}.png` : null,
       first: Object.fromEntries(STAGES.map(([k]) => [k, p.runs[0].stages[k].map((v) => Math.round(v / 10) / 100)])),
     })) })),
@@ -171,6 +188,11 @@ for (const c of D.cases) {
   const shots = el('div', { className: 'shots' });
   for (const p of c.platforms) if (p.shot) shots.append(el('figure', {}, '<img loading="lazy" src="' + p.shot + '" alt="' + D.labels[p.platform] + ', ' + c.name + '"><figcaption>' + D.labels[p.platform] + ' · ' + p.fps.toFixed(0) + ' fps' + (p.size ? ' · ' + p.size.join(' x ') + ' px' : '') + '</figcaption>'));
   section.append(shots);
+  for (const p of c.platforms) if (p.selfTime) {
+    const rows = (list) => list.map(([k, v]) => '<tr><td>' + k.replace(/</g, '&lt;') + '</td><td>' + (v * 100).toFixed(1) + '%</td></tr>').join('');
+    section.append(el('details', {}, '<summary>' + D.labels[p.platform] + ': CPU self time</summary><div class="wrap"><table><tr><th>File</th><th>share</th></tr>' + rows(p.selfTime.files)
+      + '</table><table><tr><th>Function</th><th>share</th></tr>' + rows(p.selfTime.functions) + '</table></div>'));
+  }
   document.getElementById('cases').append(section);
 }
 if (D.loads.length) {
