@@ -133,6 +133,8 @@ const bundleTree = (values) => setting(values, 'bundle', { label: 'Bundle', icon
   children: [setting(values, 'minify', { label: 'Minify', icon: 'BYLONDER', items: MINIFY_ITEMS, inherited: DEFAULT(true),
     issue: (value) => (value && values.bundle === false ? 'Only a bundle is minified' : null) })] });
 
+const LATENCY_ITEMS = [[true, 'On', "A WebGL 2 page's canvas presents straight to the screen, past the browser's compositor queue, so a change shows sooner"],
+  [false, 'Off', "The canvas presents through the browser's compositor, in step with the rest of the page"]];
 const PANEL_ITEMS = [[true, 'On', "The page shows a panel of the scene's controls behind a button at its canvas's top right corner, loaded when first opened"],
   [false, 'Off', 'No panel: the page sets its controls from its own code']];
 // Where a JavaScript export goes: written as files, or shown live in an Export area (export-view.js).
@@ -166,7 +168,9 @@ const licenseTree = (values, stated) => setting(values, 'license', { label: 'Gam
 // then its units.
 function settingsTree(values, js, branches, world, license) {
   const scope = setting(values, 'scope', { label: 'Scope', icon: 'BYLONDER', items: SCOPES, inherited: DEFAULT('SCENE') });
-  const target = setting(values, 'target', { label: 'GPU Engine', icon: 'BYLONDER', items: TARGETS, inherited: DEFAULT('BOTH') });
+  const target = setting(values, 'target', { label: 'GPU Engine', icon: 'BYLONDER', items: TARGETS, inherited: DEFAULT('BOTH'),
+    children: [setting(values, 'lowLatency', { label: 'Low-Latency Canvas', icon: 'BYLONDER', items: LATENCY_ITEMS, inherited: DEFAULT(true),
+      issue: (value) => (value !== false && values.target === 'WEBGPU' ? 'A WebGPU canvas has no low-latency mode' : null) })] });
   const animations = setting(values, 'animations', { label: 'Animations', icon: 'BYLONDER', items: ANIMATIONS, inherited: DEFAULT('TIMELINE'),
     children: [setting(values, 'clipCompression', { label: 'Clip Compression', icon: 'BYLONDER', items: CLIP_COMPRESSION.map(([id, label, note]) => [id, label, note]), inherited: DEFAULT('STANDARD'),
       issue: (value) => (value !== 'OFF' && values.animations === 'TIMELINE' ? 'Only clips are compressed' : null) })] });
@@ -189,7 +193,7 @@ export async function exportDialog(world, format, title, run) {
     import('../editors/interface/components/tailwind.css'),
   ]);
   const js = format !== 'babylon';
-  const values = reactive({ hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), destination: null, scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, controlPanel: null, devTools: null, navigation: null });
+  const values = reactive({ hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), destination: null, scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, lowLatency: null, controlPanel: null, devTools: null, navigation: null });
   const fields = js ? [{ name: 'hostCompression', label: 'Host Compresses Geometry', note: HOST_NOTE }, { name: 'bakeAnimation', label: 'Bake Animation', note: BAKE_NOTE }] : [];
   const branches = js ? sceneBranches(world, { live: format === 'js-live' }) : {};
   const game = js && hasGame(world.project), stated = game ? await world.project.license() : null;

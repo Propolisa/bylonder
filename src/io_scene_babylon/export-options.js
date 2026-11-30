@@ -119,6 +119,8 @@ export const ExportOptionsSchema = z.object({
   minify: repaired('minify', z.boolean(), true),
   /** a package's page shows a control panel of its controls (runtime/control-panel.js) */
   controlPanel: repaired('controlPanel', z.boolean(), true),
+  /** a WebGL 2 page's canvas presents straight to the screen, past the browser's compositor queue (desynchronized) */
+  lowLatency: repaired('lowLatency', z.boolean(), true),
   /** how the viewer moves the view when the page opens (NAVIGATION) */
   navigation: repaired('navigation', z.enum(NAVIGATION.map(([id]) => id)), 'FIXED'),
   /** the navigation modes the panel offers, by identifier; one left out is offered */

@@ -55,8 +55,10 @@ const ASSET_FILE = 'scene.bylonder', ASSET_MANIFEST = `${JSON.stringify({ module
 `;
 const TARGET_NAMES = Object.fromEntries(TARGETS.map(([id, label]) => [id, label]));
 // The page's createEngine for each target: WebGPU with the adapter's limits its materials need, and in a bundle with the
-// GLSL to WGSL compilers it carries.
-const engines = (bundle) => {
+// GLSL to WGSL compilers it carries. `lowLatency`: a WebGL 2 canvas presents straight to the screen, past the browser's
+// compositor queue, unless the page's options say otherwise (a WebGPU canvas has no such mode).
+const engines = (bundle, lowLatency) => {
+  const gl = lowLatency ? '{ desynchronized: true, ...options }' : 'options';
   // Babylon's CreateAsync never settles when the adapter or device fails to start; initAsync rejects.
   const START_WEBGPU = `async function webgpuEngine(WebGPU, canvas, options) {
   const settings = { ...WEBGPU_OPTIONS, ${bundle ? '...COMPILERS, ' : ''}...options };
@@ -73,10 +75,10 @@ export async function createEngine(canvas, options = {}) {
   if (webgpu && (await webgpu.IsSupportedAsync)) {
     try { return await webgpuEngine(webgpu, canvas, options); } catch (error) { console.warn(\`WebGPU failed to start, drawing with WebGL 2: \${error?.message ?? error}\`); }
   }
-  return new (await import('@babylonjs/core/Engines/engine.js')).Engine(canvas, true, options);
+  return new (await import('@babylonjs/core/Engines/engine.js')).Engine(canvas, true, ${gl});
 }`,
     WEBGPU: `${START_WEBGPU}export const createEngine = (canvas, options = {}) => webgpuEngine(WebGPUEngine, canvas, options);`,
-    WEBGL2: 'export const createEngine = async (canvas, options = {}) => new Engine(canvas, true, options);',
+    WEBGL2: `export const createEngine = async (canvas, options = {}) => new Engine(canvas, true, ${gl});`,
   };
 };
 // Where scene.js imports Babylon: the names its code uses, and the modules its data needs registered.
@@ -360,7 +362,7 @@ function selectedWorld(world, selected) {
 export const exportModule = async (world, options) => (await exportPackage(world, options)).files;
 
 // The package's files, its tables by datablock and its buffers by key (scene-patch.js makes a patch of two).
-export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
+export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, lowLatency = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
   const step = async (status) => { if (progress) { progress(status); await new Promise((resume) => setTimeout(resume)); } };
   const world = scope === 'SELECTED' ? selectedWorld(whole, selected) : whole;
   // Drawn at the scene's own EEVEE Parity (Properties > Render), as the editor draws it.
@@ -381,7 +383,7 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
     try {
       await mapped.judge(step);
       await step(`Sampling ${sampling.frames.length} frames`);
-      return await moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, devTools, navigation, navigationModes, states, sampling, simulated });
+      return await moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, states, sampling, simulated });
     } finally {
       mapped.restore();
       saveVerdicts();
@@ -391,7 +393,7 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
   }
 }
 
-async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, devTools, navigation, navigationModes, states, sampling, simulated }) {
+async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, states, sampling, simulated }) {
   const graphOf = materialGraphs(world), asset = !!world.only;
   const data = await serializeScene(world, { geometry: false, live, mapped, parity, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
   if (chosenState(states, 'postProcessing') === 'OFF') Object.assign(data, { renderingPipelines: [], postProcesses: [] });
@@ -619,7 +621,7 @@ const IRS = new WeakMap(), WORLDS = new WeakMap(), COMPOSITORS = new WeakMap(), 
 // Babylon's GLSL to WGSL compilers, which WebGPU needs, in the package.
 const compiler = (name) => ({ jsPath: new URL(\`${COMPILER_FOLDER}/\${name}.js\`, ROOT).href, wasmPath: new URL(\`${COMPILER_FOLDER}/\${name}.wasm\`, ROOT).href });
 const COMPILERS = { glslangOptions: compiler('glslang'), twgslOptions: compiler('twgsl') };` : ''}
-${engines(bundle)[target]}
+${engines(bundle, lowLatency)[target]}
 ${data.skeletons?.length ? `// The character animation system (docs/character-animation.md), for the page's characters.
 export * from './bylonder/character/api.js';
 export * from './bylonder/character/effects/index.js';
