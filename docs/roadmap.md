@@ -5,6 +5,14 @@ propose entries; they do not add, edit, reorder or remove them on their own.
 
 ## Later
 
+### Viewport shading profiles in exports
+
+File > Export > JavaScript ships the viewport shading modes ticked in its settings (Rendered by default), each as a
+`shading:<MODE>` IR entity holding the 3D View's View3DShading values under Blender's RNA names, with the studio lights
+they use as package files. The exported page draws a profile with the editor's own modules and its control panel
+switches between them. Material Preview and Rendered first; Solid and Wireframe follow once the page carries the
+workbench drawing.
+
 ### Modifier units with complete interfaces
 
 Every modifier's unit takes all its inputs through the IR (other objects, its own matrix, layers by name, bind data),
