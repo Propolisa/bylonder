@@ -1,6 +1,6 @@
 // File > Export's options dialog, in the scene window: EEVEE Parity and, for a JavaScript package, its own options, then
 // its settings as a tree (components/ExportDialog.vue). A setting left unset inherits from the level above it.
-import { ANIMATIONS, BRANCH_STATES, CLIP_COMPRESSION, BRANCHES, DEV_TOOLS, NAVIGATION, SCOPES, TARGETS } from './export-options.js';
+import { ANIMATIONS, BRANCH_STATES, CLIP_COMPRESSION, BRANCHES, DEV_TOOLS, NAVIGATION, SCOPES, SHADINGS, TARGETS } from './export-options.js';
 import { BRANCH_ROWS, sceneBranches } from './branches.js';
 import { RUNTIMES, exportChoices, exportIssue } from '../runtimes/runtimes.js';
 import { contextStruct, idStruct } from '../python/bpy_rna.js';
@@ -153,6 +153,16 @@ const panelTree = (values) => setting(values, 'controlPanel', { label: 'Control 
   children: [setting(values, 'devTools', { label: 'Editors', icon: 'BYLONDER', items: DEV_TOOLS, inherited: DEFAULT('CDN'),
     issue: (value) => (value === 'PACKAGE' && values.controlPanel === false ? 'Only the control panel links to the editors' : null) }), navigationTree(values)] });
 
+const SHIP_ITEMS = [[true, 'Shipped', "The page can show this shading, with the 3D View's settings for it"], [false, 'Not Shipped', 'The package leaves this shading out']];
+// The shading a JavaScript package's page opens with, and the 3D View's shadings it ships.
+function shadingTree(values) {
+  values.shadings = Object.fromEntries(SHADINGS.map(([id]) => [id, null]));
+  const shipped = (id) => values.shadings[id] ?? id === 'RENDERED';
+  return setting(values, 'shading', { label: 'Shading', icon: 'BYLONDER', items: SHADINGS, inherited: DEFAULT('RENDERED'),
+    issue: (value) => (shipped(value) ? null : 'Not shipped: the page opens with a shading it ships'),
+    children: SHADINGS.map(([id, label]) => setting(values.shadings, id, { label, icon: 'BYLONDER', items: SHIP_ITEMS, inherited: DEFAULT(id === 'RENDERED') })) });
+}
+
 // The licences offered for a project's game code (SPDX identifiers, as package.json's `license` holds them).
 const LICENSE_ITEMS = [['MIT', 'MIT', 'Anyone may use, change and share the game code, keeping its notice'],
   ['Apache-2.0', 'Apache 2.0', 'As MIT, with a patent grant and a notice of changes'],
@@ -177,7 +187,7 @@ function settingsTree(values, js, branches, world, license) {
   const destination = setting(values, 'destination', { label: 'Destination', icon: 'BYLONDER', items: DESTINATIONS, inherited: DEFAULT('FILES') });
   // The scene's own setting (export-settings.js), which the Export area's Game mode shows too.
   const evaluation = setting(values, 'evaluation', { label: 'Modifier Stack', icon: 'BYLONDER', items: EVALUATIONS, inherited: DEFAULT('RENDER') });
-  return [...(license ? [license] : []), ...(js ? [destination, scope, target, evaluation, bundleTree(values), panelTree(values), branchesTree(values, branches)] : []), animations, sampleRateTree(values, world), runtimesTree(values), ...(js ? [unitsTree(values)] : [])].filter(Boolean);
+  return [...(license ? [license] : []), ...(js ? [destination, scope, target, evaluation, bundleTree(values), panelTree(values), shadingTree(values), branchesTree(values, branches)] : []), animations, sampleRateTree(values, world), runtimesTree(values), ...(js ? [unitsTree(values)] : [])].filter(Boolean);
 }
 
 // The dialog's values as export options: unset settings left out, the Units tree as the type keys replaced.
@@ -193,7 +203,7 @@ export async function exportDialog(world, format, title, run) {
     import('../editors/interface/components/tailwind.css'),
   ]);
   const js = format !== 'babylon';
-  const values = reactive({ hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), destination: null, scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, lowLatency: null, controlPanel: null, devTools: null, navigation: null });
+  const values = reactive({ hostCompression: false, bakeAnimation: false, evaluation: exportEvaluation(world), destination: null, scope: null, target: null, animations: null, clipCompression: null, bundle: null, minify: null, lowLatency: null, controlPanel: null, devTools: null, navigation: null, shading: null });
   const fields = js ? [{ name: 'hostCompression', label: 'Host Compresses Geometry', note: HOST_NOTE }, { name: 'bakeAnimation', label: 'Bake Animation', note: BAKE_NOTE }] : [];
   const branches = js ? sceneBranches(world, { live: format === 'js-live' }) : {};
   const game = js && hasGame(world.project), stated = game ? await world.project.license() : null;

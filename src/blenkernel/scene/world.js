@@ -7,7 +7,7 @@ const STUDIO_WORLDS = new Map(DATAFILES.filter(([name]) => name.startsWith('stud
 export const studioLightURL = (name) => [...STUDIO_WORLDS].find(([, other]) => other === name)?.[0] ?? null;
 // A studio light's pixels as Blender's code reads them (studiolight.cc, in the module once its datafiles are in place),
 // rows bottom first, as Babylon's EXR reader gives them.
-const studioImage = (url) => STUDIO_WORLDS.has(url) && (async () => {
+export const studioImage = (url) => STUDIO_WORLDS.has(url) && (async () => {
   const { datafiles, studioLights } = await import('../../bmesh/bmesh-wasm.js');
   await datafiles;
   return studioLights.image(STUDIO_WORLDS.get(url), 'WORLD') ?? { data: null };

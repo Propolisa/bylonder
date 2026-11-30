@@ -31,6 +31,12 @@ export const NAVIGATION = [
   ['JOYSTICKS', 'Joysticks', "Flies with two virtual thumb sticks (Babylon's VirtualJoysticksCamera), offered on touch screens"],
 ];
 
+// The 3D View's shadings a package's page can show (runtime/shading.js): [identifier, name, description].
+export const SHADINGS = [
+  ['MATERIAL', 'Material Preview', "Lit by the 3D View's studio light, or by the scene's world and lights where its Material Preview uses them"],
+  ['RENDERED', 'Rendered', "The scene's world and lights, or the 3D View's studio light where its Rendered shading leaves the world out"],
+];
+
 // What the animation exports as: [identifier, name, description]. Clips are Blender's glTF exporter's Actions mode.
 export const ANIMATIONS = [
   ['TIMELINE', 'Timeline', "The scene's animation as Blender plays it (actions, NLA, drivers, constraints) in one group, which the page's playhead plays"],
@@ -125,6 +131,10 @@ export const ExportOptionsSchema = z.object({
   navigation: repaired('navigation', z.enum(NAVIGATION.map(([id]) => id)), 'FIXED'),
   /** the navigation modes the panel offers, by identifier; one left out is offered */
   navigationModes: repaired('navigationModes', z.record(z.enum(NAVIGATION.map(([id]) => id)), z.boolean()), () => ({})),
+  /** the shading the page opens with (SHADINGS) */
+  shading: repaired('shading', z.enum(SHADINGS.map(([id]) => id)), 'RENDERED'),
+  /** the shadings the package ships, by identifier, each with the 3D View's settings for it */
+  shadings: repaired('shadings', z.object({ MATERIAL: z._default(z.boolean(), false), RENDERED: z._default(z.boolean(), true) }), () => ({ MATERIAL: false, RENDERED: true })),
   /** where the panel's links to Babylon's editors load them from (DEV_TOOLS) */
   devTools: repaired('devTools', z.enum(DEV_TOOLS.map(([id]) => id)), 'CDN'),
   /** the GPU engine a package's page creates (TARGETS) */

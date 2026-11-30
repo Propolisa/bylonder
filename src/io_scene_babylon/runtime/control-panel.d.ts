@@ -22,6 +22,10 @@ export type PanelOptions = {
     navigation?: import("./control-panel-camera.js").Navigation | undefined;
     offer?: import("./control-panel-camera.js").Navigation[] | undefined;
     /**
+     * the 3D View's shadings the package ships, which the panel switches
+     */
+    shading?: import("./shading.js").Shadings | undefined;
+    /**
      * Blender's icons the
      * Collections view draws (unit block:icons), by name: [SVG, width, height]; else the panel's own
      */

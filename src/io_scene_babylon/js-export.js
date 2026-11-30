@@ -27,6 +27,7 @@ import { worldNodes } from '../blenkernel/scene/world-babylon.js';
 import { createSceneBin } from './scene-bin.js';
 import { loadVerdicts, saveVerdicts } from './rig-verdicts.js';
 import { digest, imageFiles } from './image-files.js';
+import { sceneShown, studioLightFiles } from './shading-export.js';
 import { exportCompositor } from './compositor-export.js';
 import { fogGlowOnGPU } from '../compositor/compositor-replay.js';
 import { drawnIds, exportIR, idKey } from './ir-export.js';
@@ -362,7 +363,7 @@ function selectedWorld(world, selected) {
 export const exportModule = async (world, options) => (await exportPackage(world, options)).files;
 
 // The package's files, its tables by datablock and its buffers by key (scene-patch.js makes a patch of two).
-export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, lowLatency = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
+export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, lowLatency = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, shading = 'RENDERED', shadings = { MATERIAL: false, RENDERED: true }, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
   const step = async (status) => { if (progress) { progress(status); await new Promise((resume) => setTimeout(resume)); } };
   const world = scope === 'SELECTED' ? selectedWorld(whole, selected) : whole;
   // Drawn at the scene's own EEVEE Parity (Properties > Render), as the editor draws it.
@@ -383,7 +384,7 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
     try {
       await mapped.judge(step);
       await step(`Sampling ${sampling.frames.length} frames`);
-      return await moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, states, sampling, simulated });
+      return await moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, shading, shadings, states, sampling, simulated });
     } finally {
       mapped.restore();
       saveVerdicts();
@@ -393,7 +394,7 @@ export async function exportPackage(whole, { scope = 'SCENE', selected = [], liv
   }
 }
 
-async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, states, sampling, simulated }) {
+async function moduleSource(world, live, mapped, { step, parity, hostCompression, bakeAnimation, animations, clipCompression, target, replace, bundle, game, controlPanel, lowLatency, devTools, navigation, navigationModes, shading, shadings, states, sampling, simulated }) {
   const graphOf = materialGraphs(world), asset = !!world.only;
   const data = await serializeScene(world, { geometry: false, live, mapped, parity, graphOf, bake: bakeAnimation, sampling, only: world.only, animations, onBones: true, simulated });
   if (chosenState(states, 'postProcessing') === 'OFF') Object.assign(data, { renderingPipelines: [], postProcesses: [] });
@@ -437,13 +438,16 @@ async function moduleSource(world, live, mapped, { step, parity, hostCompression
   const behaviours = world.mainSync && [...blendData().objects].some((ob) => ob.get('behaviors'));
   const { sounds, played, files: soundFiles } = world.mainSync && !asset ? await exportSounds(sceneOf(world.mainSync), behaviours ? [...blendData().sounds] : []) : { sounds: [], played: {}, files: {} };
   await step('Writing the scene');
-  const ir = exportIR(world, { controls, collections: collected, live, bin, animationGroups: timelineGroups, sampleRates: data.sampleRates, clips: irClips(data.clips), markers, sounds, played, curves: data.liveCurves, constraints: data.liveConstraints, skeletons: skeletonsOf(data), states });
+  const ir = exportIR(world, { controls, collections: collected, live, bin, animationGroups: timelineGroups, sampleRates: data.sampleRates, clips: irClips(data.clips), markers, sounds, played, curves: data.liveCurves, constraints: data.liveConstraints, skeletons: skeletonsOf(data), states, shadings });
   const computed = { ...ir, entities: structuredClone(ir.entities) };
   stripEntities(ir, replace);
   const irJson = json(ir);
   sampledGaps(data, ir);
   greasePencilClock(world, ir, data.animationGroups, timelineGroups.length > 0);
   const code = sharedCode(data.materials);
+  // The page switches between the shadings it ships, unless one alone shows the scene as it is.
+  const shipped = Object.values(ir.entities).filter((e) => e.type.startsWith('shading:')).map((e) => e.inputs);
+  const shaded = shipped.length > 1 || shipped.some((s) => !sceneShown(s)), opening = shipped.find((s) => s.type === shading)?.type ?? shipped[0]?.type;
   const curves = Object.values(ir.entities).some((e) => e.implementation === 'curves');
   // Materials the page builds from their graphs (node-material-export.js builtMaterial): each node by the unit the page
   // registers for it, else by Blender's library (bylonder-materials/), shipped while a node is not replaced.
@@ -526,7 +530,8 @@ import { sharedPackage } from './bylonder/shared-resources.js';
 // A patch that comes from outside the page (a message), read as BlendScene.patch takes it.
 export { readPatch } from './bylonder/ir.js';
 import { mirrored } from './bylonder/skin-skeleton.js';
-import { addAsset, assetContainer, cloneAsset } from './bylonder/asset.js';${controlPanel ? `
+import { addAsset, assetContainer, cloneAsset } from './bylonder/asset.js';${shaded ? `
+import { shadings } from './bylonder/shading.js';` : ''}${controlPanel ? `
 import { controlPanel } from './bylonder/control-panel.js';` : ''}
 ${webgpu ? `import { derivativeUniformity } from './bylonder/overrides/webgpu/derivative-uniformity.js';
 import { reservedNames } from './bylonder/overrides/webgpu/reserved-names.js';
@@ -617,7 +622,7 @@ const SCREEN_SPACE = {${pipelineTypes.filter((type) => SCREEN_SPACE_PIPELINES[ty
 const PIPELINES = { ${pipelineClasses.join(', ')} };
 ` : ''}
 // Each built scene's IR, world, compositor and scene.bin buffers, which load gives its controls.
-const IRS = new WeakMap(), WORLDS = new WeakMap(), COMPOSITORS = new WeakMap(), DISPLAYS = new WeakMap(), SCENE_BUFFERS = new WeakMap(), TABLES = new WeakMap(), FILMS = new WeakMap();${bundle && webgpu ? `
+const IRS = new WeakMap(), WORLDS = new WeakMap(), SHADINGS = new WeakMap(), COMPOSITORS = new WeakMap(), DISPLAYS = new WeakMap(), SCENE_BUFFERS = new WeakMap(), TABLES = new WeakMap(), FILMS = new WeakMap();${bundle && webgpu ? `
 // Babylon's GLSL to WGSL compilers, which WebGPU needs, in the package.
 const compiler = (name) => ({ jsPath: new URL(\`${COMPILER_FOLDER}/\${name}.js\`, ROOT).href, wasmPath: new URL(\`${COMPILER_FOLDER}/\${name}.wasm\`, ROOT).href });
 const COMPILERS = { glslangOptions: compiler('glslang'), twgslOptions: compiler('twgsl') };` : ''}
@@ -649,13 +654,15 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
   const blend = new BlendScene(scene, IRS.get(scene), { root: ROOT, world: WORLDS.get(scene), compositor: COMPOSITORS.get(scene), display: DISPLAYS.get(scene), buffers: SCENE_BUFFERS.get(scene), tables: TABLES.get(scene),
     reload: (old) => { old.dispose(); return load(engine); } });
   // A control set starts the view's samples again, as Main evaluated does in the app.
-  blend.onChanged.add(() => FILMS.get(scene)?.reset());
+  blend.onChanged.add(() => FILMS.get(scene)?.reset());${shaded ? `
+  // Its shadings: blend.shading.set('MATERIAL') shows Material Preview.
+  blend.shading = SHADINGS.get(scene);` : ''}
   await entitiesRun(scene, blend);${builtMaterials ? `
   await nodeMaterialsLoaded(scene);` : ''}
   await shadersCompiled(scene);${game ? `
   if (game) await playGame(blend, seed);` : ''}${controlPanel ? `
   // The page's control panel, at the canvas's top right corner (none in Node).
-  controlPanel(blend, ${json({ tools: devTools, navigation, offer: NAVIGATION.map(([id]) => id).filter((id) => navigationModes[id] !== false) }).replace('}', `, root: ROOT${panelIcons ? `, icons: () => Promise.resolve(unitFor('${PANEL_ICONS_UNIT}')?.icons${blenderIcons ? ` ?? import('./${PANEL_ICONS}').then((m) => m.default)` : ''})` : ''} }`)});
+  controlPanel(blend, ${json({ tools: devTools, navigation, offer: NAVIGATION.map(([id]) => id).filter((id) => navigationModes[id] !== false) }).replace('}', `, root: ROOT${shaded ? ', shading: blend.shading' : ''}${panelIcons ? `, icons: () => Promise.resolve(unitFor('${PANEL_ICONS_UNIT}')?.icons${blenderIcons ? ` ?? import('./${PANEL_ICONS}').then((m) => m.default)` : ''})` : ''} }`)});
 ` : ''}
   return blend;
 }
@@ -739,7 +746,9 @@ ${settings.environment ? `  const env = SCENE.environment;
   TABLES.set(scene, made.state);
   if (SCENE.defaultMaterial !== null) scene.defaultMaterial = materials[SCENE.defaultMaterial];
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
-  if (world && !WORLDS.has(scene)) WORLDS.set(scene, ${worldOf}(scene, materials[world.material]));
+  if (world && !WORLDS.has(scene)) WORLDS.set(scene, ${worldOf}(scene, materials[world.material]));${shaded ? `
+  // The 3D View's shadings the package ships, ${opening === 'MATERIAL' ? 'Material Preview' : 'Rendered'} shown.
+  SHADINGS.set(scene, shadings(scene, data.ir, ROOT, WORLDS.get(scene), '${opening}'));` : ''}
 ${parse('EFFECT_LAYERS', data.effectLayers, "EffectLayer.Parse(entry, scene, ROOT)")}  if (SCENE.environmentProbe) scene.environmentTexture = scene.reflectionProbes.find((p) => p.name === SCENE.environmentProbe)?.cubeTexture ?? scene.environmentTexture;
   scene.activeCamera = scene.getCameraById(${json(data.activeCameraID ?? null)}) ?? scene.cameras[0] ?? null;
   // Its samples accumulated as the app's views accumulate them, as many as the scene's Viewport Samples.
@@ -851,7 +860,7 @@ import { ${[...usedNames(source), ...pipelineClasses].join(', ')} } from '@babyl
     renderingPipelines: data.renderingPipelines, postProcesses: data.postProcesses, volumes: volumes?.config ?? null,
     // The display's exposure and gamma are the scene's controls: a patch carries them, the scene's entry does not.
     display: display && { ...display, exposure: undefined, exponent: undefined }, compositor: composited?.compositor ?? null } }, ...irTables(ir) });
-  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(interfaces && { [NODE_INTERFACES]: interfaces }), ...materialData, ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles };
+  const files = { 'scene.js': source.replace(BABYLON_IMPORTS, babylonImports).replaceAll(VERSION, version).replace(TABLES_VERSION, packageState({ tables }).version), 'scene.d.ts': controlTypes(Object.entries(ir.properties).map(([path, { type }]) => ({ path, type })), armatureNames(data, ir), !!data.skeletons?.length), 'scene.ir.json': irJson, [UNITS_FILE]: units, ...(interfaces && { [NODE_INTERFACES]: interfaces }), ...materialData, ...(curves && { [CURVES_GLSL_FILE]: curvesGlslFile() }), 'scene.bin': binBytes, [ASSET_FILE]: ASSET_MANIFEST, 'package.json': `${JSON.stringify(manifest, null, 2)}\n`, ...images, ...soundFiles, ...await studioLightFiles(ir) };
   // `ir` and `version` (scene.bin's and the IR's, which scene.js asks for its data by) for a run given them by reference.
   return { files, tables, buffers: bin.arrays(), ir, version };
 }

@@ -1,4 +1,4 @@
-import { BackgroundMaterial, Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, Matrix, MeshBuilder, Texture, RenderTargetTexture, Scene } from '@babylonjs/core';
+import { Color3, Color4, Constants, Vector3, CubeMapToSphericalPolynomialTools, CubeTexture, HDRCubeTexture, Matrix, RenderTargetTexture, Scene } from '@babylonjs/core';
 import { worldNodesView } from '../../draw/world-nodes.js';
 import { createLight, deriveBabylonLight, lightRecord } from '../light/light-home.js';
 import { aimLight } from '../../runtime/object-transform.js';
@@ -7,6 +7,7 @@ import { worldSunLight } from '../../overrides/babylon/world-sun.js';
 import { setProbeWorld } from '../../draw/light-probes.js';
 import { PrefilteredEXRCubeTexture } from '../../overrides/webgpu/prefiltered-ready.js';
 import { WORLD_CUBE_TYPE } from '../../overrides/webgpu/float-world-cube.js';
+import { NO_MESH_LAYER, studioSky, studioYawToRef } from '../../io_scene_babylon/runtime/studio-light.js';
 
 // Babylon adapter for a World datablock. Babylon has no World object, so a world is pushed into
 // scene.clearColor, environmentTexture/environmentIntensity, a skybox and fog. Nothing else touches these.
@@ -95,16 +96,14 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
   // neither the scene's lights nor its world, behind the scene at its World Opacity and Blur. Set when shading or the
   // studio light changes, not per view: switching the environment or lights recompiles materials. The scene's lights
   // are left out by a layer no mesh is on, which leaves their settings as they are.
-  const NO_MESH_LAYER = 0x10000000;
   let preview = null, lookdev = studioLight, lookdevSky = null;
   // blender-port: eevee_lookdev.cc LookdevModule::rotate_world: the studio light (its probe and sun) turned by the
   // view's Rotation (studiolight_rotate_z), fixed in the world unless it turns with the view
   // (use_studiolight_view_rotation: viewinv * basis * rotation), per view.
-  // STUDIO_YAW: Blender's equirectangular image as Babylon lays it out on the cube, turned about the vertical.
-  const STUDIO_YAW = -Math.PI / 2, studioRotation = new Matrix(), studioYaw = new Matrix();
+  const studioRotation = new Matrix(), studioYaw = new Matrix();
   let studio = { viewRotation: false, rotateZ: 0, light: studioLight, intensity: 1, opacity: 0, blur: 0.5 };
   const orientStudio = (camera) => {
-    Matrix.RotationYToRef(STUDIO_YAW - studio.rotateZ, studioYaw);
+    studioYawToRef(studio.rotateZ, studioYaw);
     if (studio.viewRotation) camera.getViewMatrix().getRotationMatrixToRef(studioRotation).multiplyToRef(studioYaw, studioRotation);
     else studioRotation.copyFrom(studioYaw);
     texture(lookdev).setReflectionTextureMatrix(studioRotation);
@@ -154,7 +153,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
     if (!shown) return lookdevSky?.setEnabled(false);
     if (lookdevSky?.metadata.light !== light) {
       lookdevSky?.dispose(false, true);
-      lookdevSky = skyOf(scene, light);
+      lookdevSky = studioSky(scene, light);
     }
     lookdevSky.setEnabled(true);
     Object.assign(lookdevSky.material, { alpha: studio.opacity, reflectionBlur: studio.blur, reflectionAmount: studio.intensity ?? 1 });
@@ -251,13 +250,4 @@ function worldProbe(scene) {
       texture.dispose();
     },
   };
-}
-
-// A studio light's image as a sky box around the view, in Babylon's background material (its blur sampling the
-// image's filtered mips), the image read in the sky box's own mode (a copy).
-function skyOf(scene, light) {
-  const reflectionTexture = Object.assign(light.clone(), { coordinatesMode: Texture.SKYBOX_MODE });
-  const material = Object.assign(new BackgroundMaterial('__lookdevSky', scene), { reflectionTexture, backFaceCulling: false, enableNoise: false });
-  const box = MeshBuilder.CreateBox('__lookdevSky', { size: 1000 }, scene);
-  return Object.assign(box, { material, infiniteDistance: true, ignoreCameraMaxZ: true, isPickable: false, applyFog: false, doNotSerialize: true, metadata: { editable: false, light } });
 }

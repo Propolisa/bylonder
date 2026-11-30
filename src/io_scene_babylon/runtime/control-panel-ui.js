@@ -184,6 +184,9 @@ const MODES = /** @type {Record<string, [string, string]>} */ ({ FIXED: ['Fixed'
   FLY: ['Fly', '<kbd>Drag</kbd> look <kbd>W A S D</kbd> move <kbd>E Q</kbd> up, down'], WALK: ['Walk', '<kbd>Drag</kbd> look <kbd>W A S D</kbd> walk'],
   JOYSTICKS: ['Sticks', 'Left thumb moves, right thumb looks'] });
 
+// The 3D View's shadings by identifier (shading.js), as its header names them.
+const SHADING_NAMES = { MATERIAL: 'Material Preview', RENDERED: 'Rendered' };
+
 const HINTS = { field: '<kbd>Drag</kbd> change <kbd>Ctrl</kbd> snap <kbd>Shift</kbd> precise <kbd>Esc</kbd> undo', drag: '<kbd>Ctrl</kbd> snap <kbd>Shift</kbd> precise <kbd>Esc</kbd> cancel',
   swipe: '<kbd>Second finger</kbd> slower', dock: 'Drop on a side of the view to dock there <kbd>Esc</kbd> cancel',
   edit: '<kbd>Enter</kbd> confirm <kbd>Esc</kbd> cancel, units and arithmetic work', idle: 'Search with <kbd>Ctrl</kbd> <kbd>F</kbd>, close with <kbd>Esc</kbd>' };
@@ -746,25 +749,36 @@ export function createPanel(shadow, blend, { button, place, viewer, state, save,
   // The view: the scene's time, the camera looked through and how the viewer moves it.
   const offered = (tools.offer ?? Object.keys(MODES)).filter((m) => m !== 'JOYSTICKS' || matchMedia('(pointer: coarse)').matches);
   const cameras = blend.scene.cameras.filter((c) => c.name !== '__navigation');
-  const segments = el('div', { className: 'segments', role: 'radiogroup', 'aria-label': 'Navigation' }, offered.map((mode) => el('button', {
-    type: 'button', className: 'tool', role: 'radio', textContent: MODES[mode][0], title: MODES[mode][1].replace(/<[^>]+>/g, ''), 'aria-checked': String(mode === (tools.navigation ?? 'FIXED')),
-    onclick: async () => {
-      for (const b of Array.from(segments.children)) b.setAttribute('aria-checked', String(b.textContent === MODES[mode][0]));
-      foot.innerHTML = MODES[mode][1];
-      (await viewer()).navigate(/** @type {any} */ (mode));
-    } })));
+  /** One choice among `items` ([id, name, title]). @param {string} label @param {string[][]} items @param {string} checked @param {(id: string) => void} pick */
+  const radios = (label, items, checked, pick) => {
+    const group = el('div', { className: 'segments', role: 'radiogroup', 'aria-label': label }, items.map(([id, name, title = '']) => el('button', {
+      type: 'button', className: 'tool', role: 'radio', textContent: name, title, 'aria-checked': String(id === checked),
+      onclick: () => {
+        for (const b of Array.from(group.children)) b.setAttribute('aria-checked', String(b.textContent === name));
+        pick(id);
+      } })));
+    return group;
+  };
+  const segments = radios('Navigation', offered.map((m) => [m, MODES[m][0], MODES[m][1].replace(/<[^>]+>/g, '')]), tools.navigation ?? 'FIXED', async (mode) => {
+    foot.innerHTML = MODES[mode][1];
+    (await viewer()).navigate(/** @type {any} */ (mode));
+  });
   const chooser = cameras.length > 1 && el('select', { 'aria-label': 'Camera', onchange: async () => {
     (await viewer()).look(/** @type {any} */ (cameras[Number(chooser && chooser.value)]));
     for (const b of Array.from(segments.children)) b.setAttribute('aria-checked', String(b.textContent === MODES.FIXED[0]));
   } }, cameras.map((c, i) => el('option', { value: String(i), textContent: c.name, selected: c === blend.scene.activeCamera })));
+  // The shadings the package ships, switched between when there are several.
+  const shading = (tools.shading?.names.length ?? 0) > 1 ? tools.shading : undefined;
+  const shadings = shading && radios('Shading', shading.names.map((n) => [n, SHADING_NAMES[n]]), shading.current(), (n) => shading.set(/** @type {any} */ (n)));
   const viewSection = el('div', { className: 'section' });
   const navigable = cameras.length > 0 && offered.length > 1;
-  if (navigable || animated) {
+  if (navigable || animated || shadings) {
     if (animated) showTime();
     viewSection.append(...collapsible('section view', 'View', undefined, true, () => [
       animated && el('div', { className: 'row' }, [el('div', { className: 'value timeline' }, [playButton, scrub, frameShown])]),
       navigable && chooser && el('div', { className: 'row' }, [el('span', { className: 'label', textContent: 'Camera' }), el('div', { className: 'value' }, [chooser])]),
       navigable && el('div', { className: 'row' }, [el('div', { className: 'value' }, [segments])]),
+      shadings && el('div', { className: 'row' }, [el('span', { className: 'label', textContent: 'Shading' }), el('div', { className: 'value' }, [shadings])]),
     ].filter((n) => !!n).map((n) => /** @type {Node} */ (n))));
     body.append(viewSection);
   }

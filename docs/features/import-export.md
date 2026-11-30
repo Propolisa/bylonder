@@ -103,6 +103,7 @@ code:
   - src/io_scene_babylon/runtime/control-panel-coverage.js
   - src/io_scene_babylon/runtime/dev-tools.js
 tests:
+  - tests/export-shadings-wasm.test.js
   - tests/io-wasm.test.js
   - tests/io-addons-wasm.test.js
   - tests/e2e/smoke.mjs
@@ -154,6 +155,9 @@ limits:
   - The control panel shows the controls the export lists (transforms, visibility, lights, the camera, node inputs, custom properties, modifier and Geometry Nodes inputs); a property the page cannot drive yet is not in it, and enum properties have no controls yet, so its dropdowns choose only an image.
   - The control panel labels a node by its name, not its label, and a property by Blender's name for it (Euler Rotation, where the N panel says Rotation).
   - Babylon's Inspector and node editors are Babylon's own bundles, which read the page's Babylon from a global: a bundled package holds the whole of Babylon's core (about 3 MB) in bundle/ for them, fetched only when one opens. With Editors set to In the Package, the package holds the editors and Babylon's GUI in bylonder-dev-tools/ (about 7 MB), and they open offline.
+  - File > Export's Shading ships Material Preview and Rendered only: Solid and Wireframe need the workbench drawing, which the page does not have yet.
+  - A page's Material Preview lights with the studio light's image as a whole: the sun EEVEE takes out of it (with its shadows) is not separated, and the view's background under a World Opacity below 1 is the scene's clear color, not the theme's.
+  - Shading reads the screen's largest 3D View; its studio light is Material Preview's only while that view shows Material Preview or Rendered, else Forest.
   - The control panel's navigation copies the chosen camera's view onto the exported one each frame, so the view transform and compositor stay; a camera's roll is not kept, and Walk finds the floor by casting down from the camera.
   - On Screen measures the materials' shares from a 64 pixel wide drawing of the scene, a few times a second while the panel is open: a material smaller than a pixel there shows no share, and a material's share counts where it is drawn, behind transparent ones too. A material's icon colour is the average of the frame's pixels there, at the same size, so it mixes its lit and shaded sides; where it is not seen, the icon shows its Base Color (or Color) if it has one as a control, else the plain icon.
   - File > Export's Sample Rate keys what is baked (sampled) on Blender's frame grid, for every object or one object; Babylon interpolates between the keys (rotations and bone poses spherically), so a rate below the scene's rounds off quick motion. Exact keys and F-Curves the page runs ignore it, and a boolean is keyed at each frame it changes at.
@@ -301,7 +305,10 @@ control panel, on WebGL 2, loading Babylon.js from its CDN. [Open the demo](http
 12. **View and editors.** View plays and pauses the scene's frames, and its slider scrubs them, on the page's one
     clock: everything that moves with the frame follows it. It chooses the camera the page looks through, and how you move it: Fixed (the camera as
     exported), Orbit, Fly (W A S D, E and Q), Walk (at eye height with gravity) and, on a touch screen, Sticks. Navigation,
-    in the export's settings under Control Panel, sets the page's first mode and which are offered. The icon beside an
+    in the export's settings under Control Panel, sets the page's first mode and which are offered. Shading, in the
+    export's settings, ships Material Preview, Rendered or both, with the largest 3D View's settings for each (its studio
+    light, Strength, Rotation, World Opacity and Blur, and whether it uses the scene's world and lights), and sets the
+    one the page opens with; with both, View switches between them. The icon beside an
     object, a material or the header opens Babylon's Inspector there, or a node material in the Node Material Editor;
     they load from Babylon's CDN, or from the package with Editors set to In the Package. On a phone one finger scrolls
     the panel or drags a field sideways, and a pinch scales it.

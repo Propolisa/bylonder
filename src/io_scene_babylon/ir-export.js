@@ -19,6 +19,7 @@ import { eeveeLightShapes, eeveeParity } from '../draw/eevee-parity.js';
 import { nodeProperties, outputValues } from '../nodes/blender/shader-nodes.js';
 import { DRAWN_SETTINGS } from './controls-export.js';
 import { worldNodes } from '../blenkernel/scene/world-babylon.js';
+import { shadingEntities } from './shading-export.js';
 
 // Blender's two-letter ID codes, by the bpy.data collection of each ID type.
 const CODES = { objects: 'OB', meshes: 'ME', materials: 'MA', node_groups: 'NT', scenes: 'SC', actions: 'AC', collections: 'GR', worlds: 'WO',
@@ -376,7 +377,7 @@ export function drawnIds(world) {
   };
 }
 
-export function exportIR(world, { controls, collections = null, live, bin, animationGroups = [], sampleRates = {}, clips = {}, markers = [], sounds = [], played = {}, curves = [], constraints = [], skeletons = {}, states = {} }) {
+export function exportIR(world, { controls, collections = null, live, bin, animationGroups = [], sampleRates = {}, clips = {}, markers = [], sounds = [], played = {}, curves = [], constraints = [], skeletons = {}, states = {}, shadings = {} }) {
   const sync = world.mainSync, objects = world.objects.map((node) => [node, sync?.objectOf(node)]).filter(([, pointer]) => pointer);
   // Selected Objects carry their own IDs, not the scene's (its other objects and settings).
   const { ids, references } = sync ? exportIDs(rootIDs(objects.map(([, pointer]) => pointer), !world.only)) : { ids: {}, references: [] };
@@ -406,6 +407,8 @@ export function exportIR(world, { controls, collections = null, live, bin, anima
       chosenState(states, 'curves') === 'OFF' ? {} : curvesEntities(world, objects.map(([node]) => node), bin), constraintEntities(ids, constraints, time, bin, meshes));
     Object.assign(entities, pointCloudEntities(world, objects.map(([node]) => node), bin));
   }
+  // Selected Objects bring none of the scene's settings, its shadings among them.
+  if (!world.only) Object.assign(entities, shadingEntities(shadings, collections?.scene?.id ?? `SC:${world.sceneSettings?.state.name || 'Scene'}`));
   // What the page computes from is offered to authors.
   for (const entity of Object.values(entities)) if (entity.implementation) for (const [ref] of referencesIn(entity.inputs)) if ('property' in ref) properties[ref.property].suggested = true;
   // What a driver sets is its driver's, as in Blender: still a control, but not one to suggest.
