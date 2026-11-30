@@ -4,6 +4,7 @@ import { iconEl, iconButton } from '../editors/interface/icon.js';
 import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
+import { fileScreenName } from '../editors/screen/file-screen.js';
 
 export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow }) {
   const $ = id => document.getElementById(id);
@@ -17,13 +18,15 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   // A project made from an application template has the template's workspaces (the 2D Animation template's).
   const SCREENS = { Scripting: 'scripting', Shading: 'shading', Modeling: 'modeling', Sculpting: 'modeling', 'UV Editing': 'uv-editing', 'Texture Paint': 'texture-paint',
     'Geometry Nodes': 'geometry-nodes', Compositing: 'compositing', '2D Animation': '2d-animation', '2D Full Canvas': '2d-full-canvas', Game: 'game' };
-  const workspacesOf = (list) => list.map(([name, mode, overlay = {}]) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, mode, overlay, screen: SCREENS[name] ?? 'layout' }));
+  // A workspace read from a .blend has its file's screen (its areas, file-screen.js).
+  const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas]) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, mode, overlay, areas,
+    screen: areas?.length ? fileScreenName(name, areas) : SCREENS[name] ?? 'layout' }));
   let workspaces = workspacesOf(GENERAL);
   let selected = 'layout';
   const current = () => selected;
   const screen = () => workspaces.find((w) => w.id === selected).screen;
-  // The workspace's id and the overlay settings its 3D View starts with.
-  const workspace = () => { const { id, overlay } = workspaces.find((w) => w.id === selected); return { id, overlay }; };
+  // The workspace's id, the overlay settings its 3D View starts with and its file screen's areas.
+  const workspace = () => { const { id, overlay, areas } = workspaces.find((w) => w.id === selected); return { id, overlay, areas }; };
   const sendScreen = (mode) => send('screen', { screen: screen(), workspace: workspace(), mode });
   // As ED_workspace_change: the workspace's object mode where it differs from the last one's.
   const setWorkspace = id => {
@@ -136,13 +139,15 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     bar.querySelector('.bl-logo')?.remove();
   };
   const tabs = $('workspace-tabs');
-  // The project's workspaces ([name, object mode, overlay] entries, General's by default), the first one active.
-  const setWorkspaces = (list = GENERAL) => {
+  // The project's workspaces ([name, object mode, overlay, file screen areas] entries, General's by default), the one
+  // named `active` active, else the first.
+  const setWorkspaces = (list = GENERAL, active) => {
     workspaces = workspacesOf(list);
     tabs.replaceChildren(...workspaces.map(({ id, name }) => Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => setWorkspace(id) })));
     tabs.querySelectorAll('button').forEach((b, i) => { b.dataset.workspace = workspaces[i].id; });
-    selected = workspaces[0].id;
-    entering = workspaces[0].mode === 'OBJECT' ? null : workspaces[0].mode;
+    const first = workspaces.find((w) => w.name === active) ?? workspaces[0];
+    selected = first.id;
+    entering = first.mode === 'OBJECT' ? null : first.mode;
     sync();
   };
   const sync = () => tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.workspace === current()));
@@ -222,6 +227,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     confirmReset,
     sync,
     setWorkspaces,
+    showScreen: () => sendScreen(null),
     screen,
     workspace,
     splash,

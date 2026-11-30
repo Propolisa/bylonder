@@ -25,6 +25,8 @@ const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS 
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 // The view's state Bylonder draws with (view3d.js) as the area's SpaceView3D has it, by RNA path.
 const SHADING = { wire: 'WIREFRAME', solid: 'SOLID', material: 'MATERIAL', rendered: 'RENDERED' };
+// A View3DShading's settings by their RNA names (a .blend's, main-api.cc main_file_workspaces) as the view's state.
+export const shadingState = ({ type, ...values }) => ({ ...values, shading: Object.keys(SHADING).find((id) => SHADING[id] === type) ?? 'solid' });
 const SPACE_STATE = [
   ['show_gizmo', ['show_gizmo']],
   ['overlays', ['overlay', 'show_overlays']],
@@ -35,10 +37,10 @@ const SPACE_STATE = [
   ['shading', ['shading', 'type'], (value) => SHADING[value], (type) => Object.keys(SHADING).find((id) => SHADING[id] === type)],
   ['weight_paint_mode_opacity', ['overlay', 'weight_paint_mode_opacity']],
   // Material Preview's studio light (its own studio light in Solid) and its Strength, World Opacity, Blur and Rotation,
-  // Solid's World Space Lighting, and Material Preview's and Rendered's Scene Lights and Scene World.
+  // Solid's World Space Lighting and lighting, and Material Preview's and Rendered's Scene Lights and Scene World.
   ...['studio_light', 'studiolight_intensity', 'studiolight_background_alpha', 'studiolight_background_blur', 'studiolight_rotate_z',
-    'use_studiolight_view_rotation', 'use_world_space_lighting', 'use_scene_lights', 'use_scene_world', 'use_scene_lights_render',
-    'use_scene_world_render'].map((name) => [name, ['shading', name]]),
+    'use_studiolight_view_rotation', 'use_world_space_lighting', 'light', 'use_scene_world', 'use_scene_lights', 'use_scene_world_render',
+    'use_scene_lights_render'].map((name) => [name, ['shading', name]]),
   ['show_wpaint_contours', ['overlay', 'show_wpaint_contours']],
 ];
 // A value Blender's enum does not list now is left as the space has it, as Python's `except TypeError` would: Rendered

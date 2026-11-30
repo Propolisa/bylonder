@@ -2,6 +2,7 @@ import { mountDock } from './dock.js';
 import { RUNTIME_LAYOUT_KEY } from './model.js';
 import { saveArea } from '../space_export/export-view.js';
 import { treeTypes } from '../space_node/node-editor.js';
+import { areaTree } from './file-screen.js';
 // Split positions of the Layout screen in Blender's startup.blend, from its area vertices in pixels (1920 x 1080
 // window, vertex ranges 1919 and 1033): Blender scales them with the window, so they are fractions here.
 const share=(a,b)=>[100*a/(a+b),100*b/(a+b)];
@@ -103,7 +104,25 @@ export function mountRuntimeLayout(){
   };
   migrateExportAreas(RUNTIME_LAYOUT_KEY);
   const dock = mountDock({host,items,storageKey:RUNTIME_LAYOUT_KEY,tree:{id:'root',children:[{id:'animation',children:[0,3]},{id:'inspector',children:[1,2]}]},defaults:()=>({order:items.map(x=>x.id),hidden:['dopesheet','graph','drivers','nla','nodes','spreadsheet','sequencer','files','text','image','console','info','preferences','export'],sizes:structuredClone(LAYOUT_SPLITS),horizontal:{animation:true,root:false,inspector:true}}),screens:{scripting,shading,modeling,'geometry-nodes':geometryNodes,compositing,'uv-editing':imageScreen,'texture-paint':imageScreen,'2d-animation':animation2d,'2d-full-canvas':fullCanvas,game:gameScreen}});
+  const setScreen=dock.setScreen;
+  dock.setScreen=(name,areas)=>setScreen(name,areas?.length?fileScreen(name,areas,items):undefined);
   return dock;
+}
+
+// Area.ui_type as Bylonder's editor: its own, else the nearest (the Movie Clip Editor's is the Image Editor).
+const EDITORS={VIEW_3D:'viewport',IMAGE_EDITOR:'image',UV:'image',CLIP_EDITOR:'image',SEQUENCE_EDITOR:'sequencer',DOPESHEET:'dopesheet',TIMELINE:'timeline',FCURVES:'graph',DRIVERS:'drivers',NLA_EDITOR:'nla',
+  TEXT_EDITOR:'text',CONSOLE:'console',INFO:'info',OUTLINER:'objects',PROPERTIES:'properties',FILES:'files',ASSETS:'files',SPREADSHEET:'spreadsheet',PREFERENCES:'preferences'};
+export const editorOf=uiType=>EDITORS[uiType]??(uiType.endsWith('NodeTree')?'nodes':'properties');
+// A .blend's screen (file-screen.js): each area the editor of its type, a second one of a type an area of its own.
+export function fileScreen(name,areas,items){
+  const {tree,sizes,horizontal}=areaTree(areas),used=new Set(),extras=[];
+  const order=areas.map(({ui_type},slot)=>{
+    const type=editorOf(ui_type);
+    if(!used.has(type)){used.add(type);return type;}
+    const id=`area:${name}:${slot}`;extras.push([id,type]);return id;
+  });
+  const headerless=order.filter((_,slot)=>areas[slot].regions?.HEADER===false);
+  return {tree,extras,headerless,defaults:()=>({order:[...order,...hiddenBut(items,order)],hidden:hiddenBut(items,order),sizes:structuredClone(sizes),horizontal:{...horizontal}})};
 }
 
 // A layout saved before the Export editor: its Package View area becomes the Export area in Package mode, its Game area

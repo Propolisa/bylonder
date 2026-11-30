@@ -10,7 +10,7 @@ import { createRNA } from "../makesrna/rna-bylonder.js";
 import { report } from "../windowmanager/wm-reports.js";
 import { createLight } from "../blenkernel/light/light-home.js";
 import { createWorld } from "../blenkernel/scene/world.js";
-export function createSDK(base, overrides, onChange, onAnimationChange = () => {}) {
+export function createSDK(base, overrides, onChange, onAnimationChange = () => {}, onFileWorkspaces = () => {}) {
   const animation = createAnimationModel(onAnimationChange);
   const properties = [];
   const systems = [],
@@ -82,6 +82,8 @@ export function createSDK(base, overrides, onChange, onAnimationChange = () => {
       try {
         const { nodes, warnings } = sync.readBlend(bytes, scene);
         for (const warning of warnings) report("WARNING", warning);
+        const ui = sync.blender.fileWorkspaces();
+        if (ui) onFileWorkspaces(ui);
         return nodes;
       } catch (error) {
         report("ERROR", `Cannot read file "${path}": ${error.message}`);

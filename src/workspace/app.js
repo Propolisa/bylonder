@@ -810,7 +810,7 @@ async function load(id, autoRun = true, source = folder?.id === id ? folder : bl
   models.clear();
   syncModels();
   openFile("index.js");
-  topbar.setWorkspaces(project.settings.workspaces);
+  topbar.setWorkspaces(project.settings.workspaces, project.settings.workspace);
   localStorage.setItem("babylon-active-project", id);
   setState("saved");
   await updateProjects();
@@ -918,6 +918,13 @@ window.addEventListener("message", (e) => {
     carriedViews = null;
   }
   if (type === "text") textChanged(payload);
+  // The workspaces of a .blend opened for the first time become the project's, its active one shown, as Load UI does.
+  if (type === "file-workspaces" && !project.settings.workspaces) {
+    project.settings.workspaces = payload.workspaces.map(({ name, object_mode, areas }) => [name, object_mode, {}, areas]);
+    project.settings.workspace = payload.active;
+    topbar.setWorkspaces(project.settings.workspaces, payload.active);
+    topbar.showScreen();
+  }
   // A library Main links from (blenkernel/libraries.js), kept with the project.
   if (type === "library") keepFile(payload.path, payload.bytes).catch(failure);
   if (type === "missing-files") findMissingFiles(payload).catch(failure);

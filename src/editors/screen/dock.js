@@ -45,8 +45,10 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   for(const extra of extras)if(typeof extra.id==='string'&&extra.id.startsWith('area:')&&items.slice(0,baseCount).some(item=>item.id===extra.type)){
     const element=document.createElement('section'),original=items.find(item=>item.id===extra.type);items.push({...extra,title:original.title,overlap:original.overlap,blenderHeader:original.blenderHeader,element});ids.push(extra.id);
   }
+  // The screen's default layout, with the areas it does not place hidden.
+  const initialLayout=()=>{const initial=defaults(),added=ids.slice(baseCount).filter(id=>!initial.order.includes(id));initial.order.push(...added);initial.hidden.push(...added);return initial;};
   const load=()=>{
-    const initial=defaults();initial.order=[...initial.order,...ids.slice(baseCount)];initial.hidden=[...initial.hidden,...ids.slice(baseCount)];
+    const initial=initialLayout();
     const stored=saved[key()];
     state.layout=validateLayout(stored,initial,ids);
     state.tree=validAreaTree(stored?.tree,ids.length)?stored.tree:structuredClone(tree());
@@ -113,7 +115,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   const closeMenu=()=>menuElement?.close();
   const openMenu=()=>{if(!menuElement.open)menuElement.showModal();};
   const reset=()=>{
-    saved={remember:state.remember};state.layout=structuredClone(defaults());state.layout.order.push(...ids.slice(baseCount));state.layout.hidden.push(...ids.slice(baseCount));state.tree=structuredClone(tree());state.focus=defaultFocus;
+    saved={remember:state.remember};state.layout=initialLayout();state.tree=structuredClone(tree());state.focus=defaultFocus;
     persist();closeMenu();host.dispatchEvent(new CustomEvent('dock-reset',{bubbles:true}));
   };
   const button=(label,fn,title,attrs={})=>h('button',{type:'button',onClick:fn,title,...attrs},label);
@@ -193,13 +195,18 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     return h('div',{class:['dock-folded',horizontal?'horizontal':'vertical']},i?[rest,handle,...drawer]:[handle,rest,...drawer]);
   }
   const setFactory=(type,factory)=>{factories.set(type,factory);state.factoryCount=factories.size;for(const item of items)if(item.type===type&&!instances.has(item.id))instances.set(item.id,factory(item.element,item.id));};
+  // Another area of an editor type, made by its factory once there is one.
+  const addArea=(id,type)=>{
+    const {title,overlap,blenderHeader}=items.find(i=>i.id===type),element=document.createElement('section');
+    items.push({id,type,title,overlap,blenderHeader,element});ids.push(id);
+    const panel=document.createElement('div');panel.className='dock-content';panel.dataset.section=id;panel.hidden=true;panel.append(element);host.append(panel);panels.set(id,panel);
+    if(factories.has(type))instances.set(id,factories.get(type)(element,id));
+  };
   const split=(slot,horizontal)=>{
     const original=items.find(item=>item.id===state.layout.order[slot]),type=original.type||original.id;
     const selected=factories.has(type)?type:factories.has('properties')?'properties':null;
     if(!selected)return;
-    const id='area:'+crypto.randomUUID(),element=document.createElement('section'),item={id,type:selected,title:items.find(i=>i.id===selected).title,overlap:items.find(i=>i.id===selected).overlap,blenderHeader:items.find(i=>i.id===selected).blenderHeader,element};
-    const index=ids.length;items.push(item);ids.push(id);state.layout.order.push(id);
-    const panel=document.createElement('div');panel.className='dock-content';panel.dataset.section=id;panel.append(element);host.append(panel);panels.set(id,panel);instances.set(id,factories.get(selected)(element,id));
+    const id='area:'+crypto.randomUUID(),index=ids.length;addArea(id,selected);state.layout.order.push(id);
     const splitId='split:'+crypto.randomUUID();state.tree=mapArea(state.tree,slot,()=>({id:splitId,children:[slot,index]}));state.layout.horizontal[splitId]=horizontal;state.layout.sizes[splitId]=[50,50];state.focus=null;persist();
   };
   const corner=(event,slot)=>{
@@ -288,6 +295,13 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   root.addEventListener('pointerdown',event=>{if(event.target.closest('.splitpanes__splitter'))host.classList.add('dock-resizing');});
   window.addEventListener('pointerup',unlock);window.addEventListener('pointercancel',unlock);window.addEventListener('blur',unlock);
   // Blender's workspace switch: another screen over the same areas.
-  const setScreen=name=>{const next=name in screens?name:null;if(next===state.screen)return;persist();state.screen=next;load();persist();};
+  // A screen given with its name joins the screens (a .blend's, file-screen.js), its `extras` ([id, type]) as areas.
+  const setScreen=(name,screen)=>{
+    const added=screen&&!(name in screens),next=added||name in screens?name:null;
+    if(next===state.screen)return;
+    persist();
+    if(added){screens[name]=screen;for(const [id,type] of screen.extras??[])if(!ids.includes(id))addArea(id,type);}
+    state.screen=next;load();persist();
+  };
   return {show,toggle,reset,openMenu,setFactory,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());host.removeEventListener('keydown',keyboard,true);app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};
 }

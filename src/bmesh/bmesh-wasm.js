@@ -611,6 +611,12 @@ export class BlenderMain {
     // A file without a screen is opened without its UI, which Bylonder never opens.
     return cString(report).split('\n').filter((line) => line && line !== 'Library file, loading empty scene');
   }
+  // The last read file's workspaces and screens as Load UI would show them ({ active, workspaces }), or null for a file
+  // without them or a module without main_file_workspaces.
+  fileWorkspaces() {
+    const text = x.main_file_workspaces ? cString(x.main_file_workspaces()) : '';
+    return text ? JSON.parse(text) : null;
+  }
 
   // Main's IDs of a type (ID_GR, ID_OB...).
   ids(type) { return addresses((p) => x.main_ids(this.#context, type, p)); }

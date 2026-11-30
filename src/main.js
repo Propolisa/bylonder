@@ -39,6 +39,7 @@ import { createViewportOverlays, createViewportStatus } from "./editors/space_vi
 import { createViews } from "./editors/space_view3d/views.js";
 import { rememberLowLatency } from "./render/low-latency.js";
 import { createView3D } from "./editors/space_view3d/view3d.js";
+import { shadingState } from "./editors/space_view3d/view3d-regions.js";
 import "@babylonjs/core/Debug/debugLayer";
 
 import { createEditor } from "./editors/object/editor";
@@ -218,7 +219,7 @@ const input = await new Promise((resolve) => {
   send("ready", {});
 });
 // The workspace's screen, which the topbar's tabs choose.
-viewportDock.setScreen(input.screen);
+viewportDock.setScreen(input.screen, input.workspace?.areas);
 // The engine renders into a hidden working canvas; every 3D Viewport is an engine view (src/editors/space_view3d/views.js).
 // User code gets the primary viewport's canvas, for camera.attachControl and input.
 const workCanvas = Object.assign(document.createElement("canvas"), { className: "engine-working-canvas" });
@@ -256,6 +257,9 @@ try {
     notify,
     // The scene's name belongs to the project's scene list, kept by the workspace.
     renameScene: (name) => send("rename-scene", name),
+    // A .blend the code opened keeps workspaces and screens, which the workspace's tabs take on the first open when
+    // Preferences > Save & Load > Load UI is on.
+    fileWorkspaces: (ui) => bpyRna.contextStruct().preferences.filepaths.use_load_ui && send("file-workspaces", ui),
     // Scene camera changed (Properties > Scene > Camera): views in camera view look through the new camera.
     setCamera(next, previous) {
       for (const view of viewports()) view.sceneCameraChanged(next, previous);
@@ -828,23 +832,35 @@ const screenShading = { shading: { shading: "material", studiolight_background_a
 const screenNodeTree = { shading: "shader", "geometry-nodes": "geometry", compositing: "compositor" };
 const workspaceOverlay = {};
 let currentWorkspace = null;
-function setScreen(name, { id: workspace, overlay } = {}) {
-  const previous = viewportDock.screen ?? "layout";
-  viewportDock.setScreen(name);
+// A .blend's screen (file-screen.js): its first 3D Viewport's shading and regions, its node editor's tree type and its
+// Image Editor's mode.
+const FILE_NODE_TREES = { ShaderNodeTree: "shader", GeometryNodeTree: "geometry", CompositorNodeTree: "compositor" };
+function fileView(areas = []) {
+  const view = areas.find((area) => area.ui_type === "VIEW_3D"), image = areas.find((area) => ["UV", "IMAGE_EDITOR"].includes(area.ui_type));
+  const regions = view && { show_region_toolbar: view.regions.TOOLS ?? true, show_region_ui: view.regions.UI ?? false, show_region_tool_header: view.regions.TOOL_HEADER ?? true };
+  return { regions, shading: view && shadingState(view.shading), nodeTree: FILE_NODE_TREES[areas.find((area) => FILE_NODE_TREES[area.ui_type])?.ui_type],
+    imageMode: image && (image.ui_type === "UV" ? "UV" : "VIEW") };
+}
+function setScreen(name, { id: workspace, overlay, areas } = {}) {
+  const previous = viewportDock.screen ?? "layout", file = fileView(areas);
+  viewportDock.setScreen(name, areas);
   screenShading[previous] = Object.fromEntries(SCREEN_SHADING.map((key) => [key, primary.state[key]]));
   screenNodeTree[previous] = nodeEditor.type;
   if (currentWorkspace) workspaceOverlay[currentWorkspace] = { show_bones: primary.state.show_bones };
   currentWorkspace = workspace;
-  Object.assign(primary.state, { show_bones: true, ...overlay, ...workspaceOverlay[workspace] });
-  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...screenShading[name] };
+  Object.assign(primary.state, { show_bones: true, ...overlay, ...file.regions, ...workspaceOverlay[workspace] });
+  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...file.shading, ...screenShading[name] };
   Object.assign(primary.state, studio);
   primary.setShading(shading);
-  if (screenNodeTree[name] && screenNodeTree[name] !== nodeEditor.type) nodeEditor.setType(screenNodeTree[name]);
+  const tree = screenNodeTree[name] ?? file.nodeTree;
+  if (tree && tree !== nodeEditor.type) nodeEditor.setType(tree);
+  if (file.imageMode) imageEditor.setMode(file.imageMode);
 }
 viewportDock.setFactory("viewport", (host, id) => mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera }));
 views.setInput(primary);
 currentWorkspace = input.workspace?.id;
-Object.assign(primary.state, input.workspace?.overlay);
+const startView = fileView(input.workspace?.areas);
+Object.assign(primary.state, input.workspace?.overlay, startView.regions, startView.shading);
 views.onFocus = () => viewportCtx.shadingChanged();
 world.compositor.subscribe(() => viewportCtx.shadingChanged());
 const status = createViewportStatus({ world, editor, views, send });

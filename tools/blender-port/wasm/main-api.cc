@@ -101,6 +101,9 @@
 #include "NOD_defaults.hh"
 #include "SEQ_iterator.hh"
 #include "SEQ_sequencer.hh"
+#include "RNA_access.hh"
+#include "RNA_enum_types.hh"
+#include "RNA_prototypes.hh"
 #include "WM_api.hh"
 
 #include "extraction.hh"
@@ -1715,6 +1718,95 @@ EXPORT(main_context_refresh) void main_context_refresh(BlenderMain *ctx)
   collections_synced(ctx);
 }
 
+/* The file's workspaces as File > Open with Load UI shows them, recorded before setup_app_data swaps them for the open
+ * ones (G_FILE_NO_UI): its window's active workspace, then each workspace's name, object mode and screen, whose areas
+ * have their vertices' rectangle (x1, y1, x2, y2 from the bottom left), Area.ui_type, a 3D View's shading and
+ * their regions' visibility.
+ * Empty when the file has no window. */
+static std::string file_workspaces;
+static std::string json_string(const char *text)
+{
+  std::string out = "\"";
+  for (const char *c = text; *c; c++) {
+    out += (*c == '"' || *c == '\\') ? std::string("\\") + *c : std::string(1, *c);
+  }
+  return out + "\"";
+}
+/* A property's value as JSON: an enum's by its item's identifier. */
+static std::string property_json(bContext *C, PointerRNA ptr, const char *name)
+{
+  PropertyRNA *prop = RNA_struct_find_property(&ptr, name);
+  const char *identifier = "";
+  switch (prop ? RNA_property_type(prop) : PROP_POINTER) {
+    case PROP_BOOLEAN:
+      return RNA_property_boolean_get(&ptr, prop) ? "true" : "false";
+    case PROP_INT:
+      return std::to_string(RNA_property_int_get(&ptr, prop));
+    case PROP_FLOAT:
+      return std::to_string(RNA_property_float_get(&ptr, prop));
+    case PROP_ENUM:
+      RNA_property_enum_identifier(C, &ptr, prop, RNA_property_enum_get(&ptr, prop), &identifier);
+      return json_string(identifier);
+    default:
+      return "null";
+  }
+}
+/* A 3D View's View3DShading settings a file opens with, by their RNA names. */
+static const char *VIEW3D_SHADING[] = {"type", "light", "studio_light", "studiolight_rotate_z", "studiolight_intensity", "studiolight_background_alpha",
+                                       "studiolight_background_blur", "use_scene_world", "use_scene_lights", "use_scene_world_render",
+                                       "use_scene_lights_render"};
+static std::string area_json(bContext *C, bScreen *screen, ScrArea &area)
+{
+  std::string regions;
+  for (const ARegion &region : area.regionbase) {
+    const char *type = nullptr;
+    if (RNA_enum_identifier(rna_enum_region_type_items, region.regiontype, &type)) {
+      regions += (regions.empty() ? "" : ",") + json_string(type) + ":" + ((region.flag & RGN_FLAG_HIDDEN) ? "false" : "true");
+    }
+  }
+  const auto rect = [](const ScrArea &a) {
+    return std::to_string(a.v1->vec.x) + "," + std::to_string(a.v1->vec.y) + "," + std::to_string(a.v3->vec.x) + "," + std::to_string(a.v3->vec.y);
+  };
+  std::string shading;
+  if (area.spacetype == SPACE_VIEW3D) {
+    View3D *v3d = static_cast<View3D *>(area.spacedata.first);
+    const PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, RNA_View3DShading, &v3d->shading);
+    for (const char *name : VIEW3D_SHADING) {
+      shading += (shading.empty() ? ",\"shading\":{" : ",") + json_string(name) + ":" + property_json(C, ptr, name);
+    }
+    shading += "}";
+  }
+  return "{\"rect\":[" + rect(area) + "],\"ui_type\":" + property_json(C, RNA_pointer_create_discrete(&screen->id, RNA_Area, &area), "ui_type") +
+         shading + ",\"regions\":{" + regions + "}}";
+}
+static void record_file_workspaces(bContext *C, Main *file)
+{
+  file_workspaces.clear();
+  wmWindowManager *wm = static_cast<wmWindowManager *>(file->wm.first);
+  wmWindow *win = wm ? static_cast<wmWindow *>(wm->windows.first) : nullptr;
+  WorkSpace *active = win && win->workspace_hook ? BKE_workspace_active_get(win->workspace_hook) : nullptr;
+  if (!active) {
+    return;
+  }
+  std::string workspaces;
+  /* In their tabs' order (WorkSpace.order), as the top bar lists them. */
+  for (ID *id : BKE_id_ordered_list(which_libbase(file, ID_WS))) {
+    WorkSpace &workspace = *reinterpret_cast<WorkSpace *>(id);
+    WorkSpaceLayout *layout = BKE_workspace_active_layout_for_workspace_get(win->workspace_hook, &workspace);
+    bScreen *screen = layout ? BKE_workspace_layout_screen_get(layout) : nullptr;
+    std::string areas;
+    if (screen) {
+      for (ScrArea &area : screen->areabase) {
+        areas += (areas.empty() ? "" : ",") + area_json(C, screen, area);
+      }
+    }
+    workspaces += (workspaces.empty() ? "" : ",") + std::string("{\"name\":") + json_string(workspace.id.name + 2) + ",\"object_mode\":" +
+                  property_json(C, RNA_id_pointer_create(&workspace.id), "object_mode") + ",\"areas\":[" + areas + "]}";
+  }
+  file_workspaces = "{\"active\":" + json_string(active->id.name + 2) + ",\"workspaces\":[" + workspaces + "]}";
+}
+EXPORT(main_file_workspaces) const char *main_file_workspaces() { return file_workspaces.c_str(); }
+
 /* A .blend opened as Blender's File > Open does without its UI (wm_file_read_post with G_FILE_NO_UI): read from its
  * path in the file system (BLO_read_from_file), which paths relative to it (`//libraries/...`) resolve from, and set up
  * as the Main (BKE_blendfile_read_setup_readfile), whose scene and view layer become the context's. Returns the
@@ -1728,7 +1820,9 @@ EXPORT(main_open) const char *main_open(BlenderMain *ctx, const char *filepath)
   BlendFileReadReport read_report = {};
   read_report.reports = &reports;
   BlendFileData *bfd = BLO_read_from_file(filepath, BLO_READ_SKIP_USERDEF, &read_report);
+  file_workspaces.clear();
   if (bfd) {
+    record_file_workspaces(ctx->C, bfd->main);
     BlendFileReadParams params = {};
     params.skip_flags = BLO_READ_SKIP_USERDEF;
     G.fileflags |= G_FILE_NO_UI;

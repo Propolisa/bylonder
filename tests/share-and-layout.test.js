@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'fflate';
 import { encodeProject, decodeProject } from '../src/workspace/share-codec.js';
 import { validateLayout, swapSections, focusedSection } from '../src/editors/screen/model.js';
+import { areaTree, fileScreenName } from '../src/editors/screen/file-screen.js';
 const project={name:'Unicode é 水',files:{'index.js':{kind:'text',content:'export const createScene = () => {};'},'asset.bin':{kind:'binary',content:'AAEC/w=='}},folders:[],settings:{remember:false},overrides:{transforms:[{id:'a',p:[1,2,3]}],stores:{light:{intensity:0.4}}}};
 const before=JSON.stringify(project),included=decodeProject(encodeProject(project)),excluded=decodeProject(encodeProject(project,{includeOverrides:false}));
 assert.deepEqual(included.files,project.files);assert.deepEqual(included.overrides,project.overrides);assert.deepEqual(excluded.overrides,{});assert(!excluded.settings.remember);assert.equal(JSON.stringify(project),before);
@@ -14,3 +15,9 @@ assert.equal(focusedSection({order:['files','code','scene','output'],hidden:['fi
 for(const id of ['files','code','scene','output']) assert.equal(focusedSection({order:['files','code','scene','output'],hidden:['files','code','output']},id),id);
 assert.equal(focusedSection(defaults,null),null);
 console.log('Share snapshot round-trip and limits, layout validation passed');
+// A .blend's screen as the dock's area tree: startup.blend's Layout by its area vertices.
+const share=(a,b)=>[100*a/(a+b),100*b/(a+b)];
+const layout=[[0,77,1577,1033],[1577,842,1919,1033],[1577,0,1919,842],[0,0,1577,77]].map(rect=>({rect}));
+assert.deepEqual(areaTree(layout),{tree:{id:'file:0',children:[{id:'file:1',children:[0,3]},{id:'file:2',children:[1,2]}]},sizes:{'file:0':share(1577,342),'file:1':share(956,77),'file:2':share(191,842)},horizontal:{'file:0':false,'file:1':true,'file:2':true}});
+assert.notEqual(fileScreenName('Layout',layout),fileScreenName('Layout',layout.slice(1)));
+console.log('File screen area tree passed');

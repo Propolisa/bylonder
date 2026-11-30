@@ -37,11 +37,11 @@ registerModifier(geometryNodesDefinition);
 //   input: run payload (base, importmap, files, animation, remember, overrides, scene: { id, name, builder })
 //   hooks: commit() for undo steps, changed() for scene edits, onAnimation(data), notify(text),
 //          setCamera(next) when the scene camera changes (the host decides what camera view means),
-//          renameScene(name) when the scene is renamed in Properties
+//          renameScene(name) when the scene is renamed in Properties, fileWorkspaces(ui) when a .blend opened has a UI
 //   audioContext: where the scene's Babylon audio engines play (a render job's OfflineAudioContext); the speakers if none
 export async function createWorld({ input, engine, canvas, hooks = {}, audioContext = null }) {
-  const { commit = () => {}, changed = () => {}, onAnimation = () => {}, notify = console.warn, setCamera = () => {}, renameScene = () => {} } = hooks;
-  const sdk = createSDK(input.base, input.overrides, () => changed(), onAnimation);
+  const { commit = () => {}, changed = () => {}, onAnimation = () => {}, notify = console.warn, setCamera = () => {}, renameScene = () => {}, fileWorkspaces = () => {} } = hooks;
+  const sdk = createSDK(input.base, input.overrides, () => changed(), onAnimation, fileWorkspaces);
   const animation = sdk.animation;
   const babylon = { ...BABYLON };
   let audioEngines = 0;
