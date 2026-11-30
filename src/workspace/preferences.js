@@ -31,7 +31,7 @@ export function registerBylonderPreferences(icon) {
     bl_idname: ADDON,
     __annotations__: {
       ...Object.fromEntries(SETTINGS.map(([name, label, description, value]) => [name, props().BoolProperty(kw({ name: label, description, default: value }))])),
-      gpu_backend: props().EnumProperty(kw({ name: 'GPU Backend', description: 'The graphics API the views draw with, used from the next start',
+      gpu_backend: props().EnumProperty(kw({ name: 'GPU Backend', description: 'The graphics API the views draw with. A change asks to reload the scene with it now or use it from the next start',
         items: [['WEBGL2', 'WebGL 2', "Babylon's WebGL 2 engine"], ['WEBGPU', 'WebGPU', "Babylon's WebGPU engine, where the browser has it; WebGL 2 otherwise"]], default: 'WEBGL2' })),
       auto_save_idle_delay: props().IntProperty(kw({ name: 'Idle Delay', description: 'Seconds without edits, and no tool running, before Auto Save writes the recovery file. The Timer is the longest it waits while edits go on',
         default: 5, min: 1, max: 600 })),

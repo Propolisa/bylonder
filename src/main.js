@@ -84,7 +84,7 @@ import { waitWhileMade } from "./overrides/webgpu/async-pipelines.js";
 import { cancelJob } from "./windowmanager/wm-jobs.js";
 import { blendNames } from "./editors/space_export/game-types.js";
 import { repairBehaviors } from "./blenkernel/behaviors.js";
-import { restorePreferences, readPreferences, onPreferencesChanged, preferencesChanged, preferences, inputPreferences, savedPreferences, savePreferences } from "./windowmanager/wm-userdef.js";
+import { restorePreferences, readPreferences, onPreferencesChanged, preferencesChanged, preferences, inputPreferences, savedPreferences, savePreferences, exitPreferences } from "./windowmanager/wm-userdef.js";
 import { touchKeyconfig } from "./windowmanager/input/wm-touch.js";
 import { mountTouch, showScale, followPixelRatio } from "./editors/interface/touch.js";
 import { applyTheme } from "./editors/interface/theme-tokens.js";
@@ -633,7 +633,22 @@ const themed = () => {
 themed();
 followPixelRatio(window, [document, parent.document]);
 const setUiScale = (value) => { preferences().view.ui_scale = value; preferencesChanged(); };
-onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
+// A new GPU Backend: Reload Now keeps the Preferences as on exit and runs the scene again on it, the 3D Views as they
+// look; Later leaves it for the next start.
+let backend = bylonderPreferences().gpu_backend;
+const BACKEND_NAMES = { WEBGL2: "WebGL 2", WEBGPU: "WebGPU" };
+const reloadWithBackend = async () => {
+  await exitPreferences();
+  send("gpu-backend", { views: Object.fromEntries(viewports().map((view) => [view.id, view.look()])) });
+};
+const switchBackend = (next) => {
+  if (next === backend) return;
+  backend = next;
+  if (next === (engine.isWebGPU ? "WEBGPU" : "WEBGL2")) return;
+  openMenu([{ label: "Reload Now", icon: "file_refresh", run: reloadWithBackend }, { label: "Later", run: () => {} }],
+    { x: innerWidth / 2, y: innerHeight / 2 }, `The scene reloads to draw with ${BACKEND_NAMES[next]}`);
+};
+onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); switchBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
 // The Preferences editor: an area's editor (Editor Type), mounted once it is first shown, and Edit > Preferences.
 const mountWhenShown = (host, mount) => {
@@ -1137,6 +1152,7 @@ function dispose() {
   world.engine.dispose();
   clearTimeout(toastTimer);
 }
+for (const view of viewports()) if (input.views?.[view.id]) view.setLook(input.views[view.id]);
 performance.mark("bl:viewport-running");
 send("running", {});
 reportMissingFiles();

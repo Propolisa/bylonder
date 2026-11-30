@@ -1,13 +1,18 @@
 # WebGPU
 
 Bylonder draws with Babylon's WebGL 2 engine by default. Preferences > System > Bylonder > GPU Backend switches to
-Babylon's WebGPU engine (`WebGPUEngine`) from the next start; it draws as WebGL 2 does, apart from the limits below.
+Babylon's WebGPU engine (`WebGPUEngine`), at once or from the next start; it draws as WebGL 2 does, apart from the limits below.
 
 ## How it starts
 
 - `src/render/gpu-engine.js` `createEngine` makes the engine for the app's views (`main.js`) and for offline renders
   (`render/context.js`). The preference is mirrored in the browser's storage, since the engine exists before Blender's
-  Preferences load; a `gpu=webgpu` URL parameter overrides it.
+  Preferences load; a `gpu=webgpu` URL parameter overrides it until the preference changes.
+- A change of the preference asks to reload. Reload Now runs the scene again in a new viewport frame, from a snapshot
+  of the scene as it is (`workspace/app.js` `switchBackend`), with the 3D Views' shading and navigation: Babylon cannot
+  move a scene to another engine. The page, the workspace and the project stay; the undo history starts again. The
+  app's window keeps Blender's compiled WebAssembly modules (`port/wasm.js`), so the new frame does not compile them.
+  Later leaves the change for the next start.
 - WebGPU asks the adapter for every feature it offers and its highest limits (`enableAllFeatures`,
   `setMaximumLimits`) and logs what the device was granted.
 - Without WebGPU (no `navigator.gpu`, no adapter, a device request that fails) the app draws with WebGL 2 and logs why.

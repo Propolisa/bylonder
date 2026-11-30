@@ -320,8 +320,13 @@ export async function read(url) {
   if (!response.ok) throw Error(`${url}: ${response.status} ${response.statusText}`);
   return response.arrayBuffer();
 }
-const compileBytes = async (bytes) => { const memory = importedMemory(bytes); return { module: await WebAssembly.compile(bytes), memory }; };
-export const compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, read(url).then(compileBytes)).get(url.href);
+// The app's window compiles and keeps them for every scene window, so a scene run again (a GPU Backend switch) does not
+// compile them again.
+const app = (() => { try { return top.document && top; } catch { return null; } })();
+const kept = app ? (app.bylonderCompiled ??= new Map()) : new Map();
+const compileBytes = async (bytes) => { const memory = importedMemory(bytes); return { module: await (app ?? globalThis).WebAssembly.compile(bytes), memory }; };
+const compileKept = async (url) => kept.get(url.href) ?? kept.set(url.href, await compileBytes(await read(url))).get(url.href);
+export const compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, compileKept(url)).get(url.href);
 export const provideModule = (url, module) => compiled.set(url.href, Promise.resolve(module));
 
 // The imports from JS other than WASI's (env), with what a threaded module imports: its memory and the number of

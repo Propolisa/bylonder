@@ -98,9 +98,8 @@ export function savePreferences() {
   return storePreferences();
 }
 // As WM_exit: unsaved changes are saved when the preferences auto-save.
-function autoSave() {
+export function exitPreferences() {
   const prefs = preferences();
-  if (prefs.is_dirty && prefs.use_preferences_save) savePreferences();
-  else storePreferences();
+  return prefs.is_dirty && prefs.use_preferences_save ? savePreferences() : storePreferences();
 }
-if (globalThis.addEventListener) addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSave(); });
+if (globalThis.addEventListener) addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') exitPreferences(); });

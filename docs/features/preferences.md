@@ -127,9 +127,9 @@ looks (Themes) shape the work. The steps below change Preferences over it.
 
    ![Themes, its User Interface colors](../media/features/preferences/themes.png)
 
-6. **Bylonder's settings.** System > Bylonder holds GPU Backend (WebGL 2 or WebGPU, used from the next start), Keep
-   Scenes Loaded and the Video Sequencer's setup: whether it asks when the Video Sequencer opens on an empty edit, and
-   the choice it remembers.
+6. **Bylonder's settings.** System > Bylonder holds GPU Backend (WebGL 2 or WebGPU: Reload Now draws the scene with
+   it at once, Later from the next start), Keep Scenes Loaded and the Video Sequencer's setup: whether it asks when the
+   Video Sequencer opens on an empty edit, and the choice it remembers.
 
    ![System > Bylonder](../media/features/preferences/bylonder.png)
 

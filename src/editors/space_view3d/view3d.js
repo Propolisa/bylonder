@@ -48,6 +48,7 @@ const background = new Color4(...view_3d.background), CLEAR = new Color4(0, 0, 0
 const LIGHTING_MATCAP = 2;
 // Blender's startup 3D View (startup.blend: region_3d view_rotation, view_distance and view_location) as an orbit
 // around its location, and its lens (LENS_HALF_TAN).
+const LOOK = ['alpha', 'beta', 'radius', 'mode', 'orthoLeft', 'orthoRight', 'orthoTop', 'orthoBottom'];
 const STARTUP_VIEW = { alpha: -0.415918, beta: 1.108752, radius: 18.388048, target: new Vector3(-0.020693, 0.000669, -0.046025) };
 // A bound property's check item, named as Blender's RNA names it (Toolbar for show_region_toolbar) once loaded.
 const namedBinding = (binding) => (data, name) => {
@@ -127,6 +128,16 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   view.leaveCameraView = () => { if (state.cameraView) toggleCameraView(); };
   view.setShading = id => { state.shading = id; sync(); ctx.shadingChanged(); };
   view.setCompositor = (value) => { state.use_compositor = value; ctx.shadingChanged(); };
+  // How the view looks, as plain data a new scene window takes over (a GPU Backend switch).
+  view.look = () => ({ state: { ...state }, camera: { ...Object.fromEntries(LOOK.map((key) => [key, editorCamera[key]])), target: editorCamera.target.asArray(), upVector: editorCamera.upVector.asArray() } });
+  view.setLook = ({ state: { cameraView, ...looks }, camera: { target, upVector, ...camera } }) => {
+    Object.assign(state, looks);
+    editorCamera.upVector = Vector3.FromArray(upVector);
+    editorCamera.setTarget(Vector3.FromArray(target));
+    Object.assign(editorCamera, camera);
+    if (cameraView) view.enterCameraView();
+    view.setShading(state.shading);
+  };
   // The scene camera changed while this view looks through it.
   view.sceneCameraChanged = (next, previous) => { if (!state.cameraView) return; previous?.detachControl(); if (takesInput(next)) next.attachControl(canvas, true); sync(); ctx.shadingChanged(); };
 

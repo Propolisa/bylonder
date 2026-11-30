@@ -847,6 +847,16 @@ async function run({ keepParked = false, keepScene = true } = {}) {
   $("run-status").textContent = "Running createScene…";
   if (old) removeRun(old.base).catch(console.warn);
 }
+// A new GPU Backend: the scene runs again on it as it is, its 3D Views as they look, and the `gpu` URL parameter gives
+// way to the preference.
+let carriedViews = null;
+function switchBackend(views) {
+  const url = new URL(location.href);
+  url.searchParams.delete("gpu");
+  history.replaceState(history.state, "", url);
+  carriedViews = views;
+  return run();
+}
 function unloadParked() {
   for (const entry of parked.values()) {
     entry.frame.remove();
@@ -896,17 +906,20 @@ window.addEventListener("message", (e) => {
   if (type === "snapshot-result") snapshotResult(payload);
   if (type === "error") showError(payload);
   if (type === "rename-scene") renameSceneTo(activeSceneId(project), payload);
-  if (type === "ready")
+  if (type === "ready") {
     frame.contentWindow.postMessage(
-      { channel, type: "init", payload: { ...runData, screen: topbar.screen(), workspace: topbar.workspace() } },
+      { channel, type: "init", payload: { ...runData, screen: topbar.screen(), workspace: topbar.workspace(), views: carriedViews } },
       location.origin,
     );
+    carriedViews = null;
+  }
   if (type === "text") textChanged(payload);
   // A library Main links from (blenkernel/libraries.js), kept with the project.
   if (type === "library") keepFile(payload.path, payload.bytes).catch(failure);
   if (type === "missing-files") findMissingFiles(payload).catch(failure);
   if (type === "recovery") keepRecovery(payload).catch(failure);
   if (type === "preferences" && !payload.keep_scenes_loaded) unloadParked();
+  if (type === "gpu-backend") switchBackend(payload.views).catch(failure);
   if (type === "running" || type === "run-error") requestAnimationFrame(() => requestAnimationFrame(() => { reveal(); setTimeout(code, 0); }));
   // A folder's project always has its .blend: one opened without it gets it once the scene runs.
   if (type === "running" && folder && !folder.savedBlend) save().catch(failure);
