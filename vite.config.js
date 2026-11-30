@@ -192,9 +192,20 @@ const lanHttps = () => ({
   },
 });
 
+// A page folder named without its slash ({site}/reset) opens its page, as GitHub Pages redirects it, not the app.
+const PAGE_FOLDERS = ["reset"];
+const pageFolders = () => {
+  const redirect = (req, res, next) => {
+    const [path, query] = req.url.split(/(?=\?)/), folder = path.replace(/^\//, "");
+    if (!PAGE_FOLDERS.includes(folder)) return next();
+    res.writeHead(301, { Location: `${path}/${query ?? ""}` }).end();
+  };
+  return { name: "page-folders", configureServer(server) { server.middlewares.use(redirect); }, configurePreviewServer(server) { server.middlewares.use(redirect); } };
+};
+
 export default defineConfig({
   base: process.env.BASE_PATH || "/",
-  plugins: [lanHttps(), vue(), tailwindcss(), blenderCoverage(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
+  plugins: [lanHttps(), pageFolders(), vue(), tailwindcss(), blenderCoverage(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
   define: { __BYLONDER_VERSION__: JSON.stringify(pkg.version), __BYLONDER_CHANGE__: JSON.stringify(commits()[0] ?? null) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Agents' worktrees live under .claude/: their edits must not reload this checkout's pages (a worktree's own server
@@ -208,7 +219,7 @@ export default defineConfig({
   build: {
     target: "esnext",
     rollupOptions: {
-      input: { workspace: "index.html", viewport: "viewport.html", render: "render.html", docs: "docs.html" },
+      input: { workspace: "index.html", viewport: "viewport.html", render: "render.html", docs: "docs.html", reset: "reset/index.html" },
       // Babylon's shaders, each its own dynamic import (four per effect), in one chunk: one request, not hundreds.
       output: { manualChunks: (id) => (/@babylonjs\/core\/Shaders(WGSL)?\//.test(id) ? "babylon-shaders" : undefined) },
     },

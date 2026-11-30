@@ -20,7 +20,6 @@ import { timeAgo } from "./relative-time.js";
 import { gzipBase64, gunzipBase64 } from "../runtime/project-gzip.js";
 import { openMenu } from "../editors/interface/menu.js";
 import { defaultFiles, blendProjectSource } from "./default-project";
-import { resetApp } from "./reset.js";
 import { catchErrors, mountErrorTray } from "../windowmanager/wm-errors.js";
 import {
   normalizePath,
@@ -56,7 +55,7 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), resetApp: () => resetApp(() => { dirty = false; document.querySelectorAll("iframe").forEach((f) => f.remove()); }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
 // The error tray (windowmanager/wm-errors.js): the scene window's errors come as messages; this page's go to its Info log too.
 const toScene = (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin);
 const showError = mountErrorTray({ showLog: () => toScene("invoke", "screen.info_log_show"), reload: () => location.reload(), reset: topbar.confirmReset });
@@ -1386,8 +1385,9 @@ document.addEventListener("visibilitychange", () => {
     repo = createRepository(await openOPFS());
     const projects = await repo.list();
     const last = localStorage.getItem("babylon-active-project");
+    // No active project on record (a first visit, or after Reset App): a new default scene, the projects kept as they are.
     let id = last;
-    if (!projects.some((p) => p.id === id)) id = projects[0]?.id;
+    if (last && !projects.some((p) => p.id === id)) id = projects[0]?.id;
     const example = startExample;
     if (example) id = (await createExample(example)).id;
     else if (!id) id = (await repo.create("Untitled", defaultFiles())).id;
@@ -1397,7 +1397,7 @@ document.addEventListener("visibilitychange", () => {
       if (!(await reconnectFolder(last))) await run();
     } else await load(id, !shared);
     await sharing.incoming();
-    if (!projects.length && !example && !location.hash.startsWith("#project=")) topbar.splash();
+    if (!last && !example && !shared) topbar.splash();
   } catch (e) {
     failure(e);
     if (!project) {

@@ -5,7 +5,7 @@ import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, resetApp, recoverLastSession, recoverAutoSave, sceneWindow }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -42,7 +42,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const blenderDocs = 'https://docs.blender.org/';
   const URL_PRESETS = { MANUAL: blenderDocs + 'manual/en/latest/', API: blenderDocs + 'api/current/', RELEASE_NOTES: 'https://developer.blender.org/docs/release_notes/' };
   const ids = () => workspaces.map((w) => w.id);
-  const confirmReset = () => { if (confirm('Reset App deletes every project, its media and all settings Bylonder keeps in this browser, then restarts. This cannot be undone.')) setTimeout(resetApp); };
+  // Help > Reset App: the reset page ({site}/reset/), which asks there and keeps the projects unless told otherwise.
+  const confirmReset = () => location.assign(new URL('reset/', document.baseURI));
   // A menu's entries while Blender's module cannot lay them out (it stopped on an error).
   const recovery = [{ label: 'Reload', icon: 'file_refresh', run: () => location.reload() }, { label: 'Reset App...', icon: 'error', run: confirmReset }];
   // File > Export: the scene window asks for its options (io_scene_babylon/export-dialog.js), then writes.

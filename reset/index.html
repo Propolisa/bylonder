@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Reset Bylonder</title>
+    <!-- The app's own base, where its service worker and pages are: the reset restarts the app, not this page. -->
+    <base href="../">
+    <link rel="icon" type="image/svg+xml" href="logo/bylonder-32.svg">
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bl-back); color: var(--bl-text); font: 14px var(--bl-font-family); }
+      main { max-width: 420px; padding: 24px; background: var(--bl-region); border-radius: calc(2 * var(--bl-radius)); }
+      h1 { font-size: 18px; margin: 0 0 8px; }
+      p { color: var(--bl-text-dim); line-height: 1.5; margin: 0 0 16px; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      button, a { font: inherit; padding: 6px 12px; border-radius: var(--bl-radius); border: 1px solid var(--bl-wcol-outline); background: var(--bl-widget); color: var(--bl-text); cursor: pointer; text-decoration: none; }
+      button:hover, a:hover { background: var(--bl-widget-hi); }
+      .danger { background: #a33; border-color: #a33; }
+      .danger:hover { background: #c44; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Reset Bylonder</h1>
+      <p>Starts the app clean: the settings and caches Bylonder keeps in this browser are deleted. Your projects, their media and recovery data are kept unless you choose otherwise.</p>
+      <p><label><input type="checkbox" id="projects"> Also delete my projects and their media</label></p>
+      <div class="row" id="ask"><button id="reset" class="danger">Reset App...</button><a href="./">Back to Bylonder</a></div>
+      <div id="confirm" hidden>
+        <p>This cannot be undone. Reset now?</p>
+        <div class="row"><button id="confirmed" class="danger">Reset App</button><button id="cancel">Cancel</button></div>
+      </div>
+      <p id="status" hidden>Resetting...</p>
+    </main>
+    <script type="module">
+      import "/src/theme.css";
+      import { resetApp } from "/src/workspace/reset.js";
+      const show = (id, on) => { document.getElementById(id).hidden = !on; };
+      document.getElementById("reset").onclick = () => { show("ask", false); show("confirm", true); };
+      document.getElementById("cancel").onclick = () => { show("confirm", false); show("ask", true); };
+      document.getElementById("confirmed").onclick = () => { show("confirm", false); show("status", true); resetApp({ to: document.baseURI, projects: document.getElementById("projects").checked }); };
+    </script>
+  </body>
+</html>
