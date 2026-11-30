@@ -1,4 +1,4 @@
-<img src="public/logo/bylonder.svg" alt="Bylonder logo" width="72" height="74">
+<img src="public/logo/bylonder.svg" alt="Bylonder logo" width="72" height="72">
 
 # Bylonder
 
