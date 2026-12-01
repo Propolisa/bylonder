@@ -15,7 +15,7 @@ import { CurveObject } from './curve/curve.js';
 import { mesh_batch_cache_apply } from '../draw/mesh-batch-cache.js';
 import { editMeshSurface } from '../draw/edit-mesh-surface.js';
 import { asObject, setEvaluatedMatrix } from '../runtime/object-transform.js';
-import { ID_RECALC_GEOMETRY, ID_RECALC_SELECT, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_ALL, EXTRACT_ALL, EXTRACT_FLAGS, EXTRACT_POSITIONS, EXTRACT_TOPOLOGY } from '../bmesh/bmesh-wasm.js';
+import { shadedChange, ID_RECALC_GEOMETRY, ID_RECALC_SELECT, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, ID_RECALC_ALL, EXTRACT_ALL, EXTRACT_FLAGS, EXTRACT_POSITIONS, EXTRACT_TOPOLOGY } from '../bmesh/bmesh-wasm.js';
 import { Camera, Color3, FreeCamera, Material, Matrix, Mesh, MultiMaterial, PBRMaterial, RenderTargetTexture, StandardMaterial, SubMesh, TransformNode, Vector3 } from '@babylonjs/core';
 import { particleShapeMesh, particleShapeMaterial, hairOverlay, particleEditOverlay } from '../draw/overlay-particle.js';
 import { drawPointClouds } from '../draw/pointcloud.js';
@@ -628,10 +628,13 @@ export function createMainView(state) {
     } finally {
       state.applying = was;
     }
-    if (updates.size) {
-      // Rendered views accumulate their samples again (render/film.js), as EEVEE's viewport does after an update.
+    if ([...updates.values()].some(shadedChange)) {
+      // Rendered views accumulate their samples again (render/film.js), as EEVEE's viewport does after an update that
+      // changes what it shades (not a selection, which the overlays draw).
       world.renderSettings?.resetFilms?.();
       world.shadows?.changed();
+    }
+    if (updates.size) {
       if (redrawProbesDrawnOnce(world.scene)) world.views?.wake();
       state.evaluated(updates);
     }

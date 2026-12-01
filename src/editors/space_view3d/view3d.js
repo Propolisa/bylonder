@@ -17,7 +17,7 @@ import { createToolOverlay } from '../../draw/overlay-tool.js';
 import { shadowDirection } from '../../draw/workbench-shadow.js';
 import { outputSize } from '../../blenkernel/scene/render.js';
 import { studioLightURL } from '../../blenkernel/scene/world.js';
-import { studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
+import { shadedChange, studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
 import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
 import { contextStruct } from '../../python/bpy_rna.js';
 import { createFilm } from '../../render/film.js';
@@ -259,8 +259,9 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       solidFilmCamera = camera;
     }
     if (solidFilm) solidFilm.samples = () => samples;
-    // Its samples start again after an update of Main, as EEVEE's films do (main-view.js), and with its settings.
-    stopEvaluated ??= world.mainSync?.onEvaluated(() => solidFilm?.reset());
+    // Its samples start again after an update of Main that changes what it draws, as EEVEE's films do (main-view.js), and
+    // with its settings; a selection (ID_RECALC_SELECT) changes only the overlays, drawn over the film.
+    stopEvaluated ??= world.mainSync?.onEvaluated((updates) => { if ([...updates.values()].some(shadedChange)) solidFilm?.reset(); });
     stopEffectsReady ??= world.workbench?.onEffectsReady.add((camera) => { if (camera === solidFilmCamera) solidFilm?.reset(); });
     solidFilm?.reset();
   };
