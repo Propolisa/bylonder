@@ -188,6 +188,8 @@ export const OBJECT_MODES = { OBJECT: 0, EDIT: 1, SCULPT: 2, VERTEX_PAINT: 4, WE
 const OBJECT_MODES_BY_FLAG = new Map(Object.entries(OBJECT_MODES).map(([name, flag]) => [flag, name]));
 export const INSTANCE_SHAPES = ['OBJECT', 'DOT', 'CIRCLE', 'CROSS', 'AXIS', 'MESH'];
 export const ID_RECALC_TRANSFORM = 1 << 0, ID_RECALC_GEOMETRY = 1 << 1, ID_RECALC_SHADING = 1 << 7, ID_RECALC_SELECT = 1 << 9, ID_RECALC_SYNC_TO_EVAL = 1 << 13, ID_RECALC_ALL = 0xffffffff;
+// An update that changes more than the selection (ID_RECALC_SELECT, drawn by the overlays): what the views shade changed.
+export const shadedChange = (recalc) => (recalc & ~(ID_RECALC_SELECT | ID_RECALC_SYNC_TO_EVAL)) !== 0;
 // ID codes (DNA_ID_enums.h): Image.
 const ID_IM = 0x4d49;
 const OBJECT_TYPES = { EMPTY: 0, MESH: 1, CURVE: 2, FONT: 4, LIGHT: 10, CAMERA: 11, ARMATURE: 25 };
@@ -413,7 +415,6 @@ export class BlenderMain {
     return ownedMesh(mesh);
   }
   // The 3D View the context's operators run in picks as in X-ray (view-api.cc's seam: no GPU select buffer).
-  xrayPicking() { x.view_xray_picking(this.#C); }
   // The edit mesh of an object in Edit Mode (its Mesh's BMEditMesh), as the draw cache extracts it (view-api.cc), valid
   // until its next extraction, and its select mode (SCE_SELECT_*); null outside Edit Mode.
   editMesh(ob, what = EXTRACT_ALL) {

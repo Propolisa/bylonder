@@ -1,7 +1,7 @@
 // A mesh's Edit Mode, Blender's on Main's object (docs/model.md): object.mode_set enters and leaves it (the Mesh's
 // BMEditMesh), Blender's mesh operators edit it on Main's context, run by Blender's window from the Mesh keymap or by
 // idname from menus and tools (runBlenderOperator, modally from an event), and the view draws it (main-view.js). A
-// click and the region selections are Blender's view3d operators, picking as in X-ray (view-api.cc's seam). Undo is
+// click and the region selections are Blender's view3d operators, picking through Blender's select buffer (select-buffer.cc). Undo is
 // Blender's edit-mode undo.
 import { Vector3 } from '@babylonjs/core';
 import { runBlenderOperator } from '../object/object-operators.js';
@@ -21,8 +21,6 @@ export function createMeshEditMode({ world, selection, host }) {
   const object = () => { const node = activeNode(); return isMesh(node) && node.metadata?.wbMode === 'EDIT' ? node : null; };
   // The edit mesh as the view last extracted it to draw it (main-view.js), which is what changed since refilled.
   const edit = () => { const node = object(); return node && blender().editMesh(sync().objectOf(node), 0); };
-  // X-ray picking in the view the operator runs in (view-api.cc), for the operators that pick or select regions.
-  const picking = () => ({ ...host(), inView: () => blender().xrayPicking() });
   const run = (idname, props = {}, event = null, options = host()) => runBlenderOperator(sync(), idname, props, { ...options, event });
   const modeSet = (mode) => { run('object.mode_set', { mode }); return mode === 'EDIT' ? !!object() : !object(); };
   let selectmode = SCE_SELECT_VERTEX;
@@ -69,9 +67,9 @@ export function createMeshEditMode({ world, selection, host }) {
       return t && { verts: [t.vertsSelected, t.verts], edges: [t.edgesSelected, t.edges], faces: [t.facesSelected, t.faces], tris: t.loops - 2 * t.faces };
     },
     gizmoStats: () => (object() ? gizmoStats() : null),
-    // view3d.select and the region selections in Edit Mode: Blender's, picking as in X-ray.
-    selectOperator(event, props) { run('view3d.select', props, event, picking()); return 'FINISHED'; },
-    ...createGestureSelect(sync, host, () => blender().xrayPicking()),
+    // view3d.select and the region selections in Edit Mode: Blender's.
+    selectOperator(event, props) { run('view3d.select', props, event, host()); return 'FINISHED'; },
+    ...createGestureSelect(sync, host),
     // Blender's window runs the Mesh keymap; the page's has nothing of Edit Mode's.
     keymap: () => false,
     // Blender's menus run Blender's operators on Main; the tools' previews of a loop or element are not drawn yet.

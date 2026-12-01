@@ -104,6 +104,16 @@ function serveFiles(shared, wasi) {
   }
 }
 
+// src/boot-progress.js
+var shown = (() => {
+  try {
+    return globalThis.top?.bootProgress ?? null;
+  } catch {
+    return null;
+  }
+})();
+var bootStep = (text, fraction) => shown?.(text, fraction);
+
 // src/port/wasm.js
 var files = /* @__PURE__ */ new Map();
 var fileTimes = /* @__PURE__ */ new Map();
@@ -439,17 +449,43 @@ function importedMemory(bytes) {
   return null;
 }
 var compiled = /* @__PURE__ */ new Map();
+var moduleName = (url) => url.pathname.endsWith("/bmesh.wasm") ? "Blender" : url.pathname.split("/").pop();
+var megabytes = (bytes) => (bytes / 1048576).toFixed(0);
 async function read(url) {
   if (url.protocol === "file:") return process.getBuiltinModule("fs/promises").readFile(url);
   const response = await fetch(url);
   if (!response.ok) throw Error(`${url}: ${response.status} ${response.statusText}`);
-  return response.arrayBuffer();
+  const name = moduleName(url), total = response.headers.get("content-encoding") ? 0 : +response.headers.get("content-length");
+  const chunks = [], reader = response.body.getReader();
+  let received = 0;
+  for (let part; !(part = await reader.read()).done; ) {
+    chunks.push(part.value);
+    received += part.value.length;
+    if (received >= 1048576) bootStep(`Downloading ${name}, ${megabytes(received)}${total ? ` of ${megabytes(total)}` : ""} MB`, 0.2 + 0.2 * (total ? received / total : 0.5));
+  }
+  const bytes = new Uint8Array(received);
+  chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
+  return bytes.buffer;
 }
+var app = (() => {
+  try {
+    return top.document && top;
+  } catch {
+    return null;
+  }
+})();
+var kept = app ? app.bylonderCompiled ??= /* @__PURE__ */ new Map() : /* @__PURE__ */ new Map();
 var compileBytes = async (bytes) => {
   const memory = importedMemory(bytes);
-  return { module: await WebAssembly.compile(bytes), memory };
+  return { module: await (app ?? globalThis).WebAssembly.compile(bytes), memory };
 };
-var compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, read(url).then(compileBytes)).get(url.href);
+var compileKept = async (url) => {
+  if (kept.has(url.href)) return kept.get(url.href);
+  const bytes = await read(url);
+  bootStep(`Compiling ${moduleName(url)}`, 0.42);
+  return kept.set(url.href, await compileBytes(bytes)).get(url.href);
+};
+var compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, compileKept(url)).get(url.href);
 var env = (memory, threads, own = {}) => memory ? new Proxy({}, { get: (_, name) => ({ memory, hardware_threads: () => threads(), ...own })[name] ?? missing[name] }) : missing;
 function stopped(memory, message) {
   const bytes = new Uint8Array(memory.buffer, message >>> 0, 1020).slice();
@@ -468,6 +504,7 @@ async function instantiate(url, threads = hardwareThreads(), options) {
   if (threads > 1) {
     try {
       workers = pool;
+      bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
       spawn = await startThreads(module, memory, workers, { ...options, files: files2, serve });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;
