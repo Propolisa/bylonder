@@ -87,7 +87,8 @@ export async function cyclesSource(world) {
     await cyclesWarm();
     if (stopped) throw cancelled();
     const updates = displayUpdates(cycles, scene);
-    const job = blender.invoke('render.render', {}, { type: 'F12' });
+    // Cycles renders Main: Babylon's changes and its own meshes are written there first.
+    const job = world.mainSync.withMeshes(() => blender.invoke('render.render', {}, { type: 'F12' }));
     try {
       if (!(job.status & (OPERATOR_RUNNING_MODAL | OPERATOR_FINISHED))) throw Error(job.report || 'Cycles did not render');
       while (x.render_job_running(blender.C, scene())) {
