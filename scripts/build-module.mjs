@@ -30,7 +30,8 @@ if (process.platform === 'linux') {
     rmSync(rootfs);
   }
   const mounted = execFileSync('wsl', ['-d', DISTRO, '-u', 'root', '--', 'wslpath', '-a', repo.replaceAll('\\', '/')], { encoding: 'utf8' }).trim();
-  wsl(`bash '${mounted}/scripts/setup-build-host.sh'`);
+  // The host's packages once per version of the setup script: a marker in the distro keeps the script's checksum.
+  wsl(`cd '${mounted}' && sha1sum scripts/setup-build-host.sh | cmp -s - /root/.build-host-setup || { bash scripts/setup-build-host.sh && sha1sum scripts/setup-build-host.sh > /root/.build-host-setup; }`);
   // The checkout's files on the distro's own disk (compiling across the Windows mount is slow), then the build there.
   wsl(`mkdir -p /root/bylonder && rsync -a --delete --exclude node_modules --exclude .tools --exclude dist --exclude .git '${mounted}/' /root/bylonder/ && cd /root/bylonder && ${BUILD('/root/work')}`);
   wsl(`cd /root/bylonder/src/bmesh && cp ${OUTPUTS.join(' ')} '${mounted}/src/bmesh/'`);

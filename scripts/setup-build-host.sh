@@ -3,6 +3,8 @@
 # and Python 3.13 (uv's). Run as root in a build container or distro of its own (scripts/build-module.mjs makes one on Windows).
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# A stalled mirror fails the step instead of hanging it.
+echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' > /etc/apt/apt.conf.d/99bylonder-timeouts
 apt-get update -q
 apt-get install -y -q clang-18 lld-18 llvm-18 wasi-libc libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 \
   ninja-build cmake git git-lfs curl rsync xz-utils python3-pip >/dev/null
