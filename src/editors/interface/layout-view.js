@@ -14,6 +14,7 @@
 //     popover(idname): a panel drawn for a popover, { label, layout, units } (null without one),
 //     panelsOf({ space_type, region_type, context, category }): the panels' idnames, for popover_group }
 import { onBack } from '../../windowmanager/wm-back.js';
+import { unavailable } from '../../coverage/unavailable.js';
 import { defineComponent, h, ref, Teleport, onBeforeUnmount, cloneVNode } from 'vue';
 import { NumberField } from './components/ui/number-field/index.js';
 import { openMenu } from './menu.js';
@@ -199,8 +200,10 @@ export function colorSwatch({ value, disabled, inactive, onChange, title }) {
 // ---- Properties.
 // A property of RNA data as its layout.prop() call asks: { meta, get, set(value, finish), items, bound, channel }.
 function resolve(node, ui) {
-  const data = node.data, info = data?.[INFO], meta = info && rnaProperty(info.struct, node.property);
-  if (!meta) return null;
+  const data = node.data, info = data?.[INFO], found = info && rnaProperty(info.struct, node.property);
+  if (!found) return null;
+  const missing = unavailable(info.struct, node.property);
+  const meta = missing ? { ...found, description: [found.description, `Not available in Bylonder yet. ${missing}`].filter(Boolean).join('\n\n') } : found;
   const set = (value, finish = true) => {
     try {
       data[node.property] = value;
@@ -210,7 +213,7 @@ function resolve(node, ui) {
     }
   };
   const items = () => (info.items[node.property]?.() ?? meta.items ?? []);
-  return { meta, data, get: () => data[node.property], set, items, bound: info.bound.has(node.property), channel: info.channels?.[node.property] };
+  return { meta, data, get: () => data[node.property], set, items, bound: !missing && info.bound.has(node.property), channel: info.channels?.[node.property] };
 }
 
 const enumItem = (items, value) => items.find((item) => item?.[0] === value);

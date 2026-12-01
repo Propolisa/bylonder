@@ -1,4 +1,5 @@
 import { normalizeKeys } from '../windowmanager/input/keymap.js';
+import { unavailablePanels } from './unavailable.js';
 
 // Rolls Blender's surface (tools/blender-reference/surface.py) up against what Bylonder implements
 // (scripts/blender-coverage.mjs) and the hand-written notes index (docs/blender-coverage.md).
@@ -123,7 +124,7 @@ export function computeCoverage(surface, implemented, notesMarkdown = '', availa
     const own = node.note && !node.note.subtree ? node.note.status : undefined;
     node.status = !COUNTED.has(node.k) ? null
       : STATUS[own] ? own
-      : node.present ? (node.inherited?.status === 'partial' ? 'partial' : 'done')
+      : node.present ? (node.inherited?.status === 'partial' || unavailablePanels.has(node.id) ? 'partial' : 'done')
       : node.target?.present ? 'equivalent'
       : STATUS[node.inherited?.status] ? node.inherited.status
       : 'missing';

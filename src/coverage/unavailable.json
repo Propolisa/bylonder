@@ -1,0 +1,5 @@
+{
+  "VIEW3D_PT_overlay_text": {
+    "View3DOverlay.show_stats": "The 3D View does not draw scene statistics yet: they show in the Status Bar."
+  }
+}

@@ -14,6 +14,7 @@
 //   active button its keymap and context menu act on (keyframing-button.js blenderButton), dragged(b, event): a grid
 //   view's item dragged (what its drag starts runs on in Blender's window) }
 import { cloneVNode, defineComponent, h } from 'vue';
+import { unavailable } from '../../coverage/unavailable.js';
 import { NumberField } from './components/ui/number-field/index.js';
 import { openMenu } from './menu.js';
 import { icon, label, button, checkbox, textField, menuButton, pulldown, colorSwatch, displayValue, itemChar } from './layout-view.js';
@@ -37,13 +38,18 @@ const enumItem = (b) => (b.rna ? [...struct(b.rna).bl_rna.properties.get(b.rna.p
 
 // A button's tooltip as Blender's gives it (ui_tooltip_data_from_button): its name where the button shows none, its
 // operator's or property's description, and the enum item it sets.
+// Why a property button's setting does nothing in Bylonder yet (coverage/unavailable.js), or undefined.
+const unavailableOf = (b) => b.rna && unavailable(struct(b.rna).bl_rna.identifier, b.rna.prop);
+
 function buttonTip(b) {
   const custom = b.operator && operatorTip(b.operator, b.properties);
   if (custom) return custom;
   const rna = b.operator ? rnaOperators[b.operator] : b.rna && struct(b.rna).bl_rna.properties.get(b.rna.prop);
   const item = (b.type === 'ROW' || b.type === 'TAB') && enumItem(b), tip = b.tip || rna?.description || '';
   const name = !item && !(b.display ?? b.text) && rna?.name !== tip && rna?.name;
-  return [name, tip && (item ? `${tip}: ${item.name}` : `${tip}.`), item?.description].filter(Boolean).join('\n') || undefined;
+  const missing = unavailableOf(b);
+  return [name, tip && (item ? `${tip}: ${item.name}` : `${tip}.`), item?.description, missing && `Not available in Bylonder yet. ${missing}`]
+    .filter(Boolean).join('\n') || undefined;
 }
 
 // The corners a button squares where it is aligned with its neighbours (ui_block_align_calc).
@@ -202,7 +208,7 @@ function widgetNode(b, env) {
   const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
   // A scaled layout's buttons (scale_y), and a tree view's spacer labels, keep the height Blender gave them.
   const style = { ...corners(b.aligned), ...((b.h > 1 || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
-  const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active, title: buttonTip(b) };
+  const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active || !!unavailableOf(b), title: buttonTip(b) };
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };
   switch (b.type) {
