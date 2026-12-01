@@ -415,7 +415,7 @@ static void button_json(std::ostringstream &out, Button *but)
     out << ",\"emboss\":\"" << EMBOSS[int(but->emboss)] << '"';
   }
   for (const auto &[name, set] : {std::pair{"disabled", bool(but->flag & BUT_DISABLED)}, {"inactive", bool(but->flag & BUT_INACTIVE)},
-                                  {"selected", bool(but->flag & UI_SELECT)}, {"alert", bool(but->flag & BUT_REDALERT)},
+                                  {"selected", bool(but->flag & (UI_SELECT | UI_SELECT_DRAW))}, {"alert", bool(but->flag & BUT_REDALERT)},
                                   {"animated", bool(but->flag & BUT_ANIMATED)}, {"keyed", bool(but->flag & BUT_ANIMATED_KEY)},
                                   {"driven", bool(but->flag & BUT_DRIVEN)}, {"submenu", bool(but->flag & BUT_ICON_SUBMENU)},
                                   {"text_left", bool(but->drawflag & BUT_TEXT_LEFT)}, {"text_right", bool(but->drawflag & BUT_TEXT_RIGHT)},
