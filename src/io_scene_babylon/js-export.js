@@ -363,7 +363,9 @@ function selectedWorld(world, selected) {
 export const exportModule = async (world, options) => (await exportPackage(world, options)).files;
 
 // The package's files, its tables by datablock and its buffers by key (scene-patch.js makes a patch of two).
-export async function exportPackage(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, lowLatency = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, shading = 'RENDERED', shadings = { MATERIAL: false, RENDERED: true }, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
+// The scene's changes while it is exported (runtimes mapped, frames sampled, then restored) stay out of Main.
+export const exportPackage = (whole, options) => (whole.mainSync ? whole.mainSync.apart(() => packageOf(whole, options)) : packageOf(whole, options));
+async function packageOf(whole, { scope = 'SCENE', selected = [], live: keepLive = false, hostCompression = false, bakeAnimation = false, animations = 'TIMELINE', clipCompression = 'STANDARD', target = 'BOTH', runtime = null, runtimes = {}, replace = [], bundle = false, game = false, project = null, controlPanel = true, lowLatency = true, devTools = 'CDN', navigation = 'FIXED', navigationModes = {}, shading = 'RENDERED', shadings = { MATERIAL: false, RENDERED: true }, branchState = null, branches = {}, sampleRate = {}, verified = true, changed = null, progress = null } = {}) {
   const step = async (status) => { if (progress) { progress(status); await new Promise((resume) => setTimeout(resume)); } };
   const world = scope === 'SELECTED' ? selectedWorld(whole, selected) : whole;
   // Drawn at the scene's own EEVEE Parity (Properties > Render), as the editor draws it.

@@ -954,6 +954,14 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       return { nodes, warnings: [...read, ...warnings] };
     },
     adopt: (scene) => mainView.adopt(scene),
+    // Runs `fn` (async) with Babylon's changes kept from Main, as an exporter reads the scene without editing it: what it
+    // changes for a while and restores never reaches Main.
+    async apart(fn) {
+      flush();
+      const was = state.applying;
+      state.applying = true;
+      try { return await fn(); } finally { state.applying = was; }
+    },
     // The scene's compositing node group as plain data (compositor-tree.js reads it), null without one.
     compositingTree: () => mainView.compositingTree(),
     // The selected objects, whose geometry operators on the selection are given.

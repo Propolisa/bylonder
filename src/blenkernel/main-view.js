@@ -563,11 +563,12 @@ export function createMainView(state) {
       // objects came or went.
       sceneUpdated = updates.has(blender.scene) || added.length + revived.length > 0 || kept.length !== before;
       for (const [node, entry] of objects) if (sceneUpdated || tagged.has(entry)) showEnabled(node, entry.ob, blender, !!world.collections?.rendering);
-      // An armature's mode (Pose Mode entered) with its record, which the mode's notifier carries; in Edit Mode its edit
-      // bones, which Blender's operators change without a tag (its drawing reads them directly).
+      // An armature tagged (its bones or their constraints changed) or its mode changed (Pose Mode entered) with its record,
+      // which the mode's notifier carries; in Edit Mode its edit bones, which Blender's operators change without a tag
+      // (its drawing reads them directly).
       for (const entry of objects.values()) {
         const mode = entry.type === 'ARMATURE' && blender.mode(entry.ob);
-        if (mode && (mode === 'EDIT' || mode !== entry.node.metadata?.wbMode)) pullArmature(entry);
+        if (mode && (mode === 'EDIT' || mode !== entry.node.metadata?.wbMode || tagged.has(entry))) pullArmature(entry);
       }
     } finally {
       state.applying = false;
