@@ -11,6 +11,7 @@ export const buttonVariants = cva(
         secondary: "bg-secondary text-secondary-foreground hover:brightness-110",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         outline: "border border-border bg-transparent hover:bg-accent",
+        destructive: "bg-error text-primary-foreground hover:brightness-110",
       },
       size: { default: "h-6 px-2.5", sm: "h-5 px-2 text-xs", icon: "size-6" },
     },

@@ -13,6 +13,7 @@
 @source "../../space_info/";
 @source "../../space_file/";
 @source "../../../workspace/changelog/";
+@source "../../../workspace/ResetDialog.vue";
 @source "../../../workspace/explorer/";
 @source "../../../workspace/storage/";
 

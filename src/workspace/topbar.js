@@ -45,8 +45,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const blenderDocs = 'https://docs.blender.org/';
   const URL_PRESETS = { MANUAL: blenderDocs + 'manual/en/latest/', API: blenderDocs + 'api/current/', RELEASE_NOTES: 'https://developer.blender.org/docs/release_notes/' };
   const ids = () => workspaces.map((w) => w.id);
-  // Help > Reset App: the reset page ({site}/reset/), which asks there and keeps the projects unless told otherwise.
-  const confirmReset = () => location.assign(new URL('reset/', document.baseURI));
+  // Help > Reset App: asked in the app's own dialog (reset.js), which keeps the projects unless told otherwise.
+  const confirmReset = () => import('./reset.js').then((m) => m.confirmReset());
   // A menu's entries while Blender's module cannot lay them out (it stopped on an error).
   const recovery = [{ label: 'Reload', icon: 'file_refresh', run: () => location.reload() }, { label: 'Reset App...', icon: 'error', run: confirmReset }];
   // File > Export: the scene window asks for its options (io_scene_babylon/export-dialog.js), then writes.
