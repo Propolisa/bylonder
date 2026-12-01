@@ -34,7 +34,7 @@ SEAMS = re.compile(r'^(bf_intern_ghost|bf_gpu|bf_draw|bf_python_gpu|bf_intern_au
 # Cycles' libraries, built into their own side module (cycles.wasm, link_cycles) that the app loads when Cycles renders.
 CYCLES = re.compile(r'^(bf_intern_cycles|cycles_)')
 # Position independent, with the inline variables it shares with the module (CPPType's instances) reached through its GOT.
-CYCLES_PIC = ['-fPIC', '-include', os.path.join(WASM, 'cycles-shared.h')]
+CYCLES_PIC = ['-fPIC', '-fvisibility-inlines-hidden', '-include', os.path.join(WASM, 'cycles-shared.h')]
 # Host flags that have no meaning for wasm32 or name host paths; and WITH_CYCLES, as Blender's own sources build as they
 # do without Cycles, which comes as a side module.
 DROP = re.compile(r'^(-DFMT_SHARED|-DWITH_CYCLES$|-DEIGEN_HAS_TBB|-DWITH_OPENVDB_BLOSC|-DHAVE_EXECINFO_H|-DHAVE_MALLOC_STATS_H|-I/usr/|-isystem/usr/|-march=|-mtune=|-m(sse|ssse|avx|fma|lzcnt|bmi|f16c|popcnt)|-mfpmath|-m64|-fPIC|-fopenmp|-O\d|-g\d?$|-W|-pedantic|-fno-strict-overflow'
@@ -386,6 +386,10 @@ def main():
         return
     archives = []
     ar = shutil.which('llvm-ar') or shutil.which('llvm-ar-18')
+    # Cycles links as a whole: a source of it that stopped compiling would leave its functions throwing in the side module.
+    broken = [f'{os.path.relpath(s, host + "/..")}: {first_error(e)}' for t, d in results.items() if CYCLES.match(t) for s, o, e in d if not o]
+    if broken:
+        sys.exit('\n'.join(['Cycles does not build:', *broken]))
     cycles = [o for target, done in results.items() if CYCLES.match(target) for s, o, _ in done if o and not s.endswith(CYCLES_REPLACED)]
     if 'bf_intern_cycles' in by_target:
         cycles += [cycles_seam(objects, by_target['bf_intern_cycles'][0], extra + own.get('bf_intern_cycles', []), seam) for seam in CYCLES_SEAMS]

@@ -125,7 +125,7 @@
                       "libtiff/tiffvers.h": {"from": "libtiff/tiffvers.h.cmake.in", "LIBTIFF_VERSION": "4.7.1", "LIBTIFF_RELEASE_DATE": 20250911,
                                              "LIBTIFF_MAJOR_VERSION": 4, "LIBTIFF_MINOR_VERSION": 7, "LIBTIFF_MICRO_VERSION": 1}}},
         "robin-map": {"url": "https://github.com/Tessil/robin-map.git", "tag": "v1.3.0", "include": "include", "private": true},
-        "openimageio": {"url": "https://github.com/AcademySoftwareFoundation/OpenImageIO.git", "tag": "v3.1.13.1", "include": "src/include", "private": true, "patches": ["openimageio-wasi.patch"],
+        "openimageio": {"url": "https://github.com/AcademySoftwareFoundation/OpenImageIO.git", "tag": "v3.1.13.1", "include": "src/include", "patches": ["openimageio-wasi.patch"],
                         "configure": {
                           "src/include/OpenImageIO/oiioversion.h": {"from": "src/include/OpenImageIO/oiioversion.h.in", "PROJECT_VERSION_MAJOR": 3,
                                                                     "PROJECT_VERSION_MINOR": 1, "PROJECT_VERSION_PATCH": 13, "PROJECT_VERSION_TWEAK": 1,

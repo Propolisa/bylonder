@@ -110,7 +110,7 @@ template<typename T> T *address(const DictionaryValue &dict, StringRef key)
   return reinterpret_cast<T *>(uintptr_t(dict.lookup_int(key).value_or(0)));
 }
 
-std::string quoted(StringRef text)
+static std::string json_string(StringRef text)
 {
   std::string out = "\"";
   for (const char c : text) {
@@ -282,7 +282,7 @@ std::string attributes_out(const bke::AttributeAccessor attributes)
     result().arrays.append(GArray<>(values.type(), values.size()));
     GArray<> &array = result().arrays.last();
     values.materialize(array.data());
-    out += (out.size() > 1 ? "," : "") + std::string("{\"name\":") + quoted(iter.name) + ",\"domain\":\"" +
+    out += (out.size() > 1 ? "," : "") + std::string("{\"name\":") + json_string(iter.name) + ",\"domain\":\"" +
            name_of(attribute_domains(), iter.domain) + "\",\"type\":\"" + type + "\",\"data\":" + pointer(array.data()) + "}";
   });
   return out + "]";
@@ -292,7 +292,7 @@ template<typename T> std::string materials_out(const T &data)
 {
   std::string out = "[";
   for (int i = 0; i < data.totcol; i++) {
-    out += (i ? "," : "") + (data.mat[i] ? "{\"id\":" + quoted(id_key(&data.mat[i]->id)) + "}" : std::string("null"));
+    out += (i ? "," : "") + (data.mat[i] ? "{\"id\":" + json_string(id_key(&data.mat[i]->id)) + "}" : std::string("null"));
   }
   return out + "]";
 }
@@ -318,8 +318,8 @@ std::string geometry_out(const bke::GeometrySet &set)
     for (const bke::InstanceReference &reference : instances->references()) {
       references += references.size() > 1 ? "," : "";
       switch (reference.type()) {
-        case bke::InstanceReference::Type::Object: references += "{\"id\":" + quoted(id_key(&reference.object().id)) + "}"; break;
-        case bke::InstanceReference::Type::Collection: references += "{\"id\":" + quoted(id_key(&reference.collection().id)) + "}"; break;
+        case bke::InstanceReference::Type::Object: references += "{\"id\":" + json_string(id_key(&reference.object().id)) + "}"; break;
+        case bke::InstanceReference::Type::Collection: references += "{\"id\":" + json_string(id_key(&reference.collection().id)) + "}"; break;
         case bke::InstanceReference::Type::GeometrySet: references += "{\"geometry\":" + geometry_out(reference.geometry_set()) + "}"; break;
         default: references += "null";
       }
@@ -595,7 +595,7 @@ std::string output_value(const std::string &type, bke::SocketValueVariant &value
     return numbers(wxyz, 4);
   }
   if (type == "MATRIX") return numbers(value.get<float4x4>().base_ptr(), 16);
-  if (type == "STRING") return quoted(value.get<std::string>());
+  if (type == "STRING") return json_string(value.get<std::string>());
   return "null";
 }
 
@@ -689,7 +689,7 @@ std::string execute(const bNodeTree &tree, const DictionaryValue &request)
   std::string out = "[";
   for (const int i : function.outputs.main.index_range()) {
     out += i ? "," : "";
-    out += captured.count(i) ? "{\"attribute\":" + quoted(captured[i]) + "}" : output_value(type_of(i), output(i));
+    out += captured.count(i) ? "{\"attribute\":" + json_string(captured[i]) + "}" : output_value(type_of(i), output(i));
   }
   for (const int i : IndexRange(outputs_num)) {
     if (set_outputs[i]) {

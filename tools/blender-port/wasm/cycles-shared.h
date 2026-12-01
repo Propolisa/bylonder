@@ -10,6 +10,22 @@
 #  define BYLONDER_SHARED __attribute__((visibility("default")))
 
 namespace blender {
+/* The types those variables are instantiated with, visible as on a native build: an instantiation is no more visible
+ * than its arguments, and wasm32's default visibility is hidden (the symbol would be bound to cycles.wasm's own copy). */
+template<typename T, int Size> struct BYLONDER_SHARED VecBase;
+template<typename T, int NumCol, int NumRow, int Alignment> struct BYLONDER_SHARED MatBase;
+namespace math {
+template<typename T> struct BYLONDER_SHARED QuaternionBase;
+}
+enum class eAlpha;
+template<eAlpha Alpha> class BYLONDER_SHARED ColorSceneLinear4f;
+template<eAlpha Alpha> class BYLONDER_SHARED ColorSceneLinearByteEncoded4b;
+template<typename T> class BYLONDER_SHARED VArrayImpl;
+template<typename T> class BYLONDER_SHARED VArrayImpl_For_Span_final;
+template<typename T> class BYLONDER_SHARED VArrayImpl_For_Single;
+namespace detail {
+template<typename Base> struct BYLONDER_SHARED AnyDerivedExtraInfo;
+}
 template<typename T, int64_t Size> class TypedBuffer;
 class CPPType;
 namespace detail {
