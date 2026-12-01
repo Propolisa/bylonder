@@ -10,6 +10,7 @@ import { declarationLists } from '../overrides/webgpu/declaration-lists.js';
 import { depthMetricVaryings } from '../overrides/webgpu/depth-metric-varyings.js';
 import { WEBGPU_OPTIONS } from '../overrides/webgpu/maximum-limits.js';
 import { mipmapPipelines } from '../overrides/webgpu/mipmap-pipelines.js';
+import { arrayMipmaps } from '../overrides/webgpu/array-mipmaps.js';
 import { lightBlocksWhereRead } from '../overrides/webgpu/vertex-light-blocks.js';
 import { glslInWorker } from '../overrides/webgpu/glsl-in-worker.js';
 import { pbrFromGLSL } from '../overrides/webgpu/pbr-from-glsl.js';
@@ -35,7 +36,7 @@ export async function createEngine(canvas, options = {}, backend = requestedBack
     try {
       const engine = new WebGPUEngine(canvas, { ...options, ...WEBGPU_OPTIONS, glslangOptions: compiler('glslang'), twgslOptions: compiler('twgsl') });
       await engine.initAsync();
-      mipmapPipelines(asyncPipelines(declarationLists(shortEffectNames(depthMetricVaryings(lightBlocksWhereRead(glslInWorker(engine, { glslang: workerFiles('glslang'), twgsl: workerFiles('twgsl') })))))));
+      arrayMipmaps(mipmapPipelines(asyncPipelines(declarationLists(shortEffectNames(depthMetricVaryings(lightBlocksWhereRead(glslInWorker(engine, { glslang: workerFiles('glslang'), twgsl: workerFiles('twgsl') }))))))));
       const { features, limits } = engine._device, granted = {};
       for (const name in limits) granted[name] = limits[name];
       console.info(`WebGPU device: ${JSON.stringify({ features: [...features], limits: granted })}`);
