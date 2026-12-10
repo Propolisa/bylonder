@@ -50,15 +50,14 @@ assert.deepEqual([...local.map.keys()].sort(), ['aya:theme', 'bylonder-active-pr
 assert.equal(local.getItem('bylonder:layout:viewport:v3'), 'L');
 
 await adoptFiles(opfs);
-assert.deepEqual(tree(opfs), { aya: {}, [PROJECTS]: { HEAD: 'h1', objects: { ab: 'blob' } } }, 'projects move whole, old proxies go');
-assert.ok(!cacheNames.has('babylon-workspace-runs-v1'), 'old caches go');
+assert.deepEqual(tree(opfs), { 'scene-proxies': {}, aya: {}, [PROJECTS]: { HEAD: 'h1', objects: { ab: 'blob' } } }, 'projects move whole; a name not surely Bylonder\'s stays');
 
 const { resetApp } = await import('../src/workspace/reset.js');
 await resetApp({ root, projects: true });
 assert.deepEqual([...local.map.keys()], ['aya:theme'], 'a reset clears only Bylonder\'s keys');
 assert.deepEqual([...session.map.keys()], ['aya:isolation']);
-assert.deepEqual([...cacheNames], ['warmux-7']);
+assert.deepEqual([...cacheNames], ['babylon-workspace-runs-v1', 'warmux-7']);
 assert.deepEqual([...databases].sort(), ['aya', 'warmux:/home/web_user']);
-assert.deepEqual(Object.keys(tree(opfs)), ['aya'], 'and only its folders');
+assert.deepEqual(Object.keys(tree(opfs)), ['scene-proxies', 'aya'], 'and only its folders');
 assert.deepEqual(registrations.map((r) => r.scope), ['https://propolisa.github.io/Aya/'], 'and only its own service worker');
 console.log('site storage: ok');

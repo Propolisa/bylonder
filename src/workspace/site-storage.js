@@ -1,11 +1,13 @@
 // Everything Bylonder keeps in the browser is named for it. Project sites on one origin (propolisa.github.io) share
 // their storage, so Bylonder reads, writes and resets only its own.
 export const mine = (name) => name.startsWith("bylonder");
+// Served below a path, as a github.io project site is, other apps may share this origin and its storage.
+export const SHARED = globalThis.location && new URL("./", location.href).pathname !== "/";
+export const SHARED_NOTE = " Other apps on this site share browser storage, so clearing the site's data deletes your projects with theirs: keep files in a Folder on disk, or download a .blend.";
 
 // Names kept before that rule, moved over once.
 const OLD_KEYS = [["workbench:", "bylonder:"], ["babylon-active-project", "bylonder-active-project"]];
-const OLD_CACHES = ["babylon-workspace-runs-v1", "babylon-type-sources-v1", "workbench-fonts-v1"];
-const OLD_PROJECTS = "babylon-workspace-v1", OLD_PROXIES = "scene-proxies";
+const OLD_PROJECTS = "babylon-workspace-v1";
 export const PROJECTS = "bylonder-workspace-v1";
 
 export function adoptKeys(store = globalThis.localStorage) {
@@ -40,6 +42,4 @@ export const adoptFiles = (origin) => locked("bylonder-adopt", async () => {
     await copyInto(old, await origin.getDirectoryHandle(PROJECTS, { create: true }));
     await origin.removeEntry(OLD_PROJECTS, { recursive: true });
   }
-  await origin.removeEntry(OLD_PROXIES, { recursive: true }).catch(() => {});
-  for (const name of OLD_CACHES) await globalThis.caches?.delete(name).catch(() => {});
 });

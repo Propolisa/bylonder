@@ -7,6 +7,7 @@ import BlIcon from "@/editors/interface/components/BlIcon.vue";
 import { Tip } from "@/editors/interface/components/ui/tooltip";
 import { megabytes, place } from "../place.js";
 import { timeAgo } from "../relative-time.js";
+import { SHARED, SHARED_NOTE } from "../site-storage.js";
 
 const props = defineProps({ file: { type: Object, required: true } });
 const emit = defineEmits(["rename", "save", "place"]);
@@ -30,7 +31,8 @@ const PLACES = {
   folder: () => ({ icon: "file_folder", label: `Local Folder: ${place.label}`, tip: "Saved to this folder on your disk. Click to change where files are kept.", to: "to the folder" }),
   opfs: () => ({ icon: "disk_drive", label: "Browser Storage", tip: `Kept in this browser${place.quota ? `, ${megabytes(place.usage)} of ${megabytes(place.quota)} used` : ""}. Click to download a .blend or change where files are kept.`, to: "in this browser" }),
 };
-const where = computed(() => (place.reconnect
+const shared = (w) => (SHARED && place.kind === "opfs" && !place.reconnect ? { ...w, icon: "error", tip: w.tip + SHARED_NOTE } : w);
+const where = computed(() => shared(place.reconnect
   ? { icon: "error", label: `Reconnect ${place.reconnect}`, tip: `The browser asks again for access to ${place.reconnect}. Click to allow it.`, to: PLACES[place.kind]().to }
   : place.chosen ? PLACES[place.kind]()
   : { icon: "file_blank", label: "Not Saved Yet", tip: "This file has no place yet. Click to choose where it is saved; Ctrl S asks too.", to: "where you choose" }));

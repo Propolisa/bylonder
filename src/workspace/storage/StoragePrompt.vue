@@ -9,6 +9,7 @@ import BlIcon from "@/editors/interface/components/BlIcon.vue";
 import { Tip } from "@/editors/interface/components/ui/tooltip";
 import { canOpenFiles, canOpenFolders, freeSpace, megabytes, place, updateStorage } from "../place.js";
 import { install, installable } from "../install.js";
+import { SHARED, SHARED_NOTE } from "../site-storage.js";
 
 const MODES = {
   open: { title: "Open", intro: "Open a .blend file. Saving writes back to it.", open: true },
@@ -33,6 +34,7 @@ const BUTTON = "flex h-(--bl-row) items-center gap-1.5 rounded-md bg-secondary p
     <section class="bl-ui flex flex-col gap-2 text-xs text-foreground outline-none" tabindex="-1" autofocus data-storage-prompt>
       <h3 class="m-0 text-sm font-semibold">{{ asked.title }}</h3>
       <p class="m-0 text-muted-foreground">{{ files || asked.open ? asked.intro : "This browser cannot save files on disk, so files are kept in its own storage." }}</p>
+      <p v-if="SHARED" class="m-0 text-status-partial" data-shared-storage>{{ SHARED_NOTE.trim() }}</p>
       <div v-if="installable && files" class="flex flex-wrap items-center gap-1.5 rounded-md bg-muted p-1.5" data-install-offer>
         <span class="flex-1 text-muted-foreground">Install Bylonder first to keep access to your files and folders between visits.</span>
         <Tip label="Install" text="Install Bylonder as an app. It keeps the files and folders you allow, so it asks once.">
