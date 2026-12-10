@@ -1,4 +1,4 @@
-const CACHE = "babylon-workspace-runs-v1";
+const CACHE = "bylonder-workspace-runs-v1";
 self.addEventListener("install", (event) =>
   event.waitUntil(self.skipWaiting()),
 );

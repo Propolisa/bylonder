@@ -1,3 +1,4 @@
+import { adoptFiles, PROJECTS } from "./site-storage.js";
 // Files under a directory handle by path: a folder on disk (File System Access) or this browser's OPFS, which both
 // backends (repository.js, folder-repository.js) and their recovery areas read and write the same way.
 export function directoryIO(root) {
@@ -57,12 +58,13 @@ export async function openOPFS() {
   if (!navigator.storage?.getDirectory)
     throw Error("This browser does not provide OPFS. Use a current browser over HTTPS.");
   const origin = await navigator.storage.getDirectory();
-  const root = await origin.getDirectoryHandle("babylon-workspace-v1", { create: true });
+  await adoptFiles(origin);
+  const root = await origin.getDirectoryHandle(PROJECTS, { create: true });
   return {
     ...directoryIO(root),
     async lock(id, fn) {
       if (!navigator.locks) throw Error("Web Locks are required for safe multi-tab saves.");
-      return navigator.locks.request("babylon-workspace:" + id, fn);
+      return navigator.locks.request("bylonder-workspace:" + id, fn);
     },
   };
 }

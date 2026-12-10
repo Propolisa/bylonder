@@ -7,7 +7,7 @@ import { openRenderContext } from '../render/render-context.js';
 const CACHE_BYTES = 512 * 1024 * 1024;
 const PREFETCH = 12;
 const IDLE_MS = 60000;
-const PROXY_DIR = 'scene-proxies';
+const PROXY_DIR = 'bylonder-scene-proxies';
 
 async function proxyDir(create) {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(PROXY_DIR, { create });

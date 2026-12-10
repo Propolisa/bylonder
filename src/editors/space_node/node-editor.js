@@ -25,7 +25,7 @@ const overlapping = root => {
   }));
 };
 
-export function mountNodeEditor({ world, host, header, contexts, backdrop, storageKey = 'workbench:node-editor' }) {
+export function mountNodeEditor({ world, host, header, contexts, backdrop, storageKey = 'bylonder:node-editor' }) {
   let type = 'shader';
   try { type = localStorage.getItem(storageKey) || type; } catch {}
   if (!treeTypes[type]) type = 'shader';

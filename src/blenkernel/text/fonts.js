@@ -1,7 +1,7 @@
 import { create } from 'fontkit';
 const pending = new Map();
 async function cached(url) {
-  const cache = await caches.open('workbench-fonts-v1').catch(() => null);
+  const cache = await caches.open('bylonder-fonts-v1').catch(() => null);
   let response = await cache?.match(url);
   if (!response) {
     response = await fetch(url);

@@ -1,4 +1,4 @@
-const key='workbench:render-resolution:v1';
+const key='bylonder:render-resolution:v1';
 export function renderSettings(){
   try{const value=JSON.parse(localStorage.getItem(key));if(value?.mode==='custom'&&Number.isFinite(value.ratio)&&value.ratio>=0.25&&value.ratio<=4)return value;}catch{}
   return {mode:'native'};

@@ -1,3 +1,4 @@
+import './workspace/site-storage.js';
 import { nextTick } from "vue";
 import { preloadIcons } from "./editors/interface/icon.js";
 import { mountNodeEditor } from './editors/space_node/node-editor.js';

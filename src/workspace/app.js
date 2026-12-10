@@ -1,3 +1,4 @@
+import "./site-storage.js";
 import "./install.js";
 import { askText } from "../editors/interface/props-dialog.js";
 import { preloadIcons } from "../editors/interface/icon.js";
@@ -811,7 +812,7 @@ async function load(id, autoRun = true, source = folder?.id === id ? folder : bl
   syncModels();
   openFile("index.js");
   topbar.setWorkspaces(project.settings.workspaces, project.settings.workspace);
-  localStorage.setItem("babylon-active-project", id);
+  localStorage.setItem("bylonder-active-project", id);
   setState("saved");
   await updateProjects();
   scheduleTypes();
@@ -1408,7 +1409,7 @@ document.addEventListener("visibilitychange", () => {
     await self.isolated;
     repo = createRepository(await openOPFS());
     const projects = await repo.list();
-    const last = localStorage.getItem("babylon-active-project");
+    const last = localStorage.getItem("bylonder-active-project");
     // No active project on record (a first visit, or after Reset App): a new default scene, the projects kept as they are.
     let id = last;
     if (last && !projects.some((p) => p.id === id)) id = projects[0]?.id;

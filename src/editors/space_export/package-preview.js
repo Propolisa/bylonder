@@ -148,7 +148,7 @@ export const previewPage = (channel, babylon) => `<!doctype html>
 import { createEngine, load, readPatch } from './scene.js';
 const canvas = document.getElementById('view'), engine = await createEngine(canvas, ${LOW_LATENCY_CONTEXT_SOURCE});
 // At the resolution the app's 3D View is set to (Viewport resolution), when one is set.
-try { const { mode, ratio } = JSON.parse(localStorage.getItem('workbench:render-resolution:v1')) ?? {}; if (mode === 'custom') engine.setHardwareScalingLevel(ratio); } catch {}
+try { const { mode, ratio } = JSON.parse(localStorage.getItem('bylonder:render-resolution:v1')) ?? {}; if (mode === 'custom') engine.setHardwareScalingLevel(ratio); } catch {}
 let blend = await load(engine);
 // Drawn while the app shows the Export area (\`shown\` messages).
 const draw = () => blend.scene.render();

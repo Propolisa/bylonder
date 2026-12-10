@@ -174,7 +174,7 @@ export async function setupIntelligence(onStatus) {
       ).join("") +
       (/\.d\.[mc]?ts(?:\?|$)/.test(url) ? ".d.ts" : ".js");
     const fetchText = async (url) => {
-      const cache = await caches.open("babylon-type-sources-v1");
+      const cache = await caches.open("bylonder-type-sources-v1");
       const cached = await cache.match(url);
       if (
         cached &&

@@ -28,7 +28,7 @@ const { exports: x } = blenderModule;
 const SPACE_PROPERTIES = 4, RGN_TYPE_NAV_BAR = 9;
 
 export function mountProperties(host, { world, editor, history, systems, properties, files = [] }, areaId = 'properties', headerHost) {
-  const key = 'workbench:properties:' + areaId;
+  const key = 'bylonder:properties:' + areaId;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* No saved state: Blender's defaults. */ }
   const state = reactive({ open: saved.open || {}, revision: 0 });

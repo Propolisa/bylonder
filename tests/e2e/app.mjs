@@ -63,7 +63,7 @@ export async function startServer({ build = true } = {}) {
 export async function openApp(browser, url, { example = "Default Cube", node = "Cube", link, size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", fullResolution = false } = {}) {
   const options = { viewport: size, deviceScaleFactor: scale, acceptDownloads: true, ...(touch && { hasTouch: true, isMobile: true }), ...(video && { recordVideo: { dir: video, size } }) };
   const context = await (persistent ? persistentContext(options) : browser.newContext(options));
-  if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("workbench:render-resolution:v1") ?? localStorage.setItem("workbench:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
+  if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("bylonder:render-resolution:v1") ?? localStorage.setItem("bylonder:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
   if (place) await context.addInitScript(() => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", "assume"); } catch {} });
   for (const script of init) await context.addInitScript(script);
   const page = await context.newPage();

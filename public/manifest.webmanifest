@@ -2,6 +2,7 @@
   "name": "Bylonder",
   "short_name": "Bylonder",
   "description": "Blender on Babylon.js",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

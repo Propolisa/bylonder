@@ -510,7 +510,7 @@ const checks = {
     const lightZ = () => app.page.waitForFunction(lightHeight, null, { timeout: 120000 }).then((h) => h.jsonValue()).then(Number);
     await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.bylonderPreferences().auto_save_idle_delay = 1; });
     const recoveryFiles = () => app.page.evaluate(async () => {
-      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("babylon-workspace-v1");
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("bylonder-workspace-v1");
       return Array.fromAsync((await root.getDirectoryHandle("recovery", { create: true })).keys());
     });
     await app.click();
@@ -2341,7 +2341,7 @@ const checks = {
   // Help > Reset App deletes what the app keeps in this browser and restarts with one fresh project.
   async "Help > Reset App restarts clean"() {
     const projects = () => app.page.evaluate(() => document.getElementById("project").options.length);
-    await app.page.evaluate(() => { localStorage.setItem("reset-marker", "1"); document.getElementById("new-project").click(); });
+    await app.page.evaluate(() => { localStorage.setItem("bylonder-reset-marker", "1"); localStorage.setItem("other-site", "1"); document.getElementById("new-project").click(); });
     await app.page.getByRole("button", { name: "OK" }).click();
     await app.page.waitForFunction(() => document.getElementById("project").options.length >= 2, null, { timeout: 60000 });
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
@@ -2352,9 +2352,11 @@ const checks = {
       await app.page.click('[data-blender="TOPBAR_MT_help"]');
       await app.page.waitForTimeout(1000);
     }
-    app.page.once("dialog", (dialog) => dialog.accept());
     await reset.click();
-    await app.page.waitForFunction(() => !localStorage.getItem("reset-marker") && document.getElementById("project")?.options.length === 1, null, { timeout: 120000 });
+    const dialog = app.page.getByRole("dialog", { name: "Reset App" });
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByRole("button", { name: "Reset App" }).click();
+    await app.page.waitForFunction(() => !localStorage.getItem("bylonder-reset-marker") && localStorage.getItem("other-site") && document.getElementById("project")?.options.length === 1, null, { timeout: 120000 });
     await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
     assert.equal(await projects(), 1);
   },

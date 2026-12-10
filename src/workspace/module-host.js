@@ -3,7 +3,7 @@ import { hash } from "./opfs.js";
 import { fileBytes } from "./project-model.js";
 import { esbuildService } from "./esbuild.js";
 import { installFailure } from "../overrides/browser/service-worker-install.js";
-export const RUN_CACHE = "babylon-workspace-runs-v1";
+export const RUN_CACHE = "bylonder-workspace-runs-v1";
 export const APP_BASE = new URL(import.meta.env.BASE_URL, location.href).pathname;
 export async function ensureModuleHost() {
   if (!("serviceWorker" in navigator))
