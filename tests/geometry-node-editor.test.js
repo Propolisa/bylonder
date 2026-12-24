@@ -129,7 +129,7 @@ assert.equal(tree.graph.name, group.name, 'Ctrl Tab goes back to the modifier\'s
 
 // Every node type's buttons are drawn in the node, each one a live button of Blender's when it is pressed; Blender's
 // operators and functions behind them change the node.
-const idnames = new Set([...fs.readFileSync(new URL('../src/coverage/runtime.json', import.meta.url), 'utf8').matchAll(/node\.add_node:(\w+)/g)].map(([, idname]) => idname)), dead = [];
+const idnames = new Set([...fs.readFileSync(new URL('../src/coverage/blender-surface.json', import.meta.url), 'utf8').matchAll(/node\.add_node:(\w+)/g)].map(([, idname]) => idname)), dead = [];
 let drawn = 0;
 for (const [type, kind] of Object.entries({ GeometryNodeTree: 'geometry', ShaderNodeTree: 'shader', CompositorNodeTree: 'compositor' })) {
   const nodeTree = blendData().node_groups.new(type, type), all = createMainNodeTree(nodeTree, { kind, area: tree.area });

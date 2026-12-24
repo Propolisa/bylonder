@@ -1,50 +1,65 @@
-# Blender coverage notes
+# Blender coverage
 
-Hand-written notes for the Blender coverage view (Splash Screen > Blender Coverage). The view compares Blender's interface, extracted from Blender itself by `tools/blender-reference/surface.py`, with the Blender identifiers in Bylonder's source (see `scripts/blender-coverage.mjs`). This file only holds what the code cannot say: design decisions, equivalents and tips. Keep it sparse.
+How much of Blender's interface works here, as data that can be compared: the Blender Coverage view (Splash Screen > Blender Coverage) and the feature pages read the same layers through one function, `coverage()` in `src/coverage/coverage.js`. A place is a menu, panel, operator or key binding in one of Blender's editors or modes. Each layer is a file of its own, a row a line, and none overwrites another:
 
-### Format
+| File in `src/coverage/` | What it holds | Made by |
+|---|---|---|
+| `blender-surface.json` | What Blender shows, from Blender itself | `tools/blender-reference/surface.py` |
+| `module.json` | Where Blender's module differs when it draws the same places: `absent`, or `fails` with the message | `node scripts/coverage.mjs` |
+| `observed.json` | What each operator did when tried in each state: finished, interactive, cancelled or failed, and whether Babylon and Blender's data were equal after it and after its undo | `node scripts/coverage.mjs --sweep` |
+| `seam.json` | What Bylonder runs in the place of Blender's own, or adds | `node scripts/coverage.mjs --seam` |
+| `web.json` | Settings, places and keys that mean nothing in a browser (`not-on-web`) or do nothing yet (`not-yet`), with the reason the interface shows | By hand |
 
-Each entry is a level-2 heading naming a node, followed by optional fields and free text:
+The operators the page withholds are rows of `src/windowmanager/operator-policy.json`, with their reasons.
+
+Coverage is two results that do not depend on each other. Blender's: how its own code does at each place.
+
+- Ran: the operator finished, or asked for input and did not fail when run without it, in a state of that editor or mode.
+- Available: in the module, and nothing withholds it. It has not been seen to finish there.
+- Withheld: the page keeps the operator for itself.
+- Fails: Blender's code stops, or needs code its module does not have.
+- Absent: not in the module.
+- Not relevant on the web: left out of the total.
+
+Bylonder's: its overrides (operators and editors of its own in the place of Blender's) and additions. Taking an override away changes only this one.
+
+`node scripts/coverage.mjs --check` draws the module again and lists the rows that differ from `module.json`; `npm test` does the same. `--summary` prints the counts. `--diff A B` lists the rows that differ between two commits, by layer and then by place (one commit: against the checkout). `--sweep` runs at most three processes and goes on where it was when stopped; it takes states (`edit_mesh`) or operators (`mesh.bevel`) to try only those. A failure is written only after it happened again in a process of its own. Run the sweep after a module change and before a release.
+
+A row says that Blender's code ran, not that its result is right or drawn right.
+
+## Format of the notes
+
+The rest of this file is notes the view shows at their places: design decisions, equivalents and tips the code cannot say. Keep it sparse. Each entry is a level-2 heading naming a node, an optional field and free text:
 
     ## TOPBAR_MT_file > wm.save_mainfile
-    Status: partial
     See: VIEW3D_MT_object > object.duplicate_move
     Text shown with the node.
 
-- **Heading:** a path of ids or labels separated by `>`. The last segment names the node; earlier segments are any of its ancestors, in order, so a bare id (`object.delete`) matches it everywhere. Labels can repeat across editors (a panel and an editor are both called Text Editor), so prefer ids; an editor is named by its id, such as `TEXT_EDITOR` or `VIEW_3D`. Ending the heading with `> *` applies the entry to the whole subtree: its status counts for every node below it that is not implemented (`partial` also marks implemented ones), and the text shows as a callout on the subtree.
-- **Status:** `done`, `partial`, `equivalent`, `replaced`, `planned`, `missing` or `skip` (not applicable, left out of the totals). Without one, the status comes from the code: done when implemented, equivalent when `See` points at an implemented node, missing otherwise.
-- **See:** the node that provides the same functionality in Bylonder, as a heading-style path. Shown as a link.
+- **Heading:** a path of ids or labels separated by `>`. The last segment names the node; earlier segments are any of its ancestors, in order, so a bare id (`object.delete`) matches it everywhere. Labels can repeat across editors (a panel and an editor are both called Text Editor), so prefer ids; an editor is named by its id, such as `TEXT_EDITOR` or `VIEW_3D`.
+- **See:** the node that provides the same in Bylonder, as a heading-style path. Shown as a link.
 
-## CONSOLE > *
-Status: partial
+## CONSOLE
 Blender's Python Console in the Scripting workspace: Blender's own console space and operators, with `_console_python` in the module's CPython (history, Tab completion, `C` and `D`). See `docs/blender-boundary.md` (Scripting).
 
-## TEXT_EDITOR > *
-Status: partial
+## TEXT_EDITOR
 Texts are the project's text files. Run Script is Blender's own, in the module's CPython over Blender's own `bpy`. Autocomplete, live edit, Reload and the conflict tools are not there yet; Save downloads the text.
 
-## INFO > *
-Status: partial
+## INFO
 Operator reports, Python operators' reports and script errors. Replay and Box Select are not there yet.
 
 ## TOPBAR_MT_file > wm.save_mainfile
-Status: partial
 Save Version stores a version in the project history. There is no .blend file; projects live in browser storage and export as ZIP.
 
 ## TOPBAR_MT_file > wm.read_homefile
-Status: partial
 New Project creates a project from code. Blender's templates map to File > New from Example.
 
-## TOPBAR_MT_file_import > *
-Status: partial
+## TOPBAR_MT_file_import
 Blender's importers in the module (OBJ, PLY, STL, FBX) and its default add-ons' (glTF 2.0, FBX (Legacy), Motion Capture, SVG as Curves, Blender's Python in the module's CPython) through the browser's file dialog, their options drawn from the operator's ui (`wm-fileselect.js`). Opening File starts Python; the add-ons' entries stand greyed out at their places until they have registered. Alembic and USD are greyed out with the reason. Blender itself orders the add-ons' entries anew at each launch (it enables its core add-ons from a set, under Python's per-launch hash seed); Bylonder enables them sorted by module (`tools/blender-port/python/startup/bylonder_cpython.py`, which loads them one per step while the page runs), so they stay in one order. glTF's Draco and meshoptimizer compression need native libraries and are not available (`wasm/patches/gltf_ctypes.patch`).
 
-## TOPBAR_MT_file_export > *
-Status: partial
+## TOPBAR_MT_file_export
 Blender's exporters in the module (OBJ, PLY, STL) and the add-ons' (glTF 2.0, FBX, Motion Capture): options, then the browser's save dialog; files written beside the chosen one (an OBJ's .mtl, a .gltf's .bin) download. Bylonder adds Babylon, JavaScript and Project ZIP. Alembic and USD are greyed out with the reason.
 
-## PREFERENCES > *
-Status: partial
+## PREFERENCES
 The Preferences editor is Blender's own `space_userpref` in the module (`editors/space_userpref`), over Blender's `U`:
 its header, navigation bar, execute region and every section's panels are Blender's Python UI. Edit > Preferences opens
 it in a window of the page, or maximized in the app's area per Temporary Editors > Preferences; Editor Type shows it in
@@ -56,7 +71,6 @@ are the AddonPreferences of a built-in add-on, `bylonder`, in System > Bylonder.
 the design tokens (`theme-tokens.js`); theme colors no token stands for are greyed out.
 
 ## PREFERENCES > Add-ons
-Status: partial
 Blender's own addon_utils lists the add-ons: the tree ships each bundled add-on's `__init__.py` up to its `bl_info`
 (what addon_utils reads of an add-on it does not import) and Bylonder's own (`tools/blender-ui/bylonder_addon.py`),
 read through the boundary's `open`, `ast` and `_py_eval`. Only the add-ons whose code the tree holds (the Pose
@@ -64,7 +78,6 @@ Library, Bylonder) can be enabled; the others are greyed out as not included, an
 not supported yet (`support.js`).
 
 ## PREFERENCES > Keymap
-Status: partial
 Blender's key configuration is loaded as `bpy.utils.keyconfig_init` loads it: the Blender preset (`Blender.py`, its
 KeyConfigPreferences registered) and the active one, generated with the Preferences, into Main's window manager; a
 change that alters keymaps (Select With, Spacebar Action, Emulate 3 Button Mouse) loads it again, as
@@ -73,24 +86,21 @@ WM_keyconfig_reload does. The page's own keymaps read the user key configuration
 `__main__` block and its keymap data binding are run by `keyconfigSet` (`wm-window.js`).
 
 ## PREFERENCES > Input
-Status: partial
 Emulate 3 Button Mouse, Emulate Numpad, double click, drag thresholds and the touchpad's scroll direction are Blender's
 own (`wm_event_add_ghostevent`); the page applies the two emulations to the events it handles itself
 (`wm-event-system.js` `emulateInput`). A trackpad's two-finger drag and pinch arrive as GHOST's trackpad events, a
 pen's pressure and tilt as GHOST's tablet data. NDOF is built out of the module.
 
 ## VIEW_3D > Navigation
-Status: partial
 The 3D View's navigation is Blender's operators (view3d.rotate, move, zoom, dolly, view_axis, view_persportho,
 view_selected, view_all, smooth view) on the area's RegionView3D; the editor camera follows it (`navigation.js`
 `follow`), so the Navigation preferences apply. The navigation gizmo invokes them as Blender's gizmo does
 (`wm_area_operator_invoke`) and touch gestures map onto trackpad events (docs/mobile.md). Auto Depth has no depth buffer.
 
-## SEQUENCE_EDITOR > *
-The Video Sequencer and File Browser are KubeezCut islands. Their Blender identifiers live in the KubeezCut fork, which this scan does not read yet.
+## SEQUENCE_EDITOR
+The page's Video Sequencer is KubeezCut, which edits and renders the project's video. What is counted here is Blender's own Sequencer in the module.
 
 ## SEQUENCE_EDITOR > Scene Audio
-Status: partial
 Blender mixes a scene's sound (its speakers and its own sequencer) into a scene strip. Bylonder has no speakers: a
 scene's sound is whatever its code plays through Babylon's spatial audio, heard from its camera. Add > Scene Audio puts
 that sound in the edit as an audio strip of its own; the scene renders it in a render context, on an offline audio
@@ -131,61 +141,57 @@ Blender's rigid body world steps Bullet in the module on each new frame, and the
 Point caches are Blender's, kept in memory. Simulations step a frame at a time, so a frame jumped to (scrubbing ahead, or a frame rendered on its own) first steps the frames the caches have not reached, from each cache's last exact frame (`view-api.cc` `view_frame_set`): it shows what playing up to it shows, where Blender would show the outdated state. Bake runs as Blender's job, to its end, as the module has no threads (`platform.cc` `BLI_threadpool_insert`). Disk caches need a saved file, which the module has no place for.
 
 ## object.shade_smooth
-Status: partial
-Project code calls `shadeSmooth(mesh)` (and `shadeSmooth(mesh, false)` for Shade Flat), which clears or sets `sharp_face` on the object's Mesh. The Object menu entry comes later. Mesh data from code is `createMesh`, Blender's `Mesh.from_pydata`.
+Project code calls `shadeSmooth(mesh)` (and `shadeSmooth(mesh, false)` for Shade Flat), which clears or sets `sharp_face` on the object's Mesh. Mesh data from code is `createMesh`, Blender's `Mesh.from_pydata`.
 
-## Transform Modal Map > *
+## Transform Modal Map
 Typed values, the Global and Local cycling of repeated axis keys and the header text follow transform.cc. The scene orientation is always Global, so the second axis press is Local. Ctrl snaps to 1 unit in every view; Blender's orthographic axis views step the grid with zoom.
 
 ## node.add_node
 Shift A opens Blender's own Add menu (`node_add_menu*.py`, transpiled), with search as you type. On a tree of Main's it adds every node Blender has, on a graph of Babylon's the ones Bylonder runs; Babylon's blocks are in a Babylon sub-menu of each category. See `docs/node-editors.md`.
 
 ## node.select
-Status: partial
 Click, Shift click and box selection of nodes work in every Node Editor, by the editor's own pointer handling (`node-editor-controller.js`, after node_select.cc), as do the toolbar's lasso and circle select, not by Blender's operator with its properties.
 
 ## node.link
-Status: partial
 Dragging from a socket to another links them, replacing a single input's link, by the editor's own pointer handling (`node-editor-controller.js`, after node_relationships.cc), not by Blender's operator.
 
-## TIMELINE > *
+## TIMELINE
 The Timeline and the Dope Sheet run Blender's `space_action` and `editors/animation` code in the module; see `docs/blender-boundary.md` (Animation). Markers are the scene's (Scene.timeline_markers in the module), saved with the animation. The header's mode menu switches between the Dope Sheet, Action Editor, Shape Key Editor, Grease Pencil, Mask and Cache File modes through rna_space.cc's own mode update; The Timeline's summary shows Grease Pencil layers' keys; Bylonder has no shape keys, masks or cache files yet, so those modes list nothing. A Dope Sheet keeps the Timeline's collapsed summary wherever it is opened, as when Blender switches the Timeline's area, so in another area it differs from Blender's new Dope Sheet.
 
-## DOPESHEET > *
+## DOPESHEET
 As the Timeline: the same space in its Dope Sheet modes.
 
-## FCURVES > *
+## FCURVES
 Blender's `space_graph` code in the module, with the same window manager as the Dope Sheet. Its sidebar is Blender's own C panels (`graph_buttons.cc`, `fmodifier_ui.cc`), drawn in the module and recorded. The Drivers editor is the same space in its Drivers mode (Editor Type > Drivers). Adding a driver from a property's context menu, and driver values reaching Babylon's objects, are not done yet.
 
-## DRIVERS > *
+## DRIVERS
 As the Graph Editor: the same space in its Drivers mode.
 
-## OUTLINER > *
-Status: partial
+## OUTLINER
 Blender's `space_outliner` code in the module, drawn on a canvas from its own draw calls; see `docs/blender-boundary.md` (Outliner). View Layer display mode only; other display modes, context menus on IDs that are not objects or collections, and scroll bars are not shown yet.
 
-## VIEW3D_HT_header > *
+## VIEW3D_HT_header
 The transform settings (`draw_xform_template`) draw from Blender's Python. Transform orientation slots are stored but no transform uses them yet.
 
-## 3D View Tool: Measure > *
+## 3D View Tool: Measure
 Rulers are kept in the scene's annotations (`RulerData3D`) as Blender keeps them, and drawn with Blender's units. Snapping (Ctrl) reaches vertices, edges, edge midpoints, the point of an edge perpendicular to the ruler's other end, and faces of the objects drawn, refined along an edge as `snap_edge_points_impl` does.
 
-## Generic Tool: Annotate > *
+## Generic Tool: Annotate
 Strokes are smoothed and simplified as `annotate_paint.cc` does and drawn in screen space with the layer's color and thickness. Pressure is the pointer's. The stabilizer (`use_stabilizer`, or Shift while drawing) trails the pointer by its factor outside its radius and draws its rings and rope; the onion skin is not drawn yet.
 
-## 3D View Tool: Edit Mesh, Loop Cut > *
+## 3D View Tool: Edit Mesh, Loop Cut
 The edge ring under the pointer is Blender's preselection (`EDBM_preselect_edgering_update_from_edge` in the module), drawn by Bylonder's `VIEW3D_GGT_mesh_preselect_edgering`. A press runs `mesh.loopcut` at that edge, then Blender's Edge Slide modal.
 
-## 3D View Tool: Edit Mesh, Spin > *
+## 3D View Tool: Edit Mesh, Spin
 The gizmo (`MESH_GGT_spin`) draws two buttons per enabled axis around the 3D cursor; a click spins about the axis. Spin asks for its redo gizmo (`MESH_GGT_spin_redo`), a dial at the spin's center whose drag adjusts the angle through Adjust Last Operation. The gizmos are Bylonder's drawing; the operator is Blender's.
 
-## 3D View Tool: Edit Mesh, Poly Build > *
+## 3D View Tool: Edit Mesh, Poly Build
 Not in Edit Mode on Main yet: its operators read the preselection gizmo's element (`ED_view3d_gizmo_mesh_preselect_get_active`), which Main's stand-in gizmo map does not have.
 
-## 3D View Tool: Edit Mesh, Extrude Manifold > *
+## 3D View Tool: Edit Mesh, Extrude Manifold
 Blender's macro runs in the module, its move with `use_automerge_and_split`, so faces the move dissolves into their neighbors are merged and split as in Blender.
 
-## 3D View Tool: Edit Mesh, Bisect > *
+## 3D View Tool: Edit Mesh, Bisect
 The line is Blender's straight-line gesture (`WM_gesture_straightline_invoke` and its modal, `gesture-api.cc`), drawn by Bylonder. Blender then asks for its gizmo (`MESH_GGT_bisect`), which is not drawn: the plane is adjusted from Adjust Last Operation.
 
 ## VIEW3D_MT_curve_add
@@ -201,10 +207,9 @@ axes and relationship lines), drawn with Blender's overlay shaders. A click pick
 the pointer on the CPU (the module has no GPU selection buffer). See `docs/armatures.md`.
 
 ## sculpt.brush_stroke
-Status: partial
 Sculpt Mode is Blender's on Main, with the Essentials brushes, the tool header and the sculpt tools; see `docs/blender-boundary.md` (3D View regions). The asset shelf region, the brush cursor and the mask, face set and dyntopo overlays are not drawn yet.
 
-## IMAGE_EDITOR > *
+## IMAGE_EDITOR
 The Image Editor and the UV Editor are Blender's own SpaceImage (`src/editors/space_image/image-editor.js`, through
 `src/editors/screen/blender-area.js`): Blender lays out the header, menus, toolbar, tool settings and sidebar, and
 runs the `image.*`, `uv.*` and `paint.*` operators with its keymaps. Images are read and written by Blender's image

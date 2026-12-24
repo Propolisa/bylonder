@@ -1,80 +1,73 @@
+// The Blender Coverage view's data (docs/blender-coverage.md): the counts coverage() makes of its layers, each layer's ids
+// being Blender's, and Blender's menus and panels drawn in the module as module.json has them.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { scanSource, scanImplemented } from '../scripts/blender-coverage.mjs';
-import { computeCoverage, runtimeAvailable } from '../src/coverage/coverage.js';
-import { registerOperator, describeOperators } from '../src/windowmanager/wm-operators.js';
+import { coverage, operatorOf } from '../src/coverage/coverage.js';
+import { percent } from '../src/coverage/format.js';
+import { readLayers, rowDiff, statuses } from '../scripts/coverage-layers.mjs';
+import { moduleLayer } from '../scripts/coverage-module.mjs';
+import { hasOperator } from '../src/bmesh/bmesh-wasm.js';
+import { registered } from '../src/python/bpy_interface.js';
+import { structFind, structRna } from '../src/python/bpy_rna.js';
 
-const scanned = [...scanSource(`
-  const KEYMAPS = { GRAPH_EDITOR: ['Graph Editor', 'Screen'] };
-  menuButton('Object', items, { blender: 'VIEW3D_MT_object' });
-  const keys = createKeymap([{ blender: 'object.delete', keys: ['X', 'Delete'], run }], ['Object Mode']);
-  const other = { blender: ['object.select_all', 'object.select_all:SELECT'], label: 'All' };
-  registerOperators({ 'object.duplicate_move': op });
-  registerOperator('graph.select_all', op, 'GRAPH_EDITOR');
-  const handler = keymapHandler(KEYMAPS[space]), area = areaUI({ area, keymaps: ['Text'] });
-`)].sort();
-assert.deepEqual(scanned, ['*@keymap:Graph Editor', '*@keymap:Screen', '*@keymap:Text', 'VIEW3D_MT_object', 'object.delete', 'object.delete|Delete@keymap:Object Mode',
-  'object.delete|X@keymap:Object Mode', 'object.duplicate_move', 'object.duplicate_move@registry', 'object.select_all', 'object.select_all:SELECT'],
-  'dispatched keymaps through module literals; operators registered for a space count at run time');
-
-const op = (id, l) => ({ k: 'op', id, l });
+const op = (id, l) => ({ k: 'op', id, l }), key = (id, x) => ({ k: 'key', id, x });
 const surface = {
-  blender: 'test', ids: ['VIEW3D_MT_object', 'VIEW3D_MT_add', 'object.delete', 'object.duplicate_move', 'object.select_all'],
-  tree: [
+  blender: 'test', tree: [
     { k: 'area', id: 'VIEW_3D', l: '3D Viewport', c: [
-      { k: 'menu', id: 'VIEW3D_MT_object', l: 'Object', c: [op('object.delete', 'Delete'), op('object.duplicate_move', 'Duplicate Objects'), op('object.shade_flat', 'Shade Flat')] },
-      { k: 'menu', id: 'VIEW3D_MT_add', l: 'Add', c: [op('object.delete', 'Delete')] },
-      { k: 'keymap', id: 'keymap:Object Mode', l: 'Object Mode', c: [{ k: 'key', id: 'object.delete', l: 'Delete', x: 'Del' }, { k: 'key', id: 'object.delete', l: 'Delete', x: 'Shift X' }] },
-      { k: 'keymap', id: 'keymap:Clip Editor', l: 'Clip Editor', c: [{ k: 'key', id: 'object.delete', l: 'Delete', x: 'X' }] },
+      { k: 'mode', id: 'VIEW_3D:EDIT', l: 'Edit Mode', c: [
+        { k: 'menu', id: 'VIEW3D_MT_mesh', l: 'Mesh', c: [op('mesh.bevel', 'Bevel'), op('mesh.fill', 'Fill'), op('mesh.gone', 'Gone'), op('mesh.split', 'Split'), op('mesh.knife_tool', 'Knife'), op('mesh.merge:LAST', 'At Last')] },
+        { k: 'keymap', id: 'keymap:Mesh', l: 'Mesh', c: [key('mesh.bevel', 'Ctrl B'), key('view3d.view_axis', 'Shift NDOF Button Top')] }] },
     ] },
-    { k: 'area', id: 'CONSOLE', l: 'Python Console', c: [op('console.execute', 'Execute')] },
+    { k: 'area', id: 'FCURVES', l: 'Graph Editor', c: [op('ed.undo', 'Undo'), op('graph.copy', 'Copy'), op('mesh.fill', 'Fill')] },
+    { k: 'area', id: 'IMAGE_EDITOR', l: 'Image Editor', c: [{ k: 'group', id: 'Theme', l: 'IMAGE_editor' }, op('graph.copy', 'Copy')] },
   ],
 };
-const notes = `
-### Format
-## VIEW3D_MT_object > object.shade_flat
-See: VIEW3D_MT_object > object.duplicate_move
-Use Duplicate.
-## CONSOLE > *
-Status: replaced
-Browser console.
-`;
-const result = computeCoverage(surface, [...scanned, 'object.duplicate_move'], notes);
-const find = (path) => path.reduce((nodes, id, i) => (i ? nodes.c : nodes).find((n) => n.id === id), result.tree);
-assert.equal(find(['VIEW_3D', 'VIEW3D_MT_object', 'object.delete']).status, 'done');
-assert.equal(find(['VIEW_3D', 'VIEW3D_MT_add', 'object.delete']).status, 'missing', 'an operator counts only inside implemented menus');
-assert.equal(find(['VIEW_3D', 'VIEW3D_MT_object', 'object.shade_flat']).status, 'equivalent');
-assert.equal(find(['VIEW_3D', 'keymap:Object Mode']).c[0].status, 'done', 'Delete and Del are one key');
-assert.equal(find(['VIEW_3D', 'keymap:Object Mode']).c[1].status, 'missing');
-assert.equal(find(['VIEW_3D', 'keymap:Clip Editor']).c[0].status, 'missing', 'bindings count only in their keymaps');
-assert.equal(find(['CONSOLE', 'console.execute']).status, 'replaced');
-assert.equal(find(['CONSOLE']).inherited.text, 'Browser console.');
-assert.equal(result.total, 10);
-assert.deepEqual(result.unmatched, []);
+const layers = {
+  surface,
+  module: { 'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.gone|': { status: 'absent' } },
+  observed: { states: { edit_mesh: 'VIEW_3D:EDIT', info: 'INFO' }, operators: { 'mesh.bevel': { interactive: ['edit_mesh'] }, 'mesh.fill': { fails: { 'no edges': ['edit_mesh'] } }, 'mesh.split': { cancelled: ['edit_mesh'] }, 'mesh.knife_tool': { interactive: ['edit_mesh'], fails: { 'no cut': ['edit_mesh'] } }, 'mesh.merge': { finished: ['edit_mesh'] } } },
+  policy: { 'ed.undo': { status: 'page', reason: 'The page undoes' }, 'graph.copy': { status: 'crash', reason: 'Stops', spaces: ['GRAPH_EDITOR'] } },
+  web: { 'NDOF *': { status: 'not-on-web', reason: 'No NDOF' } },
+  seam: { 'operator|ed.undo|': { kind: 'override', reason: 'Undo is the page\'s' }, 'operator|graph.copy|GRAPH_EDITOR': { kind: 'override' }, 'operator|bylonder.run|': { kind: 'addition' } },
+  notes: 'Text before\n## IMAGE_EDITOR\nOf the editor.\n## VIEW3D_MT_mesh > mesh.split\nSee: VIEW3D_MT_mesh > mesh.bevel\nUse Bevel.\n',
+};
+assert.deepEqual(statuses(layers), {
+  'VIEW_3D:EDIT||menu|VIEW3D_MT_mesh|': 'available',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.bevel|': 'ran',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.fill|': 'fails',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.gone|': 'absent',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.split|': 'available',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.knife_tool|': 'fails',
+  'VIEW_3D:EDIT|VIEW3D_MT_mesh|op|mesh.merge:LAST|': 'available',
+  'VIEW_3D:EDIT|keymap:Mesh|key|mesh.bevel|Ctrl B': 'ran',
+  'VIEW_3D:EDIT|keymap:Mesh|key|view3d.view_axis|Shift NDOF Button Top': 'web',
+  'FCURVES||op|ed.undo|': 'withheld',
+  'FCURVES||op|graph.copy|': 'fails',
+  'FCURVES||op|mesh.fill|': 'available',
+  'IMAGE_EDITOR||op|graph.copy|': 'available',
+}, 'an operator counts by what it did in that editor or mode, and by the policy in its space');
+const { blender, bylonder } = coverage(layers), [view3d, graph, image] = blender.tree, [menu] = view3d.c[0].c;
+assert.deepEqual([blender.total, blender.counts.web, percent(blender)], [12, 1, '58%'], 'what means nothing on the web is no part of the total');
+assert.equal(menu.c[3].note.text, 'Use Bevel.');
+assert.equal(menu.c[3].note.target, menu.c[0]);
+assert.deepEqual([image.note.text, image.c[0].note], ['Of the editor.', undefined], 'an id is no label in other letters');
+assert.deepEqual([graph.c[1].own.kind, image.c[1].own, graph.c[0].own.reason], ['override', undefined, "Undo is the page's"], 'an override of a space applies in its editors');
+assert.deepEqual([bylonder.overrides.length, bylonder.additions.length], [2, 1]);
+const without = coverage({ ...layers, seam: {} });
+assert.deepEqual([without.blender.counts, without.bylonder.overrides.length], [blender.counts, 0], "taking Bylonder's overrides away changes only its own counts");
+assert.deepEqual(rowDiff({ a: 1, b: { c: 1 }, d: 1 }, { b: { c: 2 }, d: 1, e: 1 }), ['- a: 1', '- b: {"c":1}', '+ b: {"c":2}', '+ e: 1']);
 
-const blender = JSON.parse(await readFile('src/coverage/blender-surface.json', 'utf8')), implemented = await scanImplemented('src'), notesMarkdown = await readFile('docs/blender-coverage.md', 'utf8');
-const real = computeCoverage(blender, implemented, notesMarkdown);
-assert.deepEqual(real.unmatched, [], 'every Blender id in the source exists in Blender');
-assert.ok(real.score > 0 && real.score < real.total);
-for (const keymap of ['Object Mode', 'Mesh', '3D View', 'Outliner', 'Dopesheet', 'Graph Editor', 'Markers', 'Text', 'Console', 'Info']) {
-  assert.ok(implemented.includes('*@keymap:' + keymap), `the ${keymap} keymap is dispatched`);
-}
+// The saved layers name what Blender has: its operators, settings, menus and places.
+const saved = readLayers(), ids = new Set(saved.surface.ids);
+const known = (id) => ids.has(id) || hasOperator(id) || id in registered;
+const hasSetting = (struct, property) => structFind(struct) && (property === '*' || [...structRna(structFind(struct)).properties].some((p) => p.identifier === property));
+assert.deepEqual(Object.keys(saved.policy).filter((id) => !known(id)), [], 'operators of operator-policy.json');
+assert.deepEqual(Object.entries(saved.web).filter(([id, { status, reason }]) => !['not-on-web', 'not-yet'].includes(status) || !reason
+  || !(id.endsWith(' *') || known(id) || hasSetting(...id.split('.')))).map(([id]) => id), [], 'rows of web.json');
+assert.deepEqual(Object.entries(saved.seam).map(([row, { kind }]) => [...row.split('|'), kind]).filter(([what, id, , kind]) => (what === 'menu' || (what === 'operator' && kind === 'override')) && !known(id)), [], 'rows of seam.json');
+assert.deepEqual(Object.entries(saved.seam).filter(([row, { kind }]) => /^operator\|(?!bylonder\.)/.test(row) && kind === 'addition').map(([row]) => row), [], "operators that are neither Blender's nor named as Bylonder's");
+assert.equal(operatorOf('FONT_OT_text_insert_unicode'), 'font.text_insert_unicode');
 
-// Run time: an operator registered for a space type counts in that space's editors (and in the keymaps they share,
-// kept with the Top Bar), and its bindings with it.
-const run = { run() {} };
-registerOperator('action.select_all', run, 'DOPESHEET_EDITOR');
-registerOperator('marker.add', run, 'DOPESHEET_EDITOR');
-registerOperator('graph.select_all', run, 'GRAPH_EDITOR');
-const live = computeCoverage(blender, implemented, notesMarkdown, runtimeAvailable({ operators: describeOperators() }));
-const binding = (result, area, keymap, id, keys) => result.tree.find((a) => a.id === area).c.find((n) => n.id === 'keymap:' + keymap).c.find((n) => n.id === id && n.x === keys).status;
-const statuses = (result) => [
-  binding(result, 'TIMELINE', 'Dopesheet', 'action.select_all', 'A'), binding(result, 'DOPESHEET', 'Dopesheet', 'action.select_all', 'A'),
-  binding(result, 'DOPESHEET', 'Dopesheet', 'marker.add', 'M'), binding(result, 'TOPBAR', 'Markers', 'marker.add', 'M'),
-  binding(result, 'FCURVES', 'Graph Editor', 'graph.select_all', 'A'), binding(result, 'DRIVERS', 'Graph Editor', 'graph.select_all', 'A'),
-  binding(result, 'FCURVES', 'Graph Editor', 'marker.add', 'M'), binding(result, 'SEQUENCE_EDITOR', 'Sequencer', 'marker.add', 'M'),
-];
-assert.deepEqual(statuses(real), ['missing', 'missing', 'missing', 'missing', 'missing', 'missing', 'missing', 'missing']);
-assert.deepEqual(statuses(live), ['done', 'done', 'done', 'done', 'done', 'done', 'missing', 'missing'], 'only where the space registers it');
-assert.ok(live.score > real.score);
-console.log(`Coverage: scan, keymaps, notes, subtree notes and space operators passed (${Math.round((real.score / real.total) * 100)}% of Blender ${real.blender})`);
+const drawn = rowDiff(saved.module, moduleLayer(saved.surface));
+assert.equal(drawn.length, 0, `src/coverage/module.json is not what the module draws (node scripts/coverage.mjs writes it):\n${drawn.join('\n')}`);
+console.log(`Coverage: layers, counts and the module's own menus and panels (${Object.keys(saved.module).length} places differ from Blender ${saved.surface.blender})`);
+process.exit(0);

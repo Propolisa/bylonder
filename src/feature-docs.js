@@ -32,7 +32,8 @@ export function frontMatter(text) {
   return { data, body: text.slice(match[0].length) };
 }
 
-// A feature's coverage of Blender's surface (index.json, made by scripts/feature-docs.mjs) in words.
+// A feature's coverage of Blender's surface (index.json, made by scripts/feature-docs.mjs) in words: for how many of
+// its operators, menus and panels Blender's own code works, and for how many Bylonder runs its own.
 export const coverageText = ({ operators = {}, ui = {} }) => [['Operators', operators], ['Menus and panels', ui]]
   .filter(([, { total }]) => total)
-  .map(([name, { supported, partial, total }]) => (partial ? `${name}: ${supported} complete, ${partial} working in part, of ${total}` : `${name}: ${supported} of ${total}`));
+  .map(([name, { supported, own, total }]) => `${name}: Blender's code works for ${supported} of ${total}${own ? `, Bylonder runs its own for ${own}` : ''}`);

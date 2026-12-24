@@ -75,10 +75,9 @@ import { createMainEditOverlay } from "./draw/overlay-main-edit.js";
 import { registerAddOperators } from "./editors/object/add-operators.js";
 import { openMenu } from "./editors/interface/menu.js";
 import { createMainSync } from "./blenkernel/main-sync.js";
-import { registerOperators, runOperator, invokeOperator, pollOperator, appendMenu, kw, inArea, contextArea, describeOperators } from "./windowmanager/wm-operators.js";
+import { registerOperators, runOperator, invokeOperator, pollOperator, appendMenu, kw, inArea, contextArea } from "./windowmanager/wm-operators.js";
 import "./windowmanager/wm-call-operators.js";
 import { setOperatorScene } from "./windowmanager/blender-operators.js";
-import { registered } from "./python/bpy_interface.js";
 import { registerRuntimeTypes } from "./runtimes/runtimes.js";
 import { registerEeveeParityTypes } from "./draw/eevee-parity-settings.js";
 import { registerRenderExtensions } from "./draw/render-extension-settings.js";
@@ -124,7 +123,7 @@ import { createTextFiles } from "./blenkernel/text-files.js";
 import * as bpyRna from "./python/bpy_rna.js";
 const { setContextPointer, pointerStruct, structFind } = bpyRna;
 import * as shaderNodes from "./nodes/blender/shader-nodes.js";
-import { variantRuns } from "./coverage/variants.js";
+import { seam } from "./coverage/seam.js";
 import { blenderMain, blenderModule, workbenchObjectColor } from "./bmesh/bmesh-wasm.js";
 import { files as moduleFiles } from "./port/wasm.js";
 import { createTopbarArea } from "./editors/space_topbar/topbar-area.js";
@@ -383,9 +382,8 @@ window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreference
   userdef: { preferences, changed: preferencesChanged, save: savePreferences, keyconfigs: () => bpyRna.contextStruct(blenderMain().C).window_manager.keyconfigs },
   // The Top Bar's menus, laid out here for the app page's topbar.
   get topbar() { return (topbarArea ??= createTopbarArea(blenderMain(), world.mainSync)); },
-  // What this window runs of Blender (the Blender Coverage view): who runs each operator (describeOperators), Blender's registered classes, and of the typed Add menu items asked about ([area, id], coverage.js variantItems) those it runs.
-  coverage: (variants = []) => ({ operators: describeOperators(), classes: Object.keys(registered),
-    variants: variants.filter(([area, id]) => variantRuns(area, id)).map((item) => item.join(" ")) }), get editor() { return editor; }, get rna() { return blenderRNA; }, get views() { return views; }, get sequencer() { return sequencerAdapter; }, get history() { return history; }, get sceneFrames() { return sceneFrames; }, get sceneAudio() { return sceneAudio; }, get scenes() { return hostScenes(); },
+  // What this window runs in the place of Blender's own, or adds (coverage/seam.js).
+  seam, get editor() { return editor; }, get rna() { return blenderRNA; }, get views() { return views; }, get sequencer() { return sequencerAdapter; }, get history() { return history; }, get sceneFrames() { return sceneFrames; }, get sceneAudio() { return sceneAudio; }, get scenes() { return hostScenes(); },
   get mainScene() { return mainScene(); },
   // Modules of this window for tests (an import of the page's own would be a second instance).
   modules: { bpyRna, shaderNodes, imageTextures } };

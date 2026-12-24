@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
-import { scanImplemented } from "./scripts/blender-coverage.mjs";
 import { blenderIcons } from "./scripts/blender-icons.mjs";
 import { execFileSync } from "node:child_process";
 import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
@@ -31,19 +30,6 @@ const changelog = () => ({
   name: "bylonder-changelog",
   resolveId: (id) => (id === "virtual:bylonder-changelog" ? "\0bylonder-changelog" : null),
   load: (id) => (id === "\0bylonder-changelog" ? "export default " + JSON.stringify(commits()) : null),
-});
-
-// virtual:blender-coverage lists the Blender identifiers found in src/, scanned on every load.
-const blenderCoverage = () => ({
-  name: "blender-coverage",
-  resolveId: (id) => (id === "virtual:blender-coverage" ? "\0blender-coverage" : null),
-  async load(id) {
-    if (id === "\0blender-coverage") return "export default " + JSON.stringify(await scanImplemented("src"));
-  },
-  handleHotUpdate({ file, server }) {
-    const mod = server.moduleGraph.getModuleById("\0blender-coverage");
-    if (mod && /\/src\/.*\.(js|vue)$/.test(file)) server.moduleGraph.invalidateModule(mod);
-  },
 });
 
 // virtual:blender-icons is Blender's icon set as one module.
@@ -205,7 +191,7 @@ const pageFolders = () => {
 
 export default defineConfig({
   base: process.env.BASE_PATH || "/",
-  plugins: [lanHttps(), pageFolders(), vue(), tailwindcss(), blenderCoverage(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
+  plugins: [lanHttps(), pageFolders(), vue(), tailwindcss(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
   define: { __BYLONDER_VERSION__: JSON.stringify(pkg.version), __BYLONDER_CHANGE__: JSON.stringify(commits()[0] ?? null) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Agents' worktrees live under .claude/: their edits must not reload this checkout's pages (a worktree's own server
@@ -215,7 +201,7 @@ export default defineConfig({
   server: { watch: { ignored: [`${fileURLToPath(new URL("./.claude", import.meta.url)).replaceAll("\\", "/")}/**`, "**/*.blend1", "**/.tools/**", "**/.shots/**", "**/examples/*/downloads/**",
     "**/dist/**", "**/src/bmesh/*.{wasm,zip,key}", "**/docs/demos/*/world/**", "**/docs/demos/*/run.js", "**/public/{webgpu,babylon-assets,bylonder-dev-tools}/**",
     "**/public/{app-source.zip,babylon-types.json}", "**/src/editors/object/builder-schema.json", "**/src/editors/space_node/editor-classes.json",
-    "**/docs/features/index.json", "**/src/coverage/runtime.json"] } },
+    "**/docs/features/index.json", "**/src/coverage/{module,observed,seam}.json"] } },
   build: {
     target: "esnext",
     rollupOptions: {

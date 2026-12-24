@@ -1,5 +1,5 @@
-// Production check: the built app (dist/) boots in headless Chromium without a page error or console error, runs the
-// Blender operators and classes src/coverage/runtime.json lists, its
+// Production check: the built app (dist/) boots in headless Chromium without a page error or console error, runs in
+// Blender's place what src/coverage/seam.json lists, its
 // topbar menus, the 3D View header menus and the context menus open with items, every workspace tab shows a screen in
 // its object mode, the app is cross-origin isolated (Blender's threads) without the server's headers, examples made in
 // Blender open with their objects in the scene sync, an #example= link opens its
@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { POSIX, stop } from "../../scripts/process-group.mjs";
-import { BOOT, chromium, openApp, runtimeCoverage, startServer } from "./app.mjs";
+import { appSeam, BOOT, chromium, openApp, startServer } from "./app.mjs";
+import { readLayers, rowDiff } from "../../scripts/coverage-layers.mjs";
 import { fingers } from "./touch.mjs";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -181,10 +182,9 @@ try {
   await step("boots", async () => { app = await openApp(browser, server.url, BOOT); });
   const { page } = app;
   const noErrors = (what) => assert.deepEqual(app.errors, [], `page errors after ${what}`);
-  // The feature pages' coverage counts (docs/features/index.json) are made from the saved run-time list.
-  await step("run-time coverage list is saved", async () => {
-    const saved = readFileSync(new URL("../../src/coverage/runtime.json", import.meta.url), "utf8");
-    assert.ok(await runtimeCoverage(app) === saved, "the run-time coverage list changed: run node scripts/feature-docs.mjs --runtime");
+  await step("the list of what Bylonder runs in Blender's place is saved", async () => {
+    const rows = rowDiff(readLayers().seam, await appSeam(app));
+    assert.equal(rows.length, 0, `src/coverage/seam.json is not what the app does (node scripts/coverage.mjs --seam):\n${rows.join("\n")}`);
   });
   noErrors("booting");
   // GitHub Pages sends no isolation headers: the site's service worker adds them, so Blender's module runs on threads.

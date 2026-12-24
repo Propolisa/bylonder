@@ -169,7 +169,10 @@ export const contextArea = () => area;
 // Blender's Python has loaded (extendMenus, bpy_interface.js).
 let extend = null;
 const pending = [];
+// The menus Bylonder adds entries to, for the Blender Coverage view: { idname, side }.
+export const menuAdditions = [];
 const add = (idname, side, draw) => {
+  menuAdditions.push({ idname, side });
   const safe = (self, context) => draw(new Proxy(self, { get: (target, key) => (key === 'layout' ? iconFallback(target.layout) : target[key]) }), context);
   return extend ? extend(idname, side, safe) : pending.push([idname, side, safe]);
 };

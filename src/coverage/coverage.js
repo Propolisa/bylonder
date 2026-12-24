@@ -1,151 +1,139 @@
-import { normalizeKeys } from '../windowmanager/input/keymap.js';
-import { unavailablePanels } from './unavailable.js';
+import { webRows } from './unavailable.js';
 
-// Rolls Blender's surface (tools/blender-reference/surface.py) up against what Bylonder implements
-// (scripts/blender-coverage.mjs) and the hand-written notes index (docs/blender-coverage.md).
+// Bylonder against Blender's interface, from layers of data that never overwrite each other (docs/blender-coverage.md):
+//   surface    blender-surface.json: what Blender shows, from Blender itself (tools/blender-reference/surface.py)
+//   module     module.json: where Blender's module, drawing the same places, differs (scripts/coverage.mjs)
+//   observed   observed.json: what each operator did when it was tried in each state (scripts/coverage.mjs --sweep)
+//   policy     windowmanager/operator-policy.json: the operators of Blender's that the page withholds, and why
+//   web        web.json: what means nothing in a browser
+//   seam       seam.json: what Bylonder runs in Blender's place or adds (scripts/coverage.mjs --seam)
 // Menus, panels, operators and key bindings count one each; areas, modes, groups and keymaps only contain them.
 export const STATUS = {
-  done: { label: 'Done', score: 1 },
-  equivalent: { label: 'Equivalent', score: 1 },
-  replaced: { label: 'Replaced', score: 1 },
-  partial: { label: 'Partial', score: 0.5 },
-  planned: { label: 'Planned', score: 0 },
-  missing: { label: 'Missing', score: 0 },
-  skip: { label: 'Not applicable', score: 0 },
+  ran: { label: 'Ran', about: "Blender's code ran there when it was tried" },
+  available: { label: 'Available', about: 'in Blender\'s module, and nothing withholds it' },
+  withheld: { label: 'Withheld', about: 'the page keeps it for itself' },
+  fails: { label: 'Fails', about: 'Blender\'s code stops, or needs code its module does not have' },
+  absent: { label: 'Absent', about: 'not in Blender\'s module' },
+  web: { label: 'Not relevant on the web', about: 'left out of the total' },
 };
+export const works = (status) => status === 'ran' || status === 'available';
 const COUNTED = new Set(['menu', 'panel', 'op', 'key']);
+const CONTAINERS = new Set(['menu', 'panel', 'keymap']);
+// The space type of each editor (Area.ui_type) that is not named as its space.
+const SPACE_OF = { TIMELINE: 'DOPESHEET_EDITOR', DOPESHEET: 'DOPESHEET_EDITOR', FCURVES: 'GRAPH_EDITOR', DRIVERS: 'GRAPH_EDITOR', ShaderNodeTree: 'NODE_EDITOR',
+  CompositorNodeTree: 'NODE_EDITOR', GeometryNodeTree: 'NODE_EDITOR', UV: 'IMAGE_EDITOR', FILES: 'FILE_BROWSER', ASSETS: 'FILE_BROWSER' };
 
-// "## key" headings, then optional "Status:" and "See:" lines, then free text. A key is a path of ids or labels
-// separated by " > "; the last segment names the node, earlier ones any of its ancestors, in order. A key ending
-// in " > *" covers the node's whole subtree.
+/** The operator an id names, with or without a value (object.modifier_add:ARRAY), or undefined; some of Blender's scripts
+ * name theirs as its C does (FONT_OT_text_insert_unicode). */
+export const operatorOf = (id) => /^\w+\.\w+/.exec(id.replace(/^([A-Z_]+)(_OT_|\.)/, (_, prefix) => prefix.toLowerCase() + '.'))?.[0];
+
+// The surface's nodes with what they are in: `ancestors`, `context` (the editor, or the 3D View's mode) and `key`, which
+// names the place whatever its position: context|container|kind|id|keys. The same place under two menus has one key.
+function located(surface) {
+  const visit = (node, ancestors, context, container, path) => {
+    const own = node.k === 'area' || node.k === 'mode' ? node.id : context;
+    const out = { ...node, ancestors, context: own, path, key: [context, container, node.k, node.id, node.x ?? ''].join('|') };
+    const inside = CONTAINERS.has(node.k) ? node.id : container;
+    out.c = node.c?.map((child, i) => visit(child, [...ancestors, out], own, inside, `${path}/${i}`));
+    return out;
+  };
+  return surface.tree.map((area, i) => visit(area, [], '', '', String(i)));
+}
+const flat = (nodes) => nodes.flatMap((node) => [node, ...flat(node.c ?? [])]);
+/** Every place of the surface that counts. */
+export const places = (surface) => flat(located(surface)).filter((node) => COUNTED.has(node.k));
+
+// "## key" headings, then an optional "See:" line, then free text. A key is a path of ids or labels separated by " > ";
+// the last segment names the node, earlier ones any of its ancestors, in order.
 export function parseNotes(markdown) {
   return markdown.split(/^## /m).slice(1).map((block) => {
-    const [heading, ...lines] = block.split('\n');
-    const field = (name) => lines.find((l) => l.startsWith(name + ':'))?.slice(name.length + 1).trim();
-    const text = lines.filter((l) => !/^(Status|See):/.test(l)).join('\n').trim();
-    const subtree = /\s+>\s+\*\s*$/.test(heading);
-    return { path: segments(heading.replace(/\s+>\s+\*\s*$/, '')), subtree, status: field('Status')?.toLowerCase(), see: field('See'), text };
+    const [heading, ...lines] = block.split('\n'), see = lines.find((l) => l.startsWith('See:'));
+    return { path: segments(heading), see: see?.slice(4).trim(), text: lines.filter((l) => l !== see).join('\n').trim() };
   });
 }
-const segments = (key) => key.trim().split(/\s+>\s+/).map((s) => s.toLowerCase());
-const names = (node) => [node.id.toLowerCase(), node.l?.toLowerCase()];
-
-function matches(path, node, ancestors) {
+const segments = (key) => key.trim().split(/\s+>\s+/);
+// As written: the note of OUTLINER is not one of every panel labelled Outliner.
+const names = (node) => [node.id, node.l];
+function matches(path, node) {
   if (!names(node).includes(path.at(-1))) return false;
   let i = 0;
-  for (const a of ancestors) if (i < path.length - 1 && names(a).includes(path[i])) i++;
+  for (const a of node.ancestors) if (i < path.length - 1 && names(a).includes(path[i])) i++;
   return i === path.length - 1;
 }
 
-export const DISPATCHED = '*';
-const REGISTRY = 'registry';
+const MODIFIERS = /^(?:(?:Any|Shift|Ctrl|Alt|Oskey) )+/;
+// What the page withholds of Blender's operators: `page`, it keeps them; `crash` and `missing`, they cannot run.
+const POLICY = { page: 'withheld', crash: 'fails', missing: 'fails', web: 'web' };
 
-// What the scene window provides from Blender's own code (window.__bylonder.coverage()) counts where it has the editor
-// and mode: operators that run there, Blender's own or Bylonder's in their place (describeOperators), and the menus and
-// panels it draws from Blender's scripts. A typed item of an Add menu (object.modifier_add:ARRAY) counts when the window
-// runs that type (its `variants`, asked for with variantItems); another item with a value (view3d.view_axis:FRONT) counts
-// as its operator does.
-const EDITORS = new Set(['TOPBAR', 'VIEW_3D', 'OUTLINER', 'PROPERTIES', 'TIMELINE', 'DOPESHEET', 'FCURVES', 'DRIVERS', 'NLA_EDITOR', 'ShaderNodeTree',
-  'CompositorNodeTree', 'GeometryNodeTree', 'SEQUENCE_EDITOR', 'IMAGE_EDITOR', 'UV', 'TEXT_EDITOR', 'CONSOLE', 'INFO', 'SPREADSHEET', 'PREFERENCES']);
-const TYPED = ['object.modifier_add', 'node.add_node'];
-const typed = (id) => TYPED.includes(id.split(':')[0]) && id.includes(':');
+const EVERYWHERE = 'info';
 
-// The typed Add menu items of Blender's surface, as [area, id], for window.__bylonder.coverage(variants).
-export function variantItems(surface) {
-  const items = new Map();
-  const visit = (node, area) => {
-    if (node.k === 'op' && typed(node.id)) items.set(area + ' ' + node.id, [area, node.id]);
-    node.c?.forEach((child) => visit(child, area));
-  };
-  surface.tree.filter((area) => EDITORS.has(area.id)).forEach((area) => visit(area, area.id));
-  return [...items.values()];
-}
-// The 3D Viewport modes Bylonder has (editors/object/main-modes.js, and Edit Mode of meshes, curves and texts).
-const MODES = new Set(['OBJECT', 'EDIT', 'EDIT_CURVE', 'EDIT_TEXT', 'EDIT_ARMATURE', 'POSE', 'PARTICLE', 'SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT',
-  'TEXTURE_PAINT', 'EDIT_GREASE_PENCIL', 'PAINT_GREASE_PENCIL', 'SCULPT_GREASE_PENCIL', 'WEIGHT_GREASE_PENCIL', 'VERTEX_GREASE_PENCIL'].map((mode) => 'VIEW_3D:' + mode));
-// A space type's editors, as the surface names them (by ui_type).
-const SPACE_AREAS = { DOPESHEET_EDITOR: ['TIMELINE', 'DOPESHEET'], GRAPH_EDITOR: ['FCURVES', 'DRIVERS'] };
-
-// `operators`: describeOperators' rows (wm-operators.js), a space's row before the one for every other space (null).
-export function runtimeAvailable({ operators = [], classes = [], variants = [] } = {}) {
-  const ui = new Set(classes), runsType = new Set(variants), everywhere = new Set(), inSpaces = new Set(), byArea = {};
-  for (const { id, space, kind } of operators) {
-    const runs = kind !== 'withheld';
-    if (!space) runs && everywhere.add(id);
-    else for (const area of SPACE_AREAS[space] ?? [space]) (byArea[area] ??= new Map()).set(id, runs);
-    if (space && runs) inSpaces.add(id);
-  }
-  // The Top Bar holds the keymaps editors share (Markers, View2D): a binding there runs in the editors that register
-  // its operator.
-  const shared = (area, ancestors, id) => area === 'TOPBAR' && ancestors.some((a) => a.k === 'keymap') && inSpaces.has(id);
-  return (node, ancestors) => {
-    const area = ancestors.find((a) => a.k === 'area')?.id, mode = ancestors.find((a) => a.k === 'mode')?.id;
-    if (!EDITORS.has(area) || (mode && !MODES.has(mode))) return false;
-    if (node.k !== 'op') return (node.k === 'menu' || node.k === 'panel') && ui.has(node.id);
-    if (typed(node.id)) return runsType.has(area + ' ' + node.id);
-    const id = node.id.split(':')[0];
-    return byArea[area]?.get(id) ?? (everywhere.has(id) || shared(area, ancestors, id));
+// How Blender's own code does at a place, { status, reason }: nothing here knows of Bylonder's.
+function blenderStatus({ module = {}, observed = {}, policy = {}, web = {} }) {
+  const webRow = webRows(web);
+  const states = Object.entries(observed.states ?? {});
+  // The states of a context, a whole 3D View's being all its modes'. What finished in the one without an editor's data
+  // (EVERYWHERE) runs in every other.
+  const statesOf = (context) => new Set(states.filter(([, of]) => of === context || of?.startsWith(context + ':') || context === 'TOPBAR').map(([state]) => state));
+  const cache = new Map(), inContext = (context) => cache.get(context) ?? cache.set(context, statesOf(context)).get(context);
+  return (node) => {
+    const none = webRow(node.id) ?? (node.x && webRow(node.x.replace(MODIFIERS, '')));
+    if (none?.status === 'not-on-web') return { status: 'web', reason: none.reason };
+    const id = operatorOf(node.id), space = node.context.split(':')[0], row = id && policy[id];
+    if (row?.status === 'web') return { status: 'web', reason: row.reason };
+    const deviation = module[node.key];
+    if (deviation) return deviation;
+    if (row && (!row.spaces || row.spaces.includes(SPACE_OF[space] ?? space))) return { status: POLICY[row.status], reason: row.reason };
+    const seen = id && observed.operators?.[node.k === 'op' ? node.id : id], here = inContext(node.context);
+    if (!seen) return { status: 'available' };
+    const message = (outcomes = {}) => Object.entries(outcomes).find(([, states]) => states.some((state) => here.has(state)))?.[0];
+    const didHere = (outcome) => seen[outcome]?.some((state) => here.has(state)), did = (outcome) => didHere(outcome) || seen[outcome]?.includes(EVERYWHERE);
+    const failure = message(seen.fails);
+    // One that asked for input and then failed when run does not work; one that finished may still fail as an event runs it.
+    if (failure && !didHere('finished')) return { status: 'fails', reason: failure };
+    if (!did('finished') && !did('interactive')) return { status: 'available' };
+    const differs = message(seen.differs), undoDiffers = message(seen.undoDiffers);
+    const reasons = [failure && `Run another way it stops: ${failure}`, differs && `After it the page and Blender's data differ: ${differs}`,
+      !differs && undoDiffers && `After its undo the page and Blender's data differ: ${undoDiffers}`].filter(Boolean);
+    return { status: 'ran', reason: reasons.length ? reasons.join('. ') : undefined };
   };
 }
 
-// `available(node, ancestors)` tells what Bylonder provides at run time from Blender's own code: operators it runs and
-// menus and panels it draws from Blender's scripts, which the scan of its source cannot see.
-export function computeCoverage(surface, implemented, notesMarkdown = '', available = () => false) {
-  const notes = parseNotes(notesMarkdown);
-  const qualified = new Map(), plain = new Set();
-  for (const entry of implemented) {
-    const [id, scope] = entry.split('@');
-    const [name, keys] = id.split('|');
-    const key = keys ? name + '|' + normalizeKeys(keys) : name;
-    if (scope) (qualified.get(key) ?? qualified.set(key, new Set()).get(key)).add(scope);
-    else plain.add(key);
-  }
-  const has = (key, ancestors) => plain.has(key) || ancestors.some((a) => qualified.get(key)?.has(a.id));
-  // A binding in a keymap Bylonder dispatches from Blender's own (`*` scoped to it) counts when what it runs is there:
-  // its operator registered (`@registry`, or at run time), or the menu or panel it calls (named by the binding) one
-  // Bylonder's source names.
-  const runs = (id, ancestors) => (/_(MT|PT)_/.test(id) ? plain.has(id) : !!qualified.get(id)?.has(REGISTRY) || available({ k: 'op', id }, ancestors));
-  const dispatched = (node, ancestors) => runs(node.id, ancestors) && has(DISPATCHED, ancestors);
-  const implementedNode = (node, ancestors) => (node.k === 'key'
-    ? has(node.id + '|' + normalizeKeys(node.x), ancestors) || dispatched(node, ancestors)
-    : has(node.id, ancestors) || available(node, ancestors));
-  const all = [];
+/** How Blender's own code does at an operator the surface does not place, by its idname, wherever it was tried. */
+export const operatorStatus = (layers) => { const status = blenderStatus(layers); return (id) => status({ k: 'op', id, context: 'TOPBAR', key: '' }); };
 
-  function visit(node, ancestors, key) {
-    const parentsPresent = ancestors.every((a) => !['menu', 'panel'].includes(a.k) || a.present);
-    const out = { ...node, key, ancestors, present: COUNTED.has(node.k) && parentsPresent && implementedNode(node, ancestors) };
-    out.note = notes.find((n) => matches(n.path, out, ancestors));
-    out.inherited = out.note?.subtree ? out.note : ancestors.at(-1)?.inherited;
-    out.c = node.c?.map((child, i) => visit(child, [...ancestors, out], key + '/' + i));
-    all.push(out);
-    return out;
-  }
-  const tree = surface.tree.map((area, i) => visit(area, [], String(i)));
-  const resolve = (key) => all.find((n) => matches(segments(key), n, n.ancestors));
+// What Bylonder runs in Blender's place, or adds, at a place: seam.json's rows, by `what|id|space`.
+export const seamRows = (seam) => Object.entries(seam).map(([key, row]) => { const [what, id, space] = key.split('|'); return { what, id, space, ...row }; });
+function bylonderAt(seam) {
+  return (node) => {
+    if (node.k === 'area') return seam[`editor|${node.id}|`];
+    const id = operatorOf(node.id), area = node.context.split(':')[0];
+    if (id) return seam[`operator|${id}|${SPACE_OF[area] ?? area}`] ?? seam[`operator|${id}|`];
+    return seam[`menu|${node.id}|append`] ?? seam[`menu|${node.id}|prepend`];
+  };
+}
+
+/** Coverage as two results that do not depend on each other. `blender`: how Blender's own code does, as the surface's
+ * `tree` of nodes with their status, reason, note, counts by status and total (what is relevant on the web). `bylonder`:
+ * its `overrides` and `additions`, as rows; a node's `own` is the row that applies there. */
+export function coverage({ surface, seam = {}, notes = '', ...layers }) {
+  const status = blenderStatus(layers), own = bylonderAt(seam), parsed = parseNotes(notes);
+  const tree = located(surface), all = flat(tree);
   for (const node of all) {
-    node.target = node.note?.see ? resolve(node.note.see) : undefined;
-    const own = node.note && !node.note.subtree ? node.note.status : undefined;
-    node.status = !COUNTED.has(node.k) ? null
-      : STATUS[own] ? own
-      : node.present ? (node.inherited?.status === 'partial' || unavailablePanels.has(node.id) ? 'partial' : 'done')
-      : node.target?.present ? 'equivalent'
-      : STATUS[node.inherited?.status] ? node.inherited.status
-      : 'missing';
+    if (COUNTED.has(node.k)) Object.assign(node, status(node));
+    node.own = own(node);
+    node.note = parsed.find(({ path }) => matches(path, node));
   }
-  // Per node: counts by status over its subtree, total (skip excluded) and score.
-  const roll = (node) => {
-    node.counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
-    if (node.status) node.counts[node.status]++;
-    for (const child of node.c ?? []) for (const [k, n] of Object.entries(roll(child).counts)) node.counts[k] += n;
-    node.total = Object.entries(node.counts).reduce((s, [k, n]) => s + (k === 'skip' ? 0 : n), 0);
-    node.score = Object.entries(node.counts).reduce((s, [k, n]) => s + STATUS[k].score * n, 0);
-    return node;
+  for (const { note } of all) if (note?.see) note.target ??= all.find((node) => matches(segments(note.see), node));
+  const rows = seamRows(seam);
+  return {
+    blender: { version: surface.blender, tree, ...roll(tree) },
+    bylonder: { overrides: rows.filter(({ kind }) => kind === 'override'), additions: rows.filter(({ kind }) => kind === 'addition') },
   };
-  const root = roll({ c: tree });
-  return { blender: surface.blender, tree, counts: root.counts, total: root.total, score: root.score, unmatched: unmatchedIds(implemented, new Set(surface.ids)) };
 }
-
-// Ids in our source that Blender does not have: usually typos.
-function unmatchedIds(implemented, known) {
-  return [...new Set(implemented.map((e) => e.split(/[@|]/)[0]))].filter((id) => id !== DISPATCHED && !known.has(id.split(':')[0]));
+// Each node's counts by status over what it holds, and the total of those relevant on the web.
+function roll(nodes, status) {
+  const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
+  if (status) counts[status]++;
+  for (const node of nodes) for (const [k, n] of Object.entries(Object.assign(node, roll(node.c ?? [], node.status)).counts)) counts[k] += n;
+  return { counts, total: Object.entries(counts).reduce((sum, [k, n]) => sum + (k === 'web' ? 0 : n), 0) };
 }

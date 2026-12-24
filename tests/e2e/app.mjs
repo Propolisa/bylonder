@@ -1,8 +1,7 @@
 // Drives Bylonder's production build in Chromium, for the smoke tests and the visual parity harness.
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { variantItems } from "../../src/coverage/coverage.js";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { preview } from "vite";
@@ -124,13 +123,7 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   return app;
 }
 
-// What the scene window runs of Blender's own code once a first visit boots (the Blender Coverage view's run-time
-// list), sorted, as JSON with an operator (describeOperators) or name a line, so a diff shows what changed.
-// scripts/feature-docs.mjs --runtime saves it; npm run test:prod checks the saved copy.
+// What the scene window runs in the place of Blender's own code, or adds, once a first visit boots (src/coverage/seam.js),
+// as scripts/coverage.mjs --seam saves it.
 export const BOOT = { example: null, node: "sphere" };
-export async function runtimeCoverage(app) {
-  const surface = JSON.parse(readFileSync(new URL("../../src/coverage/blender-surface.json", import.meta.url), "utf8"));
-  const { operators, classes, variants } = await app.bylonder((b, items) => b.coverage(items), variantItems(surface));
-  const lines = Object.entries({ operators, classes, variants }).map(([name, rows]) => `${JSON.stringify(name)}: [\n${[...new Set(rows.map((row) => JSON.stringify(row)))].sort().join(",\n")}\n]`);
-  return `{\n${lines.join(",\n")}\n}\n`;
-}
+export const appSeam = (app) => app.bylonder((b) => b.seam());

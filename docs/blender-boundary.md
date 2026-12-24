@@ -419,8 +419,9 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   status and reason: `page` (the page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and
   `missing` (the module cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a
   function the module lacks is withheld for the rest of the session. A Python operator that throws is cancelled, so it
-  makes no undo step, reports its error and is on record (`operatorFailures`). `describeOperators` lists every operator with who
-  runs it and why.
+  makes no undo step, reports its error and is on record (`operatorFailures`). `describeOperators` lists
+  every operator with who runs it and why; `src/coverage/seam.json` keeps what Bylonder runs of its own
+  (`docs/blender-coverage.md`).
 - **In an event** the window runs every operator but those Bylonder owns in the event's space and those withheld
   (`Window.space`, sent with `wm_operators_allow` when they change). A keymap item of one the page owns gives the page the
   event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the

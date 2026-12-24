@@ -1,15 +1,14 @@
 // Checks every feature page (docs/features/<id>.md, CLAUDE.md Feature docs) and writes from their front matter the
 // machine-readable index (docs/features/index.json) and the index page (docs/features/README.md), with each feature's
 // coverage of Blender's surface as the Blender Coverage view counts it, and the unit registry page (docs/units/registry.md).
-// usage: node scripts/feature-docs.mjs [--check] [--links] [--runtime]   (--check fails when a page is invalid or the
-// index is out of date; --links fetches every Blender manual link; --runtime first saves what the built app runs of
-// Blender's own code, which the source scan cannot see, to src/coverage/runtime.json, which npm run test:prod checks)
+// usage: node scripts/feature-docs.mjs [--check] [--links]   (--check fails when a page is invalid or the index is out of
+// date; --links fetches every Blender manual link)
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { coverageText, frontMatter, LIMITS, MEDIA, openLink, REFERENCE, SECTIONS } from "../src/feature-docs.js";
-import { computeCoverage, runtimeAvailable, STATUS } from "../src/coverage/coverage.js";
-import { scanImplemented } from "./blender-coverage.mjs";
+import { coverage, operatorStatus, works } from "../src/coverage/coverage.js";
+import { readLayers } from "./coverage-layers.mjs";
 import { registryPage } from "./units-registry.mjs";
 import { eeveeCoveragePage } from "./eevee-coverage.mjs";
 
@@ -25,7 +24,7 @@ const manual = `https://docs.blender.org/manual/en/${blenderVersion.split(".").s
 const examples = new Map([...read("src/workspace/examples.js").matchAll(/\{ id: "([\w-]+)", title: "([^"]+)"[ ,]/g)].map(([, id, title]) => [id, title]));
 // Blender's identifiers: the interface Blender reports (tools/blender-reference/surface.py), its object modes
 // (rna_enum_object_mode_items) and its tools' idnames (space_toolsystem_toolbar.py).
-const surface = JSON.parse(read("src/coverage/blender-surface.json"));
+const layers = readLayers(), { surface } = layers;
 const blenderIds = new Set(surface.ids);
 const walk = (nodes) => nodes.forEach((node) => { blenderIds.add(node.id.split(":")[0]); walk(node.c ?? []); });
 walk(surface.tree);
@@ -38,36 +37,25 @@ const UI_TYPES = [...blenderIds].filter((id) => /_(MT|PT|HT)_/.test(id));
 const expand = (ids) => ids.flatMap((id) => (id.endsWith("*") ? UI_TYPES.filter((type) => type.startsWith(id.slice(0, -1))) : [id]));
 const isUi = (id) => blenderIds.has(id) || MODES.includes(id) || /^builtin(_brush)?\.\w+$/.test(id) || (id.endsWith("*") && expand([id]).length > 0);
 
-const RUNTIME = "src/coverage/runtime.json";
-if (process.argv.includes("--runtime")) {
-  const { chromium, openApp, runtimeCoverage, startServer, BOOT } = await import("../tests/e2e/app.mjs");
-  const server = await startServer({ build: false }), browser = await chromium.launch();
-  try {
-    writeFileSync(root + RUNTIME, await runtimeCoverage(await openApp(browser, server.url, BOOT)));
-  } finally {
-    await browser.close();
-    await server.close();
-  }
-}
-// Each Blender id's places in the surface with their status, as the Blender Coverage view has them with the app's
-// run-time list. An id counts unless every place of it is not applicable; its best place's score makes it supported
-// (1) or partial (0.5); one the surface does not place is supported when the source or the app runs it.
-const runtime = JSON.parse(read(RUNTIME)), implemented = await scanImplemented(root + "src");
+// Each Blender id's places in the surface, as the Blender Coverage view has them. An id counts where a place of it is
+// relevant on the web: as `supported` where Blender's own code works in one and, apart from it, as `own` where Bylonder
+// runs its own in Blender's place in what the page names. An operator the surface does not place (a tool's) counts by what it did where it was tried; a header is Blender's own.
 const places = new Map();
 const index = (node) => { (places.get(node.id) ?? places.set(node.id, []).get(node.id)).push(node); node.c?.forEach(index); };
-computeCoverage(surface, implemented, read("docs/blender-coverage.md"), runtimeAvailable(runtime)).tree.forEach(index);
-const elsewhere = new Set([...implemented, ...runtime.operators.filter(({ kind }) => kind !== "withheld").map(({ id }) => id), ...runtime.classes]);
-const counted = (id) => !places.get(id)?.every((node) => node.status === "skip");
-const score = (id) => (places.has(id) ? Math.max(...places.get(id).map((node) => STATUS[node.status]?.score ?? 0))
-  : Number(elsewhere.has(id)));
-const count = (ids) => {
-  const scores = [...ids].filter(counted).map(score);
-  return { supported: scores.filter((s) => s === 1).length, partial: scores.filter((s) => s > 0 && s < 1).length, total: scores.length };
+coverage(layers).blender.tree.forEach(index);
+const relevant = (id) => (places.get(id) ?? []).filter((node) => node.status !== "web");
+const unplaced = operatorStatus(layers);
+const supported = (id) => (places.has(id) ? relevant(id).some((node) => works(node.status)) : works(unplaced(id).status));
+const placesIn = (nodes, named) => { const here = nodes.filter(named); return here.length ? here : nodes; };
+const own = (id, named) => placesIn(relevant(id), named).some((node) => node.own?.kind === "override") || layers.seam[`operator|${id}|`]?.kind === "override";
+const count = (ids, named) => {
+  const counted = [...ids].filter((id) => !places.has(id) || relevant(id).length);
+  return { supported: counted.filter(supported).length, own: counted.filter((id) => own(id, named)).length, total: counted.length };
 };
 // A feature's share of Blender's surface: the menus, panels and headers its ui names, with the menus, panels and
 // operators inside them, and the operators it names. Spaces and modes are where it happens, not what it covers; a
 // menu found in several spaces (NODE_MT_add) counts in the ones the page names.
-function coverage(data) {
+function featureCoverage(data) {
   const ui = expand(data.ui), menus = new Set(ui.filter((id) => /_(MT|PT|HT)_/.test(id))), ops = new Set(data.operators);
   const collect = (node) => {
     if (node.k === "menu" || node.k === "panel") menus.add(node.id);
@@ -75,11 +63,8 @@ function coverage(data) {
     node.c?.forEach(collect);
   };
   const named = (node) => node.ancestors.some((a) => ui.includes(a.id));
-  for (const id of [...menus]) {
-    const all = places.get(id) ?? [], here = all.filter(named);
-    for (const node of here.length ? here : all) node.c?.forEach(collect);
-  }
-  return { operators: count(ops), ui: count(menus) };
+  for (const id of [...menus]) for (const node of placesIn(places.get(id) ?? [], named)) node.c?.forEach(collect);
+  return { operators: count(ops, named), ui: count(menus, named) };
 }
 
 function check(file) {
@@ -112,7 +97,7 @@ function check(file) {
   for (const title of sections.filter((title) => [LIMITS, REFERENCE].includes(title))) fail(`section ${title} repeats what the viewer makes from the front matter`);
   if (sections.join() !== SECTIONS.join()) fail(`sections are ${sections.join(", ")}, not ${SECTIONS.join(", ")}`);
   for (const [, href] of body.matchAll(/\]\(([^)\s]+)\)/g)) if (!/^(\w+:|#)/.test(href) && !exists(join(dirname(path), href.split("#")[0]))) fail(`link ${href} does not resolve`);
-  return { errors, entry: { ...data, page: path, open: openLink(data.example), example_title: examples.get(data.example), coverage: coverage(data) } };
+  return { errors, entry: { ...data, page: path, open: openLink(data.example), example_title: examples.get(data.example), coverage: featureCoverage(data) } };
 }
 
 const indexPage = (entries) => `# Features

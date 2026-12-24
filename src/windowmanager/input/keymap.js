@@ -1,6 +1,6 @@
 // Key bindings in Blender's terms: `keys` as Blender shows them ("Shift D", "Ctrl Numpad 1", "LEFTMOUSE CLICK_DRAG",
-// "Any LEFT_CTRL RELEASE"), `blender` the operator, menu or modal item they run, so scripts/blender-coverage.mjs
-// can count them. Events are window manager events (wm-event-system.js): { type, value, shift, ctrl, alt, oskey }.
+// "Any LEFT_CTRL RELEASE"), `blender` the operator, menu or modal item they run.
+// Events are window manager events (wm-event-system.js): { type, value, shift, ctrl, alt, oskey }.
 import { runOperator } from '../wm-operators.js';
 import rnaOperators from '../../makesrna/rna-operators.json' with { type: 'json' };
 
@@ -98,7 +98,7 @@ export function operatorKeys(idname, props = {}, keymaps = keyconfig) {
 
 // Runs the first binding whose keys match the event and whose poll passes. Returns whether one ran. A binding without
 // `run` runs its operator (`blender`) with its `props`.
-// `keymaps` names the Blender keymaps the bindings mirror; scripts/blender-coverage.mjs reads it.
+// `keymaps` names the Blender keymaps the bindings mirror.
 export function createKeymap(items, keymaps = []) {
   const bound = items.map((item) => ({ run: () => runOperator(item.blender, item.props ?? {}), ...item, parsed: [item.keys].flat().map(parseKeys) }));
   const matches = (p, event) => {

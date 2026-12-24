@@ -1,4 +1,5 @@
-export const percent = (node) => (node.total ? Math.round((node.score / node.total) * 100) + "%" : "n/a");
+/** The share of a node's places where Blender's own code works. */
+export const percent = ({ counts, total }) => (total ? Math.round(((counts.ran + counts.available) / total) * 100) + "%" : "n/a");
 
 // Editor icons as Blender shows them in the editor type menu.
 export const AREA_ICONS = {
