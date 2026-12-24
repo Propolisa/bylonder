@@ -5,35 +5,31 @@
 // through the region's View2D.
 import { mountBlenderArea } from '../screen/blender-area.js';
 import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
-import { report } from '../../windowmanager/wm-reports.js';
-import { pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { activeSpace } from '../screen/editor-types.js';
 import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { files } from '../../port/wasm.js';
-import { registered, module } from '../../python/bpy_interface.js';
+import { module } from '../../python/bpy_interface.js';
 import { kw } from '../../windowmanager/wm-operators.js';
 import { createImageView } from './image-view.js';
 
 const { exports: x, withArrays } = blenderModule;
-const SPACE_IMAGE = 6;
 // WM_toolsystem_default_tool for the Image Editor's modes.
 const DEFAULT_TOOLS = { PAINT: 'builtin.brush', UV: 'builtin.select_box', VIEW: 'builtin.sample' };
 
 //   engine, views: the app's (space_view3d/views.js); sync: the scene sync; editObject(): the object in Edit Mode and
-//   its edit mesh ({ ob, mesh }), or null.
-export function mountImageEditor(section, { header, engine, views, sync, editObject }) {
+//   its edit mesh ({ ob, mesh }), or null; place: what its screen says of it ({ ui_type, space }, file-screen.js).
+export function mountImageEditor(section, { header, engine, views, sync, editObject, place }) {
   const editor = { area: { space: 'IMAGE_EDITOR' } };
   let view = null;
-  const area = mountBlenderArea(section, { spacetype: SPACE_IMAGE, name: 'IMAGE_EDITOR', keymaps: ['Image Generic', 'Image'], header, tools: registered.IMAGE_PT_tools_active,
-    report: (error) => report('ERROR', error.message ?? String(error)), context: { imageEditor: editor },
+  const area = mountBlenderArea(section, { uiType: 'IMAGE_EDITOR', header, context: { imageEditor: editor },
     drawn: (main) => {
       view ??= createImageView(main, engine, views);
       const view2d = area.inContext((C) => withArrays([new Float32Array(8)], ([p]) => { x.region_view2d(C, p); return Array.from(new Float32Array(x.memory.buffer, p >>> 0, 8)); }));
       view.draw({ space: editor.space(), view2d, edit: editObject() });
     } });
-  editor.space = () => pointerStruct(structFind('Area'), 0, area.area.pointer).spaces.active;
+  editor.space = () => activeSpace(area.area.pointer);
   editor.refresh = area.refresh;
   editor.inContext = (fn) => area.inContext(fn);
-  // The editor type menu's Image Editor and UV Editor, and each screen's mode (runtime.js IMAGE_MODES).
   // The UV Editing and Texture Paint workspaces' editors show their toolbar and tool settings, as in Blender's startup file.
   editor.setMode = (mode) => {
     // The space in its screen's context: its region flags are found through the screen (rna_area_from_space).
@@ -46,9 +42,12 @@ export function mountImageEditor(section, { header, engine, views, sync, editObj
     });
     area.refresh();
   };
-  section.addEventListener('image-mode', (e) => editor.setMode(e.detail));
+  // The editor type menu's Image Editor and UV Editor, and each screen's mode.
+  const placed = ({ ui_type, space }) => editor.setMode(space?.mode ?? (ui_type === 'UV' ? 'UV' : 'VIEW'));
+  section.addEventListener('editor-place', ({ detail }) => placed(detail));
   editor.dispose = () => { view?.dispose(); area.dispose(); };
-  area.refresh();
+  if (place) placed(place);
+  else area.refresh();
   return editor;
 }
 

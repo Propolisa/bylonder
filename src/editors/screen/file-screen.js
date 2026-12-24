@@ -1,7 +1,11 @@
 // A screen as a .blend keeps it (main-api.cc main_file_workspaces: each area's vertex rectangle [x1, y1, x2, y2] from
 // the bottom left, its Area.ui_type and regions) as the dock's area tree. Blender's areas tile the screen, so each split
-// is an edge that every area of it lies on one side of; sizes are the vertex distances, as runtime.js shares them.
+// is an edge that every area of it lies on one side of; sizes are the vertex distances, as the dock shares them.
 const share = (a, b) => [100 * a / (a + b), 100 * b / (a + b)];
+// The least height stacked areas get, the Timeline's in Blender's Layout: a lower one (Compositing's Timeline, a header
+// and a row on Blender's screen) would fold away in a smaller window (dock.js).
+const LEAST = 77;
+const stacked = (a, b) => (a + b < 2 * LEAST ? share(a, b) : a < LEAST ? share(LEAST, a + b - LEAST) : b < LEAST ? share(a + b - LEAST, LEAST) : share(a, b));
 
 // The cut of rectangles along an axis (0: x, 1: y): an edge no rectangle crosses, else the one fewest cross.
 function cutOf(rects, axis) {
@@ -10,6 +14,9 @@ function cutOf(rects, axis) {
   const edges = [...new Set(rects.map((r) => r[axis + 2]))].filter((at) => at < high);
   return edges.map((at) => ({ axis, at, low, high, crossed: crossing(at) })).sort((a, b) => a.crossed - b.crossed)[0];
 }
+
+// A workspace's id, by which its screen is known.
+export const workspaceId = (name) => name.toLowerCase().replaceAll(' ', '-');
 
 export function areaTree(areas) {
   const sizes = {}, horizontal = {};
@@ -23,11 +30,29 @@ export function areaTree(areas) {
     const id = 'file:' + Object.keys(sizes).length;
     // Side by side left first; stacked top first, where Blender's y grows upwards.
     horizontal[id] = cut.axis === 1;
-    sizes[id] = cut.axis === 0 ? share(cut.at - cut.low, cut.high - cut.at) : share(cut.high - cut.at, cut.at - cut.low);
+    sizes[id] = cut.axis === 0 ? share(cut.at - cut.low, cut.high - cut.at) : stacked(cut.high - cut.at, cut.at - cut.low);
     const children = cut.axis === 0 ? [low, high] : [high, low];
     return { id, children: children.map(build) };
   };
   return { tree: build(areas.map((_, slot) => slot)), sizes, horizontal };
+}
+
+// A screen of { rect, ui_type, space } areas for the dock: each area the item editorOf(ui_type) gives its type, one of a
+// type the item itself (its editor, which every screen shares: the largest of those with no settings of their own),
+// another an area of its own ([id, item] in `extras`). places: what the screen says of each area, by its id.
+export function dockScreen(name, areas, items, editorOf) {
+  const { tree, sizes, horizontal } = areaTree(areas);
+  const rank = ({ rect: [x0, y0, x1, y1], space }) => (x1 - x0) * (y1 - y0) * (space ? 1 : 1e6), types = areas.map(({ ui_type }) => editorOf(ui_type));
+  const first = (type) => types.map((each, slot) => (each === type ? slot : -1)).filter((slot) => slot >= 0).reduce((a, b) => (rank(areas[b]) > rank(areas[a]) ? b : a));
+  const order = types.map((type, slot) => (first(type) === slot ? type : `area:${name}:${slot}`));
+  const hidden = items.filter((id) => !order.includes(id));
+  return {
+    tree,
+    extras: order.map((id, slot) => [id, types[slot]]).filter(([id, type]) => id !== type),
+    places: Object.fromEntries(order.map((id, slot) => [id, areas[slot]])),
+    headerless: order.filter((_, slot) => areas[slot].regions?.HEADER === false),
+    defaults: () => ({ order: [...order, ...hidden], hidden: [...hidden], sizes: structuredClone(sizes), horizontal: { ...horizontal } }),
+  };
 }
 
 // A file workspace's screen name, by its layout so another file's screen of the same name keeps its own edits.

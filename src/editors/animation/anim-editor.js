@@ -19,7 +19,7 @@ import { openMenu } from '../interface/menu.js';
 import { BlockView, PanelsView, treeMenu } from '../interface/block-view.js';
 import { regionPanels, regionHeader, menuTree, menuLabel, panelClosedSet, categorySet } from '../interface/ui-tree.js';
 import { drawRecording, buttonAt } from '../interface/region-draw.js';
-import { contextStruct } from '../../python/bpy_rna.js';
+import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import { createApp, h, reactive, markRaw, shallowRef } from 'vue';
 import { operatorIdname } from '../../makesrna/rna.js';
 import '../interface/layout-view.css';
@@ -100,11 +100,11 @@ const modifiers = (e) => (e.shiftKey ? KM_SHIFT : 0) | (e.ctrlKey ? KM_CTRL : 0)
 //   section: the area's element; header: its header element; space: GRAPH_EDITOR or DOPESHEET_EDITOR; uiType: the
 //   Dope Sheet's (TIMELINE or DOPESHEET); animation: the scene's (blenkernel/animation/model.js); rna: createRNA(host)
 //   for reports; sync: the scene's Main (blenkernel/main-sync.js), made current before Blender's code;
-//   commit(): an undo step.
+//   commit(): an undo step; place: what its screen says of it ({ space: { mode } }, screen/file-screen.js).
 // A module operator's status as the registry's operators return it: the event goes on after a pass through or a cancel.
 const statusName = (status) => (status & OPERATOR_PASS_THROUGH ? 'PASS_THROUGH' : status === OPERATOR_CANCELLED ? 'CANCELLED' : 'FINISHED');
 
-export function mountAnimEditor(section, { header, space, uiType = space === 'GRAPH_EDITOR' ? 'FCURVES' : 'DOPESHEET', animation, rna, sync: scene, commit = () => {} }) {
+export function mountAnimEditor(section, { header, space, uiType = space === 'GRAPH_EDITOR' ? 'FCURVES' : 'DOPESHEET', animation, rna, sync: scene, commit = () => {}, place }) {
   // A Dope Sheet's space is made as the startup file's Timeline area's, whose Dope Sheet it becomes, keeping its regions
   // (channels and sidebar hidden), as Blender switches an area's sub-type.
   const area = new AnimArea(animation.ids.blender, SPACE_TYPES[space], space === 'DOPESHEET_EDITOR' ? ACTION_MODES.TIMELINE : GRAPH_MODES[uiType] ?? -1);
@@ -490,6 +490,17 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
   // Keys go to the area under the pointer, as Blender's do.
   section.addEventListener('pointerenter', () => section.focus({ preventScroll: true }));
   section.addEventListener('pointerleave', () => { if (document.activeElement === section && !area.modal && !gesture) section.blur(); });
+  // A screen's Dope Sheet mode (Mask, Grease Pencil), left again for a screen that names none.
+  let placedMode;
+  const placed = ({ detail }) => {
+    const mode = detail.space?.mode;
+    if (!mode && !placedMode) return;
+    placedMode = mode;
+    area.inContext(RGN_TYPE_WINDOW, (C) => inPythonContext(C, () => { contextStruct().space_data.ui_mode = mode ?? 'DOPESHEET'; }));
+    redraw();
+  };
+  if (space === 'DOPESHEET_EDITOR') section.addEventListener('editor-place', placed);
+  if (place) placed({ detail: place });
   const resized = new ResizeObserver(redraw);
   resized.observe(section);
   const unsubscribe = animation.subscribe(redraw);

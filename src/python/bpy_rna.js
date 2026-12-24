@@ -6,7 +6,7 @@
 // calls back here (bpy_class_call), on an instance of the class over the struct Blender passes.
 import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { provided } from '../port/wasm.js';
-import { set, tuple, bool, AttributeError, py_TypeError, ValueError, KeyError, IndexError, Exception } from '../bl_py/org.transcrypt.__runtime__.js';
+import { set, tuple, bool, AttributeError, py_TypeError, ValueError, KeyError, IndexError, Exception, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
 
 const { exports: x } = blenderModule;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -197,6 +197,12 @@ function customValue(ptr, path) {
 }
 /** The value at an RNA path from bpy.data, a custom property's as its IDProperty holds it. */
 export const dataPathValue = (path) => customValue(pointerOf(blendData()), path);
+/** An enum property's items as its items callback gives them in context: [identifier, name, description, icon, value]. */
+export function enumItems(struct, path) {
+  withText([path], (p) => x.bpy_path_resolve(...pointerOf(struct), p));
+  const owner = outStruct(), [, , , prop] = out();
+  return enumItemsOf(owner, prop);
+}
 // The RNA type of a struct's custom property (`FLOAT` also when it holds a whole number), or null.
 export function customPropertyType(struct, key) {
   const ptr = pointerOf(struct);
@@ -250,6 +256,8 @@ const operatorTypes = new Map();
 const uiTypes = new Map();
 const isUI = (type) => uiTypes.get(type) ?? uiTypes.set(type, ['Menu', 'Panel', 'Header'].some((base) => x.bpy_struct_is_a(type, structFind(base)))).get(type);
 const isOperator = (type) => operatorTypes.get(type) ?? operatorTypes.set(type, x.bpy_struct_is_a(type, structFind('Operator'))).get(type);
+const propertiesTypes = new Map();
+const isOperatorProperties = (type) => propertiesTypes.get(type) ?? propertiesTypes.set(type, x.bpy_struct_is_a(type, structFind('OperatorProperties'))).get(type);
 function operatorProperty(ptr, name) {
   if (!isOperator(ptr[0])) return null;
   const properties = pointerOf(propertyGet(ptr, findProperty(ptr, 'properties')));
@@ -337,27 +345,32 @@ function propertySet(ptr, prop, value, name) {
   if (!(flags & INFO_EDITABLE)) throw AttributeError(`bpy_struct: attribute "${name}" from "${structIdentifier(ptr[0])}" is read-only`);
   writeProperty(ptr, prop, kind, flags, value, -1);
 }
+// The context a value's update runs in; none for the operator properties a draw gives its buttons, whose update the
+// module answers with a redraw of the whole window, and so with the next draw.
+let drawing = 0;
 function writeProperty([type, id, data], prop, kind, flags, value, index) {
+  const updates = drawing && isOperatorProperties(type) ? 0 : C;
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       const list = numberList(value);
       ensureNumbers(list.length);
       numbers().set(list);
-      x.bpy_numbers_set(C, type, id, data, prop, index, numbersPointer, list.length);
+      x.bpy_numbers_set(updates, type, id, data, prop, index, numbersPointer, list.length);
       return;
     }
-    case STRING: withText([value ?? ''], (p) => x.bpy_string_set(C, type, id, data, prop, p)); return;
+    case STRING: withText([value ?? ''], (p) => x.bpy_string_set(updates, type, id, data, prop, p)); return;
     case ENUM:
       // A custom enum is set by its item value too, as Python's subscript sets its IDProperty.
       if (typeof value === 'number') value = enumItemsOf([type, id, data], prop).find((item) => item[4] === value)?.[0] ?? String(value);
-      if (!withText([enumText(value)], (p) => x.bpy_enum_set(C, type, id, data, prop, p))) {
+      // Items made for a context are found with it only.
+      if (!withText([enumText(value)], (p) => x.bpy_enum_set(updates, type, id, data, prop, p) || (!updates && x.bpy_enum_set(C, type, id, data, prop, p)))) {
         throw py_TypeError(`bpy_struct: item.attr = val: enum "${value}" not found in ${cString(x.bpy_property_identifier(prop))}`);
       }
       return;
     case POINTER: {
       const [vtype, vid, vdata] = pointerOf(value) ?? [0, 0, 0];
       if (value != null && !pointerOf(value)) throw py_TypeError('bpy_struct: expected a bpy_struct');
-      x.bpy_pointer_set(C, type, id, data, prop, vtype, vid, vdata);
+      x.bpy_pointer_set(updates, type, id, data, prop, vtype, vid, vdata);
       return;
     }
     default:
@@ -620,11 +633,11 @@ function operatorThrew(cls, ptr, error, cancel) {
 provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPythonContext(CPointer || C, () => {
   classCalls++;
   const ptr = [type >>> 0, owner >>> 0, data >>> 0], cls = classOfType.get(ptr[0]);
-  const { flag, parameters } = functionInfo(func >>> 0);
+  const { flag, parameters } = functionInfo(func >>> 0), method = functionName(func >>> 0), draws = method.startsWith('draw');
+  drawing += draws;
   try {
     const args = [], outputs = [];
     parameters.forEach((parameter, index) => (parameter[3] & PARM_OUTPUT ? outputs.push(index) : args.push(getParameter(parms >>> 0, index, parameter))));
-    const method = functionName(func >>> 0);
     const self = flag & FUNC_NO_SELF ? cls : instance(ptr, cls);
     const added = method === 'draw' && isUI(ptr[0]);
     if (added) x.python_draw_added(CPointer || C, ...ptr, true);
@@ -639,6 +652,7 @@ provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPython
     if (OPERATOR_RUNS.includes(functionName(func >>> 0)) && baseType(cls) === structFind('Operator')) operatorThrew(cls, ptr, error, (result) => setParameter(parms >>> 0, output, parameters[output], result));
     return -1;
   } finally {
+    drawing -= draws;
     classCalls--;
   }
 });
@@ -679,8 +693,19 @@ provided.bpy_class_define = (id, srna, ot) => {
   if (typeof main === 'string') withText([main], (p) => x.bpy_operator_property_set(ot, p));
 };
 
+// A class's own draw functions given through __get__, as the class's other methods are: one taken from another class
+// (type(...), draw = Other.draw) or made by Menu.append is a plain function of `self`, which Python binds to the instance
+// and Transcrypt does not. A class written here has methods, which read `this` and have no prototype.
+export function bindDraws(cls) {
+  for (const name of ['draw', 'draw_header', 'draw_header_preset']) {
+    const draw = Object.getOwnPropertyDescriptor(cls, name)?.value;
+    if (draw?.prototype) Object.defineProperty(cls, name, { get() { return __get__(this, draw); }, configurable: true });
+  }
+}
+
 // Registers a class as Blender's register_class does; returns its type.
 export function registerClass(cls) {
+  bindDraws(cls);
   const base = baseType(cls);
   if (!base) throw ValueError(`register_class(...): expected a subclass of a registerable RNA type (${cls.__name__})`);
   const id = classes.push(cls) - 1;

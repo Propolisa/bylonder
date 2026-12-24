@@ -3,7 +3,8 @@
 // Operators run in it, in one of its regions, as Blender's handlers run them; drawing reads what it lists.
 import { blenderModule, setOperatorProperties, pollOperator } from '../../bmesh/bmesh-wasm.js';
 import { FCurve, Action, EVENT_TYPES, EVENT_VALUES } from '../../blenkernel/animation/anim-blender.js';
-import '../interface/region-draw.js';
+import { parseRecording } from '../interface/region-draw.js';
+import { areaNew, areaClose } from '../../windowmanager/wm-window.js';
 
 const { exports: x, withArrays, withString, cString } = blenderModule;
 const view = () => new DataView(x.memory.buffer);
@@ -60,12 +61,13 @@ export class AnimArea {
   constructor(main, spacetype, subtype = -1) {
     this.main = main;
     this.spacetype = spacetype;
-    this.pointer = x.wm_area_new(main.C, spacetype, subtype) >>> 0;
+    this.made = subtype;
+    this.pointer = areaNew(main.C, spacetype, subtype);
     this.modal = null;
   }
   dispose() {
     this.cancelModal();
-    x.wm_area_free(this.main.C, this.pointer);
+    areaClose(this.main.C, this.pointer, this.spacetype, this.made);
   }
   region(type) { return x.anim_area_region(this.pointer, type) >>> 0; }
   v2d(type = RGN_TYPE_WINDOW) { return new View2D(x.anim_region_v2d(this.region(type)) >>> 0); }
@@ -76,7 +78,7 @@ export class AnimArea {
   }
   sync() { x.anim_area_sync(this.pointer); }
   // A region drawn by its own draw callback, or its overlay's, as region-draw.cc records it ({ draw, buttons }).
-  draw(type, overlay = false) { return JSON.parse(cString(x.wm_region_draw(this.main.C, this.pointer, type, overlay))); }
+  draw(type, overlay = false) { return parseRecording(cString(x.wm_region_draw(this.main.C, this.pointer, type, overlay))); }
   // A button of a region's last draw pressed as Blender's handlers apply it (a toggle flipped), with the keys held.
   press(type, index, modifier = 0) { return this.inContext(type, (C) => x.region_button_press(C, index, -1, modifier)); }
   // The space's dope sheet: its filter text (DopeSheet.filter_text) and flag (ADS_FLAG_*).

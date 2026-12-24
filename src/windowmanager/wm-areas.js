@@ -8,7 +8,7 @@ import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
 const hosts = new Set(), watchers = new Set(), layouts = new Set();
-let window = null, active = null;
+let window = null, active = null, taken = null;
 
 // host: { element, area, context: its context area (wm-operators.js inArea), layout(), redraw(regions),
 // finished(operators), keys(event), takes?(native): whether Blender's window takes an event over the element (by default
@@ -87,6 +87,12 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
   return result;
 }
 
+// After a button of one of these editors changed Blender's data: the scene shows it, as one undo step.
+export function edited() {
+  page.end({});
+  page.commit();
+}
+
 const hostOf = (native) => [...hosts].find((host) => host.element.contains(native.target) && (host.takes?.(native) ?? true));
 export const takes = (native) => !!hostOf(native);
 // Whether an event is over an area in a window of its own (the File Browser's), whose events the page never gets.
@@ -94,6 +100,7 @@ export const keeps = (native) => !!hostOf(native)?.window;
 
 export function send(native, kind, data, strings) {
   active = hostOf(native);
+  taken = native;
   blenderWindow().size = { width: innerWidth, height: innerHeight };
   for (const layout of layouts) layout();
   for (const host of hosts) host.layout();
@@ -114,4 +121,8 @@ export function ticking() {
   });
 }
 // The keymaps of the area an event Blender's window left unhandled came from.
-export const areaKeys = (event) => !!(active?.element.contains(event.native?.target) && active.keys(event));
+// By the event, not its target: a redraw replaces what a region drew, the element under the pointer with it.
+const ofArea = (event) => !!active && event.native === taken;
+export const areaKeys = (event) => ofArea(event) && active.keys(event);
+// A layer of the 3D View's keymaps, which an event over one of those areas never reaches.
+export const outsideAreas = (keys) => (event) => !ofArea(event) && keys(event);

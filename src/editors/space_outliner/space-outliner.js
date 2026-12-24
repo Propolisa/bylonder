@@ -7,7 +7,7 @@
 import { blenderModule, operatorNames, pollOperator } from '../../bmesh/bmesh-wasm.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
-import { inArea, invokeOperator, registerOperator } from '../../windowmanager/wm-operators.js';
+import { contextArea, inArea, invokeOperator, registerOperator } from '../../windowmanager/wm-operators.js';
 import { trackpadGesture } from '../../windowmanager/wm-event-system.js';
 import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
 import { openMenu } from '../interface/menu.js';
@@ -15,6 +15,8 @@ import { buttonAt, drawRecording } from '../interface/region-draw.js';
 import { SvgContext } from '../interface/svg-context.js';
 import { BlockView, treeMenu } from '../interface/block-view.js';
 import { regionHeader, menuTree, menuLabel } from '../interface/ui-tree.js';
+import { inPythonContext } from '../../python/bpy_rna.js';
+import { activeSpace } from '../screen/editor-types.js';
 import { createApp, h, reactive, markRaw } from 'vue';
 import '../interface/layout-view.css';
 import { hidden } from '../object/identity.js';
@@ -33,9 +35,22 @@ const BUTTONS = ['LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE', 'BUTTON4MOUSE', 'BUTT
 // The ui::ButtonType values of the buttons the Outliner defines.
 const BUT_TEXT = 3, BUT_LABEL = 21, BUT_DRAG_LOCK = 1 << 12;
 
-//   world, editor, commands: Bylonder's; scene: the scene's Main (createMainSync); rna: createRNA(host); region: the
-//   element the main region fills; header: the area's header element.
-export function createOutliner({ world, editor, commands, sync: scene, rna, region, header }) {
+// Its operators run in the Outliner that is the context area, elsewhere in the first; View2D's act on the region they run
+// in, so the Outliner's run in an Outliner only.
+const outliners = new Set();
+const outliner = () => contextArea()?.outliner ?? [...outliners][0];
+for (const idname of operatorNames().filter((name) => /^(outliner|view2d)\./.test(name))) {
+  registerOperator(idname, {
+    run: (props, event) => outliner().run(idname, props, event),
+    poll: () => !!outliner()?.poll(idname),
+  }, idname.startsWith('view2d.') ? 'OUTLINER' : null);
+}
+
+//   world, editor, commands: Bylonder's; scene: the scene's Main (createMainSync); rna: createRNA(host); section: its
+//   area's element; header: the area's header element; place: what its screen says of it ({ space: {
+//   display_mode } }, screen/file-screen.js).
+export function createOutliner({ world, editor, commands, sync: scene, rna, section, header, place }) {
+  const region = section.querySelector('.bl-outliner') ?? section.appendChild(Object.assign(document.createElement('div'), { className: 'bl-outliner' }));
   const area = new OutlinerArea(scene.blender);
   const view = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   view.classList.add('bl-ui', 'bl-outliner-region');
@@ -45,7 +60,7 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, regi
   let recording = { draw: [], buttons: [] }, textField = null, pointer = [0, 0];
 
   // The Outliner as the context area: its operators act on it, and wm.call_menu opens its menus.
-  const outlinerArea = { space: 'OUTLINER', menu: (name) => (event) => openOutlinerMenu(name, event), inContext: (fn) => area.inContext(fn) };
+  const outlinerArea = { space: 'OUTLINER', outliner: { run, poll: (idname) => area.inContext((C) => pollOperator(C, idname)) }, menu: (name) => (event) => openOutlinerMenu(name, event), inContext: (fn) => area.inContext(fn) };
   const inOutliner = (fn) => (...args) => inArea(outlinerArea, () => fn(...args));
 
   const keys = keymapHandler(KEYMAPS);
@@ -89,13 +104,6 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, regi
     const result = area.run(idname, props, blenderEvent(event) ?? { type: 'NONE', value: 'NOTHING', region: pointer });
     if (area.gesture) return startGesture(props, event?.value === 'CLICK_DRAG' ? { x: event.clientX, y: event.clientY } : null);
     return finished(result);
-  }
-  // View2D's operators act on the region they run in: the Outliner's run in the Outliner only.
-  for (const idname of operatorNames().filter((name) => /^(outliner|view2d)\./.test(name))) {
-    registerOperator(idname, {
-      run: (props, event) => run(idname, props, event),
-      poll: () => area.inContext((C) => pollOperator(C, idname)),
-    }, idname.startsWith('view2d.') ? 'OUTLINER' : null);
   }
 
   // Menus: one an operator called (WM_menu_name_call), or wm.call_menu's, at the pointer.
@@ -342,10 +350,16 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, regi
       draw();
     }
   }
+  // Its settings through RNA, which draws it.
+  const setSpace = (values) => { area.inContext((C) => inPythonContext(C, () => Object.assign(activeSpace(area.pointer), values))); draw(); };
+  const placed = ({ detail }) => detail.space && setSpace(detail.space);
+  section.addEventListener('editor-place', placed);
+  outliners.add(outlinerArea.outliner);
+  if (place) placed({ detail: place });
   const resized = new ResizeObserver(() => draw());
   resized.observe(region);
   const unsubscribe = world.collections.subscribe(() => refresh());
   draw();
 
-  return { refresh, draw, area, dispose() { scroll.stop(); resized.disconnect(); unsubscribe(); area.cancel(); dragTip.remove(); headerApp.unmount(); } };
+  return { refresh, draw, area, dispose() { outliners.delete(outlinerArea.outliner); section.removeEventListener('editor-place', placed); scroll.stop(); resized.disconnect(); unsubscribe(); area.cancel(); dragTip.remove(); headerApp.unmount(); } };
 }

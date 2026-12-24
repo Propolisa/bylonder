@@ -7,15 +7,11 @@ import { createApp, h } from 'vue';
 import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { mountBlenderArea } from '../screen/blender-area.js';
 import { tick, watchRedraws } from '../../windowmanager/wm-areas.js';
-import { RGN_TYPE_TOOLS, RGN_TYPE_TOOL_PROPS, RGN_TYPE_UI, RGN_TYPE_EXECUTE } from '../../windowmanager/wm-window.js';
+import { RGN_TYPE_TOOL_PROPS } from '../../windowmanager/wm-window.js';
 import FileBrowserWindow from './FileBrowserWindow.vue';
 import '../interface/components/tailwind.css';
 
-export const SPACE_FILE = 5;
 const { exports: x } = blenderModule;
-// The side regions 240 pixels wide (space_file.cc), in widget units.
-const SIDES = [{ type: RGN_TYPE_TOOLS, edge: 'left', units: 12 }, { type: RGN_TYPE_TOOL_PROPS, edge: 'right', units: 12 },
-  { type: RGN_TYPE_UI, edge: 'top' }, { type: RGN_TYPE_EXECUTE, edge: 'bottom' }];
 const text = (value) => (typeof value === 'string' ? value : new TextDecoder().decode(value));
 
 // Resolves once the File Browser for `op` closed, the operator run or cancelled. fromDisk(directory): files from
@@ -40,8 +36,7 @@ export function browseFiles(op, { fromDisk, options = true } = {}) {
       resolve();
     };
     const mount = (section) => {
-      area = mountBlenderArea(section, { spacetype: SPACE_FILE, name: 'FILE_BROWSER', keymaps: ['File Browser', 'File Browser Main', 'File Browser Buttons'],
-        header: false, sides: options ? SIDES : SIDES.filter((side) => side.type !== RGN_TYPE_TOOL_PROPS), window: true, init: ({ pointer }) => x.fileselect_area_set(pointer, op) });
+      area = mountBlenderArea(section, { uiType: 'FILES', header: false, without: options ? [] : [RGN_TYPE_TOOL_PROPS], window: true, init: ({ pointer }) => x.fileselect_area_set(pointer, op) });
       // The operator ran or was cancelled: the window goes at once, before it draws for an operator that is gone, and
       // the area lets go of it, so freeing the area does not cancel it again.
       unwatch = watchRedraws(() => {

@@ -34,6 +34,17 @@ provided.region_icon_svg = (name, out, capacity) => {
   return bytes.length;
 };
 
+// What the module links nothing for and a region's draw may leave out: batches the recording has no operation for, and
+// the framebuffers they draw into.
+const LEFT_OUT = ['36GPU_viewport_framebuffer_overlay_getEPNS_11GPUViewportE', '28GPU_framebuffer_bind_no_srgbEPNS_3gpu11FrameBufferE', '26GPU_framebuffer_active_getEv',
+  '19GPU_batch_create_exENS_11GPUPrimTypeEPNS_3gpu7VertBufEPNS1_8IndexBufENS_12GPUBatchFlagE', '29GPU_batch_program_set_builtinEPNS_3gpu5BatchENS_16GPUBuiltinShaderE',
+  '29GPU_shader_get_builtin_shaderENS_16GPUBuiltinShaderE', '21GPU_batch_preset_quadEv', '20GPU_batch_draw_rangeEPNS_3gpu5BatchEii', '29GPU_batch_draw_instance_rangeEPNS_3gpu5BatchEii',
+  '20GPU_batch_set_shaderEPNS_3gpu5BatchEPNS0_6ShaderEPKNS0_6shader23SpecializationConstantsE', '17GPU_batch_discardEPNS_3gpu5BatchE'];
+for (const name of LEFT_OUT) provided[`_ZN7blender${name}`] ??= () => 0;
+
+// A recording from its JSON, in which an empty block's bounds print as inf or nan.
+export const parseRecording = (text) => JSON.parse(text.replace(/([[,:])-?(?:inf|nan)(?=[\],}])/g, '$10'));
+
 const css = ([r, g, b, a]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
 
 // UI_CNR_*: which corners of a round box are round.

@@ -4,23 +4,20 @@ import { iconEl, iconButton } from '../editors/interface/icon.js';
 import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
-import { fileScreenName } from '../editors/screen/file-screen.js';
+import { fileScreenName, workspaceId } from '../editors/screen/file-screen.js';
+import templates from '../editors/screen/screens.json' with { type: 'json' };
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow, workspacesChanged }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
   const menus = $('topbar-menus');
   const autoRun = $('auto-run');
-  // The workspaces (examples.js GENERAL by default), each opening the screen the scene's window has for it
-  // (docs/blender-boundary.md, Workspaces): Scripting's, Shading's, Modeling's (Modeling and Sculpting), UV Editing's,
-  // Texture Paint's, Geometry Nodes', Compositing's, else Layout's.
-  // A project made from an application template has the template's workspaces (the 2D Animation template's).
-  const SCREENS = { Scripting: 'scripting', Shading: 'shading', Modeling: 'modeling', Sculpting: 'modeling', 'UV Editing': 'uv-editing', 'Texture Paint': 'texture-paint',
-    'Geometry Nodes': 'geometry-nodes', Compositing: 'compositing', '2D Animation': '2d-animation', '2D Full Canvas': '2d-full-canvas', Game: 'game' };
-  // A workspace read from a .blend has its file's screen (its areas, file-screen.js).
-  const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas]) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name, mode, overlay, areas,
-    screen: areas?.length ? fileScreenName(name, areas) : SCREENS[name] ?? 'layout' }));
+  // The workspaces (examples.js GENERAL by default), each opening the screen the scene's window has by its id
+  // (docs/blender-boundary.md, Workspaces), or Layout's where it has none; one with areas (a .blend's, or an added
+  // template's) has a screen of them (file-screen.js).
+  const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas]) => ({ id: workspaceId(name), name, mode, overlay, areas,
+    screen: areas?.length ? fileScreenName(name, areas) : workspaceId(name) }));
   let workspaces = workspacesOf(GENERAL);
   let selected = 'layout';
   const current = () => selected;
@@ -139,18 +136,39 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     bar.querySelector('.bl-logo')?.remove();
   };
   const tabs = $('workspace-tabs');
+  // Blender's Add Workspace: the startup file's workspaces and the application templates' (screens.json), each added after
+  // the others with the screen it has there and shown.
+  const addWorkspace = ({ name, object_mode: mode, areas }) => {
+    const names = workspaces.map((w) => w.name), numbered = (n) => (n ? `${name}.${String(n).padStart(3, '0')}` : name);
+    let n = 0;
+    while (names.includes(numbered(n))) n++;
+    const before = workspaces.find((w) => w.id === selected).mode, list = [...listed, [numbered(n), mode, {}, areas]];
+    workspacesChanged(list, numbered(n));
+    setWorkspaces(list, numbered(n));
+    entering = null;
+    if (dock.maximized !== 'scene') dock.maximize('scene');
+    sendScreen(mode === before ? null : mode);
+  };
+  const addButton = iconButton('add', 'Add Workspace', (e) => openMenu(Object.entries(templates).map(([template, list]) => ({
+    label: template.replaceAll('_', ' '), icon: 'workspace', items: () => list.map((workspace) => ({ label: workspace.name, run: () => addWorkspace(workspace) })),
+  })), e.currentTarget, 'Add Workspace'));
+  let listed = GENERAL;
   // The project's workspaces ([name, object mode, overlay, file screen areas] entries, General's by default), the one
   // named `active` active, else the first.
   const setWorkspaces = (list = GENERAL, active) => {
+    listed = list;
     workspaces = workspacesOf(list);
-    tabs.replaceChildren(...workspaces.map(({ id, name }) => Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => setWorkspace(id) })));
-    tabs.querySelectorAll('button').forEach((b, i) => { b.dataset.workspace = workspaces[i].id; });
+    tabs.replaceChildren(...workspaces.map(({ id, name }) => {
+      const tab = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => setWorkspace(id) });
+      tab.dataset.workspace = id;
+      return tab;
+    }), addButton);
     const first = workspaces.find((w) => w.name === active) ?? workspaces[0];
     selected = first.id;
     entering = first.mode === 'OBJECT' ? null : first.mode;
     sync();
   };
-  const sync = () => tabs.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.workspace === current()));
+  const sync = () => tabs.querySelectorAll('[data-workspace]').forEach(b => b.classList.toggle('active', b.dataset.workspace === current()));
   setWorkspaces();
   new MutationObserver(sync).observe(document.querySelector('#workspace'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   sync();

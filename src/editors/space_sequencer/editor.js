@@ -13,9 +13,9 @@ function whenVisible(element, run) {
   return () => observer.disconnect();
 }
 
-// onOpen(): once, when the area first shows its editors.
-export function mountSequencerEditor(section, { adapter, header, notify, onOpen = () => {} }) {
-  const state = { viewType: 'SEQUENCER_PREVIEW', sidebar: false };
+// viewType: the view it starts in; onOpen(): once, when the area first shows its editors.
+export function mountSequencerEditor(section, { adapter, header, notify, viewType = 'SEQUENCER_PREVIEW', onOpen = () => {} }) {
+  const state = { viewType, sidebar: false };
   section.classList.add('vse-area');
   section.innerHTML = '<div class="vse-main"><div class="vse-slot vse-preview"></div><div class="vse-slot vse-sequencer"></div></div><div class="vse-slot vse-sidebar"></div><div class="vse-loading">Loading Video Sequencer...</div>';
   const slots = { preview: section.querySelector('.vse-preview'), sequencer: section.querySelector('.vse-sequencer'), properties: section.querySelector('.vse-sidebar') };
@@ -60,23 +60,25 @@ export function mountSequencerEditor(section, { adapter, header, notify, onOpen 
   section.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input,textarea,select,[contenteditable="true"]')) { state.sidebar = !state.sidebar; sync(); }
   });
+  const placed = ({ detail }) => { if (detail.space?.view_type) { state.viewType = detail.space.view_type; sync(); } };
+  section.addEventListener('editor-place', placed);
   const stop = whenVisible(section, () => { started = true; sync(); });
   sync();
   return {
-    dispose() { stop(); for (const m of Object.values(mounted)) if (m && m !== 'pending') m.dispose(); },
+    dispose() { stop(); section.removeEventListener('editor-place', placed); for (const m of Object.values(mounted)) if (m && m !== 'pending') m.dispose(); },
   };
 }
 
-// Blender's File Browser, used here as the media pool: import footage, audio and images, then drag them into
+// The media pool: import footage, audio and images, then drag them into
 // the Sequencer.
-export function mountFileBrowser(section, { adapter, notify }) {
+export function mountMediaPool(section, { adapter, notify }) {
   section.classList.add('vse-area', 'vse-file-browser');
-  section.innerHTML = '<div class="vse-slot vse-media"></div><div class="vse-loading">Loading File Browser...</div>';
+  section.innerHTML = '<div class="vse-slot vse-media"></div><div class="vse-loading">Loading Media Pool...</div>';
   const slot = section.querySelector('.vse-media'), loading = section.querySelector('.vse-loading');
   let mounted = null;
   const stop = whenVisible(section, async () => {
     try { mounted = await adapter.mount('media', slot); loading.hidden = true; }
-    catch (error) { notify('File Browser: ' + (error.message || error)); console.error(error); }
+    catch (error) { notify('Media Pool: ' + (error.message || error)); console.error(error); }
   });
   return { dispose() { stop(); mounted?.dispose(); } };
 }

@@ -42,6 +42,8 @@ path = [
   "src/nodes/blender/node-types.json",
   "src/editors/interface/theme-default.json",
   "src/editors/interface/icon-themes.json",
+  # The workspaces of Blender's startup file and application templates.
+  "src/editors/screen/screens.json",
   "src/editors/interface/userdef-default-theme.js",
   "public/icons/blender/**",
   # config.ocio names an ocio-license.txt Blender does not have; AgX and Filmic upstream carry no license.

@@ -7,18 +7,17 @@ import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { startPython, pythonRan } from '../../python/python.js';
 import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
 import { report } from '../../windowmanager/wm-reports.js';
-import { blendData, pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { blendData } from '../../python/bpy_rna.js';
+import { activeSpace } from '../screen/editor-types.js';
 
-const SPACE_TEXT = 9;
 // The project's entry point, which the Text Editor shows first and cannot unlink.
 const ENTRY = 'index.js';
 
 export function mountTextEditor(section, { header, files, context, beforeRun = () => {}, afterRun = () => {} }) {
   const editor = { beforeRun, afterRun, context };
-  const area = mountBlenderArea(section, { spacetype: SPACE_TEXT, name: 'TEXT_EDITOR', keymaps: ['Text Generic', 'Text'], header, footer: true,
-    finished: () => files.flush(), report: (error) => report('ERROR', error.message ?? String(error)), context: { textEditor: editor } });
+  const area = mountBlenderArea(section, { uiType: 'TEXT_EDITOR', header, finished: () => files.flush(), context: { textEditor: editor } });
   editor.area = { space: 'TEXT_EDITOR' };
-  editor.space = () => pointerStruct(structFind('Area'), 0, area.area.pointer).spaces.active;
+  editor.space = () => activeSpace(area.area.pointer);
   editor.refresh = area.refresh;
   // A script runs in this area's context, as Blender runs it in the Text Editor's.
   editor.inContext = area.inContext;

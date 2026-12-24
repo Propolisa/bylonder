@@ -12,7 +12,7 @@ import { BYLONDER_ICON } from '../../python/bpy_icons.js';
 
 export const press = (b, ui, value = -1) => {
   ui.inContext((C) => buttonPress(C, b, value));
-  ui.undoPush(b.text || b.tip || b.type);
+  ui.undoPush(b.text || b.tip || b.type, b);
   ui.refresh();
 };
 
@@ -31,20 +31,13 @@ export function runOperator(b, ui, event, { invoke: inMenu = false } = {}) {
   if (!own) ui.refresh();
 }
 
-// The editor type menu's items (Area.ui_type's) choose the area's editor, which the page's screen lays out
-// (screen/dock.js): an `editor-type` event from the menu's button asks it whether it has the editor (`available`) or to
-// show it (`choose`).
-function editorType(owner, label, choose) {
-  const detail = { label, choose, available: false };
+// The editor type menu's items (Area.ui_type's, by their labels) choose the area's editor, which the page's screen
+// shows (screen/dock.js): an `editor-type` event from the menu's button asks it whether it has the editor
+// (`available`), to show it (`choose`), and which of the page's own, Blender having none of them, follow (`own`:
+// [{ label, icon, run }]).
+function askScreen(owner, detail) {
   owner.dispatchEvent(new CustomEvent('editor-type', { bubbles: true, detail }));
-  return detail.available;
-}
-
-// The page's own editors Blender has none of (the Export editor), by label, which the screen adds to the menu.
-function ownEditors(owner) {
-  const detail = { own: [] };
-  owner.dispatchEvent(new CustomEvent('editor-type', { bubbles: true, detail }));
-  return detail.own;
+  return detail;
 }
 
 // A menu tree's items as menu.js entries: operators, toggles and enum items, labels as headings, separators and
@@ -68,7 +61,8 @@ export function treeMenu(tree, ui, editorTypeOwner) {
         break;
       default:
         if (editorTypeOwner) {
-          items.push({ label: text, icon: iconName, title: node.tip, keys: shortcut, enabled: () => editorType(editorTypeOwner, text, false), run: () => editorType(editorTypeOwner, text, true) });
+          items.push({ label: text, icon: iconName, title: node.tip, keys: shortcut, enabled: () => !!askScreen(editorTypeOwner, { label: text }).available,
+            run: () => askScreen(editorTypeOwner, { label: text, choose: true }) });
           break;
         }
         const unavailable = () => node.operator && unavailableReason(node.operator);
@@ -82,7 +76,7 @@ export function treeMenu(tree, ui, editorTypeOwner) {
     }
   };
   visit(tree);
-  if (editorTypeOwner) items.push('-', { heading: 'Bylonder' }, ...ownEditors(editorTypeOwner).map((label) => ({ label, icon: 'BYLONDER', run: () => editorType(editorTypeOwner, label, true) })));
+  if (editorTypeOwner) items.push('-', { heading: 'Bylonder' }, ...askScreen(editorTypeOwner, { own: [] }).own);
   return items.filter((item, i, all) => item !== '-' || (i > 0 && all[i - 1] !== '-' && i < all.length - 1));
 }
 
@@ -98,7 +92,7 @@ export function treeSearch(tree, ui) {
     enabled: () => !item.disabled,
     run: () => {
       ui.inContext((C) => buttonSearchApply(C, search, query, index));
-      ui.undoPush(search.tip || item.name);
+      ui.undoPush(search.tip || item.name, search);
       ui.refresh();
     },
   }));
@@ -112,7 +106,7 @@ export function propSearchItems(b, ui) {
     label: name,
     run: () => {
       ui.inContext((C) => buttonTextSet(C, b, name));
-      ui.undoPush(b.tip || b.rna?.prop || name);
+      ui.undoPush(b.tip || b.rna?.prop || name, b);
       ui.refresh();
     },
   }));

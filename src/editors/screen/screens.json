@@ -1,0 +1,159 @@
+{
+  "General": [
+    {"name":"Layout","object_mode":"OBJECT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1577,98],"ui_type":"TIMELINE"},
+      {"rect":[0,98,1577,1054],"ui_type":"VIEW_3D"}
+    ]},
+    {"name":"Modeling","object_mode":"EDIT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1577,1054],"ui_type":"VIEW_3D"}
+    ]},
+    {"name":"Sculpting","object_mode":"SCULPT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1577,1054],"ui_type":"VIEW_3D"}
+    ]},
+    {"name":"UV Editing","object_mode":"EDIT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,789,1054],"ui_type":"UV","space":{"mode":"UV"}},
+      {"rect":[789,21,1577,1054],"ui_type":"VIEW_3D"}
+    ]},
+    {"name":"Texture Paint","object_mode":"TEXTURE_PAINT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,789,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"PAINT"}},
+      {"rect":[789,21,1577,1054],"ui_type":"VIEW_3D"}
+    ]},
+    {"name":"Shading","object_mode":"OBJECT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,292,538],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}},
+      {"rect":[292,21,1577,538],"ui_type":"ShaderNodeTree"},
+      {"rect":[0,538,292,1054],"ui_type":"FILES","space":{"show_region_toolbar":false}},
+      {"rect":[292,538,1577,1054],"ui_type":"VIEW_3D","shading":{"type":"MATERIAL","studiolight_background_alpha":1},"regions":{"TOOLS":false}}
+    ]},
+    {"name":"Animation","object_mode":"POSE","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,457,562,1054],"ui_type":"VIEW_3D","space":{"view_perspective":"CAMERA"},"regions":{"TOOLS":false}},
+      {"rect":[0,21,1577,457],"ui_type":"DOPESHEET"},
+      {"rect":[562,457,1577,1054],"ui_type":"VIEW_3D","regions":{"TOOLS":false}}
+    ]},
+    {"name":"Rendering","object_mode":"OBJECT","areas":[
+      {"rect":[1577,21,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,21,1577,98],"ui_type":"TIMELINE"},
+      {"rect":[0,98,1577,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}}
+    ]},
+    {"name":"Compositing","object_mode":"OBJECT","areas":[
+      {"rect":[1577,578,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,578,1577,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}},
+      {"rect":[0,21,1919,73],"ui_type":"TIMELINE"},
+      {"rect":[0,73,1919,578],"ui_type":"CompositorNodeTree"}
+    ]},
+    {"name":"Geometry Nodes","object_mode":"OBJECT","areas":[
+      {"rect":[1577,21,1919,863],"ui_type":"PROPERTIES"},
+      {"rect":[0,98,1577,578],"ui_type":"GeometryNodeTree"},
+      {"rect":[657,578,1577,1054],"ui_type":"VIEW_3D"},
+      {"rect":[0,578,657,1054],"ui_type":"SPREADSHEET"},
+      {"rect":[1577,863,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1577,98],"ui_type":"TIMELINE"}
+    ]},
+    {"name":"Scripting","object_mode":"OBJECT","areas":[
+      {"rect":[1577,21,1919,629],"ui_type":"PROPERTIES"},
+      {"rect":[1577,850,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,561,193],"ui_type":"INFO","regions":{"HEADER":false}},
+      {"rect":[1577,629,1919,850],"ui_type":"OUTLINER","space":{"display_mode":"DATA_API"}},
+      {"rect":[561,21,1577,1054],"ui_type":"TEXT_EDITOR"},
+      {"rect":[0,659,561,1054],"ui_type":"VIEW_3D","regions":{"TOOLS":false}},
+      {"rect":[0,193,561,659],"ui_type":"CONSOLE"}
+    ]}
+  ],
+  "2D_Animation": [
+    {"name":"2D Animation","object_mode":"PAINT_GREASE_PENCIL","areas":[
+      {"rect":[1586,21,1919,873],"ui_type":"PROPERTIES"},
+      {"rect":[1586,873,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1586,196],"ui_type":"DOPESHEET","space":{"mode":"GPENCIL"}},
+      {"rect":[0,196,1586,1054],"ui_type":"VIEW_3D","shading":{"type":"MATERIAL","studiolight_background_alpha":0},"space":{"view_perspective":"CAMERA"}}
+    ]},
+    {"name":"2D Full Canvas","object_mode":"PAINT_GREASE_PENCIL","areas":[
+      {"rect":[0,0,1919,90],"ui_type":"DOPESHEET","space":{"mode":"GPENCIL"},"regions":{"HEADER":false}},
+      {"rect":[0,90,1919,1054],"ui_type":"VIEW_3D","space":{"view_perspective":"CAMERA"}}
+    ]}
+  ],
+  "Sculpting": [
+    {"name":"Sculpting","object_mode":"SCULPT","areas":[
+      {"rect":[1586,21,1919,871],"ui_type":"PROPERTIES"},
+      {"rect":[1586,871,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1586,1054],"ui_type":"VIEW_3D","regions":{"TOOL_HEADER":false}}
+    ]},
+    {"name":"Shading","object_mode":"OBJECT","areas":[
+      {"rect":[1536,20,1858,817],"ui_type":"PROPERTIES"},
+      {"rect":[1536,817,1858,989],"ui_type":"OUTLINER"},
+      {"rect":[0,20,283,438],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}},
+      {"rect":[283,20,1536,438],"ui_type":"ShaderNodeTree"},
+      {"rect":[0,438,283,989],"ui_type":"FILES","space":{"show_region_toolbar":false}},
+      {"rect":[283,438,1536,989],"ui_type":"VIEW_3D","shading":{"type":"MATERIAL","studiolight_background_alpha":1},"regions":{"TOOLS":false,"TOOL_HEADER":false}}
+    ]}
+  ],
+  "Storyboarding": [
+    {"name":"Storyboarding","object_mode":"PAINT_GREASE_PENCIL","areas":[
+      {"rect":[1586,21,1919,873],"ui_type":"PROPERTIES"},
+      {"rect":[1586,873,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,195,1586,358],"ui_type":"DOPESHEET","space":{"mode":"GPENCIL"}},
+      {"rect":[0,358,1586,1054],"ui_type":"VIEW_3D","shading":{"type":"MATERIAL","studiolight_background_alpha":0},"space":{"view_perspective":"CAMERA"}},
+      {"rect":[0,21,1586,195],"ui_type":"SEQUENCE_EDITOR","space":{"view_type":"SEQUENCER"}}
+    ]},
+    {"name":"Video Editing","object_mode":"OBJECT","areas":[
+      {"rect":[0,21,1919,294],"ui_type":"SEQUENCE_EDITOR","space":{"view_type":"SEQUENCER"}},
+      {"rect":[1586,294,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,294,1586,1054],"ui_type":"SEQUENCE_EDITOR","space":{"view_type":"PREVIEW"}}
+    ]}
+  ],
+  "VFX": [
+    {"name":"Motion Tracking","object_mode":"OBJECT","areas":[
+      {"rect":[1586,21,1919,874],"ui_type":"PROPERTIES"},
+      {"rect":[1586,874,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,50,1586,196],"ui_type":"CLIP_EDITOR","space":{"view":"GRAPH","mode":"TRACKING"}},
+      {"rect":[0,21,1586,50],"ui_type":"DOPESHEET","regions":{"HEADER":false}},
+      {"rect":[0,196,1586,750],"ui_type":"CLIP_EDITOR","space":{"view":"CLIP","mode":"TRACKING"}},
+      {"rect":[0,750,835,1054],"ui_type":"CLIP_EDITOR","space":{"view":"DOPESHEET","mode":"TRACKING"}},
+      {"rect":[835,750,1586,1054],"ui_type":"VIEW_3D","space":{"view_perspective":"CAMERA"},"regions":{"TOOLS":false,"TOOL_HEADER":false}}
+    ]},
+    {"name":"Masking","object_mode":"OBJECT","areas":[
+      {"rect":[1586,21,1919,874],"ui_type":"PROPERTIES"},
+      {"rect":[1586,874,1919,1054],"ui_type":"OUTLINER"},
+      {"rect":[0,21,1586,129],"ui_type":"DOPESHEET"},
+      {"rect":[0,129,1586,680],"ui_type":"CLIP_EDITOR","space":{"view":"CLIP","mode":"MASK"}},
+      {"rect":[0,680,901,1054],"ui_type":"DOPESHEET","space":{"mode":"MASK"}},
+      {"rect":[901,680,1586,1054],"ui_type":"CompositorNodeTree"}
+    ]},
+    {"name":"Compositing","object_mode":"OBJECT","areas":[
+      {"rect":[1577,578,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,578,1577,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}},
+      {"rect":[0,21,1919,73],"ui_type":"TIMELINE"},
+      {"rect":[0,73,1919,578],"ui_type":"CompositorNodeTree"}
+    ]},
+    {"name":"Rendering","object_mode":"OBJECT","areas":[
+      {"rect":[1586,21,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,21,1586,98],"ui_type":"TIMELINE"},
+      {"rect":[0,98,1586,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}}
+    ]}
+  ],
+  "Video_Editing": [
+    {"name":"Video Editing","object_mode":"OBJECT","areas":[
+      {"rect":[0,562,384,1054],"ui_type":"FILES","space":{"show_region_toolbar":false}},
+      {"rect":[0,21,1919,562],"ui_type":"SEQUENCE_EDITOR","space":{"view_type":"SEQUENCER"}},
+      {"rect":[1586,562,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[384,562,1586,1054],"ui_type":"SEQUENCE_EDITOR","space":{"view_type":"PREVIEW"}}
+    ]},
+    {"name":"Rendering","object_mode":"OBJECT","areas":[
+      {"rect":[1586,21,1919,1054],"ui_type":"PROPERTIES"},
+      {"rect":[0,21,1586,98],"ui_type":"TIMELINE"},
+      {"rect":[0,98,1586,1054],"ui_type":"IMAGE_EDITOR","space":{"mode":"VIEW"}}
+    ]}
+  ]
+}

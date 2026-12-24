@@ -1,4 +1,4 @@
-"""The 3D View's and the Image Editor's tool icons as SVG: Blender draws each from the triangles of release/datafiles/icons/NAME.dat, with
+"""The tool icons of the 3D View, the Image Editor, the node editors and the Sequencer as SVG: Blender draws each from the triangles of release/datafiles/icons/NAME.dat, with
 colors per vertex; here each triangle takes its vertices' average color, triangles of one color forming one path.
 Writes public/icons/blender/tools/NAME.svg for the tools of the modes Bylonder has (from Blender's Python tree).
 
@@ -16,7 +16,7 @@ OUT = os.path.join(transpile.REPO, 'public', 'icons', 'blender', 'tools')
 MODES = {'VIEW3D_PT_tools_active': ['OBJECT', 'EDIT_MESH', 'EDIT_CURVE', 'EDIT_ARMATURE', 'POSE', 'PARTICLE', 'SCULPT', 'PAINT_WEIGHT',
                                     'PAINT_TEXTURE', 'PAINT_VERTEX', 'EDIT_GREASE_PENCIL', 'PAINT_GREASE_PENCIL', 'SCULPT_GREASE_PENCIL',
                                     'WEIGHT_GREASE_PENCIL', 'VERTEX_GREASE_PENCIL'],
-         'IMAGE_PT_tools_active': ['VIEW', 'UV', 'PAINT']}
+         'IMAGE_PT_tools_active': ['VIEW', 'UV', 'PAINT'], 'NODE_PT_tools_active': ['ShaderNodeTree'], 'SEQUENCER_PT_tools_active': ['SEQUENCER', 'PREVIEW', 'SEQUENCER_PREVIEW']}
 # The icons the tools of MODES name (a None context gives every tool, as the tools' polls take it), and Blender's
 # fallback for a missing one.
 ICONS = '''

@@ -1,31 +1,39 @@
-// The page's editor of each of Blender's editor types (Area.ui_type), as main.js mounts it:
-//   item: the dock item that shows it (runtime.js); mount(host, id, app): mounts it in an area, `app` being what main.js
-//   gives every editor, or none where main.js mounts it itself; areas: whether split areas get one of their own;
-//   by: 'bylonder' for one Bylonder draws, 'blender' for Blender's own area (blender-area.js) with additions; reason: why
-//   the type is listed.
+// Which editor shows each of Blender's editor types (Area.ui_type). One not listed is Blender's own area
+// (blender-area.js); EDITOR_OVERRIDES says how each other differs:
+//   item: the dock item that shows it (runtime.js); mount(host, id, app, place): mounts it in an area, `app` being what
+//   main.js gives every editor and `place` what its screen says of the area (file-screen.js: { ui_type, space }), or none
+//   where main.js mounts it itself; by: 'bylonder' for one Bylonder draws, 'blender' for Blender's own area with
+//   additions; reason: why the type is listed.
+// EDITOR_ADDITIONS are the editors Blender's menu has no entry for, listed after its own.
 import { mountAnimEditor } from '../animation/anim-editor.js';
 import { mountConsole } from '../space_console/console.js';
 import { mountImageEditor } from '../space_image/image-editor.js';
 import { mountInfo } from '../space_info/info.js';
+import { withStripBodies } from '../space_sequencer/strip-bodies.js';
 import { mountSpreadsheet } from '../space_spreadsheet/spreadsheet.js';
 import { mountTextEditor } from '../space_text/text-editor.js';
 import { mountPreferences } from '../space_userpref/editor.js';
 import { createContext } from '../../blenkernel/context.js';
+import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
+import { mountBlenderArea } from './blender-area.js';
+import { editorTypes } from './editor-types.js';
 
 const anim = (item, space, uiType) => ({
-  item, by: 'bylonder', areas: true, reason: 'The page draws Blender\'s regions and runs their keymaps',
-  mount: (host, id, { header, animation, rna, world, commit }) => mountAnimEditor(host, { header: header(id), space, uiType, animation, rna, sync: world.mainSync, commit }),
+  item, by: 'bylonder', reason: 'The page draws Blender\'s regions and runs their keymaps',
+  mount: (host, id, { header, animation, rna, world, commit }, place) => mountAnimEditor(host, { header: header(id), space, uiType, animation, rna, sync: world.mainSync, commit, place }),
 });
 const image = {
   item: 'image', by: 'blender', reason: 'Babylon draws the image and UVs',
-  mount: (host, id, { header, engine, views, world, editObject }) => mountImageEditor(host, { header: header(id), engine, views, sync: world.mainSync, editObject }),
+  mount: (host, id, { header, engine, views, world, editObject }, place) => mountImageEditor(host, { header: header(id), engine, views, sync: world.mainSync, editObject, place }),
 };
 const nodes = { item: 'nodes', by: 'bylonder', reason: 'A web node canvas over Babylon\'s and Blender\'s trees' };
-const files = { item: 'files', by: 'bylonder', reason: 'The Video Sequencer\'s media pool' };
 
 export const EDITOR_OVERRIDES = {
   VIEW_3D: { item: 'viewport', by: 'bylonder', reason: 'Babylon draws the scene' },
-  OUTLINER: { item: 'objects', by: 'bylonder', reason: 'The page draws Blender\'s tree and runs its keymaps' },
+  OUTLINER: {
+    item: 'objects', by: 'bylonder', reason: 'The page draws Blender\'s tree and runs its keymaps',
+    mount: (host, id, { header, outliner }, place) => outliner(host, header(id), place),
+  },
   PROPERTIES: { item: 'properties', by: 'bylonder', reason: 'Blender\'s panels with Babylon\'s materials and modifiers' },
   TIMELINE: anim('timeline', 'DOPESHEET_EDITOR', 'TIMELINE'),
   DOPESHEET: anim('dopesheet', 'DOPESHEET_EDITOR', 'DOPESHEET'),
@@ -34,14 +42,12 @@ export const EDITOR_OVERRIDES = {
   NLA_EDITOR: anim('nla', 'NLA_EDITOR', 'NLA_EDITOR'),
   IMAGE_EDITOR: image,
   UV: image,
-  CLIP_EDITOR: { ...image, reason: 'No editor of its own yet: the Image Editor stands in' },
   ShaderNodeTree: nodes,
   GeometryNodeTree: nodes,
   CompositorNodeTree: nodes,
-  TextureNodeTree: nodes,
+  BylonderParticleNodeTree: nodes,
+  BylonderLogicNodeTree: nodes,
   SEQUENCE_EDITOR: { item: 'sequencer', by: 'bylonder', reason: 'KubeezCut edits and renders the project\'s video' },
-  FILES: files,
-  ASSETS: files,
   TEXT_EDITOR: {
     item: 'text', by: 'blender', reason: 'Its texts are the project\'s files',
     // A script or console line runs after the Add panel's object is done, as a new operator ends Blender's redo.
@@ -49,8 +55,24 @@ export const EDITOR_OVERRIDES = {
   },
   CONSOLE: { item: 'console', by: 'blender', reason: 'Starts Python when it is shown', mount: (host, id, { header, world }) => mountConsole(host, { header: header(id), finished: () => world.mainSync.view() }) },
   INFO: { item: 'info', by: 'blender', reason: 'Draws again with each report', mount: (host, id, { header }) => mountInfo(host, { header: header(id) }) },
-  SPREADSHEET: { item: 'spreadsheet', by: 'blender', areas: true, reason: 'Draws again with each evaluation', mount: (host, id, { header, world }) => mountSpreadsheet(host, { header: header(id), sync: world.mainSync }) },
-  PREFERENCES: { item: 'preferences', by: 'bylonder', areas: true, reason: 'Greys out what does not apply in a browser', mount: (host, id, { header }) => mountWhenShown(host, () => mountPreferences(host, { headerHost: header(id) })) },
+  SPREADSHEET: { item: 'spreadsheet', by: 'blender', reason: 'Draws again with each evaluation', mount: (host, id, { header, world }) => mountSpreadsheet(host, { header: header(id), sync: world.mainSync }) },
+  PREFERENCES: { item: 'preferences', by: 'bylonder', reason: 'Greys out what does not apply in a browser', mount: (host, id, { header }) => mountWhenShown(host, () => mountPreferences(host, { headerHost: header(id) })) },
+};
+
+// The dock item of Blender's own area of an editor type.
+const blenderItem = (uiType) => `blender:${uiType}`;
+const mountBlender = (uiType, options = {}) => (host, id, { header }, place) => mountBlenderArea(host, { uiType, header: header(id), space: place?.space, ...options });
+// The Sequencer edits its workspace's scene, which Blender picks when a workspace first shows one.
+const sequencerScene = (area) => area.inContext(0, (C) => inPythonContext(C, () => {
+  const { workspace, scene } = contextStruct();
+  workspace.sequencer_scene ??= scene;
+}));
+
+export const EDITOR_ADDITIONS = {
+  sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
+    mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene, recorded: withStripBodies }) },
+  files: { item: 'files', label: 'Media Pool', icon: 'BYLONDER', by: 'bylonder', reason: 'The Video Sequencer\'s footage, sounds and images' },
+  export: { item: 'export', label: 'Export', icon: 'BYLONDER', by: 'bylonder', reason: 'The exported page and the playing game' },
 };
 
 function mountWhenShown(host, mount) {
@@ -60,16 +82,26 @@ function mountWhenShown(host, mount) {
   return { dispose() { observer.disconnect(); editor?.dispose?.(); } };
 }
 
-// The dock item of an editor type.
-export const editorOf = (uiType) => EDITOR_OVERRIDES[uiType]?.item ?? (uiType.endsWith('NodeTree') ? 'nodes' : 'properties');
+// The dock item of an editor type, Blender's or an addition's.
+export const editorOf = (uiType) => EDITOR_OVERRIDES[uiType]?.item ?? EDITOR_ADDITIONS[uiType]?.item ?? blenderItem(uiType);
 
-// Mounts each listed editor in its dock item's section, and the areas made of it by splitting; returns them by item.
+// Every editor as data, for the Blender Coverage view: { uiType (null for an addition), item, by, kind: 'default',
+// 'override' or 'addition', reason }.
+export const describeEditors = () => [
+  ...editorTypes().map(({ uiType }) => ({ uiType, item: editorOf(uiType), by: 'blender', kind: 'default', ...(EDITOR_OVERRIDES[uiType] && { by: EDITOR_OVERRIDES[uiType].by, kind: 'override', reason: EDITOR_OVERRIDES[uiType].reason }) })),
+  ...Object.values(EDITOR_ADDITIONS).map(({ item, by, reason }) => ({ uiType: null, item, by, kind: 'addition', reason })),
+];
+
+// Mounts each listed editor in its dock item's section, and gives the dock how to make more of it; Blender's own areas
+// are made when they first show. Returns the mounted by item.
 export function mountEditors(dock, app) {
   const mounted = {};
-  for (const { item, mount, areas } of Object.values(EDITOR_OVERRIDES)) {
+  for (const { item, mount } of Object.values(EDITOR_OVERRIDES)) {
     if (!mount || mounted[item]) continue;
-    mounted[item] = mount(document.querySelector(`#${item}-section`), item, app);
-    if (areas) dock.setFactory(item, (host, id) => mount(host, id, app));
+    mounted[item] = mount(dock.elementOf(item), item, app, dock.place(item));
+    dock.setFactory(item, (host, id, place) => mount(host, id, app, place));
   }
+  const own = editorTypes().filter(({ uiType }) => !EDITOR_OVERRIDES[uiType]).map(({ uiType }) => ({ item: blenderItem(uiType), mount: mountBlender(uiType) }));
+  for (const { item, mount } of [...own, ...Object.values(EDITOR_ADDITIONS)]) if (mount) dock.setFactory(item, (host, id, place) => mount(host, id, app, place));
   return mounted;
 }

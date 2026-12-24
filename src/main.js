@@ -1,7 +1,7 @@
 import './workspace/site-storage.js';
 import { nextTick } from "vue";
 import { preloadIcons } from "./editors/interface/icon.js";
-import { mountNodeEditor } from './editors/space_node/node-editor.js';
+import { mountNodeEditor, treeTypes } from './editors/space_node/node-editor.js';
 import { crossingLosses } from "./blenkernel/light/light-home.js";
 import { report, subscribeReports } from "./windowmanager/wm-reports.js";
 import { catchErrors } from "./windowmanager/wm-errors.js";
@@ -13,7 +13,7 @@ import { createCompositorBackdrop } from './editors/space_node/compositor-backdr
 import { createNodeContexts } from './editors/space_node/contexts.js';
 import { registerObjects } from './blenkernel/animation/bindings.js';
 import { registerAnimOperators } from './editors/animation/anim-editor.js';
-import { mountRuntimeLayout, IMAGE_MODES } from "./editors/screen/runtime.js";
+import { mountRuntimeLayout } from "./editors/screen/runtime.js";
 import { mountEditors } from "./editors/screen/editors.js";
 import { applyRenderSettings, sizeToCanvas } from "./workspace/render-settings.js";
 import { createEngine, rememberBackend } from "./render/gpu-engine.js";
@@ -59,7 +59,7 @@ import { createShaderCompile } from "./draw/shader-compile.js";
 import { strips } from "./sequencer/sequence-editor.js";
 import { hash } from "./workspace/opfs.js";
 import { createSequencerAdapter } from "./sequencer/sequencer-kubeezcut.js";
-import { mountSequencerEditor, mountFileBrowser } from "./editors/space_sequencer/editor.js";
+import { mountSequencerEditor, mountMediaPool } from "./editors/space_sequencer/editor.js";
 import { offerSequencerSetup } from "./editors/space_sequencer/setup.js";
 import { createUI } from "./editors/interface/ui";
 import { createKeymap } from "./windowmanager/input/keymap.js";
@@ -453,7 +453,6 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "screen") {
     const { screen, workspace, mode } = e.data.payload;
     setScreen(screen, workspace);
-    if (IMAGE_MODES[screen]) imageEditor.setMode(IMAGE_MODES[screen]);
     world.mainSync.flush();
     const has = mode && (mode === "OBJECT" || world.mainModes.modes.includes(mode)) && world.mainSync.blender.enumItems("object.mode_set", "mode").some(([id]) => id === mode);
     if (has) runOperator("object.mode_set", { mode });
@@ -693,7 +692,12 @@ world.mainModes = createMainModes({ sync: world.mainSync, selection: editor.sele
 const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, selection: editor.selection, wake: () => views.wake() });
 registerAddOperators(creator);
 world.dock = viewportDock;
-world.outliner = createOutliner({ world, editor, commands, sync: world.mainSync, rna: blenderRNA, region: document.querySelector("#outliner"), header: world.dock?.header("objects") });
+const outliners = new Set();
+const outliner = (section, header, place) => {
+  const made = createOutliner({ world, editor, commands, sync: world.mainSync, rna: blenderRNA, section, header, place });
+  outliners.add(made);
+  return made;
+};
 // Like Blender, objects hidden or excluded through their collections drop out of the selection.
 world.collections.subscribe(() => {
   const keep = editor.selection.nodes.filter((n) => world.collections.status(n).visible);
@@ -705,7 +709,6 @@ ui = createUI(world, editor, history, systems, sdk.properties, input.files || []
 // Blender's add operators leave the object they add selected and active alone, so a scene opens that way (startup.blend's cube).
 const added = world.objects.findLast((n) => n.metadata?.wbCreation?.operator);
 if (added) { editor.selection.replace([added]); editor.reconcile(); }
-const nodeSection = document.querySelector("#nodes-section");
 let shadingReady = false;
 const backdrop = createCompositorBackdrop({
   world,
@@ -715,10 +718,23 @@ const backdrop = createCompositorBackdrop({
   shadingChanged: () => shadingReady && viewportCtx.shadingChanged(),
 });
 views.add(backdrop.view);
-const nodeEditor = mountNodeEditor({ world, host: nodeSection, header: viewportDock.header("nodes"), contexts: createNodeContexts({ world, editor, commit }), backdrop });
-nodeSection.addEventListener("node-tree", (e) => nodeEditor.setType(e.detail));
+// The first Node Editor and those of further areas, whose tree types a screen or the editor type menu gives by ui_type;
+// the backdrop is the first's.
+const NODE_TREES = { ShaderNodeTree: "shader", GeometryNodeTree: "geometry", CompositorNodeTree: "compositor", ...Object.fromEntries(Object.entries(treeTypes).filter(([, tree]) => tree.idname).map(([id, tree]) => [tree.idname, id])) };
+const nodeEditors = new Set();
+const mountNodes = (host, id, place, options) => {
+  const made = mountNodeEditor({ world, host, header: viewportDock.header(id), contexts: createNodeContexts({ world, editor, commit }), ...options });
+  const placed = (at) => { const type = NODE_TREES[at?.ui_type]; if (type && type !== made.type) made.setType(type); };
+  host.addEventListener("editor-place", (e) => placed(e.detail));
+  placed(place);
+  nodeEditors.add(made);
+  return made;
+};
+const nodeEditor = mountNodes(document.querySelector("#nodes-section"), "nodes", viewportDock.place("nodes"), { backdrop });
+viewportDock.setFactory("nodes", (host, id, place) => mountNodes(host, id, place, { storageKey: `bylonder:node-editor:${id}` }));
+const refreshNodes = () => nodeEditors.forEach((each) => each.refresh());
 world.openNodeEditor = (type) => { nodeEditor.setType(type); viewportDock.show("nodes"); };
-for (const source of [documentState, world.particles, world.modifiers]) source.subscribe(() => nodeEditor.refresh());
+for (const source of [documentState, world.particles, world.modifiers]) source.subscribe(refreshNodes);
 world.modifiers.subscribe(() => world.editMode.modifiersChanged());
 viewportDock.setFactory('properties',(host,id)=>ui.create(host,id));
 // The Timeline, Dope Sheet, Graph Editor and Nonlinear Animation: Blender's animation editors, each area its own space (editors/animation).
@@ -755,12 +771,12 @@ const playFullscreen = (id) => {
 };
 exportEditor = createExportEditor({ world, header: (id) => viewportDock.header(id), run: { root: location.origin + input.base, files: input.files ?? [] },
   codeError: (error) => send("code-error", error), fullscreen: playFullscreen });
-viewportDock.setFactory("export", (host, id) => exportEditor.mount(host, id));
+viewportDock.setFactory("export", (host, id) => exportEditor.mount(host, id), { eager: true });
 // The .blend's behaviours follow their code as the project opens (a prop added in code, a script's kinds).
 exportEditor.codeReady?.then(() => { if (exportEditor.code && repairBehaviors(new Map(exportEditor.code.behaviors.map((b) => [b.name, b])))) world.mainSync.view(); refreshUI(); });
 // Blender's editors by type (editors.js), those this module does not mount itself.
-const editors = mountEditors(viewportDock, { header: (id) => viewportDock.header(id), world, animation, rna: blenderRNA, commit, engine, views, editObject, finishAdd: () => creator.finish() });
-const imageEditor = editors.image;
+const editors = mountEditors(viewportDock, { header: (id) => viewportDock.header(id), world, outliner, animation, rna: blenderRNA, commit, engine, views, editObject, finishAdd: () => creator.finish() });
+world.outliner = { ...editors.objects, refresh: () => outliners.forEach((each) => each.refresh()) };
 let inspectorBusy = false;
 async function inspector(scene = world.scene) {
   if (inspectorBusy) return;
@@ -810,48 +826,48 @@ const mountView = (options) => {
 shadingReady = true;
 const primary = mountView({ section: document.querySelector("#viewport-section"), canvas, headerId: "viewport", cameraName: "__editorCamera" });
 // Each screen's 3D Viewport keeps its own shading and its Node Editor its own tree type, as each of Blender's screens
-// has its own: Shading's starts in Material Preview over the Shader Editor, Geometry Nodes' in the Geometry Node Editor,
-// Compositing's in the Compositor. Each workspace keeps its 3D Viewport's overlay settings, from those it starts with
-// (examples.js GENERAL). Shading's Material Preview shows its studio light behind the scene (World Opacity), as
-// startup.blend's does.
-const SCREEN_SHADING = ["shading", "studiolight_background_alpha"];
-const screenShading = { shading: { shading: "material", studiolight_background_alpha: 1 } };
-const screenNodeTree = { shading: "shader", "geometry-nodes": "geometry", compositing: "compositor" };
+// has its own, from what the screen says of them at first (screens.json). Each workspace keeps its 3D Viewport's overlay
+// settings, from those it starts with (examples.js GENERAL).
+const SCREEN_LOOK = ["shading", "studiolight_background_alpha", "show_region_toolbar", "show_region_ui", "show_region_tool_header"];
+const screenLook = {}, screenNodeTree = {};
 const workspaceOverlay = {};
 let currentWorkspace = null;
-// A .blend's screen (file-screen.js): its first 3D Viewport's shading and regions, its node editor's tree type and its
-// Image Editor's mode.
-const FILE_NODE_TREES = { ShaderNodeTree: "shader", GeometryNodeTree: "geometry", CompositorNodeTree: "compositor" };
-function fileView(areas = []) {
-  const view = areas.find((area) => area.ui_type === "VIEW_3D"), image = areas.find((area) => ["UV", "IMAGE_EDITOR"].includes(area.ui_type));
-  const regions = view && { show_region_toolbar: view.regions.TOOLS ?? true, show_region_ui: view.regions.UI ?? false, show_region_tool_header: view.regions.TOOL_HEADER ?? true };
-  return { regions, shading: view && shadingState(view.shading), nodeTree: FILE_NODE_TREES[areas.find((area) => FILE_NODE_TREES[area.ui_type])?.ui_type],
-    imageMode: image && (image.ui_type === "UV" ? "UV" : "VIEW") };
-}
+// How a 3D Viewport looks at first on a screen (file-screen.js): the regions it shows and its shading.
+const viewLook = ({ regions = {}, shading } = {}) => ({ show_region_toolbar: regions.TOOLS ?? true, show_region_ui: regions.UI ?? false, show_region_tool_header: regions.TOOL_HEADER ?? true,
+  ...(shading && shadingState(shading)) });
 function setScreen(name, { id: workspace, overlay, areas } = {}) {
-  const previous = viewportDock.screen ?? "layout", file = fileView(areas);
+  const previous = viewportDock.screen ?? "layout", previousTree = nodeEditor.type;
   viewportDock.setScreen(name, areas);
-  screenShading[previous] = Object.fromEntries(SCREEN_SHADING.map((key) => [key, primary.state[key]]));
-  screenNodeTree[previous] = nodeEditor.type;
+  const look = viewLook(viewportDock.place("viewport"));
+  screenLook[previous] = Object.fromEntries(SCREEN_LOOK.map((key) => [key, primary.state[key]]));
+  screenNodeTree[previous] = previousTree;
   if (currentWorkspace) workspaceOverlay[currentWorkspace] = { show_bones: primary.state.show_bones };
   currentWorkspace = workspace;
-  Object.assign(primary.state, { show_bones: true, ...overlay, ...file.regions, ...workspaceOverlay[workspace] });
-  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...file.shading, ...screenShading[name] };
+  Object.assign(primary.state, { show_bones: true, ...overlay, ...workspaceOverlay[workspace] });
+  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...look, ...screenLook[name] };
   Object.assign(primary.state, studio);
   primary.setShading(shading);
-  const tree = screenNodeTree[name] ?? file.nodeTree;
+  const tree = screenNodeTree[name];
   if (tree && tree !== nodeEditor.type) nodeEditor.setType(tree);
-  if (file.imageMode) imageEditor.setMode(file.imageMode);
 }
-viewportDock.setFactory("viewport", (host, id) => mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera }));
+viewportDock.setFactory("viewport", (host, id, place) => {
+  const view = mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera }), { shading, ...look } = viewLook(place);
+  Object.assign(view.state, look);
+  if (shading) view.setShading(shading);
+  else view.sync();
+  if (place?.space?.view_perspective === "CAMERA") {
+    view.enterCameraView();
+    views.setInput(primary);
+  }
+  return view;
+});
 views.setInput(primary);
 currentWorkspace = input.workspace?.id;
-const startView = fileView(input.workspace?.areas);
-Object.assign(primary.state, input.workspace?.overlay, startView.regions, startView.shading);
+Object.assign(primary.state, input.workspace?.overlay, viewLook(viewportDock.place("viewport")));
 views.onFocus = () => viewportCtx.shadingChanged();
 world.compositor.subscribe(() => viewportCtx.shadingChanged());
 const status = createViewportStatus({ world, editor, views, send });
-// Video Sequencer and File Browser (KubeezCut islands, loaded on first use). The project's video uses the scene's
+// Video Sequencer and Media Pool (KubeezCut islands, loaded on first use). The project's video uses the scene's
 // output size and frame rate.
 const activeSceneId = input.scene?.id;
 const sceneRecords = () => input.scenes || [];
@@ -909,14 +925,18 @@ blenderAreas.watchRedraws(() => {
 animation.time.subscribe((kind) => { if (kind === "settings" || kind === "load") sequencerAdapter.setFormat(sequencerFormat()); });
 // Opening the Video Sequencer on an empty edit offers to set it up for video editing of this scene.
 const addSceneStrip = async (menu, scene) => (await sequencerAdapter.menus()).Add.find((entry) => entry.label === menu).items()[hostScenes().findIndex((s) => s.id === scene.id)].run();
-const sequencerEditor = mountSequencerEditor(document.querySelector("#sequencer-section"), {
-  adapter: sequencerAdapter, header: viewportDock.header("sequencer"), notify,
-  onOpen: () => offerSequencerSetup({
+let setupOffer = null;
+const mountSequencer = (host, id, place) => mountSequencerEditor(host, {
+  adapter: sequencerAdapter, header: viewportDock.header(id), notify, viewType: place?.space?.view_type,
+  onOpen: () => (setupOffer ??= offerSequencerSetup({
     empty: () => !strips(world.sequenceEditor.state).length, scene: hostScenes().find((s) => s.id === activeSceneId), time: animation.time, add: addSceneStrip,
     render: () => mainScene().render, commit: () => history.commit(),
-  }).catch((error) => notify("Video Sequencer setup: " + (error.message || error.__args__?.[0] || error))),
+  }).catch((error) => notify("Video Sequencer setup: " + (error.message || error.__args__?.[0] || error)))),
 });
-const fileBrowser = mountFileBrowser(document.querySelector("#files-section"), { adapter: sequencerAdapter, notify });
+const sequencerEditor = mountSequencer(document.querySelector("#sequencer-section"), "sequencer", viewportDock.place("sequencer"));
+viewportDock.setFactory("sequencer", mountSequencer);
+const mediaPool = mountMediaPool(document.querySelector("#files-section"), { adapter: sequencerAdapter, notify });
+viewportDock.setFactory("files", (host) => mountMediaPool(host, { adapter: sequencerAdapter, notify }));
 // Input redraws the views as Blender's window redraws a region: a press or key anywhere, a move or wheel over a view (or
 // leaving it); a pointer moving over a menu or another editor redraws that, not the views.
 const overView = (event) => views.all.some((view) => view.canvas === event.target);
@@ -987,6 +1007,10 @@ registerOperators({
       return runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event });
     },
   }])),
+  "wm.toolbar": { poll: () => !!contextView(), run: () => contextView().toolbar.popup(editor.pointer) },
+  "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
+});
+registerOperators({
   // Blender's is Python setting the data path with exec; a path to a property Bylonder does not bind passes through.
   "wm.context_toggle": {
     run: ({ data_path }) => {
@@ -996,9 +1020,7 @@ registerOperators({
       owner[key] = !owner[key];
     },
   },
-  "wm.toolbar": { poll: () => !!contextView(), run: () => contextView().toolbar.popup(editor.pointer) },
-  "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
-});
+}, "VIEW_3D");
 appendMenu("VIEW3D_MT_view", ({ layout }) => {
   layout.separator();
   layout.operator("bylonder.inspector", kw({ text: "Babylon Inspector" }));
@@ -1079,7 +1101,7 @@ world.callMenu = (name, at) => inArea(view3dArea, () => view3dArea.menu(name)?.(
 // themselves; the tools' gizmos run their keymaps).
 const gizmoState = (event) => (world.editMode.active || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
 const gizmoKeys = (event) => (event.type === "leftmouse" && event.value === "PRESS" && !!editor.gizmoState(event).highlight) || tools.keymap(event);
-const keyLayers = () => (activeView() ? [blenderAreas.areaKeys, gizmoKeys, world.editMode.keymap, blenderKeymaps, bylonderKeys] : [blenderAreas.areaKeys, blenderKeymaps, bylonderKeys]);
+const keyLayers = () => [blenderAreas.areaKeys, ...(activeView() ? [gizmoKeys, world.editMode.keymap, blenderKeymaps] : [blenderKeymaps]).map(blenderAreas.outsideAreas), bylonderKeys];
 
 let last = 0, lastRest = "";
 // Once per animation frame, before views decide whether to render.
@@ -1093,7 +1115,7 @@ const perFrame = engine.onBeginFrameObservable.add(() => {
   status.tick();
   if (performance.now() - last > 500) {
     world.outliner.refresh();
-    nodeEditor.refresh();
+    refreshNodes();
     // What changes outside undo steps and Main: the stores (a view's camera is no edit, though a save keeps it).
     const rest = JSON.stringify(sdk.values());
     if (rest !== lastRest) {
@@ -1120,7 +1142,7 @@ function dispose() {
   overlays.dispose();
   renderHost.dispose();
   sequencerEditor.dispose();
-  fileBrowser.dispose();
+  mediaPool.dispose();
   sequencerAdapter.dispose();
   unsubscribeAnimation();
   world.modifiers.dispose();
@@ -1129,7 +1151,6 @@ function dispose() {
   world.hud.dispose();
   tools.dispose();
   world.editMode.dispose();
-  world.outliner.dispose();
   nodeEditor.dispose();
   documentState.dispose();
   world.particles.dispose();

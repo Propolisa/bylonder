@@ -35,6 +35,11 @@ function literals(node, declared, seen = new Set()) {
   return found;
 }
 
+const SPACE_KEYMAPS = {
+  TEXT_EDITOR: ['Text Generic', 'Text'], CONSOLE: ['Console'], INFO: ['Info'], SPREADSHEET: ['Spreadsheet Generic'],
+  IMAGE_EDITOR: ['Image Generic', 'Image'], FILES: ['File Browser', 'File Browser Main', 'File Browser Buttons'],
+};
+
 export function scanSource(source, found = new Set()) {
   const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX);
   const keymaps = [], bindings = [];
@@ -49,9 +54,9 @@ export function scanSource(source, found = new Set()) {
     if (call === 'createKeymap') keymaps.push(...strings(node.arguments[1]));
     if (call === 'keymapHandler') dispatches(node.arguments[0]);
     if (call === 'areaUI' && ts.isObjectLiteralExpression(node.arguments[0])) dispatches(property(node.arguments[0], 'keymaps'));
-    // An editor that is Blender's own dispatches its keymaps.
+    // An editor that is Blender's own dispatches its space's keymaps (editor-types.js spaceKeymaps).
     if (call === 'mountBlenderArea' && ts.isObjectLiteralExpression(node.arguments[1])) {
-      dispatches(property(node.arguments[1], 'keymaps'));
+      for (const uiType of strings(property(node.arguments[1], 'uiType'))) SPACE_KEYMAPS[uiType]?.forEach((keymap) => found.add('*@keymap:' + keymap));
     }
     const registered = (id) => !id.startsWith('bylonder.') && found.add(id).add(id + '@registry');
     // Operators registered for a space type count at run time, in that space's editors.

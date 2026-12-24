@@ -7,16 +7,13 @@ import { mountBlenderArea } from '../screen/blender-area.js';
 import { startPython, pythonRan } from '../../python/python.js';
 import { report } from '../../windowmanager/wm-reports.js';
 
-const SPACE_CONSOLE = 18;
-
 // finished(): after a line ran (console.execute), what it changed of Main drawn.
 const ran = (operators) => operators.some(({ idname }) => idname === 'CONSOLE_OT_execute');
 export function mountConsole(section, { header, finished = () => {} }) {
   let area = null, disposed = false;
   const mount = () => {
     if (disposed) return;
-    area = mountBlenderArea(section, { spacetype: SPACE_CONSOLE, name: 'CONSOLE', keymaps: ['Console'], header,
-      finished: (operators) => { if (ran(operators)) { pythonRan(); finished(); } }, report: (error) => report('ERROR', error.message ?? String(error)) });
+    area = mountBlenderArea(section, { uiType: 'CONSOLE', header, finished: (operators) => { if (ran(operators)) { pythonRan(); finished(); } } });
   };
   const shown = new ResizeObserver(() => {
     if (!section.clientWidth || !section.clientHeight) return;

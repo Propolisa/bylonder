@@ -5,6 +5,7 @@
 import { blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
 import { contextStruct, inPythonContext, pointerOf, registerClass } from '../python/bpy_rna.js';
 import { lenient, provided } from '../port/wasm.js';
+import { parseRecording } from '../editors/interface/region-draw.js';
 import { moduleOperators } from '../python/bpy_interface.js';
 import { setKeyconfigSource, setModalKeymaps, keymapsChanged, matchesKey } from './keyconfig.js';
 import { keyType } from './input/keymap.js';
@@ -17,9 +18,9 @@ let eventSpace = 'VIEW_3D';
 provided.wm_page_operator = (idname) => pageTakes(cString(idname), eventSpace);
 
 // Blender's space and region types (eSpace_Type, eRegion_Type).
-export const SPACE_VIEW3D = 1;
-export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_PROPS = 6, RGN_TYPE_EXECUTE = 10, RGN_TYPE_FOOTER = 11, RGN_TYPE_TOOL_HEADER = 12;
-export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15;
+export const SPACE_VIEW3D = 1, SPACE_IMAGE = 6, SPACE_INFO = 7, SPACE_SEQ = 8, SPACE_ACTION = 12, SPACE_NODE = 16, SPACE_CLIP = 20;
+export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_CHANNELS = 2, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_PROPS = 6, RGN_TYPE_PREVIEW = 7, RGN_TYPE_EXECUTE = 10, RGN_TYPE_FOOTER = 11, RGN_TYPE_TOOL_HEADER = 12;
+export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15, RGN_TYPE_SCRUBBING = 16;
 // The browser's input as wm_event takes it (BrowserEvent in wm-api.cc).
 const KINDS = { pointermove: 0, buttondown: 1, buttonup: 2, wheel: 3, trackpad: 4, keydown: 5, keyup: 6 };
 // The values of a press an event may be handled with: a click comes of the release, a drag of the pointer's move.
@@ -115,11 +116,28 @@ const withStrings = (strings, fn, pointers = []) => (strings.length
   ? withString(strings[0], (p) => withStrings(strings.slice(1), fn, [...pointers, p]))
   : fn(pointers));
 
+// The spaces whose regions have a gizmo map, which the module cannot free (wm_init_exit.cc sets the callback that does):
+// their closed areas wait for the next one of their kind.
+const GIZMO_SPACES = new Set([SPACE_VIEW3D, SPACE_IMAGE, SPACE_SEQ, SPACE_ACTION, SPACE_NODE, SPACE_CLIP]), closed = new Map();
+const closedOf = (C, spacetype, subtype) => {
+  const kind = [C, spacetype, subtype].join();
+  return closed.get(kind) ?? closed.set(kind, []).get(kind);
+};
 // An area of a space type in the window's screen, made for a sub-type (a SpaceImage's mode) or its default (-1).
+export function areaNew(C, spacetype, subtype = -1) {
+  const area = closedOf(C, spacetype, subtype).pop();
+  if (area && subtype >= 0) x.anim_area_subtype_set(area, subtype);
+  return area ?? x.wm_area_new(C, spacetype, subtype) >>> 0;
+}
+export function areaClose(C, area, spacetype, subtype = -1) {
+  if (!GIZMO_SPACES.has(spacetype)) return x.wm_area_free(C, area);
+  // With no region shown, no event finds it.
+  withArrays([new Int32Array([-1, 0, 0, 1, 1])], ([p]) => x.wm_area_layout(C, area, p, 1));
+  closedOf(C, spacetype, subtype).push(area);
+}
 export class Area {
   constructor(window, spacetype, subtype = -1) {
-    this.window = window;
-    this.pointer = x.wm_area_new(window.C, spacetype, subtype) >>> 0;
+    Object.assign(this, { window, spacetype, subtype, pointer: areaNew(window.C, spacetype, subtype) });
   }
   // Its rectangle and those of the regions it shows ({ [regiontype]: rect }), in page pixels ({ x, y, width, height }
   // from the page's top left); the regions left out are hidden.
@@ -153,7 +171,15 @@ export class Area {
     return { fov: v[0], vertical: !!v[1], shift: [v[2], v[3]], half: [v[4], v[5]], border: [v[6], v[7], v[8], v[9]] };
   }
   // A region drawn by its type (or its overlay), as region-draw.cc records it.
-  draw(regiontype, overlay = false) { return JSON.parse(cString(x.wm_region_draw(this.window.C, this.pointer, regiontype, overlay))); }
+  draw(regiontype, overlay = false) {
+    const stack = x.__stack_pointer.value;
+    try {
+      return parseRecording(cString(x.wm_region_draw(this.window.C, this.pointer, regiontype, overlay)));
+    } catch (error) {
+      x.__stack_pointer.value = stack;
+      throw error;
+    }
+  }
   // Runs fn(C) with this area's region as the context's, then gives back the context's own.
   inContext(regiontype, fn) {
     const { C } = this.window, area = x.wm_context_area(C), region = x.wm_context_region(C);
@@ -166,9 +192,13 @@ export class Area {
   }
   // What its operator shows in its header (ED_area_status_text), or ''.
   get status() { return cString(x.wm_area_status(this.pointer)); }
+  // Its space's refresh (SpaceType.refresh, which the module exports by the animation editors' name), which a new area
+  // needs once it is laid out: the File Browser's parameters and directory. After that the window's events run it when
+  // Blender tags the area.
+  refresh() { this.inContext(RGN_TYPE_WINDOW, (C) => x.anim_area_refresh(C, this.pointer)); }
   free() {
     this.rect = null;
-    x.wm_area_free(this.window.C, this.pointer);
+    areaClose(this.window.C, this.pointer, this.spacetype, this.subtype);
   }
 }
 

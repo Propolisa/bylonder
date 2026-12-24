@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
-import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../src/windowmanager/wm-window.js';
+import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
-import { regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
+import { regionHeader, regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
 import { operatorFailures, pollOperator, registerOperator, registerOperators, windowRuns } from '../src/windowmanager/wm-operators.js';
+import { areaRegions, editorTypes } from '../src/editors/screen/editor-types.js';
 import policy from '../src/windowmanager/operator-policy.json' with { type: 'json' };
+import screens from '../src/editors/screen/screens.json' with { type: 'json' };
 
 const TOP = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
 const round = (values) => Array.from(values, (v) => Math.round(v * 1e4) / 1e4 + 0);
@@ -201,5 +203,32 @@ assert.equal(duplicated.modal, true, 'Shift D moves the duplicate');
 assert.deepEqual(duplicated.unhandled, [], 'the macro handles it');
 click();
 assert.equal(objects(), before + 1, 'one duplicate');
+
+// Every editor type of Blender's opens as an area with each of its regions drawing or laying out, but those the page
+// draws itself, and closes; so does the next one of its type, which a space with gizmos reuses.
+const DRAWN_BY_PAGE = { VIEW_3D: [RGN_TYPE_WINDOW], OUTLINER: [RGN_TYPE_WINDOW], ShaderNodeTree: [RGN_TYPE_WINDOW] };
+const LAID_OUT = { [RGN_TYPE_HEADER]: regionHeader, [RGN_TYPE_TOOLS]: regionPanels, [RGN_TYPE_UI]: regionPanels };
+const full = { x: 0, y: 0, width: 1600, height: 900 };
+const types = editorTypes(), used = new Set(Object.values(screens).flat().flatMap(({ areas }) => areas.map((area) => area.ui_type)));
+assert.deepEqual([...used].filter((uiType) => !types.some((type) => type.uiType === uiType)), [], 'Blender lists every editor its workspaces have');
+for (const { uiType, spacetype, subtype } of types) {
+  for (const time of ['first', 'second']) {
+    const area = window.area(spacetype, subtype), regions = areaRegions(area.pointer);
+    assert.ok(regions.length > 1, `${uiType}: its regions`);
+    area.regionsShown(regions.map(({ type }) => type));
+    area.layout(full, Object.fromEntries(regions.map(({ type }, i) => [type, { x: 0, y: i * 60, width: 600, height: type === RGN_TYPE_WINDOW ? 400 : 60 }])));
+    area.refresh();
+    for (const { type } of regions) {
+      if (DRAWN_BY_PAGE[uiType]?.includes(type)) continue;
+      assert.ok(area.draw(type).draw, `${uiType}: region ${type} draws, the ${time} time`);
+    }
+    // Laying out its headers and panels tags no other area: each redraw of the whole window would lay them out again.
+    window.tick();
+    for (const { type } of regions) LAID_OUT[type] && area.inContext(type, LAID_OUT[type]);
+    assert.ok(window.tick().redraw.every(([tagged]) => tagged === area.pointer), `${uiType}: its layouts redraw no other area`);
+    area.free();
+  }
+}
+window.tick();
 
 console.log('window manager: G, mouse moves and a click move an object in a 3D View and keys in a Graph Editor through Blender\'s own handlers');

@@ -9,7 +9,7 @@
 //   h(BlockView, { tree, ui })          a layout tree
 //   h(PanelsView, { panels, ui })       a region's panels (ui-tree.js regionPanels)
 //   treeMenu(tree, ui)                  a menu tree as menu.js entries (tree-menu.js)
-// `ui`: { inContext(fn(C)): runs fn with the region's context, refresh(), undoPush(name), run(idname, props, event),
+// `ui`: { inContext(fn(C)): runs fn with the region's context, refresh(), undoPush(name, button), run(idname, props, event),
 //   keys(idname, props): a shortcut, panelClosed(id, closed), report(error), button(b): a property button as the
 //   active button its keymap and context menu act on (keyframing-button.js blenderButton), dragged(b, event): a grid
 //   view's item dragged (what its drag starts runs on in Blender's window) }
@@ -76,7 +76,7 @@ function setRna(b, value, ui, finish = true) {
     else if (b.rna.index >= 0 && Array.isArray(data[key])) data[key] = data[key].map((v, i) => (i === b.rna.index ? value : v));
     else data[key] = value;
     ui.inContext((C) => buttonApplied(C, b));
-    if (finish) ui.undoPush(b.tip || b.rna.prop);
+    if (finish) ui.undoPush(b.tip || b.rna.prop, b);
     ui.refresh();
   } catch (error) {
     ui.report?.(error);
@@ -185,7 +185,7 @@ function number(b, env) {
     modelValue: value, label: b.text ?? '', item: b.rna?.index >= 0 ? itemChar(m, b.rna.index) : '', meta: m, disabled: b.disabled, inactive: b.inactive, class: W, style: corners(b.aligned),
     slider: b.type === 'NUMSLIDER', display: (v) => displayValue(m, v), editText: (v) => (unitOf(m) ? unitText(v, unitOf(m)) : String(Number(v.toFixed(6)))),
     parse: (text) => parseUnit(String(text).replace(/\s*(mm|W|kg|s|K|nm|Hz|px|%)\s*$/, ''), unitOf(m)),
-    'onUpdate:modelValue': (v) => set(v, false), onCommit: () => ui.undoPush(b.tip || b.rna?.prop || 'Value'),
+    'onUpdate:modelValue': (v) => set(v, false), onCommit: () => ui.undoPush(b.tip || b.rna?.prop || 'Value', b),
   });
 }
 
@@ -347,8 +347,14 @@ function layoutNode(node, env) {
   return h('div', {
     class: [LAYOUT_CLASS[node.kind] ?? 'bl-col flex min-w-0 flex-col', align, justify, node.alert && 'bl-alert', !inner.active && 'bl-inactive',
       (node.emboss === 'NONE' || node.emboss === 'NONE_OR_STATUS') && 'bl-emboss-none'],
-    style: node.kind.endsWith('_flow') && node.kind !== 'row_flow' ? { gridTemplateColumns: 'repeat(auto-fill, minmax(calc(var(--bl-row) * 6), 1fr))' } : {},
+    style: node.kind.endsWith('_flow') && node.kind !== 'row_flow' ? { gridTemplateColumns: flowColumns(node) } : {},
   }, children);
+}
+
+// A flow's columns: as many as Blender placed its items in, else as many as fit.
+function flowColumns({ children }) {
+  const columns = new Set(children.map(({ x }) => x)).size;
+  return children.every(({ x }) => x !== undefined) ? `repeat(${columns}, minmax(0, 1fr))` : 'repeat(auto-fill, minmax(calc(var(--bl-row) * 6), 1fr))';
 }
 
 // Buttons at the places Blender gave them, from the top left of their extent.

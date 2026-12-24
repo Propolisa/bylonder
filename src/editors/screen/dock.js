@@ -1,4 +1,4 @@
-import { mapArea, removeArea, validAreaTree } from './area-tree.js';
+import { mapArea, removeArea, splitsOf, validAreaTree } from './area-tree.js';
 import { icon } from '../interface/icons.js';
 import { openMenu as openPopup } from '../interface/menu.js';
 import { createApp, h, reactive, nextTick, watch, Teleport } from 'vue';
@@ -22,14 +22,18 @@ export function areaSizes([a,b],size,horizontal,top){
 }
 
 // An item with `overlap` draws under its header, as an editor whose header overlaps its main region (region overlap);
-// one with `blenderHeader` has Blender's header, whose editor type menu chooses the area's editor (`editor-type`).
-// `screens` are further screens ({ name: { tree, defaults, headerless } }, Blender's workspaces' screens) over the same
-// items; `tree` and `defaults` are the first screen's. A screen's `headerless` items hide their header.
-export function mountDock({host, items, tree: firstTree, defaults: firstDefaults, screens={}, storageKey, bareFocus=false, focus: defaultFocus=null}) {
+// one with `blenderHeader` has Blender's header, whose editor type menu chooses the area's editor (`editor-type`); its
+// `variants` ([{ label, icon, place }]) are the editor types it shows, each by its label in Blender's menu, or without a
+// `place` an editor that menu does not list; one with a `type` is made by that type's factory when it first shows.
+// `screens` are further screens ({ name: { tree, defaults, headerless, extras, places } }, Blender's workspaces'
+// screens, file-screen.js) over the same items; `tree` and `defaults` are the first screen's. A screen's `headerless`
+// items hide their header, its `extras` ([id, type]) are areas of its own, and its `places` what it says of an area,
+// which goes to its factory and, on each switch to the screen, to its editor as an `editor-place` event.
+export function mountDock({host, items, tree: firstTree, defaults: firstDefaults, places: firstPlaces={}, screens={}, storageKey, bareFocus=false, focus: defaultFocus=null}) {
   items=[...items];
   const headers=new Map();
   const header=id=>{if(!headers.has(id))headers.set(id,Object.assign(document.createElement('div'),{className:'dock-header-content'}));return headers.get(id);};
-  const baseCount=items.length,factories=new Map(),instances=new Map();
+  const baseCount=items.length,factories=new Map(),instances=new Map(),lazy=new Set();
   const ids=items.map(item=>item.id), panels=new Map(), slots=new Map();
   let saved={}, menuElement, hovered=null, frameId, disposed=false;
   // The header's context menu (screen.region_context_menu), which the app gives (onHeaderMenu); an area edge's
@@ -37,11 +41,11 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   let headerMenu=()=>{},edgeMenu=()=>{},swapAreas=(a,b)=>swap(a,b);
   try{const value=JSON.parse(localStorage.getItem(storageKey)||'{}');if(value&&typeof value==='object'&&!Array.isArray(value))saved=value;}catch{}
   const state=reactive({focusMode:false,drop:null,drawer:null,drawers:{},screen:null,layout:null,remember:saved.remember!==false,focus:null,tree:structuredClone(firstTree),factoryCount:0,width:0,height:0,content:null});
-  const screenOf=()=>screens[state.screen]??{tree:firstTree,defaults:firstDefaults};
+  const screenOf=()=>screens[state.screen]??{tree:firstTree,defaults:firstDefaults,places:firstPlaces};
   const tree=()=>screenOf().tree,defaults=()=>screenOf().defaults();
   // Each screen keeps its own layout; the first screen's under 'main'.
   const key=()=>state.screen??'main';
-  const extras=Array.isArray(saved.extras)?saved.extras.slice(0,20):[];
+  const extras=Array.isArray(saved.extras)?saved.extras.slice(0,100):[];
   for(const extra of extras)if(typeof extra.id==='string'&&extra.id.startsWith('area:')&&items.slice(0,baseCount).some(item=>item.id===extra.type)){
     const element=document.createElement('section'),original=items.find(item=>item.id===extra.type);items.push({...extra,title:original.title,overlap:original.overlap,blenderHeader:original.blenderHeader,element});ids.push(extra.id);
   }
@@ -52,8 +56,10 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     const stored=saved[key()];
     state.layout=validateLayout(stored,initial,ids);
     state.tree=validAreaTree(stored?.tree,ids.length)?stored.tree:structuredClone(tree());
+    const splits=new Set(splitsOf(state.tree)),known=pairs=>Object.fromEntries(Object.entries(pairs).filter(([split])=>splits.has(split)));
     if(stored?.sizes)for(const [split,pair] of Object.entries(stored.sizes))if(Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isFinite(n)&&n>0))state.layout.sizes[split]=pair;
     if(stored?.horizontal)Object.assign(state.layout.horizontal,stored.horizontal);
+    state.layout.sizes=known(state.layout.sizes);state.layout.horizontal=known(state.layout.horizontal);
     state.focus=!stored?defaultFocus:ids.includes(stored.focus)?stored.focus:null;
     state.drawers=Object.fromEntries(Object.entries(stored?.drawers??{}).filter(([,share])=>Number.isFinite(share)&&share>0&&share<=1));
   };
@@ -94,7 +100,14 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   });observer.observe(host);
   // Blender keeps each area at least one header high (screen_geom_vertices_scale).
   const minSize=horizontal=>{const header=parseFloat(getComputedStyle(host).getPropertyValue('--bl-header-h'))||26,length=horizontal?state.height:state.width;return length?Math.min(50,100*header/length):8;};
+  const place=id=>screenOf().places?.[id],elementOf=id=>items.find(item=>item.id===id).element;
+  // Makes the areas that show and are not made yet.
+  const realize=()=>{for(const item of items){
+    if(!item.type||instances.has(item.id)||!factories.has(item.type)||(lazy.has(item.type)&&item.id!==focus()&&!visible(state.layout.order.indexOf(item.id))))continue;
+    instances.set(item.id,null);instances.set(item.id,factories.get(item.type)(item.element,item.id,place(item.id)));
+  }};
   const persist=()=>{
+    realize();
     saved[key()]={...JSON.parse(JSON.stringify(state.layout)),focus:state.focusMode?null:state.focus,tree:JSON.parse(JSON.stringify(state.tree)),drawers:{...state.drawers}};saved.remember=state.remember;saved.extras=items.slice(baseCount).map(({id,type})=>({id,type}));
     try{localStorage.setItem(storageKey,JSON.stringify(state.remember?saved:{remember:false}));}catch{}
     position();nextTick(()=>{position();schedule();});
@@ -194,13 +207,13 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
         h('div',{class:['dock-drawer-edge',side],role:'separator','aria-orientation':horizontal?'horizontal':'vertical','aria-label':'Resize '+titles,onPointerdown:e=>resizeDrawer(e,node,side,total)})])]:[];
     return h('div',{class:['dock-folded',horizontal?'horizontal':'vertical']},i?[rest,handle,...drawer]:[handle,rest,...drawer]);
   }
-  const setFactory=(type,factory)=>{factories.set(type,factory);state.factoryCount=factories.size;for(const item of items)if(item.type===type&&!instances.has(item.id))instances.set(item.id,factory(item.element,item.id));};
-  // Another area of an editor type, made by its factory once there is one.
+  // factory(element, id, place) makes another area of an editor type, when it shows, or with `eager` at once.
+  const setFactory=(type,factory,{eager=false}={})=>{factories.set(type,factory);if(!eager)lazy.add(type);state.factoryCount=factories.size;realize();};
+  // Another area of an editor type.
   const addArea=(id,type)=>{
     const {title,overlap,blenderHeader}=items.find(i=>i.id===type),element=document.createElement('section');
     items.push({id,type,title,overlap,blenderHeader,element});ids.push(id);
     const panel=document.createElement('div');panel.className='dock-content';panel.dataset.section=id;panel.hidden=true;panel.append(element);host.append(panel);panels.set(id,panel);
-    if(factories.has(type))instances.set(id,factories.get(type)(element,id));
   };
   const split=(slot,horizontal)=>{
     const original=items.find(item=>item.id===state.layout.order[slot]),type=original.type||original.id;
@@ -220,12 +233,14 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   };
   const chooseEditor=(slot,id)=>{const old=state.layout.order[slot];if(old===id)return;swapSections(state.layout,slot,id);if(state.layout.hidden.includes(id))state.layout.hidden=[...state.layout.hidden.filter(x=>x!==id),old];persist();};
   // The editors an area can show, a node tree type's by its own label.
-  const editorChoices=slot=>items.slice(0,baseCount).flatMap(item=>item.variants?item.variants.map(v=>({label:v.label,icon:v.icon,run:()=>{chooseEditor(slot,item.id);v.run();}})):[{label:item.title,icon:item.icon,run:()=>chooseEditor(slot,item.id)}]);
-  // Blender's editor type menu in an area's header (tree-menu.js), by the editors' labels.
+  const tell=(id,at)=>elementOf(id).dispatchEvent(new CustomEvent('editor-place',{detail:at}));
+  const editorChoices=slot=>items.slice(0,baseCount).flatMap(item=>(item.variants??[{label:item.title,icon:item.icon}]).map(({place:at,...v})=>({...v,own:!at,run:()=>{chooseEditor(slot,item.id);if(at&&item.variants.length>1)tell(item.id,at);}})));
+  // Blender's editor type menu in an area's header (tree-menu.js), by its items' labels, which
+  // come from the same list as the dock's (editor-types.js).
   const editorType=(detail,slot)=>{
-    // Bylonder's own editors, which carry its icon, as Blender's menu has none of them.
-    if(detail.own){detail.own.push(...editorChoices(slot).filter(c=>c.icon==='BYLONDER').map(c=>c.label));return;}
-    const choice=editorChoices(slot).find(c=>c.label===detail.label);
+    // The editors Blender's menu does not list.
+    if(detail.own){detail.own.push(...editorChoices(slot).filter(c=>c.own));return;}
+    const choice=editorChoices(slot).find(c=>!c.own&&c.label===detail.label);
     detail.available=!!choice;
     if(choice&&detail.choose)choice.run();
   };
@@ -255,7 +270,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     if(areas.every(Boolean))edgeMenu({areas,vertical,joinable:siblings(...areas)},event);
   });
   const closeArea=slot=>{if(typeof state.tree==='number')return;const next=removeArea(state.tree,slot);if(next===null)return;state.tree=next;const id=state.layout.order[slot];if(!state.layout.hidden.includes(id))state.layout.hidden.push(id);state.focus=null;persist();};
-  const labels={animation:'Timeline split',root:'Main split',main:'Output split',editors:'Editor split',inspector:'Inspector split'};
+  const labels={root:'Main split',main:'Output split',editors:'Editor split'},splitLabel=(key,i)=>labels[key]||'Split '+(i+1);
   const app=createApp({setup(){
     watch(()=>JSON.stringify([state.layout,state.focus]),()=>nextTick(position),{flush:'post'});
     return ()=>h('div',{class:['dock-shell',{'focus-mode':state.focusMode}]},[
@@ -269,7 +284,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
         h('details',[h('summary','Areas'),h('div',{class:'dock-arrangement'},[
           ...items.map(item=>h('label',[h('input',{type:'checkbox',checked:!state.layout.hidden.includes(item.id),onChange:()=>toggle(item.id)}),item.title])),
           ...state.layout.order.map((id,slot)=>h('label',['Area '+(slot+1),select(id,value=>{swapSections(state.layout,slot,value);persist();},items.map(item=>[item.id,item.title]),'Editor Type'),button('⋮',e=>{closeMenu();headerMenu(id,e);},'Area Options')])),
-          ...Object.keys(state.layout.horizontal).map(key=>h('label',[labels[key]||key,select(String(state.layout.horizontal[key]),value=>{state.layout.horizontal[key]=value==='true';persist();},[['false','Side by side'],['true','Stacked']],labels[key]||key)]))
+          ...Object.keys(state.layout.horizontal).map((key,i)=>h('label',[splitLabel(key,i),select(String(state.layout.horizontal[key]),value=>{state.layout.horizontal[key]=value==='true';persist();},[['false','Side by side'],['true','Stacked']],splitLabel(key,i))]))
         ])]),
         button('Reset layout',reset)
       ])])
@@ -295,13 +310,16 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   root.addEventListener('pointerdown',event=>{if(event.target.closest('.splitpanes__splitter'))host.classList.add('dock-resizing');});
   window.addEventListener('pointerup',unlock);window.addEventListener('pointercancel',unlock);window.addEventListener('blur',unlock);
   // Blender's workspace switch: another screen over the same areas.
-  // A screen given with its name joins the screens (a .blend's, file-screen.js), its `extras` ([id, type]) as areas.
+  // A screen given with its name joins the screens (a .blend's, file-screen.js).
   const setScreen=(name,screen)=>{
     const added=screen&&!(name in screens),next=added||name in screens?name:null;
     if(next===state.screen)return;
     persist();
-    if(added){screens[name]=screen;for(const [id,type] of screen.extras??[])if(!ids.includes(id))addArea(id,type);}
-    state.screen=next;load();persist();
+    if(added)screens[name]=screen;
+    for(const [id,type] of screens[next]?.extras??[])if(!ids.includes(id))addArea(id,type);
+    state.screen=next;load();
+    for(const [id,at] of Object.entries(screenOf().places??{}))tell(id,at);
+    persist();
   };
-  return {show,toggle,reset,openMenu,setFactory,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());host.removeEventListener('keydown',keyboard,true);app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};
+  return {show,toggle,reset,openMenu,setFactory,place,elementOf,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());host.removeEventListener('keydown',keyboard,true);app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};
 }
