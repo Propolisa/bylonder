@@ -67,8 +67,8 @@ export function mountProperties(host, { world, editor, history, systems, propert
   let tabs = [];
   // This editor as the context area (wm-operators.js): its menus, and what its operators act on (properties-operators.js).
   const contextArea = {
-    // Blender's own area: its buttons' operators run in its context (object-operators.js).
-    blender: true,
+    space: 'PROPERTIES',
+    inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     menu: (name) => (event) => openMenu(treeMenu(area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name)) ?? { children: [] }, ui[RGN_TYPE_WINDOW]),
       event?.currentTarget instanceof Element ? event.currentTarget : { x: event?.native?.clientX ?? event?.clientX ?? 0, y: event?.native?.clientY ?? event?.clientY ?? 0 }),
     properties: {

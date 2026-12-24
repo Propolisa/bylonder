@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { scanSource, scanImplemented } from '../scripts/blender-coverage.mjs';
 import { computeCoverage, runtimeAvailable } from '../src/coverage/coverage.js';
-import { registerOperator, operatorIds, spaceOperatorIds } from '../src/windowmanager/wm-operators.js';
+import { registerOperator, describeOperators } from '../src/windowmanager/wm-operators.js';
 
 const scanned = [...scanSource(`
   const KEYMAPS = { GRAPH_EDITOR: ['Graph Editor', 'Screen'] };
@@ -66,7 +66,7 @@ const run = { run() {} };
 registerOperator('action.select_all', run, 'DOPESHEET_EDITOR');
 registerOperator('marker.add', run, 'DOPESHEET_EDITOR');
 registerOperator('graph.select_all', run, 'GRAPH_EDITOR');
-const live = computeCoverage(blender, implemented, notesMarkdown, runtimeAvailable({ operators: operatorIds(), spaceOperators: spaceOperatorIds() }));
+const live = computeCoverage(blender, implemented, notesMarkdown, runtimeAvailable({ operators: describeOperators() }));
 const binding = (result, area, keymap, id, keys) => result.tree.find((a) => a.id === area).c.find((n) => n.id === 'keymap:' + keymap).c.find((n) => n.id === id && n.x === keys).status;
 const statuses = (result) => [
   binding(result, 'TIMELINE', 'Dopesheet', 'action.select_all', 'A'), binding(result, 'DOPESHEET', 'Dopesheet', 'action.select_all', 'A'),

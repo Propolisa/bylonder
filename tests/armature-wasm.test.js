@@ -6,7 +6,7 @@ import { hasArmatures, armatureData, armatureDraw, setArmatureData, DRAW } from 
 import { moduleModifiers } from '../src/modifiers/blender.js';
 import { NullEngine, Scene, FreeCamera, Vector3, Matrix } from '@babylonjs/core';
 import { createMainModes } from '../src/editors/object/main-modes.js';
-import { registerObjectOperators } from '../src/editors/object/object-operators.js';
+import { setOperatorScene } from '../src/windowmanager/blender-operators.js';
 import { createContext } from '../src/blenkernel/context.js';
 import { invokeOperator } from '../src/windowmanager/wm-operators.js';
 import { createSelection } from '../src/editors/object/selection.js';
@@ -193,7 +193,7 @@ assert.deepEqual(sync.check(), []);
 // The modes in the app: Object Mode's operators (Blender's mode_set) for an armature, its keymaps and context mode, and
 // a click on a bone selecting it with Blender's view3d.select, which picks by Blender's GPU selection (gpu-select.cc).
 const host = { transaction: (fn) => fn(), notify: () => {}, keying: (fn) => fn(), commit: () => {}, wm: () => null, pointer: () => null, view: () => null };
-registerObjectOperators({ actions: [] }, { sync, ...host });
+setOperatorScene({ sync, ...host });
 const modes = createMainModes({ sync, selection, options: host });
 const contextMode = () => createContext(rna).mode;
 assert.equal(modes.mode(), 'POSE');

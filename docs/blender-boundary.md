@@ -140,9 +140,9 @@ what).
 
 Decided 2026-11-02. File > Import and File > Export are Blender's importers and exporters in the module (`editors/io`,
 `io/wavefront_obj`, `io/ply`, `io/stl`, `io/fbx` with ufbx), registered by `ED_operatortypes_io` as Blender registers
-them, in Blender's menus (`TOPBAR_MT_file_import`, `TOPBAR_MT_file_export`). A menu entry whose operator the page does not
-register is called as Blender's menus call it, through `WM_operator_call_py` in its call context (`tree-menu.js`), so its
-invoke runs.
+them, in Blender's menus (`TOPBAR_MT_file_import`, `TOPBAR_MT_file_export`). A menu entry's operator is
+called as Blender's menus call it, through `WM_operator_call_py` in its call context
+(`windowmanager/blender-operators.js`), so its invoke runs.
 
 - **The File Browser is the browser's dialog.** `WM_event_add_fileselect` is wrapped (`fileselect.cc`): Blender's
   fileselect handler keeps the operator, and the page (`windowmanager/wm-fileselect.js`) asks the browser for files
@@ -409,10 +409,21 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   clicks are Blender's. It returns the regions tagged for redrawing, whether an operator runs modally, the operators that
   finished (an undo step each when they are), the popup or menu an operator opened, and the events no handler used,
   which a handler at the end of the window's handlers collects for the page's keymaps (`wm-event-system.js`).
-- **Bylonder's operators** (picking, navigation, Bylonder's actions) are not Blender's operator types yet: during an
-  event only the operators the page allows run (`wm_operators_allow`, those registered with `blender: true`, whose
-  Bylonder registration runs Blender's own), the others fail their poll and pass the event on (port-override, until the
-  RNA bridge registers them as operator types).
+- **Who runs an operator** is one rule (`windowmanager/wm-operators.js`): Bylonder's entry for the space the context area
+  is of, else Bylonder's entry for every space, else Blender's own. Where Bylonder's entry does not support or poll a
+  call, Blender's own gets it. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
+  status and reason: `page` (the page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and
+  `missing` (the module cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a
+  function the module lacks is withheld for the rest of the session. `describeOperators` lists every operator with who
+  runs it and why.
+- **In an event** the window runs every operator but those Bylonder owns in the event's space and those withheld
+  (`Window.space`, sent with `wm_operators_allow` when they change). A keymap item of one the page owns gives the page the
+  event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the
+  window does not have. A missing function returns 0 during an event and is recorded. A trap leaves its event at the head of
+  Blender's queue: the page switches off the keymap item that ran it, so later events go on, and the error tray offers a
+  reload.
+- **Every editor runs the window alike** (`windowmanager/wm-areas.js` `runWindow`): the scene flushed into Main before an
+  operator may start and viewed after, one undo step when a finished operator makes one, and the popup it opened.
 - **In the app** (`editors/space_view3d/view3d-window.js`), the 3D Views in Object Mode are areas of the window: their
   input goes to Blender first, with the scene flushed into Main before an operator and viewed after, the selected meshes'
   geometry given to it while it runs; a modal handler of the page (a gesture, a tool) takes the events before it. Mesh

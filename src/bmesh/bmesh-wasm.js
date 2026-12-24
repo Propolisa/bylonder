@@ -23,6 +23,7 @@ const operatorTypes = new Map(Array.from({ length: x.operator_count() }, (_, i) 
   return [`${prefix.toLowerCase()}.${name}`, i];
 }));
 export const hasOperator = (idname) => operatorTypes.has(idname);
+export const hasExec = (idname) => hasOperator(idname) && !!x.operator_has_exec(operatorTypes.get(idname));
 // The operators that run without a modal session (exec), by idname.
 export const execOperators = () => [...operatorTypes].filter(([, i]) => x.operator_has_exec(i)).map(([idname]) => idname);
 
@@ -119,7 +120,7 @@ const EVT_MODAL_MAP = 0x5022;
 // item; x and y in region pixels, y up; modifier (KM_SHIFT | KM_CTRL | KM_ALT | KM_OSKEY); text; a drag's `press`
 // ([x, y]), else its own place.
 // The popups an invoke opens (operator_popup), by number.
-const POPUPS = [null, 'CONFIRM', 'ENUM_MENU', 'PROPS', 'LAYOUT'];
+export const POPUPS = [null, 'CONFIRM', 'ENUM_MENU', 'PROPS', 'LAYOUT'];
 function wmEvent(C, { type, value = 'PRESS', modal, x: mx = 0, y: my = 0, modifier = 0, text = '', prevType = type, prevValue = value, press }) {
   const code = (table, v) => (typeof v === 'number' ? v : table.get(v) ?? 0);
   const [t, v] = modal === undefined ? [code(EVENT_TYPES, type), code(EVENT_VALUES, value)] : [EVT_MODAL_MAP, modal];

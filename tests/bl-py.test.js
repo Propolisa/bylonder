@@ -15,13 +15,13 @@ console.log(`Blender's Python: ${Object.keys(registered).length} classes registe
 // Blender's Python operators are Blender's operator types, run by Blender on Main through Bylonder's registry, with
 // their snippets evaluated as Python (wm.py's context operators exec "context.<path> += self.value"), and bpy.ops calls
 // Bylonder's operators.
-const { module, registerPythonOperators } = await import('../src/python/bpy_interface.js');
+const { module } = await import('../src/python/bpy_interface.js');
+await import('../src/windowmanager/blender-operators.js');
 const { runOperator, registerOperator } = await import('../src/windowmanager/wm-operators.js');
-const { BlenderMain } = await import('../src/bmesh/bmesh-wasm.js');
+const { blenderMain } = await import('../src/bmesh/bmesh-wasm.js');
 const { setContextPointer, contextStruct } = await import('../src/python/bpy_rna.js');
-const blender = new BlenderMain();
+const blender = blenderMain();
 setContextPointer(blender.C);
-registerPythonOperators((idname, props) => (blender.run(idname, props).status & 4 ? 'FINISHED' : 'CANCELLED'), () => {});
 const scene = contextStruct().scene, gravity = scene.use_gravity;
 runOperator('wm.context_toggle', { data_path: 'scene.use_gravity' });
 assert.equal(scene.use_gravity, !gravity, 'wm.context_toggle toggles the property at its path');

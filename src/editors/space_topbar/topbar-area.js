@@ -7,11 +7,13 @@ import { markRaw } from 'vue';
 import { AnimArea, RGN_TYPE_HEADER } from '../animation/anim-area.js';
 import { menuTree } from '../interface/ui-tree.js';
 import { treeMenu } from '../interface/tree-menu.js';
-import { invokeOperator, registerOperator, runsOperator, appendMenu, prependMenu } from '../../windowmanager/wm-operators.js';
+import { invokeOperator, registerOperator, ownsOperator, inArea, appendMenu, prependMenu } from '../../windowmanager/wm-operators.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
 import { bylonderIcon } from '../../python/bpy_icons.js';
 
 const SPACE_TOPBAR = 21;
+// The Top Bar as the context area.
+const TOPBAR = { space: 'TOPBAR', menu: () => null };
 // HEADERY: a header region's height in pixels at 1x scale.
 const HEADER_HEIGHT = 26;
 
@@ -27,7 +29,7 @@ export function createTopbarArea(main, sync) {
     refresh: () => sync?.view(),
     undoPush: () => sync?.view(),
     report: (error) => console.warn(error),
-    run: (idname, props, event) => { invokeOperator(idname, props, event); sync?.view(); },
+    run: (idname, props, event) => { inArea(TOPBAR, () => invokeOperator(idname, props, event)); sync?.view(); },
     keys: (idname, props) => blenderKeys(['Window', 'Screen'], idname, props),
   });
   const menu = (name) => ui.inContext((C) => menuTree(C, name));
@@ -37,7 +39,7 @@ export function createTopbarArea(main, sync) {
     // The app page's operators ({ idname: { run, poll, keys } }), draw functions ([idname, 'append' or 'prepend', draw]) and
     // application templates (File > New's, bpy.utils.app_template_paths), by name.
     host(operators, extensions, templates) {
-      for (const [idname, operator] of Object.entries(operators)) if (!runsOperator(idname)) registerOperator(idname, operator);
+      for (const [idname, operator] of Object.entries(operators)) if (!ownsOperator(idname)) registerOperator(idname, operator);
       for (const [idname, side, draw] of extensions) (side === 'prepend' ? prependMenu : appendMenu)(idname, draw);
       globalThis.__py_modules['os.path']._mount('/blender/scripts/startup/bl_app_templates_system', templates);
     },

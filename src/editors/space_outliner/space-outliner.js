@@ -45,7 +45,7 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, regi
   let recording = { draw: [], buttons: [] }, textField = null, pointer = [0, 0];
 
   // The Outliner as the context area: its operators act on it, and wm.call_menu opens its menus.
-  const outlinerArea = { space: 'OUTLINER', menu: (name) => (event) => openOutlinerMenu(name, event) };
+  const outlinerArea = { space: 'OUTLINER', menu: (name) => (event) => openOutlinerMenu(name, event), inContext: (fn) => area.inContext(fn) };
   const inOutliner = (fn) => (...args) => inArea(outlinerArea, () => fn(...args));
 
   const keys = keymapHandler(KEYMAPS);

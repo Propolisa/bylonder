@@ -4,8 +4,8 @@ import { registerOperator } from '../../windowmanager/wm-operators.js';
 export function createEditModes(mesh, curve) {
   const current = () => (curve.active ? curve : mesh);
   const active = () => mesh.active || curve.active;
-  // Edit Mode of the meshes, curves and text Bylonder edits; Blender's object.mode_set on Main runs the other calls
-  // (registerFallback): an armature's modes, Object Mode from them.
+  // Edit Mode of the meshes, curves and text Bylonder edits; Blender's object.mode_set on Main runs the other calls:
+  // an armature's modes, Object Mode from them.
   registerOperator('object.mode_set', {
     supports: ({ mode }) => mode === 'OBJECT' || mode === 'EDIT',
     poll: ({ mode }) => active() || (mode === 'EDIT' && (mesh.editable() || curve.editable())),

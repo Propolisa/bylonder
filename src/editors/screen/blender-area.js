@@ -3,16 +3,17 @@
 // (region-draw.js). Its input goes to Blender's window (wm-areas.js), which runs the editor's operators with Blender's
 // keymaps; the page only gives the regions their rectangles, from the editor's elements.
 import { createApp, h, reactive, markRaw, Teleport } from 'vue';
-import { blenderMain, operatorNames } from '../../bmesh/bmesh-wasm.js';
-import { RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_FOOTER, allowOperators } from '../../windowmanager/wm-window.js';
+import { RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_FOOTER } from '../../windowmanager/wm-window.js';
 
 const RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_HEADER = 12;
 // The regions over the main region (region overlap), which Blender shows by the space's flags.
 const OVERLAPS = [RGN_TYPE_TOOLS, RGN_TYPE_UI, RGN_TYPE_TOOL_HEADER];
 import { blenderWindow, registerArea, tick } from '../../windowmanager/wm-areas.js';
-import { hasOperator, inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
+import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
-import { regionHeader, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
+import { menuTree, regionHeader, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
+import { openMenu } from '../interface/menu.js';
+import { treeMenu } from '../interface/tree-menu.js';
 import { BlockView, keepDrawn, PanelsView, sidebarView } from '../interface/block-view.js';
 import { createToolbar } from '../space_view3d/view3d-toolbar.js';
 import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
@@ -28,22 +29,20 @@ const pageRect = (element) => {
   return { x: r.left, y: r.top, width: r.width, height: r.height };
 };
 
-//   spacetype: eSpace_Type; name: the editor's Blender identifier (TEXT_EDITOR); operators: the prefixes of Blender's
-//   operators it runs (text.), but those the page registered; keymaps: the page's keymaps for what
+//   spacetype: eSpace_Type; name: the editor's Blender identifier (TEXT_EDITOR), whose operators run in it
+//   (wm-operators.js); keymaps: the page's keymaps for what
 //   Blender leaves unhandled (the page's own operators, on Main's data); header: where the header goes; finished(ops):
 //   after operators finished in it; footer: whether it shows its footer region, laid out by its header type (true) or
-//   drawn by its region type ('draw': the Spreadsheet's row count); context: the page's context area while its own
-//   operators run (wm-operators.js); drawn(main): after its main region drew, for what Babylon draws under it (main: the
+//   drawn by its region type ('draw': the Spreadsheet's row count); context: what the page's own operators read of
+//   it as the context area (wm-operators.js); drawn(main): after its main region drew, for what Babylon draws under it (main: the
 //   region's element); tools: the toolbar's panel (IMAGE_PT_tools_active), with which the area shows its toolbar, tool
 //   settings and sidebar as its space's flags say; sides: panel regions around the main region ({ type: its
 //   eRegion_Type, edge: 'left', 'right', 'top' or 'bottom', units: a left or right one's width in widget units }, the
 //   Spreadsheet's data set); header: false for none; init(area): before Blender first lays the area out; window: whether
 //   it is in a window of its own (wm-areas.js keeps).
-export function mountBlenderArea(section, { spacetype, name, operators, keymaps, header: headerHost, finished = () => {}, report = () => {}, context = {}, footer = false, drawn = () => {}, tools, sides = [], init = () => {}, window = false }) {
+export function mountBlenderArea(section, { spacetype, name, keymaps, header: headerHost, finished = () => {}, report = () => {}, context: own = {}, footer = false, drawn = () => {}, tools, sides = [], init = () => {}, window = false }) {
   const area = markRaw(blenderWindow().area(spacetype));
   init(area);
-  const prefixes = [operators].flat();
-  allowOperators(blenderWindow(), operatorNames().filter((idname) => prefixes.some((prefix) => idname.startsWith(prefix)) && !hasOperator(idname)));
   const state = reactive({ revision: 0 });
   const svg = document.createElementNS(SVG, 'svg');
   // The header's and footer's elements, by region type.
@@ -70,10 +69,18 @@ export function mountBlenderArea(section, { spacetype, name, operators, keymaps,
   let tagged = 0;
   const tagRedraw = () => { tagged ||= requestAnimationFrame(() => { tagged = 0; refresh(); }); };
 
-  // A header button's operator: the page's when it registered one, else Blender's in this area.
-  const run = (idname, props = {}, event) => {
-    if (hasOperator(idname)) return inArea(context, () => invokeOperator(idname, props, event));
-    area.inContext(RGN_TYPE_WINDOW, () => blenderMain().invoke(idname, props, event ?? {}));
+  // This editor as the context area, and its menus at an event's place.
+  const context = {
+    space: name,
+    inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
+    menu: (id) => {
+      const tree = area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, id));
+      return tree && ((event) => openMenu(treeMenu(tree, barUI[RGN_TYPE_HEADER]), { x: event?.clientX ?? event?.x ?? 0, y: event?.clientY ?? event?.y ?? 0 }));
+    },
+    ...own,
+  };
+  const run = (idname, props = {}, event = {}) => {
+    inArea(context, () => invokeOperator(idname, props, event));
     // The events it queued (the File Browser's execute) are handled now, as after the window's own input.
     tick();
     refresh();
@@ -177,6 +184,7 @@ export function mountBlenderArea(section, { spacetype, name, operators, keymaps,
   const unregister = registerArea({
     element: section,
     area,
+    context,
     window,
     layout,
     takes: (native) => !(native instanceof MouseEvent) || !pageRegions().some((region) => region.contains(native.target)),

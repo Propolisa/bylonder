@@ -92,7 +92,7 @@
   "example_title": "Basic Character",
   "coverage": {
    "operators": {
-    "supported": 16,
+    "supported": 17,
     "partial": 10,
     "total": 32
    },
@@ -190,7 +190,7 @@
   "example_title": "Akari Noodle House",
   "coverage": {
    "operators": {
-    "supported": 108,
+    "supported": 109,
     "partial": 1,
     "total": 173
    },
@@ -269,7 +269,7 @@
   "example_title": "Neon Sign",
   "coverage": {
    "operators": {
-    "supported": 103,
+    "supported": 118,
     "partial": 0,
     "total": 140
    },
@@ -714,7 +714,7 @@
   "example_title": "Sunflowers",
   "coverage": {
    "operators": {
-    "supported": 372,
+    "supported": 391,
     "partial": 2,
     "total": 401
    },
@@ -897,7 +897,7 @@
   "example_title": "Dusk Lake",
   "coverage": {
    "operators": {
-    "supported": 79,
+    "supported": 85,
     "partial": 0,
     "total": 115
    },
@@ -1306,7 +1306,7 @@
   "example_title": "Import and Export",
   "coverage": {
    "operators": {
-    "supported": 20,
+    "supported": 24,
     "partial": 22,
     "total": 50
    },
@@ -1382,7 +1382,7 @@
   "example_title": "Newton's Cradle",
   "coverage": {
    "operators": {
-    "supported": 74,
+    "supported": 79,
     "partial": 0,
     "total": 112
    },
@@ -1619,7 +1619,7 @@
   "example_title": "Link and Append",
   "coverage": {
    "operators": {
-    "supported": 27,
+    "supported": 28,
     "partial": 22,
     "total": 57
    },
@@ -1699,7 +1699,7 @@
   "example_title": "Rangefinder Camera",
   "coverage": {
    "operators": {
-    "supported": 172,
+    "supported": 187,
     "partial": 0,
     "total": 199
    },
@@ -1839,7 +1839,7 @@
   "example_title": "Carousel",
   "coverage": {
    "operators": {
-    "supported": 62,
+    "supported": 63,
     "partial": 0,
     "total": 72
    },
@@ -1990,7 +1990,7 @@
   "example_title": "Chess Endgame",
   "coverage": {
    "operators": {
-    "supported": 15,
+    "supported": 19,
     "partial": 0,
     "total": 20
    },
@@ -2085,7 +2085,7 @@
   "example_title": "Project Files",
   "coverage": {
    "operators": {
-    "supported": 19,
+    "supported": 23,
     "partial": 22,
     "total": 49
    },
@@ -2163,7 +2163,7 @@
   "example_title": "Python Scripts and Add-ons",
   "coverage": {
    "operators": {
-    "supported": 197,
+    "supported": 219,
     "partial": 16,
     "total": 292
    },
@@ -2396,7 +2396,7 @@
   "example_title": "Desk Lamp",
   "coverage": {
    "operators": {
-    "supported": 140,
+    "supported": 146,
     "partial": 0,
     "total": 167
    },
@@ -2458,7 +2458,7 @@
   "example_title": "Ceramic Owl",
   "coverage": {
    "operators": {
-    "supported": 52,
+    "supported": 51,
     "partial": 1,
     "total": 54
    },
@@ -2589,7 +2589,7 @@
   "example_title": "Blue Planet",
   "coverage": {
    "operators": {
-    "supported": 144,
+    "supported": 150,
     "partial": 2,
     "total": 173
    },
@@ -2666,7 +2666,7 @@
   "example_title": "Lotus",
   "coverage": {
    "operators": {
-    "supported": 26,
+    "supported": 28,
     "partial": 0,
     "total": 28
    },
@@ -2801,7 +2801,7 @@
   "example_title": "Texture Paint",
   "coverage": {
    "operators": {
-    "supported": 16,
+    "supported": 12,
     "partial": 0,
     "total": 16
    },
@@ -2978,7 +2978,7 @@
   "example_title": "Tin Cans",
   "coverage": {
    "operators": {
-    "supported": 17,
+    "supported": 15,
     "partial": 0,
     "total": 17
    },
@@ -3046,7 +3046,7 @@
   "example_title": "Koi Pond",
   "coverage": {
    "operators": {
-    "supported": 15,
+    "supported": 13,
     "partial": 0,
     "total": 16
    },

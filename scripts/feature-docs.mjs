@@ -43,7 +43,7 @@ if (process.argv.includes("--runtime")) {
   const { chromium, openApp, runtimeCoverage, startServer, BOOT } = await import("../tests/e2e/app.mjs");
   const server = await startServer({ build: false }), browser = await chromium.launch();
   try {
-    writeFileSync(root + RUNTIME, JSON.stringify(await runtimeCoverage(await openApp(browser, server.url, BOOT)), null, 1) + "\n");
+    writeFileSync(root + RUNTIME, await runtimeCoverage(await openApp(browser, server.url, BOOT)));
   } finally {
     await browser.close();
     await server.close();
@@ -51,17 +51,15 @@ if (process.argv.includes("--runtime")) {
 }
 // Each Blender id's places in the surface with their status, as the Blender Coverage view has them with the app's
 // run-time list. An id counts unless every place of it is not applicable; its best place's score makes it supported
-// (1) or partial (0.5); one the surface does not place is supported when the source or the app runs it (an editor's
-// operators by prefix: `uv.*`).
+// (1) or partial (0.5); one the surface does not place is supported when the source or the app runs it.
 const runtime = JSON.parse(read(RUNTIME)), implemented = await scanImplemented(root + "src");
 const places = new Map();
 const index = (node) => { (places.get(node.id) ?? places.set(node.id, []).get(node.id)).push(node); node.c?.forEach(index); };
 computeCoverage(surface, implemented, read("docs/blender-coverage.md"), runtimeAvailable(runtime)).tree.forEach(index);
-const elsewhere = new Set([...implemented, ...runtime.operators, ...runtime.classes]);
-const prefixes = implemented.filter((id) => id.endsWith(".*")).map((id) => id.slice(0, -1));
+const elsewhere = new Set([...implemented, ...runtime.operators.filter(({ kind }) => kind !== "withheld").map(({ id }) => id), ...runtime.classes]);
 const counted = (id) => !places.get(id)?.every((node) => node.status === "skip");
 const score = (id) => (places.has(id) ? Math.max(...places.get(id).map((node) => STATUS[node.status]?.score ?? 0))
-  : Number(elsewhere.has(id) || prefixes.some((prefix) => id.startsWith(prefix))));
+  : Number(elsewhere.has(id)));
 const count = (ids) => {
   const scores = [...ids].filter(counted).map(score);
   return { supported: scores.filter((s) => s === 1).length, partial: scores.filter((s) => s > 0 && s < 1).length, total: scores.length };

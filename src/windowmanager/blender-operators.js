@@ -1,0 +1,166 @@
+// Blender's own operators, which run wherever Bylonder has none of its own (wm-operators.js): in the 3D View on Main kept
+// equal to the scene, modally from an event (object-operators.js runBlenderOperator); in Blender's other areas as
+// Blender's buttons, menus and bpy.ops call them (WM_operator_call_py), in the area's context.
+import { blenderMain, blenderModule, hasExec, hasOperator, newOperator, POPUPS, takeOperatorPopup, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } from '../bmesh/bmesh-wasm.js';
+import { moduleOperators, registered } from '../python/bpy_interface.js';
+import { pointerStruct, structFind } from '../python/bpy_rna.js';
+import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
+import { openModulePopup, runBlenderOperator } from '../editors/object/object-operators.js';
+import { contextArea, defaultOperator, inArea, invokeOperator, operatorFailed, setDefaultOperator, spaceOf } from './wm-operators.js';
+import { buttonOperator } from '../editors/interface/ui-tree.js';
+import { setWindowHost, tick } from './wm-areas.js';
+
+const { exports: x, withString, cString } = blenderModule;
+const OPTYPE_UNDO = 1 << 1, OPTYPE_UNDO_GROUPED = 1 << 10;
+// wm::OpCallContext.
+const INVOKE_DEFAULT = 0, EXEC_DEFAULT = 6;
+
+// The scene the operators run on, once the page has one: sync (createMainSync) and the options runBlenderOperator takes
+// (transaction, notify, keying, commit, wm, pointer, view).
+let scene = null;
+//   before(): what the page finishes before an operator runs (a pending Add).
+export function setOperatorScene({ sync, before = () => {}, ...options }) {
+  scene = { sync, options };
+  setWindowHost({
+    begin: () => { before(); sync.begin({ meshes: sync.selected() }); },
+    view: (how) => sync.view(how),
+    end: (how) => sync.end(how),
+    keying: options.keying,
+    commit: options.commit,
+    undoStep: () => sync.blender.undoStep,
+    notify: options.notify,
+    popup: ({ type, idname, values, ...popup }, area) => openPopup({ type: POPUPS[type], ...popup }, idname, values, area),
+  });
+}
+
+// Runs an operator, or its poll, recording its failure (operatorFailed), which withholds one the module cannot run.
+function guard(idname, run) {
+  const stack = x.__stack_pointer.value;
+  try {
+    return run();
+  } catch (error) {
+    x.__stack_pointer.value = stack;
+    operatorFailed(idname, error);
+    throw error;
+  }
+}
+
+// An operator's macro steps, by idname: Blender's own poll of a macro asks each (WM_operator_poll), the module's does not
+// (drag-drop.cc).
+const macros = new Map();
+function stepsOf(idname) {
+  if (!macros.has(idname)) {
+    const op = newOperator(idname);
+    try {
+      macros.set(idname, [...pointerStruct(structFind('Operator'), 0, op).macros].map((step) => step.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.')));
+    } finally {
+      x.operator_free(op);
+    }
+  }
+  return macros.get(idname);
+}
+const polls = (C, idname, context) => stepsOf(idname).every((step) => polls(C, step, context)) && !!withString(idname, (p) => x.bpy_operator_poll(C, p, context));
+
+// Blender's context for a call: a layout tree's (`at.C`: tree-menu.js runs its buttons' operators in their region), else
+// the context area's.
+const inContext = (at, fn) => (at?.C ? fn(at.C) : contextArea()?.inContext ? contextArea().inContext(fn) : fn(blenderMain().C));
+const callContext = (event, context) => context ?? event?.context ?? (event ? INVOKE_DEFAULT : EXEC_DEFAULT);
+
+function called(C, idname, props, context) {
+  const op = newOperator(idname, props);
+  try {
+    const status = Math.max(0, x.bpy_operator_call(C, op, context));
+    return { status, error: cString(x.bpy_operator_call_error()), undo: !!(x.operator_type_flag(op) & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)) };
+  } finally {
+    x.operator_free(op);
+  }
+}
+// A button's operator runs its exec where Blender's C has one, with the button active: a template's New and Open assign
+// what they make through it.
+function call(idname, props, event, context) {
+  const { sync, options } = scene ?? {}, step = sync?.blender.undoStep, keying = options?.keying ?? ((run) => run());
+  const button = event?.button && hasExec(idname) ? event.button : null;
+  let result;
+  sync?.begin({ meshes: sync.selected() });
+  try {
+    keying(() => { result = inContext(event, (C) => (button ? { status: buttonOperator(C, button), undo: true } : called(C, idname, props, context))); });
+  } finally {
+    sync?.end();
+  }
+  const { status, undo, error } = result, popup = takeOperatorPopup(), menu = cString(x.operator_menu_called());
+  if (status & OPERATOR_FINISHED && (undo || sync?.blender.undoStep !== step)) options?.commit();
+  if (error) options?.notify(error);
+  if (popup || menu) openPopup(menu ? { menu } : popup, idname, props, contextArea(), event);
+  if (status & OPERATOR_RUNNING_MODAL) tick();
+  return { status, error };
+}
+
+// The popup an operator opened (operator_popup), or the menu it called, in its area, at an event's pointer: a properties
+// dialog is the operator invoked again and kept for it; a confirmation's or an enum's runs it with what it was invoked
+// with and what was chosen.
+function openPopup({ menu, ...popup }, idname, values = {}, area = null, event = scene?.options.pointer()) {
+  if (menu) return inArea(area, () => invokeOperator('wm.call_menu', { name: menu }, event));
+  const sync = scene?.sync ?? { blender: blenderMain() };
+  const props = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
+  if (popup.type !== 'PROPS') {
+    return openModulePopup(sync, popup, event, { idname, finish: (chosen) => chosen && inArea(area, () => defaultOperator(idname)?.run({ ...props, ...chosen })) });
+  }
+  if (scene && spaceOf(area) === 'VIEW_3D') return inArea(area, () => runBlenderOperator(sync, idname, props, { ...scene.options, event: { ...event, type: 'NONE', value: 'NOTHING' } }));
+  const run = (fn) => inArea(area, () => inContext(null, fn));
+  const { popup: dialog, dialog: op } = run(() => sync.blender.invoke(idname, props, {}));
+  const finish = (confirmed) => {
+    const end = () => run(() => sync.blender.finishPopup(op, !!confirmed));
+    if (!confirmed || !scene) return end();
+    scene.options.transaction(() => sync.run(end, { meshes: sync.selected() }));
+  };
+  if (dialog) openModulePopup(sync, dialog, event, { idname, finish });
+}
+
+const TEMPLATE_BUTTON = /\.(new|open|new_\w+)$/;
+const in3DView = (idname, event) => scene && spaceOf(contextArea()) === 'VIEW_3D' && !(event?.button && TEMPLATE_BUTTON.test(idname));
+// Whether the module has a type of its name: an add-on's in its CPython is known to the module alone.
+function found(idname) {
+  if (hasOperator(idname) || idname in registered) return true;
+  const op = withString(idname, (p) => x.operator_new_named(p));
+  if (op) x.operator_free(op);
+  return !!op;
+}
+
+const made = new Map();
+function blenderOperator(idname) {
+  if (made.has(idname)) return made.get(idname);
+  if (!found(idname)) return null;
+  const operator = {
+    blender: true,
+    poll: (props, event) => {
+      scene?.sync.flush();
+      try {
+        return guard(idname, () => inContext(event, (C) => polls(C, idname, callContext(event))));
+      } catch (error) {
+        // Told by the error tray, not to what asked: a menu drawing its entries.
+        queueMicrotask(() => { throw error; });
+        return false;
+      }
+    },
+    // `context`: bpy.ops's call context, whose errors are Python's.
+    run: (props, event, context) => {
+      if (context === undefined && in3DView(idname, event)) {
+        const result = guard(idname, () => runBlenderOperator(scene.sync, idname, props, { ...scene.options, event }));
+        return result.status ?? result;
+      }
+      const { status, error } = guard(idname, () => call(idname, props, event, callContext(event, context)));
+      if (error && context !== undefined) throw new Error(error);
+      return status;
+    },
+    // Blender's items in context (object_mode_set_itemf: the active object's modes), with RNA's names and icons.
+    enumItems: (prop) => {
+      if (!hasOperator(idname)) return undefined;
+      scene?.sync.flush();
+      const items = rnaOperators[idname]?.properties[prop]?.items ?? [];
+      return blenderMain().enumItems(idname, prop).map(([id, name]) => items.find(([item]) => item === id) ?? [id, name]);
+    },
+  };
+  made.set(idname, operator);
+  return operator;
+}
+setDefaultOperator(blenderOperator, moduleOperators);

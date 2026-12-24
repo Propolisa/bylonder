@@ -4,7 +4,7 @@
 // (themes, drawing, navigation). By RNA struct, then property ('*' for all of a struct's).
 import { THEMED } from '../interface/theme-tokens.js';
 import { BYLONDER_ICON } from '../../python/bpy_icons.js';
-import { operatorNames } from '../../bmesh/bmesh-wasm.js';
+import { unavailableReason } from '../../windowmanager/wm-operators.js';
 
 const BROWSER = 'Not available in a browser';
 const GPU = 'The browser chooses the graphics device and drawing backend';
@@ -56,21 +56,13 @@ const UNTHEMED = 'No part of the interface Bylonder draws takes this color yet';
 export const unsupported = (owner, prop) => UNSUPPORTED[owner]?.[prop] ?? UNSUPPORTED[owner]?.['*']
   ?? (owner.startsWith('Theme') && !THEMED[owner]?.has(prop) ? UNTHEMED : null);
 
-// Add-ons and extensions install from files (Install from Disk), not from online repositories, and no folder opens.
-const BROWSER_OPERATORS = new Set(['extensions.userpref_allow_online', 'extensions.repo_sync_all', 'extensions.package_install', 'wm.path_open']);
-const unsupportedOperator = (node) => (BROWSER_OPERATORS.has(node.operator) ? BROWSER : null);
-
-// What the Preferences' buttons run: Blender's own operators in the module (tree-menu.js runOperator), but those greyed
-// out here.
-export const preferencesOperators = () => operatorNames().filter((operator) => !unsupportedOperator({ operator }));
-
 // A Preferences region's tree with the buttons of unsupported settings and operators disabled and their reason in
 // their tooltip.
 export function greyUnsupported(node) {
   // Bylonder's own add-on carries the Bylonder icon in the list, as Bylonder's own UI does.
   if (node.kind === 'button' && node.type === 'LABEL' && node.text === 'System: Bylonder') node.icon = BYLONDER_ICON;
   if (node.kind === 'button') {
-    const reason = node.rna ? unsupported(node.rna.owner, node.rna.prop) : node.operator && unsupportedOperator(node);
+    const reason = node.rna ? unsupported(node.rna.owner, node.rna.prop) : node.operator && unavailableReason(node.operator);
     if (reason) Object.assign(node, { disabled: true, tip: node.tip ? `${node.tip}\n${reason}` : reason });
   }
   node.children?.forEach(greyUnsupported);

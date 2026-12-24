@@ -1,9 +1,9 @@
 // Blender's Python (bpy_interface.cc): Blender's scripts, transpiled whole (src/bl_py, tools/blender-ui/tree.py), loaded
 // and started as Blender starts them, which registers their classes. Bylonder draws and runs those classes by name.
 import { loadRNAUI } from '../makesrna/rna.js';
-import { invokeOperator, runOperator, pollOperator, hasOperator, runsOperator, ownsOperator, registerFallback, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
-import { hasOperator as blenderHasOperator, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
-import { set, bool, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
+import { invokeOperator, runOperator, pollOperator, runsOperator, ownsOperator, unavailableReason, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
+import { hasOperator as blenderHasOperator, operatorNames, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
+import { set, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { registerClass, inPythonContext, contextPointer, setContextPointer, inClassCall, defineAssignedProperties } from './bpy_rna.js';
 
 const { exports: x, withString, cString } = blenderModule;
@@ -21,22 +21,27 @@ globalThis.__py_modules['bpy.utils'].load_scripts_extensions();
 // bpy.ops (the boundary's _bpy.ops, bpy_operator.cc): an operator Bylonder runs its own way, or any its registry has
 // outside Blender's callbacks (a script's, with the scene made current around it), runs in the registry; the others go
 // through Blender's WM_operator_call_py in the context Python runs in, so an invoke gets the window's current event and
-// a modal operator keeps running in the window. Each returns Blender's result set.
+// a modal operator keeps running in the window. One withheld (operator-policy.json) does not poll. Each returns Blender's
+// result set.
 const CALL_CONTEXTS = ['INVOKE_DEFAULT', 'INVOKE_REGION_WIN', 'INVOKE_REGION_CHANNELS', 'INVOKE_REGION_PREVIEW', 'INVOKE_AREA', 'INVOKE_SCREEN',
   'EXEC_DEFAULT', 'EXEC_REGION_WIN', 'EXEC_REGION_CHANNELS', 'EXEC_REGION_PREVIEW', 'EXEC_AREA', 'EXEC_SCREEN'];
-const STATUS = [[1, 'RUNNING_MODAL'], [2, 'CANCELLED'], [4, 'FINISHED'], [8, 'PASS_THROUGH'], [16, 'INTERFACE']];
+const STATUS = [[1, 'RUNNING_MODAL'], [2, 'CANCELLED'], [4, 'FINISHED'], [8, 'PASS_THROUGH'], [32, 'INTERFACE']];
+const statusSet = (status) => set(STATUS.filter(([bit]) => status & bit).map(([, name]) => name));
 const inRegistry = (idname) => ownsOperator(idname) || (!inClassCall() && runsOperator(idname));
 globalThis.__bylonder_operators__ = {
   poll(idname, props, context = 'EXEC_DEFAULT') {
     if (inRegistry(idname)) return pollOperator(idname, props);
-    return !!withString(idname, (p) => x.bpy_operator_poll(contextPointer(), p, CALL_CONTEXTS.indexOf(context)));
+    return !unavailableReason(idname) && !!withString(idname, (p) => x.bpy_operator_poll(contextPointer(), p, CALL_CONTEXTS.indexOf(context)));
   },
   call(idname, props, context) {
     if (inRegistry(idname)) {
       if (!pollOperator(idname, props)) throw Error(`${idname}.poll() failed, context is incorrect`);
-      const result = context.startsWith('INVOKE') ? invokeOperator(idname, props, null) : runOperator(idname, props);
-      return set([typeof result === 'string' ? result : 'FINISHED']);
+      const at = CALL_CONTEXTS.indexOf(context);
+      const result = context.startsWith('INVOKE') ? invokeOperator(idname, props, null, at) : runOperator(idname, props, at);
+      return typeof result === 'number' && !ownsOperator(idname) ? statusSet(result) : set([typeof result === 'string' ? result : 'FINISHED']);
     }
+    const unavailable = unavailableReason(idname);
+    if (unavailable) throw Error(`Operator bpy.ops.${idname} does not run here: ${unavailable}`);
     const op = newOperator(idname, props);
     let status;
     try {
@@ -47,7 +52,7 @@ globalThis.__bylonder_operators__ = {
     if (status < 0) throw Error(`Operator bpy.ops.${idname}.poll() failed, context is incorrect`);
     const error = cString(x.bpy_operator_call_error());
     if (error) throw Error(error);
-    return set(STATUS.filter(([bit]) => status & bit).map(([, name]) => name));
+    return statusSet(status);
   },
 };
 
@@ -126,28 +131,9 @@ export const headers = ofKind('_HT_');
 // A module of the tree by its Python name (bl_ui.space_toolsystem_common).
 export const module = (name) => globalThis.__py_modules[name];
 
-// Blender's Python operators are Blender's operator types (rna-operator.cc). Those Bylonder does not run its own way are
-// run by Blender in the scene's window with `run(idname, props, event)` (runBlenderOperator, the scene made current around
-// them), polled by their class in its context once `beforePoll()` made Main current.
-export function registerPythonOperators(run, beforePoll) {
-  for (const [idname, cls] of Object.entries(registered)) {
-    if (!idname.includes('.') || hasOperator(idname)) continue;
-    registerFallback(idname, {
-      blender: true,
-      poll: () => {
-        beforePoll();
-        try {
-          return inPythonContext(contextPointer(), () => !cls.poll || !!bool(cls.poll(_bpy.context)));
-        } catch (error) {
-          // As bpy_class_call: an exception in poll is printed and the operator is unavailable.
-          console.error(`Python: ${idname}.poll`, error);
-          return false;
-        }
-      },
-      run: (props, event) => run(idname, props, event),
-    });
-  }
-}
+// Every operator the module has, by its Python idname: Blender's C ones and its Python's, which are Blender's operator
+// types too (rna-operator.cc).
+export const moduleOperators = () => [...operatorNames(), ...Object.keys(registered).filter((idname) => idname.includes('.'))];
 
 // bpy.context (and bpy.data) for what is drawn or run next, as Blender sets the window manager's context.
 export const setContext = (context) => _bpy._context_set(context, context.blend_data ?? null);

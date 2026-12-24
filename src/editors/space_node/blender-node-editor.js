@@ -29,7 +29,7 @@ export function mountBlenderNodeEditor(host, graph, { changed = () => {}, tree =
   };
 
   // This editor as the context area: its operators and its menus (Shift A's wm.call_menu opens its Add menu).
-  const area = { nodeEditor: editor, menu: (name) => (name === 'NODE_MT_add' ? () => editor.operators['wm.call_menu']({ name }) : null) };
+  const area = { nodeEditor: editor, space: 'NODE_EDITOR', get inContext() { return tree.area && ((fn) => tree.area.inContext(0, fn)); }, menu: (name) => (name === 'NODE_MT_add' ? () => editor.operators['wm.call_menu']({ name }) : null) };
   const keys = keymapHandler(['Node Editor', 'Node Generic', 'View2D', 'Frames', 'Screen', 'Window']);
   const onKey = (e) => {
     if (e.target.closest('input,textarea,select') || e.repeat) return;

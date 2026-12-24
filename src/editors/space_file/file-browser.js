@@ -40,7 +40,7 @@ export function browseFiles(op, { fromDisk, options = true } = {}) {
       resolve();
     };
     const mount = (section) => {
-      area = mountBlenderArea(section, { spacetype: SPACE_FILE, name: 'FILE_BROWSER', operators: 'file.', keymaps: ['File Browser', 'File Browser Main', 'File Browser Buttons'],
+      area = mountBlenderArea(section, { spacetype: SPACE_FILE, name: 'FILE_BROWSER', keymaps: ['File Browser', 'File Browser Main', 'File Browser Buttons'],
         header: false, sides: options ? SIDES : SIDES.filter((side) => side.type !== RGN_TYPE_TOOL_PROPS), window: true, init: ({ pointer }) => x.fileselect_area_set(pointer, op) });
       // The operator ran or was cancelled: the window goes at once, before it draws for an operator that is gone, and
       // the area lets go of it, so freeing the area does not cancel it again.

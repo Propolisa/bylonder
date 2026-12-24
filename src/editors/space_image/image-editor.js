@@ -23,8 +23,8 @@ const DEFAULT_TOOLS = { PAINT: 'builtin.brush', UV: 'builtin.select_box', VIEW: 
 export function mountImageEditor(section, { header, engine, views, sync, editObject }) {
   const editor = { area: { space: 'IMAGE_EDITOR' } };
   let view = null;
-  const area = mountBlenderArea(section, { spacetype: SPACE_IMAGE, name: 'IMAGE_EDITOR', operators: ['image.', 'uv.', 'paint.', 'brush.'], keymaps: ['Image Generic', 'Image'], header, tools: registered.IMAGE_PT_tools_active,
-    finished: () => sync.view(), report: (error) => report('ERROR', error.message ?? String(error)), context: { imageEditor: editor },
+  const area = mountBlenderArea(section, { spacetype: SPACE_IMAGE, name: 'IMAGE_EDITOR', keymaps: ['Image Generic', 'Image'], header, tools: registered.IMAGE_PT_tools_active,
+    report: (error) => report('ERROR', error.message ?? String(error)), context: { imageEditor: editor },
     drawn: (main) => {
       view ??= createImageView(main, engine, views);
       const view2d = area.inContext((C) => withArrays([new Float32Array(8)], ([p]) => { x.region_view2d(C, p); return Array.from(new Float32Array(x.memory.buffer, p >>> 0, 8)); }));

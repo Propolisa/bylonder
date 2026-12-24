@@ -3,14 +3,14 @@
 // object with the mouse until a click confirms, as in Blender. A top orthographic view of 100 pixels per unit. Then a
 // Graph Editor area of the same window moves keys the same way.
 import assert from 'node:assert/strict';
-import { BlenderMain, operatorNames } from '../src/bmesh/bmesh-wasm.js';
+import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
 import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
 import { regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
-import { registerOperators } from '../src/windowmanager/wm-operators.js';
+import { operatorFailures, registerOperator, registerOperators } from '../src/windowmanager/wm-operators.js';
 
 const TOP = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
 const round = (values) => Array.from(values, (v) => Math.round(v * 1e4) / 1e4 + 0);
@@ -23,9 +23,9 @@ main.evaluate();
 const window = new Window(main);
 window.size = { width: 1200, height: 1000 };
 loadKeyconfig(main.C);
-window.allow(['transform.translate']);
-// Operators the page runs itself, as the app registers them: their keymap items give the page their events.
+// Every operator of the module runs but those the page has its own of, whose keymap items give the page their events.
 registerOperators({ 'object.select_all': { run() {} }, 'view3d.select': { run() {} }, 'text.save': { run() {} } });
+window.space = 'VIEW_3D';
 const view = window.area(SPACE_VIEW3D);
 // The area 200 pixels from the page's left, its window region filling it.
 const rect = { x: 200, y: 0, width: 1000, height: 1000 };
@@ -76,15 +76,35 @@ main.finishPopup(newCollection.dialog, false);
 // The view Object Mode's operators act in (main.view) is an area of the window's screen too, whose gizmo map stands in
 // for the page's: Blender's event handling reads it after a press it checked for a drag (Ctrl, then P's click).
 main.view = { ...TOP, winx: 1000, winy: 1000 };
-window.allow(['object.parent_set']);
 window.event('keydown', [0], { code: 'ControlLeft', key: 'Control' });
 window.event('keydown', [0], { code: 'KeyP', key: 'p', text: 'p' });
 const released = window.event('keyup', [0], { code: 'KeyP', key: 'p' });
 window.event('keyup', [0], { code: 'ControlLeft', key: 'Control' });
 assert.ok(released.unhandled.some(({ type, value }) => type === 'P' && value === 'CLICK'), 'the release of Ctrl P is handled');
-window.allow(['transform.translate']);
-// Operators the page runs itself, as the app registers them: their keymap items give the page their events.
-registerOperators({ 'object.select_all': { run() {} }, 'view3d.select': { run() {} }, 'text.save': { run() {} } });
+
+// Undo is the page's whatever it registered (operator-policy.json): its key comes back once, and Blender's never runs.
+window.event('keydown', [0], { code: 'ControlLeft', key: 'Control' });
+const undo = key('KeyZ', 'z');
+window.event('keyup', [0], { code: 'ControlLeft', key: 'Control' });
+assert.deepEqual([undo.unhandled.map(({ type, value }) => [type, value]), undo.finished], [[['Z', 'PRESS']], []], 'Ctrl Z is the page\'s');
+
+// A function the module lacks (the depth under the pointer, view3d.cursor3d) is a failure on record, and the window goes on.
+window.allow(['view3d.cursor3d']);
+move(700, 500);
+window.event('keydown', [0], { code: 'ShiftLeft', key: 'Shift' });
+window.event('buttondown', [2]);
+window.event('buttonup', [2]);
+window.event('keyup', [0], { code: 'ShiftLeft', key: 'Shift' });
+assert.ok(operatorFailures.some(({ space, kind }) => space === 'VIEW_3D' && kind === 'gap'), 'the gap is recorded');
+
+// An operator Bylonder owns in one space is Blender's in the others: G is the page's in the 3D View here, and moves keys
+// in the Graph Editor below.
+registerOperator('transform.translate', { run() {} }, 'VIEW_3D');
+window.space = 'VIEW_3D';
+move(900, 500);
+const owned = key('KeyG', 'g');
+assert.deepEqual([owned.modal, owned.unhandled.length], [false, 1], 'G is the page\'s in the 3D View');
+window.space = 'GRAPH_EDITOR';
 
 // The Graph Editor below the 3D View, 10 pixels a frame: G moves the selected keys 10 frames for 100 pixels.
 const anim = new BlenderAnimation(main);
@@ -108,7 +128,6 @@ assert.deepEqual(anim.fcurves(ob)[0].keys.map((k) => Math.round(k.co[0])), [11, 
 
 // A drag from empty space is Blender's box gesture (wm_gesture_ops.cc), drawn by the page as the window gives it, which
 // selects the keys inside it when the button comes up.
-window.allow(['transform.translate', 'graph.select_all', 'graph.select_box', 'graph.clickselect']);
 const selected = () => anim.fcurves(ob)[0].keys.map((k) => k.select[1]);
 window.event('keydown', [0], { code: 'AltLeft', key: 'Alt' });
 key('KeyA', 'a');
@@ -128,7 +147,7 @@ graph.dispose();
 // there, as Blender's handled item would, instead of falling through to text.insert, which would type the letter.
 const SPACE_TEXT = 9;
 setContextPointer(main.C);
-window.allow(operatorNames().filter((idname) => idname.startsWith('text.') && idname !== 'text.save'));
+window.space = 'TEXT_EDITOR';
 const textArea = window.area(SPACE_TEXT);
 textArea.layout(bottom, { [RGN_TYPE_WINDOW]: bottom });
 const text = blendData().texts.new('Text');
@@ -163,9 +182,9 @@ for (let i = 0; i < 10 && window.pending; i++) {
 assert.equal(window.pending, false, 'the animation ends, its timer and handler gone');
 properties.dispose();
 
-// A macro the page allows runs its steps too, though they are not allowed alone: Shift D duplicates once, and the
+// A macro runs its steps too, though the page has one of them for itself (Move, above): Shift D duplicates once, and the
 // duplicate follows the pointer until a click.
-window.allow(['object.duplicate_move']);
+window.space = 'VIEW_3D';
 const objects = () => blendData().objects.length;
 const before = objects();
 move(700, 250);

@@ -184,7 +184,7 @@ try {
   // The feature pages' coverage counts (docs/features/index.json) are made from the saved run-time list.
   await step("run-time coverage list is saved", async () => {
     const saved = readFileSync(new URL("../../src/coverage/runtime.json", import.meta.url), "utf8");
-    assert.ok(JSON.stringify(await runtimeCoverage(app), null, 1) + "\n" === saved, "the run-time coverage list changed: run node scripts/feature-docs.mjs --runtime");
+    assert.ok(await runtimeCoverage(app) === saved, "the run-time coverage list changed: run node scripts/feature-docs.mjs --runtime");
   });
   noErrors("booting");
   // GitHub Pages sends no isolation headers: the site's service worker adds them, so Blender's module runs on threads.

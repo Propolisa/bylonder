@@ -1,11 +1,11 @@
 // Blender's menu trees (ui-tree.js) as menu.js entries, and the presses their buttons make, for the editors that open
 // Blender's menus; without components, so that scripts and tests can lay menus out too.
-//   ui: block-view.js's region contract; `runs(idname)` may say which operators ui.run runs itself (else Bylonder's
-//   registry's do), `adjust(tree)` may change a tree before its entries are made.
-import { buttonMenu, buttonPress, buttonOperator, buttonSearch, buttonSearchApply, buttonTextSet, inButtonContext } from './ui-tree.js';
+//   ui: block-view.js's region contract; `runs(idname)` may say which operators ui.run takes (else all; Blender's own
+//   runs the others), `adjust(tree)` may change a tree before its entries are made.
+import { buttonMenu, buttonPress, buttonSearch, buttonSearchApply, buttonTextSet, inButtonContext } from './ui-tree.js';
 import { pointerStruct } from '../../python/bpy_rna.js';
-import { takeOperatorPopup, newOperator, blenderModule } from '../../bmesh/bmesh-wasm.js';
-import { runsOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
+import '../../windowmanager/blender-operators.js';
+import { defaultOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { toolIconName } from './icon.js';
 import { iconSource, isRendered, previewIconElement } from './preview-image.js';
 import { BYLONDER_ICON } from '../../python/bpy_icons.js';
@@ -16,38 +16,19 @@ export const press = (b, ui, value = -1) => {
   ui.refresh();
 };
 
-// An operator button: run by Bylonder's registry where it has the operator (with the context its layout gave the
-// button), else by Blender's handlers in the module, the button active (template_ID's New assigns what it makes); a
-// menu entry's (`invoke`) is called in its call context as Blender's menus call it, so its invoke runs (the File Browser,
-// a confirmation) and a modal one runs in Blender's window.
-const OPERATOR_FINISHED = 4;
-// A button's operator properties, but rna_type, which is no value to set.
+// An operator button, or a menu's entry (`invoke`), run in its region's context with the context store its layout gave
+// it, by `ui.run`: who runs it is the registry's to say (wm-operators.js). Its call context invokes or executes it.
+// A button's properties, but rna_type, which is no value to set.
 const buttonProperties = (b) => Object.fromEntries(Object.entries(b.properties ?? {}).filter(([, value]) => value !== null));
 // wm::OpCallContext: the contexts before ExecDefault invoke.
 const EXEC_DEFAULT = 6;
 export function runOperator(b, ui, event, { invoke: inMenu = false } = {}) {
-  if (ui.runs?.(b.operator) ?? runsOperator(b.operator)) {
-    const invoke = (b.context ?? EXEC_DEFAULT) < EXEC_DEFAULT;
-    const at = { type: 'NONE', value: 'NOTHING', clientX: event?.clientX ?? event?.x, clientY: event?.clientY ?? event?.y, shiftKey: event?.shiftKey,
-      ctrlKey: event?.ctrlKey, altKey: event?.altKey, metaKey: event?.metaKey, invoke };
-    return ui.inContext((C) => inButtonContext(C, b, () => ui.run(b.operator, buttonProperties(b), at)));
-  }
-  const status = ui.inContext((C) => (inMenu ? callOperator(C, b) : buttonOperator(C, b)));
-  // The popup its invoke opened (a properties dialog, a confirmation): the page's (wm-popups.js).
-  const popup = takeOperatorPopup();
-  if (popup) import('../../windowmanager/wm-popups.js').then(({ openOperatorPopup }) => openOperatorPopup({ ...popup, idname: b.operator, values: buttonProperties(b) }, event));
-  return status & OPERATOR_FINISHED ? ui.undoPush(b.tip || b.operator) : ui.refresh();
-}
-
-// A menu entry's module operator run as bpy.ops runs one (WM_operator_call_py) in the entry's call context, its button's
-// context store the context's; one that does not poll does nothing.
-function callOperator(C, b) {
-  const op = newOperator(b.operator, buttonProperties(b));
-  try {
-    return Math.max(0, inButtonContext(C, b, () => blenderModule.exports.bpy_operator_call(C, op, b.context ?? 0)));
-  } finally {
-    blenderModule.exports.operator_free(op);
-  }
+  const context = b.context ?? (inMenu ? 0 : EXEC_DEFAULT), own = ui.run && (ui.runs?.(b.operator) ?? true);
+  const run = own ? ui.run : (idname, props, at) => defaultOperator(idname)?.run(props, at);
+  const at = { type: 'NONE', value: 'NOTHING', clientX: event?.clientX ?? event?.x, clientY: event?.clientY ?? event?.y, shiftKey: event?.shiftKey,
+    ctrlKey: event?.ctrlKey, altKey: event?.altKey, metaKey: event?.metaKey, invoke: context < EXEC_DEFAULT, context, button: inMenu ? null : b };
+  ui.inContext((C) => inButtonContext(C, b, () => run(b.operator, buttonProperties(b), { ...at, C })));
+  if (!own) ui.refresh();
 }
 
 // The editor type menu's items (Area.ui_type's) choose the area's editor, which the page's screen lays out

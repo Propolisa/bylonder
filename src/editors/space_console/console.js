@@ -15,7 +15,7 @@ export function mountConsole(section, { header, finished = () => {} }) {
   let area = null, disposed = false;
   const mount = () => {
     if (disposed) return;
-    area = mountBlenderArea(section, { spacetype: SPACE_CONSOLE, name: 'CONSOLE', operators: 'console.', keymaps: ['Console'], header,
+    area = mountBlenderArea(section, { spacetype: SPACE_CONSOLE, name: 'CONSOLE', keymaps: ['Console'], header,
       finished: (operators) => { if (ran(operators)) { pythonRan(); finished(); } }, report: (error) => report('ERROR', error.message ?? String(error)) });
   };
   const shown = new ResizeObserver(() => {

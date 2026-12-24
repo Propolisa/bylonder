@@ -41,7 +41,7 @@ export const DISPATCHED = '*';
 const REGISTRY = 'registry';
 
 // What the scene window provides from Blender's own code (window.__bylonder.coverage()) counts where it has the editor
-// and mode: operators it registers, those registered for a space type only in that space's editors, and the menus and
+// and mode: operators that run there, Blender's own or Bylonder's in their place (describeOperators), and the menus and
 // panels it draws from Blender's scripts. A typed item of an Add menu (object.modifier_add:ARRAY) counts when the window
 // runs that type (its `variants`, asked for with variantItems); another item with a value (view3d.view_axis:FRONT) counts
 // as its operator does.
@@ -66,9 +66,15 @@ const MODES = new Set(['OBJECT', 'EDIT', 'EDIT_CURVE', 'EDIT_TEXT', 'EDIT_ARMATU
 // A space type's editors, as the surface names them (by ui_type).
 const SPACE_AREAS = { DOPESHEET_EDITOR: ['TIMELINE', 'DOPESHEET'], GRAPH_EDITOR: ['FCURVES', 'DRIVERS'] };
 
-export function runtimeAvailable({ operators = [], spaceOperators = {}, classes = [], variants = [] } = {}) {
-  const ui = new Set(classes), runsType = new Set(variants), everywhere = new Set(operators), inSpaces = new Set(Object.values(spaceOperators).flat()), byArea = {};
-  for (const [space, ids] of Object.entries(spaceOperators)) for (const area of SPACE_AREAS[space] ?? [space]) ids.forEach((id) => (byArea[area] ??= new Set()).add(id));
+// `operators`: describeOperators' rows (wm-operators.js), a space's row before the one for every other space (null).
+export function runtimeAvailable({ operators = [], classes = [], variants = [] } = {}) {
+  const ui = new Set(classes), runsType = new Set(variants), everywhere = new Set(), inSpaces = new Set(), byArea = {};
+  for (const { id, space, kind } of operators) {
+    const runs = kind !== 'withheld';
+    if (!space) runs && everywhere.add(id);
+    else for (const area of SPACE_AREAS[space] ?? [space]) (byArea[area] ??= new Map()).set(id, runs);
+    if (space && runs) inSpaces.add(id);
+  }
   // The Top Bar holds the keymaps editors share (Markers, View2D): a binding there runs in the editors that register
   // its operator.
   const shared = (area, ancestors, id) => area === 'TOPBAR' && ancestors.some((a) => a.k === 'keymap') && inSpaces.has(id);
@@ -78,7 +84,7 @@ export function runtimeAvailable({ operators = [], spaceOperators = {}, classes 
     if (node.k !== 'op') return (node.k === 'menu' || node.k === 'panel') && ui.has(node.id);
     if (typed(node.id)) return runsType.has(area + ' ' + node.id);
     const id = node.id.split(':')[0];
-    return everywhere.has(id) || !!byArea[area]?.has(id) || shared(area, ancestors, id);
+    return byArea[area]?.get(id) ?? (everywhere.has(id) || shared(area, ancestors, id));
   };
 }
 
@@ -94,14 +100,11 @@ export function computeCoverage(surface, implemented, notesMarkdown = '', availa
     if (scope) (qualified.get(key) ?? qualified.set(key, new Set()).get(key)).add(scope);
     else plain.add(key);
   }
-  // Operators by prefix (`text.*`): all of an editor that is Blender's own.
-  const prefixes = [...plain].filter((key) => key.endsWith('.*')).map((key) => key.slice(0, -1));
-  const prefixed = (key) => prefixes.some((prefix) => key.startsWith(prefix));
-  const has = (key, ancestors) => plain.has(key) || prefixed(key) || ancestors.some((a) => qualified.get(key)?.has(a.id));
+  const has = (key, ancestors) => plain.has(key) || ancestors.some((a) => qualified.get(key)?.has(a.id));
   // A binding in a keymap Bylonder dispatches from Blender's own (`*` scoped to it) counts when what it runs is there:
   // its operator registered (`@registry`, or at run time), or the menu or panel it calls (named by the binding) one
   // Bylonder's source names.
-  const runs = (id, ancestors) => (/_(MT|PT)_/.test(id) ? plain.has(id) : prefixed(id) || !!qualified.get(id)?.has(REGISTRY) || available({ k: 'op', id }, ancestors));
+  const runs = (id, ancestors) => (/_(MT|PT)_/.test(id) ? plain.has(id) : !!qualified.get(id)?.has(REGISTRY) || available({ k: 'op', id }, ancestors));
   const dispatched = (node, ancestors) => runs(node.id, ancestors) && has(DISPATCHED, ancestors);
   const implementedNode = (node, ancestors) => (node.k === 'key'
     ? has(node.id + '|' + normalizeKeys(node.x), ancestors) || dispatched(node, ancestors)
@@ -144,5 +147,5 @@ export function computeCoverage(surface, implemented, notesMarkdown = '', availa
 
 // Ids in our source that Blender does not have: usually typos.
 function unmatchedIds(implemented, known) {
-  return [...new Set(implemented.map((e) => e.split(/[@|]/)[0]))].filter((id) => id !== DISPATCHED && !id.endsWith('.*') && !known.has(id.split(':')[0]));
+  return [...new Set(implemented.map((e) => e.split(/[@|]/)[0]))].filter((id) => id !== DISPATCHED && !known.has(id.split(':')[0]));
 }

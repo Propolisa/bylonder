@@ -2,8 +2,7 @@
 // (WM_key_event_operator_string), read from the user key configuration Blender makes of the active preset's keymaps
 // and the Preferences' edits (WM_keyconfig_update), so Keymap preferences and edits apply to the page's keymaps too.
 import { keysLabel, setProperties } from './input/keymap.js';
-import { invokeOperator } from './wm-operators.js';
-
+import { invokeOperator, ownsOperator } from './wm-operators.js';
 
 // Each keymap's items by its name, as [idname (or a modal item), event, { properties }], as Blender's keyconfig data
 // lists them (bl_keymap_utils.io), read from `source()` (the user KeyConfig, set by loadKeyconfig in wm-window.js) when
@@ -81,6 +80,7 @@ const EVENT_TYPES = { SPACEBAR: 'SPACE' };
 // Blender's wheel in and out are wheel up and down with the default zoom direction (wm_eventmatch).
 const KEYMAP_TYPES = { WHEELINMOUSE: 'WHEELUPMOUSE', WHEELOUTMOUSE: 'WHEELDOWNMOUSE' };
 const KM_ANY = -1;
+const TOOL_KEYMAP = / Tool: /;
 
 // wm_eventmatch for what Bylonder's events carry: no key modifiers yet, and Cmd counted as Ctrl.
 // A repeated key matches only items that take repeats; text input is any key press that types a character (`text`).
@@ -88,9 +88,12 @@ function matches(kmi, event) {
   if ((kmi.key_modifier && kmi.key_modifier !== 'NONE') || (kmi.direction && kmi.direction !== 'ANY' && kmi.direction !== event.direction)) return false;
   if (event.repeat && !kmi.repeat) return false;
   if (kmi.type === 'TEXTINPUT') return event.value === 'PRESS' && !!event.text;
+  return (kmi.value === 'ANY' || kmi.value === event.value) && matchesKey(kmi, event);
+}
+// Whether an item is of an event's type and modifiers, whatever its value (press, click, drag).
+export function matchesKey(kmi, event) {
   const type = event.type.toUpperCase();
   if ((KEYMAP_TYPES[kmi.type] ?? kmi.type) !== (EVENT_TYPES[type] ?? type)) return false;
-  if (kmi.value !== 'ANY' && kmi.value !== event.value) return false;
   return kmi.any === true || ['shift', 'ctrl', 'alt'].every((key) => kmi[key] === KM_ANY || !!kmi[key] === !!event[key]);
 }
 
@@ -113,12 +116,14 @@ export function binding(names, event) {
 // A handler running the named keymaps in order (or those `names(event)` gives), as the editor's handlers run
 // them, those `active(name)` allows: the first item whose event matches and whose operator Bylonder runs with its
 // properties, and polls, is invoked; one that cancels or passes through lets the event go on. `defaults(name, idname)`
-// gives properties an item's own override (a tool's settings for its keymap).
+// gives properties an item's own override (a tool's settings for its keymap). A `pageOnly` event runs only Bylonder's operators:
+// one Blender's window left unhandled, as Blender's own had their turn there. The window has no tool keymaps, so all of
+// theirs run.
 export function keymapHandler(names, active = () => true, defaults = () => ({})) {
   return (event) => {
     for (const name of (typeof names === 'function' ? names(event) : names).filter(active)) {
       for (const [idname, kmi, data] of keyconfig().get(name) ?? []) {
-        if (!matches(kmi, event)) continue;
+        if (!matches(kmi, event) || (event.pageOnly && !TOOL_KEYMAP.test(name) && !ownsOperator(idname))) continue;
         const result = invokeOperator(idname, { ...defaults(name, idname), ...Object.fromEntries(data?.properties ?? []) }, event);
         if (result === 'FINISHED|PASS_THROUGH') event.handled = true;
         if (!result || result === 'CANCELLED' || result === 'PASS_THROUGH' || result === 'FINISHED|PASS_THROUGH') continue;

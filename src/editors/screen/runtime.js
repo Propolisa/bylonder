@@ -3,6 +3,7 @@ import { RUNTIME_LAYOUT_KEY } from './model.js';
 import { saveArea } from '../space_export/export-view.js';
 import { treeTypes } from '../space_node/node-editor.js';
 import { areaTree } from './file-screen.js';
+import { editorOf } from './editors.js';
 // Split positions of the Layout screen in Blender's startup.blend, from its area vertices in pixels (1920 x 1080
 // window, vertex ranges 1919 and 1033): Blender scales them with the window, so they are fractions here.
 const share=(a,b)=>[100*a/(a+b),100*b/(a+b)];
@@ -109,10 +110,6 @@ export function mountRuntimeLayout(){
   return dock;
 }
 
-// Area.ui_type as Bylonder's editor: its own, else the nearest (the Movie Clip Editor's is the Image Editor).
-const EDITORS={VIEW_3D:'viewport',IMAGE_EDITOR:'image',UV:'image',CLIP_EDITOR:'image',SEQUENCE_EDITOR:'sequencer',DOPESHEET:'dopesheet',TIMELINE:'timeline',FCURVES:'graph',DRIVERS:'drivers',NLA_EDITOR:'nla',
-  TEXT_EDITOR:'text',CONSOLE:'console',INFO:'info',OUTLINER:'objects',PROPERTIES:'properties',FILES:'files',ASSETS:'files',SPREADSHEET:'spreadsheet',PREFERENCES:'preferences'};
-export const editorOf=uiType=>EDITORS[uiType]??(uiType.endsWith('NodeTree')?'nodes':'properties');
 // A .blend's screen (file-screen.js): each area the editor of its type, a second one of a type an area of its own.
 export function fileScreen(name,areas,items){
   const {tree,sizes,horizontal}=areaTree(areas),used=new Set(),extras=[];

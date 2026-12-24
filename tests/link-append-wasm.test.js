@@ -6,11 +6,11 @@
 // reads back with its links resolved from the project's libraries/ (blenkernel/libraries.js).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { blenderMain, blenderModule, operatorNames } from '../src/bmesh/bmesh-wasm.js';
+import { blenderMain, blenderModule } from '../src/bmesh/bmesh-wasm.js';
 import '../src/python/bpy_interface.js';
 import { blendData, contextStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { createTopbarArea } from '../src/editors/space_topbar/topbar-area.js';
-import { loadKeyconfig, configureWindow, allowOperators, RGN_TYPE_WINDOW, RGN_TYPE_UI, RGN_TYPE_TOOLS, RGN_TYPE_TOOL_PROPS, RGN_TYPE_EXECUTE } from '../src/windowmanager/wm-window.js';
+import { loadKeyconfig, configureWindow, RGN_TYPE_WINDOW, RGN_TYPE_UI, RGN_TYPE_TOOLS, RGN_TYPE_TOOL_PROPS, RGN_TYPE_EXECUTE } from '../src/windowmanager/wm-window.js';
 import { blenderWindow, tick } from '../src/windowmanager/wm-areas.js';
 import { setFileChooser, setFileselectHost } from '../src/windowmanager/wm-fileselect.js';
 import { files } from '../src/port/wasm.js';
@@ -46,7 +46,7 @@ const topbar = createTopbarArea(main, null);
 const window = blenderWindow();
 window.size = { width: innerWidth, height: innerHeight };
 configureWindow(window);
-allowOperators(window, operatorNames().filter((idname) => idname.startsWith('file.')));
+window.space = 'FILE_BROWSER';
 
 // The File Browser's regions as the page lays them out (editors/space_file/file-browser.js), in page pixels.
 const rect = (x, y, width, height) => ({ x, y, width, height });

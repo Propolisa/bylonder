@@ -12,8 +12,9 @@ import { appObserver, projectObserving } from "./runtime/app-observers.js";
 import { createCompositorBackdrop } from './editors/space_node/compositor-backdrop.js';
 import { createNodeContexts } from './editors/space_node/contexts.js';
 import { registerObjects } from './blenkernel/animation/bindings.js';
-import { mountAnimEditor, registerAnimOperators } from './editors/animation/anim-editor.js';
+import { registerAnimOperators } from './editors/animation/anim-editor.js';
 import { mountRuntimeLayout, IMAGE_MODES } from "./editors/screen/runtime.js";
+import { mountEditors } from "./editors/screen/editors.js";
 import { applyRenderSettings, sizeToCanvas } from "./workspace/render-settings.js";
 import { createEngine, rememberBackend } from "./render/gpu-engine.js";
 import { rememberThreads } from "./port/wasm-threads.js";
@@ -29,7 +30,7 @@ import { originColor } from "./draw/overlay-origin.js";
 import { createWorkbench } from "./draw/workbench.js";
 import { windowCapture } from "./windowmanager/mouse-capture";
 import { createEventSystem } from "./windowmanager/wm-event-system.js";
-import { blenderView3DOperators, createView3DWindow } from "./editors/space_view3d/view3d-window.js";
+import { createView3DWindow } from "./editors/space_view3d/view3d-window.js";
 import { RGN_TYPE_TOOLS } from "./windowmanager/wm-window.js";
 import { onBack, exposeBack } from "./windowmanager/wm-back.js";
 import * as BABYLON from "@babylonjs/core";
@@ -70,11 +71,14 @@ import { registerObjectOperators, openModulePopup, runBlenderOperator } from "./
 import { volumeProbeCaches } from "./draw/light-probes.js";
 import { lightProbesSettled, registerLightProbeOperators } from "./draw/light-probe-operators.js";
 import { createMainModes } from "./editors/object/main-modes.js";
+import { createMainEditOverlay } from "./draw/overlay-main-edit.js";
 import { registerAddOperators } from "./editors/object/add-operators.js";
 import { openMenu } from "./editors/interface/menu.js";
 import { createMainSync } from "./blenkernel/main-sync.js";
-import { registerOperators, runOperator, invokeOperator, pollOperator, appendMenu, kw, inArea, contextArea, operatorIds, spaceOperatorIds } from "./windowmanager/wm-operators.js";
-import { registered, registerPythonOperators } from "./python/bpy_interface.js";
+import { registerOperators, runOperator, invokeOperator, pollOperator, appendMenu, kw, inArea, contextArea, describeOperators } from "./windowmanager/wm-operators.js";
+import "./windowmanager/wm-call-operators.js";
+import { setOperatorScene } from "./windowmanager/blender-operators.js";
+import { registered } from "./python/bpy_interface.js";
 import { registerRuntimeTypes } from "./runtimes/runtimes.js";
 import { registerEeveeParityTypes } from "./draw/eevee-parity-settings.js";
 import { registerRenderExtensions } from "./draw/render-extension-settings.js";
@@ -92,7 +96,6 @@ import { mountTouch, showScale, followPixelRatio } from "./editors/interface/tou
 import { applyTheme } from "./editors/interface/theme-tokens.js";
 import { registerBylonderPreferences, bylonderPreferences } from "./workspace/preferences.js";
 import { loadKeyconfig, setKeyconfigPreferences } from "./windowmanager/wm-window.js";
-import { mountPreferences } from "./editors/space_userpref/editor.js";
 import { registerUserprefOperators } from "./editors/space_userpref/userpref-operators.js";
 import "./runtimes/armature.js";
 import "./runtimes/image.js";
@@ -122,16 +125,12 @@ import * as bpyRna from "./python/bpy_rna.js";
 const { setContextPointer, pointerStruct, structFind } = bpyRna;
 import * as shaderNodes from "./nodes/blender/shader-nodes.js";
 import { variantRuns } from "./coverage/variants.js";
-import { preferencesOperators } from "./editors/space_userpref/support.js";
 import { blenderMain, blenderModule, workbenchObjectColor } from "./bmesh/bmesh-wasm.js";
 import { files as moduleFiles } from "./port/wasm.js";
 import { createTopbarArea } from "./editors/space_topbar/topbar-area.js";
 import * as blenderAreas from "./windowmanager/wm-areas.js";
-import { mountTextEditor } from "./editors/space_text/text-editor.js";
 import * as imageTextures from "./imbuf/image-textures.js";
 const { updateImageTextures, onImageTexturesChanged, imageTexture } = imageTextures;
-import { mountImageEditor } from "./editors/space_image/image-editor.js";
-import { mountConsole } from "./editors/space_console/console.js";
 import { setFileselectHost } from "./windowmanager/wm-fileselect.js";
 import { unkeptLibraries } from "./blenkernel/libraries.js";
 import { missingFiles } from "./blenkernel/bpath.js";
@@ -139,8 +138,6 @@ import "./editors/io/io-ops.js";
 import { whenPythonStarts } from "./python/python.js";
 import { createPreviewRenderer } from "./editors/render/render-preview.js";
 import { setPreviewRenderer } from "./editors/interface/preview-image.js";
-import { mountInfo } from "./editors/space_info/info.js";
-import { mountSpreadsheet } from "./editors/space_spreadsheet/spreadsheet.js";
 import { bootStep } from "./boot-progress.js";
 // Boot phases, as performance marks (the workspace marks its own).
 performance.mark("bl:viewport-imported");
@@ -386,9 +383,8 @@ window.__bylonder ={ world, renderHost, runOperator, settled, bylonderPreference
   userdef: { preferences, changed: preferencesChanged, save: savePreferences, keyconfigs: () => bpyRna.contextStruct(blenderMain().C).window_manager.keyconfigs },
   // The Top Bar's menus, laid out here for the app page's topbar.
   get topbar() { return (topbarArea ??= createTopbarArea(blenderMain(), world.mainSync)); },
-  // What this window runs of Blender (the Blender Coverage view): its operators and Blender's own it runs in the 3D View, those for a space type by
-  // type (the Preferences' buttons run Blender's own), Blender's registered classes, and of the typed Add menu items asked about ([area, id], coverage.js variantItems) those it runs.
-  coverage: (variants = []) => ({ operators: [...operatorIds(), ...blenderView3DOperators()], spaceOperators: { ...spaceOperatorIds(), PREFERENCES: preferencesOperators() }, classes: Object.keys(registered),
+  // What this window runs of Blender (the Blender Coverage view): who runs each operator (describeOperators), Blender's registered classes, and of the typed Add menu items asked about ([area, id], coverage.js variantItems) those it runs.
+  coverage: (variants = []) => ({ operators: describeOperators(), classes: Object.keys(registered),
     variants: variants.filter(([area, id]) => variantRuns(area, id)).map((item) => item.join(" ")) }), get editor() { return editor; }, get rna() { return blenderRNA; }, get views() { return views; }, get sequencer() { return sequencerAdapter; }, get history() { return history; }, get sceneFrames() { return sceneFrames; }, get sceneAudio() { return sceneAudio; }, get scenes() { return hostScenes(); },
   get mainScene() { return mainScene(); },
   // Modules of this window for tests (an import of the page's own would be a second instance).
@@ -603,10 +599,10 @@ history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
   pointer: () => editor.pointer, view: () => activeView() };
-registerObjectOperators(world.objectActions, { sync: world.mainSync, ...objectOperatorHost });
+setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, before: () => creator.finish() });
+registerObjectOperators(world.objectActions);
 registerCurveAddOperators({ sync: world.mainSync, host: objectOperatorHost, editCurve });
 registerLightProbeOperators(world, () => commit());
-registerPythonOperators((idname, props, event) => runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event }), () => world.mainSync.flush());
 registerPlaceOperators((path) => world.mainSync.writeBlend(path));
 // The runtimes' properties and panels (docs/runtimes.md), as an add-on registers its classes.
 registerRuntimeTypes(bylonderIcon());
@@ -659,17 +655,20 @@ const switchBackend = (next) => {
 };
 onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); switchBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
-// The Preferences editor: an area's editor (Editor Type), mounted once it is first shown, and Edit > Preferences.
-const mountWhenShown = (host, mount) => {
-  const observer = new ResizeObserver(() => { if (host.clientWidth) { observer.disconnect(); mount(); } });
-  observer.observe(host);
-};
-const preferencesEditor = (host, id) => mountWhenShown(host, () => mountPreferences(host, { headerHost: viewportDock.header(id) }));
-preferencesEditor(document.querySelector("#preferences-section"), "preferences");
-viewportDock.setFactory("preferences", preferencesEditor);
 registerUserprefOperators({ showArea: () => viewportDock.show("preferences", true) });
-view3dWindow = createView3DWindow({ sync: world.mainSync, views: viewports, takes: () => !editCurve.active, host: objectOperatorHost, wake: () => views.wake(),
-  menu: (name, at) => world.callMenu(name, at), before: () => creator.finish() });
+// The 3D View under the pointer as the context area, with its menus for wm.call_menu and its view (space) for tools.
+const view3dArea = {
+  get space() { return activeView(); },
+  // Blender's Python menus, else those its C defines (drawn by the module).
+  menu: (name) => {
+    const menu = activeView()?.menu(name);
+    if (menu) return (event) => openMenu(menu.items(), event ?? editor.pointer, menu.title);
+    world.mainSync.flush();
+    const popup = world.mainSync.blender.menu(name);
+    return popup && ((event) => openModulePopup(world.mainSync, popup, event ?? editor.pointer));
+  },
+};
+view3dWindow = createView3DWindow({ views: viewports, takes: () => !editCurve.active, context: view3dArea, wake: () => views.wake() });
 // Frame Selected (Numpad .) is the page's so Curve Edit Mode, which keeps its input from Blender's window, has it too; in
 // every mode it runs Blender's in the view (Blender's window leaves operators the page registers to the page).
 registerOperators({
@@ -692,6 +691,7 @@ world.view3dArea = (view, layout) => view3dWindow.area(view, layout);
 world.view3dInvoke = (view, idname, props, native) => view3dWindow.invoke(view, idname, props, native);
 // The modes Blender runs on Main: an armature's Edit and Pose Modes, Particle Edit Mode.
 world.mainModes = createMainModes({ sync: world.mainSync, selection: editor.selection, options: objectOperatorHost });
+const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, selection: editor.selection, wake: () => views.wake() });
 registerAddOperators(creator);
 world.dock = viewportDock;
 world.outliner = createOutliner({ world, editor, commands, sync: world.mainSync, rna: blenderRNA, region: document.querySelector("#outliner"), header: world.dock?.header("objects") });
@@ -724,23 +724,8 @@ world.modifiers.subscribe(() => world.editMode.modifiersChanged());
 viewportDock.setFactory('properties',(host,id)=>ui.create(host,id));
 // The Timeline, Dope Sheet, Graph Editor and Nonlinear Animation: Blender's animation editors, each area its own space (editors/animation).
 registerAnimOperators(animation);
-const ANIM_EDITORS = { timeline: ['DOPESHEET_EDITOR', 'TIMELINE'], dopesheet: ['DOPESHEET_EDITOR', 'DOPESHEET'], graph: ['GRAPH_EDITOR', 'FCURVES'], drivers: ['GRAPH_EDITOR', 'DRIVERS'], nla: ['NLA_EDITOR', 'NLA_EDITOR'] };
-const mountAnim = (type, host, id) => mountAnimEditor(host, { header: viewportDock.header(id), space: ANIM_EDITORS[type][0], uiType: ANIM_EDITORS[type][1], animation, rna: blenderRNA, sync: world.mainSync, commit });
-const animEditors = Object.keys(ANIM_EDITORS).map((type) => mountAnim(type, document.querySelector(`#${type}-section`), type));
-for (const type of Object.keys(ANIM_EDITORS)) viewportDock.setFactory(type, (host, id) => mountAnim(type, host, id));
 const unsubscribeAnimation = animation.subscribe(() => { if (!world.wm?.modal) {editor.selection.sync();refreshUI();} });
-// The Scripting workspace's editors: Text Editor, Python Console and Info.
-const scriptingEditors = [
-  // A script or console line runs after the Add panel's object is done, as a new operator ends Blender's redo.
-  mountTextEditor(document.querySelector("#text-section"), { header: viewportDock.header("text"), files: world.texts, context: () => createContext(blenderRNA, { area: "TEXT_EDITOR" }), beforeRun: () => creator.finish(), afterRun: () => world.mainSync.view() }),
-  mountConsole(document.querySelector("#console-section"), { header: viewportDock.header("console"), finished: () => world.mainSync.view() }),
-  mountInfo(document.querySelector("#info-section"), { header: viewportDock.header("info") }),
-];
-// The Geometry Nodes workspace's Spreadsheet, and any area made one by splitting.
-const mountSpreadsheetArea = (host, id) => mountSpreadsheet(host, { header: viewportDock.header(id), sync: world.mainSync });
-scriptingEditors.push(mountSpreadsheetArea(document.querySelector("#spreadsheet-section"), "spreadsheet"));
-viewportDock.setFactory("spreadsheet", mountSpreadsheetArea);
-// The Image Editor and UV Editor: Blender's SpaceImage, its image and UVs drawn by Babylon on the app's engine.
+// The object in Edit Mode with its edit mesh, whose UVs the UV Editor shows.
 const editObject = () => {
   const node = editor.selection.active, ob = node?.metadata?.wbMode === "EDIT" ? world.mainSync.objectOf(node) : null;
   const edit = ob && world.mainSync.blender.editMesh(ob);
@@ -774,7 +759,9 @@ exportEditor = createExportEditor({ world, header: (id) => viewportDock.header(i
 viewportDock.setFactory("export", (host, id) => exportEditor.mount(host, id));
 // The .blend's behaviours follow their code as the project opens (a prop added in code, a script's kinds).
 exportEditor.codeReady?.then(() => { if (exportEditor.code && repairBehaviors(new Map(exportEditor.code.behaviors.map((b) => [b.name, b])))) world.mainSync.view(); refreshUI(); });
-const imageEditor = mountImageEditor(document.querySelector("#image-section"), { header: viewportDock.header("image"), engine, views, sync: world.mainSync, editObject });
+// Blender's editors by type (editors.js), those this module does not mount itself.
+const editors = mountEditors(viewportDock, { header: (id) => viewportDock.header(id), world, animation, rna: blenderRNA, commit, engine, views, editObject, finishAdd: () => creator.finish() });
+const imageEditor = editors.image;
 let inspectorBusy = false;
 async function inspector(scene = world.scene) {
   if (inspectorBusy) return;
@@ -956,11 +943,6 @@ const blenderSelect = () => (world.editMode.kind === "MESH" ? world.editMode : !
 const selectRegion = (view, region, mode) => (world.editMode.active ? world.editMode : editor).selectRegion(view, region, mode);
 // The 3D View's and screen's operators Bylonder runs, on the view under the pointer.
 registerOperators({
-  // Blender's keying of the selected objects (keyframing.cc, with the scene's keying set), on Main.
-  ...Object.fromEntries(["anim.keyframe_insert", "anim.keyframe_delete_v3d"].map((idname) => [idname, {
-    blender: true,
-    run: (props, event) => runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event }),
-  }])),
   "ed.undo": { run: () => undoRedo(false) },
   "ed.redo": { run: () => undoRedo(true) },
   "screen.redo_last": { run: () => creator.reopen() },
@@ -1090,18 +1072,6 @@ const view3dKeys = keymapHandler(
   (name) => (({ "Object Mode": !world.editMode.active, Mesh: world.editMode.kind === "MESH", Curve: world.editMode.kind === "CURVE",
     Font: world.editMode.kind === "FONT" })[name] ?? true) && world.mainModes.keymapActive(name),
   (name, idname) => world.toolsystem.keymapProperties(contextMode(), name, idname));
-// The 3D View under the pointer as the context area, with its menus for wm.call_menu and its view (space) for tools.
-const view3dArea = {
-  get space() { return activeView(); },
-  // Blender's Python menus, else those its C defines (drawn by the module).
-  menu: (name) => {
-    const menu = activeView()?.menu(name);
-    if (menu) return (event) => openMenu(menu.items(), event ?? editor.pointer, menu.title);
-    world.mainSync.flush();
-    const popup = world.mainSync.blender.menu(name);
-    return popup && ((event) => openModulePopup(world.mainSync, popup, event ?? editor.pointer));
-  },
-};
 const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
 // A menu of the 3D View opened as wm.call_menu opens it, at a point of the page.
 world.callMenu = (name, at) => inArea(view3dArea, () => view3dArea.menu(name)?.(at));
@@ -1140,10 +1110,9 @@ const renderScene = () => (engine.activeView?.camera?.getScene() ?? scene).rende
 engine.runRenderLoop(renderScene);
 
 function dispose() {
-  animEditors.forEach((animEditor) => animEditor.dispose());
   world.texts.flush();
-  scriptingEditors.forEach((area) => area.dispose());
-  imageEditor.dispose();
+  Object.values(editors).forEach((mounted) => mounted.dispose());
+  mainEditOverlay.dispose();
   exportEditor?.dispose();
   engine.onBeginFrameObservable.remove(perFrame);
   for (const view of viewports()) view.dispose();

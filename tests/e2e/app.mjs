@@ -125,12 +125,12 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
 }
 
 // What the scene window runs of Blender's own code once a first visit boots (the Blender Coverage view's run-time
-// list), sorted. scripts/feature-docs.mjs --runtime saves it; npm run test:prod checks the saved copy.
+// list), sorted, as JSON with an operator (describeOperators) or name a line, so a diff shows what changed.
+// scripts/feature-docs.mjs --runtime saves it; npm run test:prod checks the saved copy.
 export const BOOT = { example: null, node: "sphere" };
 export async function runtimeCoverage(app) {
   const surface = JSON.parse(readFileSync(new URL("../../src/coverage/blender-surface.json", import.meta.url), "utf8"));
-  const { operators, spaceOperators, classes, variants } = await app.bylonder((b, items) => b.coverage(items), variantItems(surface));
-  const sorted = (ids) => [...new Set(ids)].sort();
-  return { operators: sorted(operators), spaceOperators: Object.fromEntries(Object.entries(spaceOperators).sort().map(([space, ids]) => [space, sorted(ids)])),
-    classes: sorted(classes), variants: sorted(variants) };
+  const { operators, classes, variants } = await app.bylonder((b, items) => b.coverage(items), variantItems(surface));
+  const lines = Object.entries({ operators, classes, variants }).map(([name, rows]) => `${JSON.stringify(name)}: [\n${[...new Set(rows.map((row) => JSON.stringify(row)))].sort().join(",\n")}\n]`);
+  return `{\n${lines.join(",\n")}\n}\n`;
 }

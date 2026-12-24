@@ -46,7 +46,8 @@ export function mountPreferences(host, { headerHost } = {}) {
   });
   const ui = Object.fromEntries([RGN_TYPE_HEADER, RGN_TYPE_UI, RGN_TYPE_EXECUTE, RGN_TYPE_WINDOW].map((type) => [type, regionUI(type)]));
   const contextArea = {
-    blender: true,
+    space: 'PREFERENCES',
+    inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     menu: (name) => (event) => openMenu(treeMenu(area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name)) ?? { children: [] }, ui[RGN_TYPE_WINDOW]),
       event?.currentTarget instanceof Element ? event.currentTarget : { x: event?.native?.clientX ?? event?.clientX ?? 0, y: event?.native?.clientY ?? event?.clientY ?? 0 }),
   };

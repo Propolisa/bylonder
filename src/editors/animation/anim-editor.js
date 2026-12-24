@@ -13,7 +13,7 @@ import { newOperator, operatorNames, blenderMain } from '../../bmesh/bmesh-wasm.
 import { openPopup as openModulePopup } from '../../windowmanager/wm-popups.js';
 import { keymapHandler, modalItem } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
-import { inArea, contextArea, registerOperator, registerOperators, runOperator, menuUI } from '../../windowmanager/wm-operators.js';
+import { inArea, contextArea, registerOperator, registerOperators, invokeOperator, menuUI } from '../../windowmanager/wm-operators.js';
 import { WM_DRAG_THRESHOLD_MOUSE } from '../../windowmanager/wm-event-system.js';
 import { openMenu } from '../interface/menu.js';
 import { BlockView, PanelsView, treeMenu } from '../interface/block-view.js';
@@ -139,10 +139,10 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
     changed: () => redraw(),
   };
   // This editor as the context area: its space for its operators, and Blender's menus for wm.call_menu.
-  const contextAreaOf = { animEditor: null, space, menu: (name) => (event) => openAreaMenu(name, screenPoint(event)) };
+  const contextAreaOf = { animEditor: null, space, inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), menu: (name) => (event) => openAreaMenu(name, screenPoint(event)) };
   const ui = menuUI({ keymaps: () => KEYMAPS[space][RGN_TYPE_WINDOW] });
   const inThisArea = (fn) => (...args) => inArea(contextAreaOf, () => fn(...args));
-  Object.assign(ui, { run: inThisArea((idname, props) => (MODULE_OPERATOR.test(idname) || MACROS[idname] ? runFromMenu(idname, props) : runOperator(idname, props))), supported: inThisArea(ui.supported), poll: inThisArea(ui.poll), keys: inThisArea(ui.keys) });
+  Object.assign(ui, { run: inThisArea((idname, props, event) => (MODULE_OPERATOR.test(idname) || MACROS[idname] ? runFromMenu(idname, props) : invokeOperator(idname, props, event ?? {}))), supported: inThisArea(ui.supported), poll: inThisArea(ui.poll), keys: inThisArea(ui.keys) });
   const headerState = reactive({ revision: 0 });
 
   // The sidebar (RGN_TYPE_UI): Blender's region lays out its panels (graph_buttons.cc's, the F-Modifiers' instanced
@@ -152,7 +152,7 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
     refresh: () => { after(0); },
     undoPush: () => { after(0); commit(); },
     report: (error) => rna.host.notify?.(error.message ?? String(error)),
-    run: (idname, props) => ui.run(idname, props),
+    run: (idname, props, event) => ui.run(idname, props, event),
     keys: (idname, props) => ui.keys(idname, props),
     panelClosed: (id, closed) => area.inContext(type, (C) => panelClosedSet(C, id, closed)),
   });

@@ -105,7 +105,7 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
       shiftKey: !!(modifier & KM_SHIFT), ctrlKey: ctrl, altKey: !!(modifier & KM_ALT), metaKey: !!(modifier & KM_OSKEY),
       x, y, clientX: x, clientY: y, press: value === 'PRESS' ? undefined : { x: px, y: py },
       text: value === 'PRESS' && native.key?.length === 1 ? native.key : '',
-      view: viewAt(native.clientX === undefined ? null : native) ?? viewAt(null),
+      view: viewAt(native.clientX === undefined ? null : native) ?? viewAt(null), pageOnly: true,
     };
   };
   // Sends a DOM event to Blender's window; true when it took it. Its unhandled events go down the page's stack.

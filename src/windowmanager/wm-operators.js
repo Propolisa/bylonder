@@ -1,58 +1,91 @@
-// Bylonder's implementations of Blender's operators, by idname, and the draw functions added to Blender's menus.
+// Which code runs an operator, by idname: Bylonder's entry for the context area's space, else Bylonder's for every space,
+// else Blender's own (blender-operators.js), which only a row of operator-policy.json, or a failure this session, withholds.
 // Operators Blender lacks (Bylonder's project and code features) are registered as `bylonder.*` and become Blender's
 // operator types (python/bpy_interface.js), and appendMenu adds them to Blender's menus, as add-ons extend Blender.
 import { operatorKeys, setProperties } from './input/keymap.js';
 import { blenderKeys } from './keyconfig.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
+import policy from './operator-policy.json' with { type: 'json' };
 
 const operators = new Map(), spaceOperators = new Map();
 // Who is told of each registration (bpy_interface.js, which makes Blender's types of Bylonder's operators).
 const registrations = new Set();
 export const onRegister = (fn) => { registrations.add(fn); for (const idname of new Set([...operators.keys(), ...[...spaceOperators.values()].flatMap((m) => [...m.keys()])])) fn(idname); };
+// Counts what changes who runs an operator (a registration, one withheld), for what is kept by it.
+let revision = 0;
+export const operatorsRevision = () => revision;
 
-// An operator: run(props, event), optionally poll(props, event) (the event when a key or click ran it), keys(props) for its shortcut when no keymap binds it, supports(props) when Bylonder runs it
+// An operator: run(props, event, context), optionally poll(props, event) (the event when a key or click ran it), keys(props) for its shortcut when no keymap binds it, supports(props) when Bylonder runs it
 // with some properties only and enumItems(prop) for its enum properties' items where they differ from Blender's
 // (src/makesrna/rna-operators.json), as [identifier, name, description, icon]. One with `unavailable` (the reason) never
-// polls: Blender's menus show it greyed out. One registered for a space type
+// polls: Blender's menus show it greyed out. `reason` says why Bylonder has its own (describeOperators); `blender: true`
+// marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
 // ('GRAPH_EDITOR') runs when the context area is of that space, as Blender's operators act on the context area's space
 // (transform in a Graph Editor moves keys); elsewhere the operator registered without one runs.
 export function registerOperator(idname, operator, space = null) {
   if (space) (spaceOperators.get(space) ?? spaceOperators.set(space, new Map()).get(space)).set(idname, operator);
   else operators.set(idname, operator);
+  revision++;
   registrations.forEach((fn) => fn(idname));
-}
-
-// Registers Blender's own operator behind one Bylonder registered: Bylonder's runs the calls it supports and polls
-// (object.mode_set into a mesh's Edit Mode), Blender's the others (an armature's Pose Mode), and the enum items are
-// Blender's. Bylonder's runs it in Blender's window too.
-export function registerFallback(idname, fallback) {
-  const own = operators.get(idname);
-  if (!own) return registerOperator(idname, fallback);
-  const takes = (props, event) => (own.supports?.(props) ?? true) && (own.poll?.(props, event) ?? true);
-  registerOperator(idname, {
-    ...fallback,
-    blender: false,
-    poll: (props, event) => takes(props, event) || (fallback.poll?.(props, event) ?? true),
-    run: (props, event) => (takes(props, event) ? own : fallback).run(props, event),
-    enumItems: (prop) => fallback.enumItems?.(prop) ?? own.enumItems?.(prop),
-  });
 }
 
 export function registerOperators(table, space = null) {
   for (const [idname, operator] of Object.entries(table)) registerOperator(idname, operator, space);
 }
 // Bylonder's registration of an operator gone, so Blender's own runs (one an add-on registered since).
-export const unregisterOperator = (idname) => operators.delete(idname);
+export const unregisterOperator = (idname) => { operators.delete(idname); revision++; };
 
-const operatorFor = (idname) => (area?.space && spaceOperators.get(area.space)?.get(idname)) ?? operators.get(idname);
-// Why an operator Bylonder lists in Blender's menus cannot run here (`unavailable`), shown with it greyed out, or undefined.
-export const unavailableReason = (idname) => operatorFor(idname)?.unavailable;
-// Whether Bylonder's registry runs an operator (its own way, or Blender's with the scene made current around it).
-export const runsOperator = (idname) => !!operatorFor(idname);
-// Whether Bylonder runs an operator its own way, not Blender's behind it (`blender: true`).
-export const ownsOperator = (idname) => runsOperator(idname) && !operatorFor(idname).blender;
-// Whether Bylonder runs an operator itself and supports a run now (a button's needs a hovered button), whatever the context.
-export const takesOperator = (idname) => ownsOperator(idname) && (operatorFor(idname).supports?.({}) ?? true);
+// The space type operators run in: the context area's; without one, or where the area is a 3D View itself, the 3D View's.
+export const spaceOf = (area) => (typeof area?.space === 'string' ? area.space : 'VIEW_3D');
+const contextSpace = () => spaceOf(area);
+const registeredFor = (idname, space) => spaceOperators.get(space)?.get(idname) ?? operators.get(idname);
+
+// Blender's own operators, set once by blender-operators.js: operator(idname), an operator as registered ones are or null
+// where the module has none, and names(), every idname the module has.
+let blender = { operator: () => null, names: () => [] };
+export const setDefaultOperator = (operator, names) => { blender = { operator, names }; };
+
+// What withholds Blender's own operator in a space: { status, reason }, from the policy or a failure this session, or
+// undefined. `page`: the page must own it, so Blender's never runs behind it; `crash`, `missing`: the module cannot run it;
+// `web`: it means nothing in a browser.
+const failed = new Map();
+const withheld = (idname, space) => failed.get(idname) ?? (!policy[idname]?.spaces || policy[idname].spaces.includes(space) ? policy[idname] : undefined);
+export const defaultOperator = (idname, space = contextSpace()) => (withheld(idname, space) ? null : blender.operator(idname));
+
+// The failures of Blender's operators this session: { id, space, kind, message }, kind 'gap' (a function the module
+// lacks), 'trap' (its code stopped) or 'error' (a script's). One that failed in the module is withheld from then on.
+export const operatorFailures = [];
+export function operatorFailed(id, error, space = contextSpace()) {
+  const kind = error.name === 'RuntimeError' ? 'trap' : /is not in this WebAssembly module$/.test(error.message) ? 'gap' : 'error';
+  operatorFailures.push({ id, space, kind, message: String(error.message ?? error) });
+  if (!id || kind === 'error') return;
+  failed.set(id, { status: kind === 'trap' ? 'crash' : 'missing', reason: `Failed in this session: ${error.message}` });
+  revision++;
+}
+
+const supports = (operator, props) => !operator.unavailable && (operator.supports?.(props) ?? true);
+const takes = (operator, props, event) => supports(operator, props) && (operator.poll?.(props, event) ?? true);
+// The operator that takes a call: Bylonder's where it supports the properties and polls (object.mode_set into a mesh's
+// Edit Mode), else Blender's own where that polls (an armature's Pose Mode), else null.
+function operatorFor(idname, props = {}, event) {
+  const own = registeredFor(idname, contextSpace());
+  if (own && takes(own, props, event)) return own;
+  const next = own?.blender || own?.unavailable ? null : defaultOperator(idname);
+  return next && takes(next, props, event) ? next : null;
+}
+// Why an operator cannot run here, shown with it greyed out in Blender's menus, or undefined.
+export function unavailableReason(idname) {
+  const space = contextSpace(), own = registeredFor(idname, space);
+  return own ? own.unavailable : withheld(idname, space)?.reason;
+}
+// Whether an operator runs here, Bylonder's way or as Blender's own.
+export const runsOperator = (idname) => !!(registeredFor(idname, contextSpace()) ?? defaultOperator(idname));
+// Whether Bylonder runs an operator its own way, not Blender's code (`blender: true`).
+export const ownsOperator = (idname, space = contextSpace()) => { const own = registeredFor(idname, space); return !!own && !own.blender; };
+// For Blender's window in a space: whether it runs an operator, else whether the page takes the event of a keymap item
+// of it (a button's when a button is hovered); the event goes on to Blender's next handler when neither does.
+export const windowRuns = (idname, space) => !ownsOperator(idname, space) && !withheld(idname, space);
+export const pageTakes = (idname, space) => withheld(idname, space)?.status === 'page' || (ownsOperator(idname, space) && (registeredFor(idname, space).supports?.({}) ?? true));
 
 // Who is told of each finished operator (wm-reports.js, in the realm that runs Blender).
 const finishedListeners = new Set();
@@ -61,25 +94,42 @@ const finished = (idname, props, result) => {
   if ((result ?? 'FINISHED') === 'FINISHED') finishedListeners.forEach((fn) => fn(idname, props));
   return result;
 };
-export const runOperator = (idname, props = {}) => finished(idname, props, operatorFor(idname).run(props));
-export const hasOperator = (idname) => operators.has(idname);
-export const operatorIds = () => [...operators.keys()];
-// The operators Bylonder runs as Blender's own code (registered with `blender: true`), which Blender's window may run.
-export const blenderOperatorIds = () => [...operators].filter(([, operator]) => operator.blender).map(([idname]) => idname);
-export const spaceOperatorIds = () => Object.fromEntries([...spaceOperators].map(([space, table]) => [space, [...table.keys()]]));
-// Whether an operator is registered and can run now with those properties (WM_operator_poll).
-export const pollOperator = (idname, props = {}) => { const operator = operatorFor(idname); return !!operator && !operator.unavailable && (operator.supports?.(props) ?? true) && (operator.poll?.(props) ?? true); };
+export function runOperator(idname, props = {}, context) {
+  const operator = operatorFor(idname, props) ?? registeredFor(idname, contextSpace()) ?? defaultOperator(idname);
+  if (!operator) throw new Error(`${idname} does not run here: ${unavailableReason(idname) ?? 'Blender\'s module does not have it'}`);
+  return finished(idname, props, operator.run(props, undefined, context));
+}
+// Whether an operator can run now with those properties (WM_operator_poll).
+export const pollOperator = (idname, props = {}) => !!operatorFor(idname, props);
+
+// Every operator as rows, for the Blender Coverage view: { id, space (null: every other space), by: 'blender' or
+// 'bylonder', kind, status, reason }. kind: 'default' (Blender's own runs), 'withheld' (it does not, with the status and
+// reason), 'override' (Bylonder's runs in its place) or 'addition' (Blender has none).
+export function describeOperators() {
+  const names = new Set(blender.names()), rows = [];
+  const own = (id, space, operator) => rows.push(operator.unavailable ? { id, space, by: 'blender', kind: 'withheld', status: 'missing', reason: operator.unavailable }
+    : { id, space, by: operator.blender ? 'blender' : 'bylonder', kind: operator.blender ? 'default' : names.has(id) ? 'override' : 'addition', reason: operator.reason });
+  for (const [id, operator] of operators) own(id, null, operator);
+  for (const [space, table] of spaceOperators) for (const [id, operator] of table) own(id, space, operator);
+  for (const id of names) {
+    if (operators.has(id)) continue;
+    const { spaces, status, reason } = failed.get(id) ?? policy[id] ?? {};
+    if (!status || spaces) rows.push({ id, space: null, by: 'blender', kind: 'default' });
+    if (status) for (const space of spaces ?? [null]) if (!spaceOperators.get(space)?.has(id)) rows.push({ id, space, by: 'blender', kind: 'withheld', status, reason });
+  }
+  return rows;
+}
 
 // Runs an operator from an event (a keymap item's) when Bylonder runs it with these properties and it polls. Returns
 // false when it did not run, else what run returned, as Blender's operators do: 'FINISHED' (or nothing),
 // 'CANCELLED' or 'PASS_THROUGH', after which the event goes on to the next handler. run and poll get the event too.
 // An operator with `confirm: { title, button }` asks first, as WM_operator_confirm_ex does, unless its confirm property
 // (default from Blender's RNA) is off.
-export function invokeOperator(idname, props, event) {
-  const operator = operatorFor(idname);
-  if (!operator || !(operator.supports?.(props) ?? true) || !(operator.poll?.(props, event) ?? true)) return false;
+export function invokeOperator(idname, props, event, context) {
+  const operator = operatorFor(idname, props, event);
+  if (!operator) return false;
   const confirm = operator.confirm && (props.confirm ?? rnaOperators[idname]?.properties.confirm?.default ?? true);
-  if (!confirm) return finished(idname, props, operator.run(props, event)) ?? 'FINISHED';
+  if (!confirm) return finished(idname, props, operator.run(props, event, context)) ?? 'FINISHED';
   import('../editors/interface/menu.js').then(({ openMenu }) =>
     openMenu([{ label: operator.confirm.button, run: () => finished(idname, props, operator.run(props, event)) }], event, operator.confirm.title));
   return 'FINISHED';
@@ -87,7 +137,7 @@ export function invokeOperator(idname, props, event) {
 
 // The area an event is handled in, Blender's context area: an editor sets it while its keymaps run, so operators act
 // on that editor. An area is { menu(idname): a Blender menu's popup opener, or null when the area has none, space: its
-// Blender space type when operators are registered for it, ... }.
+// Blender space type, inContext(fn(C)): fn with Blender's context in it, ... }.
 let area = null;
 export function inArea(handled, run) {
   const outer = area;
@@ -99,12 +149,6 @@ export function inArea(handled, run) {
   }
 }
 export const contextArea = () => area;
-
-// wm.call_menu: one of Blender's menus as a popup, from the area that has it.
-registerOperator('wm.call_menu', {
-  supports: ({ name }) => !!area?.menu(name),
-  run: ({ name }, event) => area.menu(name)(event),
-});
 
 // Menu.append and Menu.prepend: draw(self, context), drawing into self.layout; given to Blender's menu types once
 // Blender's Python has loaded (extendMenus, bpy_interface.js).
@@ -156,6 +200,9 @@ const sources = [];
 export const registerEditSource = (handler) => sources.push(handler);
 export const editSource = (button) => sources.some((handler) => handler(button));
 
+// Transforms and the macros that end in one, whose modal steps move elements without changing topology or selection.
+export const moves = (idname) => /^transform\.|_(move|slide|shrink_fatten)$/.test(idname ?? '');
+
 // Python keyword arguments for a layout call from JS, as Transcrypt passes them.
 export const kw = (keywords) => ({ ...keywords, __kwargtrans__: null });
 
@@ -173,13 +220,13 @@ export const menuUI = ({ menus, context, prop, keymaps = () => ['Window', 'Scree
   menus,
   context,
   prop,
-  supported: (idname, props) => !!operatorFor(idname) && (operatorFor(idname).supports?.(props) ?? true),
-  poll: (idname, props) => operatorFor(idname)?.poll?.(props) ?? true,
+  supported: (idname, props) => { const own = registeredFor(idname, contextSpace()); return (!!own && supports(own, props)) || !!defaultOperator(idname); },
+  poll: pollOperator,
   // An entry that invokes its operator (an invoke call context, event.invoke) has its popups open.
   run: (idname, props, event) => (event?.invoke ? invokeOperator(idname, props, event) : runOperator(idname, props)),
   // An operator button's shortcut, as Blender's buttons find it: a binding whose properties are the ones the button sets.
-  keys: (idname, props) => ownKeys(operatorFor(idname), setProperties(idname, props)) ?? operatorKeys(idname, props) ?? blenderKeys(keymaps(), idname, props, true),
-  enumItems: (idname, prop) => operatorFor(idname)?.enumItems?.(prop) ?? rnaOperators[idname]?.properties[prop]?.items ?? [],
+  keys: (idname, props) => ownKeys(registeredFor(idname, contextSpace()), setProperties(idname, props)) ?? operatorKeys(idname, props) ?? blenderKeys(keymaps(), idname, props, true),
+  enumItems: (idname, prop) => registeredFor(idname, contextSpace())?.enumItems?.(prop) ?? defaultOperator(idname)?.enumItems?.(prop) ?? rnaOperators[idname]?.properties[prop]?.items ?? [],
 });
 
 // A script's menu classes by idname (the module's exports named *_MT_*).

@@ -31,7 +31,8 @@ registerOperators(Object.fromEntries(BUTTON_OPERATORS.map((idname) => [idname, {
 const keys = keymapHandler(['User Interface']);
 globalThis.addEventListener?.('keydown', (e) => {
   if (!hovered || e.repeat || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
-  const event = { type: keyType(e), value: 'PRESS', shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, oskey: e.metaKey, native: e };
+  // Blender's other button operators act on the button active in Blender's region, which the page's hovered one is not.
+  const event = { pageOnly: true, type: keyType(e), value: 'PRESS', shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, oskey: e.metaKey, native: e };
   if (keys(event)) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 

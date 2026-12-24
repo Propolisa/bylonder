@@ -1,26 +1,85 @@
-// The page's editors that are Blender's own areas (editors/screen/blender-area.js), as Blender's window sees them: it
-// takes the input over them, each laid out from its elements first, and they redraw the regions Blender tagged. What
-// Blender leaves unhandled goes to the page's keymaps with the area's own first (areaKeys).
+// Blender's window as the page runs it: one way to run it (an event, a tick, a gizmo's operator) for every editor, and
+// the page's editors that are Blender's own areas (editors/screen/blender-area.js). The window takes the input over
+// those, each laid out from its elements first, and they redraw the regions Blender tagged. What Blender leaves
+// unhandled goes to the page's keymaps with the area's own first (areaKeys).
 import { Window, configureWindow } from './wm-window.js';
 import { blenderMain } from '../bmesh/bmesh-wasm.js';
+import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
 const hosts = new Set(), watchers = new Set();
 let window = null, active = null;
 
-// host: { element, area, layout(), redraw(regions), finished(operators), keys(event), takes?(native): whether Blender's
-// window takes an event over the element (by default every one), window: whether it is in a window of its own }.
+// host: { element, area, context: its context area (wm-operators.js inArea), layout(), redraw(regions),
+// finished(operators), keys(event), takes?(native): whether Blender's window takes an event over the element (by default
+// every one), window: whether it is in a window of its own }.
 export function registerArea(host) {
   hosts.add(host);
   return () => { hosts.delete(host); if (active === host) active = null; };
 }
-// fn(redraw) after each event and tick of the window, with the regions Blender tagged ([area, regiontype] pairs), for
-// regions of areas that are not Blender's editors (a 3D View's asset shelf).
+// fn(redraw) after each run of the window, with the regions Blender tagged ([area, regiontype] pairs), for regions of
+// areas that are not Blender's editors (a 3D View's).
 export function watchRedraws(fn) {
   watchers.add(fn);
   return () => watchers.delete(fn);
 }
 export const blenderWindow = () => (window ??= new Window(blenderMain()));
+
+// What the page does around a run (blender-operators.js): begin() makes the scene Main's before an operator may start,
+// view({ moving }) draws what a running one did and end({ moving }) what an ended one did (`moving`: elements moved only),
+// keying(run) takes the keys it inserted, commit() makes an undo step, undoStep() is Blender's active one, notify(text)
+// shows a running operator's status, and popup(popup, area) opens the popup or menu one asked for.
+let page = { begin() {}, view() {}, end() {}, keying: (run) => run(), commit() {}, undoStep: () => 0, notify() {}, popup() {} };
+export const setWindowHost = (host) => { page = host; };
+
+// The operator the window runs modally: { idname }, or null.
+let modal = null;
+export const windowModal = () => modal;
+
+// Runs run(window) in an area (its context area; by default the last run's) and does what the result asks, in every
+// editor alike: the tagged regions drawn, the scene viewed, one undo step when an operator that makes one finished, its
+// popup opened. acting: whether an operator may start (a pointer's move starts none); status(): the running operator's
+// header text. Returns Window.event's result.
+let lastArea = null;
+export function runWindow(run, { area = lastArea, acting = true, status = () => '' } = {}) {
+  const w = blenderWindow(), ran = modal;
+  configureWindow(w);
+  w.space = spaceOf(area);
+  lastArea = area;
+  if (acting && !ran) page.begin();
+  const step = page.undoStep();
+  let result;
+  try {
+    if (acting || ran) page.keying(() => { result = run(w); });
+    else result = run(w);
+  } catch (error) {
+    modal = null;
+    // What the scene shows after a trap may fail as well: the first error tells.
+    try { page.end({}); } catch {}
+    throw error;
+  }
+  const { redraw, finished, popup } = result;
+  modal = result.modal ? { idname: w.modalOperator } : null;
+  const mine = hosts.has(active) && active.context === area ? active : null;
+  for (const host of hosts) {
+    const regions = redraw.filter(([pointer]) => pointer === host.area.pointer).map(([, region]) => region);
+    if (regions.length || (host === mine && finished.length)) host.redraw(regions);
+  }
+  for (const fn of watchers) fn(redraw);
+  if (acting || ran || modal || finished.length) {
+    const moving = moves(ran?.idname) || moves(modal?.idname);
+    if (modal) page.view({ moving });
+    else page.end({ moving });
+    if (modal) page.notify(status());
+    else if (ran || finished.length) page.notify('');
+    if (finished.length) mine?.finished(finished);
+    // Operators that push their own undo steps (sculpt and paint strokes) are not flagged OPTYPE_UNDO.
+    if (finished.some(({ undo }) => undo) || page.undoStep() !== step) page.commit();
+  }
+  if (popup) page.popup(popup, area);
+  ticking();
+  return result;
+}
 
 const hostOf = (native) => [...hosts].find((host) => host.element.contains(native.target) && (host.takes?.(native) ?? true));
 export const takes = (native) => !!hostOf(native);
@@ -28,35 +87,23 @@ export const takes = (native) => !!hostOf(native);
 export const keeps = (native) => !!hostOf(native)?.window;
 
 export function send(native, kind, data, strings) {
-  const w = blenderWindow();
-  configureWindow(w);
   active = hostOf(native);
-  w.size = { width: innerWidth, height: innerHeight };
+  blenderWindow().size = { width: innerWidth, height: innerHeight };
   for (const host of hosts) host.layout();
   // At the time the browser took the event, as GHOST's events carry the system's: a double click is timed by them.
-  return deliver(w.event(kind, data, strings, native.timeStamp));
-}
-function deliver(result) {
-  for (const host of hosts) {
-    const regions = result.redraw.filter(([area]) => area === host.area.pointer).map(([, region]) => region);
-    if (regions.length || (host === active && result.finished.length)) host.redraw(regions);
-    if (host === active && result.finished.length) host.finished(result.finished);
-  }
-  for (const fn of watchers) fn(result.redraw);
-  ticking();
-  return result;
+  return runWindow((w) => w.event(kind, data, strings, native.timeStamp), { area: active.context, acting: kind !== 'pointermove', status: () => active?.area.status ?? '' });
 }
 
 // The window's queued events, timers and notifiers handled now (an event added outside the page's input: a file
 // dialog's choice, wm-fileselect.js).
-export const tick = () => deliver(blenderWindow().tick());
+export const tick = () => runWindow((w) => w.tick(), { acting: false });
 // The window's timers (panel animations, operators' timers, jobs) and notifiers run each animation frame while it has any.
 let frame = 0;
 export function ticking() {
   if (frame || !blenderWindow().pending || typeof requestAnimationFrame === 'undefined') return;
   frame = requestAnimationFrame(() => {
     frame = 0;
-    deliver(blenderWindow().tick());
+    tick();
   });
 }
 // The keymaps of the area an event Blender's window left unhandled came from.
