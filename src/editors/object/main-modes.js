@@ -6,6 +6,7 @@
 import { registerOperator } from '../../windowmanager/wm-operators.js';
 import { runBlenderOperator } from './object-operators.js';
 import { OPERATOR_PASS_THROUGH } from '../../bmesh/bmesh-wasm.js';
+import { contextStruct } from '../../python/bpy_rna.js';
 import { createGestureSelect } from '../space_view3d/view3d-gesture-select.js';
 
 // Each mode's context mode (CTX_data_mode_enum) and keymap; Edit Mode is Main's for armatures and Grease Pencil only.
@@ -31,6 +32,13 @@ export function createMainModes({ sync, selection, options }) {
     reason: 'Saves into the Current File, which the project keeps: there is no User Library on disk for its default (get_user_library_ref_for_save)',
     poll: () => { sync.flush(); return sync.blender.poll('poselib.create_pose_asset'); },
     run: (props, event) => runBlenderOperator(sync, 'poselib.create_pose_asset', { asset_library_reference: 'LOCAL', ...props }, { ...options, event }),
+  });
+  // In the 3D View that stands in for the page's (BlenderMain.view), whose shading nothing draws.
+  const withXray = () => { contextStruct(sync.blender.C).space_data.shading.show_xray = true; };
+  for (const idname of ['particle.brush_edit', 'particle.select_linked_pick']) registerOperator(idname, {
+    reason: 'Runs as with X-Ray on: the module has no depth to find the strands in front by',
+    poll: (props, event) => !!event?.view && mode() === 'PARTICLE_EDIT',
+    run: (props, event) => runBlenderOperator(sync, idname, props, { ...options, event, inView: withXray }),
   });
   return {
     mode,

@@ -411,19 +411,23 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   which a handler at the end of the window's handlers collects for the page's keymaps (`wm-event-system.js`).
 - **Who runs an operator** is one rule (`windowmanager/wm-operators.js`): Bylonder's entry for the space the context area
   is of, else Bylonder's entry for every space, else Blender's own. Where Bylonder's entry does not support or poll a
-  call, Blender's own gets it. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
+  call, Blender's own gets it, but not where an entry for the space does not poll: that editor asked in the event's
+  region. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
   status and reason: `page` (the page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and
   `missing` (the module cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a
-  function the module lacks is withheld for the rest of the session. `describeOperators` lists every operator with who
+  function the module lacks is withheld for the rest of the session. A Python operator that throws is cancelled, so it
+  makes no undo step, reports its error and is on record (`operatorFailures`). `describeOperators` lists every operator with who
   runs it and why.
 - **In an event** the window runs every operator but those Bylonder owns in the event's space and those withheld
   (`Window.space`, sent with `wm_operators_allow` when they change). A keymap item of one the page owns gives the page the
   event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the
-  window does not have. A missing function returns 0 during an event and is recorded. A trap leaves its event at the head of
-  Blender's queue: the page switches off the keymap item that ran it, so later events go on, and the error tray offers a
-  reload.
+  window does not have. A missing function returns 0 during an event and is recorded with the operator the event ran, if only one
+  can have run; one that a running modal operator's event reaches names none, as it may be another's. A trap leaves its
+  event at the head of Blender's queue: the page switches off the keymap item that ran it for the session (saved
+  Preferences keep it on), so later events go on, and the error tray offers a reload.
 - **Every editor runs the window alike** (`windowmanager/wm-areas.js` `runWindow`): the scene flushed into Main before an
-  operator may start and viewed after, one undo step when a finished operator makes one, and the popup it opened.
+  operator may start and viewed after, one undo step when a finished operator makes one, and the popup it opened. An
+  operator waiting for its File Browser is not one running modally.
 - **In the app** (`editors/space_view3d/view3d-window.js`), the 3D Views in Object Mode are areas of the window: their
   input goes to Blender first, with the scene flushed into Main before an operator and viewed after, the selected meshes'
   geometry given to it while it runs; a modal handler of the page (a gesture, a tool) takes the events before it. Mesh

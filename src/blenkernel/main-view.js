@@ -341,6 +341,28 @@ export function createMainView(state) {
     }
   }
   const materialFor = (ma) => [...materials].find(([, record]) => record.ma === ma)?.[0] ?? null;
+  // An object Blender's code gave another type (object.convert) is another Babylon object, made anew by adopt(); returns
+  // the children the old one leaves.
+  function replaceConverted(alive) {
+    const parted = new Set();
+    for (const [node, entry] of objects) {
+      if (!alive.has(entry.ob) || dnaGet('Object', entry.ob, 'type') === entry.type) continue;
+      for (const child of objects.keys()) if (child.parent === node) parted.add(child);
+      state.forget(node, entry);
+      world.objects.splice(world.objects.indexOf(node), 1);
+      node.dispose(true);
+    }
+    return parted;
+  }
+  // Materials Main freed (an undo, a purge): the Babylon ones made from it go too; Bylonder's own are made in Main again.
+  function dropFreedMaterials() {
+    const held = new Set(blender.ids(ID_MA));
+    for (const [material, { ma }] of materials) {
+      if (held.has(ma)) continue;
+      materials.delete(material);
+      if (ids.adopted.delete(material)) material.dispose(false, false);
+    }
+  }
   // A read Material: Bylonder's kind of it (its custom properties tell a Standard or Node material, which a file
   // Bylonder wrote keeps), its values and its Principled BSDF inputs.
   function adoptMaterial(ma, scene, warnings) {
@@ -509,13 +531,15 @@ export function createMainView(state) {
     try {
       const alive = new Set(blender.ids(ID_OB)), chosen = [];
       let active = null;
+      dropFreedMaterials();
       blender.cleanMasterCollection();
+      const parted = replaceConverted(alive);
       const before = objects.size, kept = [...objects].filter(([node, entry]) => alive.has(entry.ob) || state.forget(node, entry));
       const tagged = new Set();
       for (const [node, entry] of kept) {
         const { ob } = entry, tags = blender.tags(ob), data = blender.data(ob);
         // A new data-block (an object given another mesh) is read whole, as one tagged.
-        if (tags.object | tags.data || data !== entry.data.ptr || !entry.viewed) tagged.add(entry);
+        if (tags.object | tags.data || data !== entry.data.ptr || !entry.viewed || parted.has(node)) tagged.add(entry);
         entry.data.ptr = data;
         entry.viewed = true;
         foldUndrawn(entry);

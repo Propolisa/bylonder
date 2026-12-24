@@ -607,6 +607,16 @@ provided.bpy_class_validate = (id, type, owner, data, haveFunction) => {
 // Whether Python runs in a callback Blender called (bpy_class_call), where bpy.ops calls go to Blender's window manager.
 let classCalls = 0;
 export const inClassCall = () => classCalls > 0;
+// An operator's callback that threw is told to operatorError(idname, error), reported on the operator (BPy_errors_to_report)
+// and cancels it: its result's default is FINISHED, which would count as run and make an undo step.
+const OPERATOR_RUNS = ['execute', 'invoke', 'modal'];
+let operatorError = () => {};
+export const onOperatorError = (fn) => { operatorError = fn; };
+function operatorThrew(cls, ptr, error, cancel) {
+  cancel(set(['CANCELLED']));
+  struct(...ptr).report(set(['ERROR']), String(error?.__args__?.[0] ?? error?.message ?? error));
+  operatorError(cls.bl_idname, error);
+}
 provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPythonContext(CPointer || C, () => {
   classCalls++;
   const ptr = [type >>> 0, owner >>> 0, data >>> 0], cls = classOfType.get(ptr[0]);
@@ -625,6 +635,8 @@ provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPython
     return 0;
   } catch (error) {
     console.error(`Python: ${cls?.__name__ ?? structIdentifier(ptr[0])}.${functionName(func >>> 0)}:`, pythonError(error));
+    const output = parameters.findIndex((parameter) => parameter[3] & PARM_OUTPUT);
+    if (OPERATOR_RUNS.includes(functionName(func >>> 0)) && baseType(cls) === structFind('Operator')) operatorThrew(cls, ptr, error, (result) => setParameter(parms >>> 0, output, parameters[output], result));
     return -1;
   } finally {
     classCalls--;

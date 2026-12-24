@@ -3,7 +3,7 @@
 // Blender's buttons, menus and bpy.ops call them (WM_operator_call_py), in the area's context.
 import { blenderMain, blenderModule, hasExec, hasOperator, newOperator, POPUPS, takeOperatorPopup, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } from '../bmesh/bmesh-wasm.js';
 import { moduleOperators, registered } from '../python/bpy_interface.js';
-import { pointerStruct, structFind } from '../python/bpy_rna.js';
+import { onOperatorError, pointerStruct, structFind } from '../python/bpy_rna.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { openModulePopup, runBlenderOperator } from '../editors/object/object-operators.js';
 import { contextArea, defaultOperator, inArea, invokeOperator, operatorFailed, setDefaultOperator, spaceOf } from './wm-operators.js';
@@ -33,6 +33,7 @@ export function setOperatorScene({ sync, before = () => {}, ...options }) {
   });
 }
 
+onOperatorError(operatorFailed);
 // Runs an operator, or its poll, recording its failure (operatorFailed), which withholds one the module cannot run.
 function guard(idname, run) {
   const stack = x.__stack_pointer.value;
@@ -66,11 +67,12 @@ const polls = (C, idname, context) => stepsOf(idname).every((step) => polls(C, s
 const inContext = (at, fn) => (at?.C ? fn(at.C) : contextArea()?.inContext ? contextArea().inContext(fn) : fn(blenderMain().C));
 const callContext = (event, context) => context ?? event?.context ?? (event ? INVOKE_DEFAULT : EXEC_DEFAULT);
 
-function called(C, idname, props, context) {
+// Runs an operator, or the button of one (`button`): its status, error, and whether it makes an undo step.
+function called(C, idname, props, context, button) {
   const op = newOperator(idname, props);
   try {
-    const status = Math.max(0, x.bpy_operator_call(C, op, context));
-    return { status, error: cString(x.bpy_operator_call_error()), undo: !!(x.operator_type_flag(op) & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)) };
+    const status = button ? buttonOperator(C, button) : Math.max(0, x.bpy_operator_call(C, op, context));
+    return { status, error: button ? '' : cString(x.bpy_operator_call_error()), undo: !!(x.operator_type_flag(op) & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)) };
   } finally {
     x.operator_free(op);
   }
@@ -83,7 +85,7 @@ function call(idname, props, event, context) {
   let result;
   sync?.begin({ meshes: sync.selected() });
   try {
-    keying(() => { result = inContext(event, (C) => (button ? { status: buttonOperator(C, button), undo: true } : called(C, idname, props, context))); });
+    keying(() => { result = inContext(event, (C) => called(C, idname, props, context, button)); });
   } finally {
     sync?.end();
   }

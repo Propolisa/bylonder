@@ -393,7 +393,12 @@ var unsigned = (call) => (...args) => call(...args.map((a) => typeof a === "numb
 var provided = {};
 var logMissing = globalThis.process?.env?.BLENDER_WASM_MISSING === "log";
 var logged = /* @__PURE__ */ new Set();
+var reached = null;
 var gap = (name) => {
+  if (reached) {
+    reached.add(name);
+    return 0;
+  }
   if (!logMissing) throw new Error(`Blender's ${name} is not in this WebAssembly module`);
   if (!logged.has(name)) process.stderr.write(`missing: ${name}
 `);

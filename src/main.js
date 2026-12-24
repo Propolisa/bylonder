@@ -675,15 +675,14 @@ registerOperators({
   "view3d.view_selected": { run: (props, event) => (event?.view ? (view3dWindow.invoke(event.view, "view3d.view_selected", props), "FINISHED") : "CANCELLED") },
 });
 // File > Import, Export, Link and Append: Main made current (an export's meshes filled) for the operator the file dialog
-// or File Browser runs, then what it changed drawn, Blender's undo step, if it pushed one, taken, and the libraries Main
-// links from kept with the project.
+// or File Browser runs in Blender's window, whose run makes the undo step (wm-areas.js), then what it changed drawn and
+// the libraries Main links from kept with the project.
 const keptLibraries = new Set(input.files ?? []);
 setFileselectHost(async (run, { save }) => {
-  const sync = world.mainSync, step = sync.blender.undoStep;
+  const sync = world.mainSync;
   if (save) await sync.withMeshes(run);
   else { sync.flush(); await run(); }
   sync.view();
-  if (sync.blender.undoStep !== step) commit();
   for (const [path, bytes] of unkeptLibraries(keptLibraries)) { keptLibraries.add(path); send("library", { path, bytes }); }
 });
 world.view3dArea = (view, layout) => view3dWindow.area(view, layout);

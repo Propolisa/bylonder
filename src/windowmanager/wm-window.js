@@ -22,6 +22,9 @@ export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE
 export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15;
 // The browser's input as wm_event takes it (BrowserEvent in wm-api.cc).
 const KINDS = { pointermove: 0, buttondown: 1, buttonup: 2, wheel: 3, trackpad: 4, keydown: 5, keyup: 6 };
+// The values of a press an event may be handled with: a click comes of the release, a drag of the pointer's move.
+const PRESS_VALUES = Object.fromEntries(Object.entries({ pointermove: ['CLICK_DRAG'], buttondown: ['PRESS', 'DOUBLE_CLICK'], buttonup: ['RELEASE', 'CLICK'],
+  keydown: ['PRESS', 'DOUBLE_CLICK'], keyup: ['RELEASE', 'CLICK'] }).map(([kind, values]) => [kind, ['ANY', ...values]]));
 const BUTTONS = ['leftmouse', 'middlemouse', 'rightmouse', 'button4mouse', 'button5mouse'];
 
 // A key configuration preset (presets/keyconfig) loaded as bpy.utils.keyconfig_set executes its file: as __main__,
@@ -76,6 +79,24 @@ export function keyconfigUpdated(C) {
   x.wm_keyconfig_update(C);
   keymapsChanged();
 }
+const userKeymaps = (C) => [...contextStruct(C).window_manager.keyconfigs.user.keymaps];
+// The keymap items a trap switched off for this session (Window.#drain); the Preferences are saved with them on.
+const switchedOff = [];
+export function saveKeymaps(C, save) {
+  const turn = (active) => {
+    for (const { keymap, id } of switchedOff) {
+      const item = [...userKeymaps(C).find(({ name }) => name === keymap).keymap_items].find((kmi) => kmi.id === id);
+      if (item) item.active = active;
+    }
+    if (switchedOff.length) keyconfigUpdated(C);
+  };
+  turn(true);
+  try {
+    save();
+  } finally {
+    turn(false);
+  }
+}
 // The active key configuration's preferences (Preferences > Keymap, its Prefs), its keymaps made again with them.
 export function setKeyconfigPreferences(C, values) {
   const name = inContext(C, (context) => {
@@ -103,6 +124,7 @@ export class Area {
   // Its rectangle and those of the regions it shows ({ [regiontype]: rect }), in page pixels ({ x, y, width, height }
   // from the page's top left); the regions left out are hidden.
   layout(rect, regions = {}) {
+    this.rect = rect;
     const entries = [[-1, rect], ...Object.entries(regions).map(([type, r]) => [Number(type), r])];
     const rects = Int32Array.from(entries.flatMap(([type, r]) => [type, r.x, r.y, r.width, r.height].map(Math.round)));
     withArrays([rects], ([p]) => x.wm_area_layout(this.window.C, this.pointer, p, entries.length));
@@ -144,7 +166,10 @@ export class Area {
   }
   // What its operator shows in its header (ED_area_status_text), or ''.
   get status() { return cString(x.wm_area_status(this.pointer)); }
-  free() { x.wm_area_free(this.window.C, this.pointer); }
+  free() {
+    this.rect = null;
+    x.wm_area_free(this.window.C, this.pointer);
+  }
 }
 
 // Main's window (a BlenderMain's context).
@@ -154,9 +179,11 @@ export class Window {
     this.C = main.C;
   }
   set size({ width, height }) { x.wm_window_size_set(this.C, width, height); }
+  // What events may run now: undefined before any, 'listed' as allow() gave it, or the space and revision it is of.
+  allowed;
   // The operators (Python idnames) events may run; the others pass their events on, unhandled, to the page.
   allow(idnames) {
-    this.allowed = null;
+    this.allowed = 'listed';
     withString(idnames.join('\n'), (p) => x.wm_operators_allow(p));
   }
   // The space type the next events, ticks and invokes are in: they run every operator of the module but those Bylonder
@@ -168,24 +195,50 @@ export class Window {
     this.allow(moduleOperators().filter((idname) => windowRuns(idname, space)));
     this.allowed = allowed;
   }
-  // The window handled by run(), which returns event_result's JSON. What fails ends this event only: a gap returns 0 and
-  // is recorded; a trap's operator is found and switched off, and the module is then only probably sound, which the
-  // error tray says (its Reload).
-  handle(run) {
+  // The window handled by run(), which returns event_result's JSON; `idname`: the operator it runs, where that is known.
+  // What fails ends this event only: a gap returns 0 and is recorded; a trap's operator is found and withheld, and the
+  // module is then only probably sound, which the error tray says (its Reload).
+  handle(run, idname = null) {
     const stack = x.__stack_pointer.value;
     try {
-      return JSON.parse(cString(lenient(run, (names) => names.forEach((name) => operatorFailed(this.modalOperator, new Error(`Blender's ${name} is not in this WebAssembly module`), eventSpace)))));
+      const result = JSON.parse(cString(lenient(run, (names) => this.#gaps(names, idname))));
+      this.#running = result.modal ? this.modalOperator : null;
+      return { ...result, modal: !!this.#running };
     } catch (error) {
       x.__stack_pointer.value = stack;
-      operatorFailed(this.#drain(), error, eventSpace);
+      operatorFailed(this.#drain() ?? idname ?? this.#running, error, eventSpace);
       throw error;
     }
   }
-  // A trap leaves its event at the head of Blender's queue, so every later event would trap again: the event's keymap
-  // items are switched off one at a time until the queue runs. Returns the operator of the one that stopped it, or null.
-  #drain() {
-    const { type, held } = this.#pressed, stack = x.__stack_pointer.value;
+  // Functions the module lacks that an event reached, told to the error tray. Their operator is the one the event left
+  // running, else the only one its keymap items could run. One already running may only have been in the way: unnamed.
+  #gaps(names, idname) {
+    const id = idname ?? (this.#running ? null : this.modalOperator ?? this.#pressedOperator());
+    for (const name of names) {
+      const error = new Error(`Blender's ${name} is not in this WebAssembly module`);
+      if (operatorFailed(id, error, eventSpace)) globalThis.reportError?.(error);
+    }
+  }
+  #pressedOperator() {
+    const { values, at: [px, py] } = this.#pressed;
+    const area = this.#areas.find(({ rect: r }) => r && px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height);
+    const idnames = new Set(this.#pressedItems().filter(({ keymap, item }) => ['EMPTY', eventSpace].includes(keymap.space_type) && item.active && values.includes(item.value))
+      .map(({ item }) => item.idname).filter((idname) => windowRuns(idname, eventSpace)));
+    const polled = [...idnames].filter((idname) => area?.inContext(RGN_TYPE_WINDOW, (C) => withString(idname, (p) => x.bpy_operator_poll(C, p, 0))));
+    return polled.length === 1 ? polled[0] : null;
+  }
+  // The items of the user key configuration that match the last press, with their keymaps.
+  #pressedItems() {
+    const { type, held } = this.#pressed;
     const event = { type, shift: held.has('shift'), ctrl: held.has('ctrl') || held.has('oskey'), alt: held.has('alt') };
+    return userKeymaps(this.C).filter((keymap) => !keymap.is_modal).flatMap((keymap) => [...keymap.keymap_items].map((item) => ({ keymap, item })))
+      .filter(({ item }) => matchesKey(item, event));
+  }
+  // A trap leaves its event at the head of Blender's queue, so every later event would trap again: the event's keymap
+  // items are switched off one at a time until the queue runs. Returns the operator of the one that stopped it, which
+  // stays off this session (a trap leaves the module's own gate open), or null.
+  #drain() {
+    const stack = x.__stack_pointer.value;
     const runs = () => {
       try {
         x.wm_tick(this.C);
@@ -197,31 +250,38 @@ export class Window {
     };
     if (runs()) return null;
     // Read anew each time: a tick makes the user key configuration again when an item changed.
-    const items = () => [...contextStruct(this.C).window_manager.keyconfigs.user.keymaps].filter((km) => !km.is_modal).flatMap((km) => [...km.keymap_items])
-      .filter((kmi) => matchesKey(kmi, event));
-    for (let i = 0; i < items().length; i++) {
-      const kmi = items()[i], { idname, active } = kmi;
+    for (let i = 0; i < this.#pressedItems().length; i++) {
+      const { keymap, item } = this.#pressedItems()[i], { idname, active, id } = item, { name } = keymap;
       if (!active) continue;
-      kmi.active = false;
+      item.active = false;
       if (runs()) {
+        switchedOff.push({ keymap: name, id });
         keymapsChanged();
         return idname;
       }
-      items()[i].active = true;
+      this.#pressedItems()[i].item.active = true;
     }
     return null;
   }
-  // The last press's event type and the modifiers held, which a trap's keymap items match.
-  #pressed = { type: '', held: new Set() };
+  // The last press's event type, the modifiers held and the values the last event may have, which keymap items match, and
+  // where the pointer is; the areas made.
+  #pressed = { type: '', held: new Set(), values: [], at: [0, 0] };
+  #areas = [];
+  // The operator that ran modally after the last event.
+  #running = null;
   // The page's keymaps used an unhandled press: no click or drag of it follows.
   pressHandled() { x.wm_event_press_handled(this.C); }
-  area(spacetype, subtype) { return new Area(this, spacetype, subtype); }
+  area(spacetype, subtype) {
+    const area = new Area(this, spacetype, subtype);
+    this.#areas.push(area);
+    return area;
+  }
   // An operator invoked in an area's window region as a gizmo invokes it (wm_area_operator_invoke): returns what
   // event() does.
   invoke(area, idname, props = {}) {
     const op = newOperator(idname, props);
     try {
-      return this.handle(() => x.wm_area_operator_invoke(this.C, area.pointer, op));
+      return this.handle(() => x.wm_area_operator_invoke(this.C, area.pointer, op), idname);
     } finally {
       x.operator_free(op);
     }
@@ -238,6 +298,8 @@ export class Window {
     return this.handle(() => withArrays([numbers], ([p]) => withStrings([code, key, text], ([c, k, t]) => x.wm_event(this.C, KINDS[kind], p, c, k, t, time))));
   }
   #press(kind, data, code) {
+    this.#pressed.values = PRESS_VALUES[kind] ?? [];
+    if (kind === 'pointermove') this.#pressed.at = data;
     if (kind === 'buttondown') this.#pressed.type = BUTTONS[data[0]] ?? '';
     if (kind !== 'keydown' && kind !== 'keyup') return;
     const type = keyType({ code }), modifier = type.replace(/^(left|right)_/, '');
@@ -247,19 +309,25 @@ export class Window {
   // Whether the window has work without input (timers: panel animations, operators' timers, jobs; queued notifiers):
   // then tick() each animation frame, which handles it and returns what event() does.
   get pending() { return !!x.wm_pending(this.C); }
-  tick() { return this.handle(() => x.wm_tick(this.C)); }
+  tick() {
+    this.#pressed.values = [];
+    return this.handle(() => x.wm_tick(this.C));
+  }
   // The gestures running (box, circle, lasso) as wm-gesture.cc's wm_gestures gives them, to draw, in page pixels.
   // What the operator the window runs modally takes now (Window.modal_operators, by its modal keymap), which the touch
   // bar shows as shortcut bubbles: { name, takes(identifier) }, or null.
   modalKeymap() {
-    const [op] = contextStruct(this.C).window?.modal_operators ?? [];
+    const op = this.#modalOperator;
     const pointer = op ? pointerOf(op)[2] >>> 0 : 0, name = pointer ? cString(x.operator_modal_keymap(pointer)) : '';
     return name ? { name, takes: (id) => withString(id, (p) => x.operator_modal_item(pointer, p)) >= 0 } : null;
   }
-  // The operator the window runs modally, by its Python idname (transform.translate), or null.
+  // The operator the window runs modally: one that waits for its File Browser, whose handler is a modal one too, does not run.
+  get #modalOperator() {
+    return [...contextStruct(this.C).window?.modal_operators ?? []].find((op) => !x.fileselect_held(this.C, pointerOf(op)[2]));
+  }
+  // Its Python idname (transform.translate), or null.
   get modalOperator() {
-    const [op] = contextStruct(this.C).window?.modal_operators ?? [];
-    return op ? op.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.') : null;
+    return this.#modalOperator?.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.') ?? null;
   }
   get gestures() { return JSON.parse(cString(x.wm_gestures(this.C))); }
 }

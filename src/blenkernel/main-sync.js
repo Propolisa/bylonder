@@ -475,7 +475,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     for (const [material, record] of materials) if (!all.has(material)) { if (alive.has(record.ma)) blender.removeID(record.ma); materials.delete(material); }
     for (const material of all) {
       if (!materials.has(material)) {
-        const held = ids.adopted.get(material) ?? unclaimed(ID_MA, material.name, materials, 'ma');
+        const adopted = ids.adopted.get(material);
+        const held = alive.has(adopted) ? adopted : unclaimed(ID_MA, material.name, materials, 'ma');
         const record = { struct: 'Material', ma: held ?? blender.addMaterial(material.name), shadow: new Map() };
         record.ptr = record.ma;
         materials.set(material, record);
@@ -501,11 +502,12 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     if (type === 'node') blender.setProperty(record.ma, PROPERTIES.graph, JSON.stringify(material.serialize()));
   }
   function pushWorlds() {
-    const all = world.worlds?.all() ?? [], kept = new Set(all.map((entry) => entry.id));
-    for (const [id, record] of worlds) if (!kept.has(id)) { blender.removeID(record.wo); worlds.delete(id); }
+    const all = world.worlds?.all() ?? [], kept = new Set(all.map((entry) => entry.id)), alive = new Set(blender.ids(ID_WO));
+    for (const [id, record] of worlds) if (!kept.has(id)) { if (alive.has(record.wo)) blender.removeID(record.wo); worlds.delete(id); }
     for (const entry of all) {
       if (!worlds.has(entry.id)) {
-        const held = ids.adopted.get(entry.id) ?? unclaimed(ID_WO, entry.name, worlds, 'wo');
+        const adopted = ids.adopted.get(entry.id);
+        const held = alive.has(adopted) ? adopted : unclaimed(ID_WO, entry.name, worlds, 'wo');
         const record = { struct: 'World', wo: held ?? blender.addWorld(entry.name), shadow: new Map() };
         record.ptr = record.wo;
         worlds.set(entry.id, record);
@@ -639,6 +641,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       scene: contents(blender.masterCollection),
       viewLayers: state.viewLayers.map((l) => (l === layer ? { ...l, layers, active: idOf(blender.activeCollection) ?? cols.MASTER } : l)),
     };
+    const placed = new Set([next.scene, ...next.collections].flatMap((c) => c.objects)), unlinked = [...objects.keys()].map(nodeId).filter((id) => !placed.has(id));
+    next.unlinked = unlinked.length ? unlinked : undefined;
     cols.assign(next);
     for (const c of next.collections) {
       const record = collections.get(c.id);
@@ -717,7 +721,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     return true;
   }
   // The records of what an undo step's Main read again at another address (an ID it brought back), found again by
-  // name; one that is gone is made again when Babylon still has it.
+  // name; one that is gone is made again when Babylon still has it, but a material, which the view drops (main-view.js).
   function relink() {
     const byName = (code) => new Map(blender.ids(code).map((id) => [blender.name(id), id]));
     const again = (records, code, field, nameOf) => {
@@ -726,7 +730,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
         if (alive.has(record[field])) continue;
         const id = held.get(nameOf(owner, record));
         if (id) record[field] = record.ptr = id;
-        else records.delete(owner);
+        else if (records !== materials) records.delete(owner);
       }
     };
     again(materials, ID_MA, 'ma', (material) => material.name);
@@ -760,7 +764,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       if (base && base.active !== (node === active) && base.selected) diffs.push(`${label}: active differs`);
       if (CURVE_TYPES.includes(entry.type) && !holdsAll(curveObject(entry).data, curveData(node))) diffs.push(`${label}: curve data differs`);
       if (entry.type === 'ARMATURE' && !holdsAll(armatureData(entry.ob), node.metadata?.wbCreation?.armature)) diffs.push(`${label}: armature data differs`);
-      if (entry.owned) {
+      // In Edit Mode the edit mesh is ahead of the recipe until the mode is left.
+      if (entry.owned && blender.mode(entry.ob) !== 'EDIT') {
         const mesh = blender.mesh(entry.ob), own = objectMesh(node);
         if (!same(Array.from(mesh.vert_positions), Array.from(own.vert_positions)) || !same(Array.from(mesh.corner_verts), Array.from(own.corner_verts)))
           diffs.push(`${label}: geometry differs`);
@@ -895,6 +900,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     setSlots(node, list) {
       const entry = objects.get(node);
       if (!hasMaterials(entry)) return false;
+      // One made for the slot (New Material) goes into Main first.
+      sceneChanged ||= list.some((material) => material && !materials.has(material));
       flush();
       blender.setMaterials(entry.ob, list.map((material) => (material ? materials.get(material)?.ma ?? 0 : 0)));
       evaluate();

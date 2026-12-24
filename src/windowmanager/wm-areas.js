@@ -7,7 +7,7 @@ import { blenderMain } from '../bmesh/bmesh-wasm.js';
 import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
-const hosts = new Set(), watchers = new Set();
+const hosts = new Set(), watchers = new Set(), layouts = new Set();
 let window = null, active = null;
 
 // host: { element, area, context: its context area (wm-operators.js inArea), layout(), redraw(regions),
@@ -15,7 +15,7 @@ let window = null, active = null;
 // every one), window: whether it is in a window of its own }.
 export function registerArea(host) {
   hosts.add(host);
-  return () => { hosts.delete(host); if (active === host) active = null; };
+  return () => { hosts.delete(host); if (active === host) active = null; if (lastArea === host.context) lastArea = null; };
 }
 // fn(redraw) after each run of the window, with the regions Blender tagged ([area, regiontype] pairs), for regions of
 // areas that are not Blender's editors (a 3D View's).
@@ -23,6 +23,9 @@ export function watchRedraws(fn) {
   watchers.add(fn);
   return () => watchers.delete(fn);
 }
+// fn() before each event of the window, for areas that are not Blender's editors to lay themselves out: one left where it
+// was drawn last would take the events of the editor there now.
+export const watchLayout = (fn) => layouts.add(fn);
 export const blenderWindow = () => (window ??= new Window(blenderMain()));
 
 // What the page does around a run (blender-operators.js): begin() makes the scene Main's before an operator may start,
@@ -44,7 +47,8 @@ let lastArea = null;
 export function runWindow(run, { area = lastArea, acting = true, status = () => '' } = {}) {
   const w = blenderWindow(), ran = modal;
   configureWindow(w);
-  w.space = spaceOf(area);
+  // Without an area what the window may run stays; the first run's is the 3D View's.
+  if (area || w.allowed === undefined) w.space = spaceOf(area);
   lastArea = area;
   if (acting && !ran) page.begin();
   const step = page.undoStep();
@@ -66,15 +70,17 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
     if (regions.length || (host === mine && finished.length)) host.redraw(regions);
   }
   for (const fn of watchers) fn(redraw);
-  if (acting || ran || modal || finished.length) {
+  // Operators that push their own undo steps (sculpt and paint strokes, an import from its File Browser) are not flagged
+  // OPTYPE_UNDO, or not listed.
+  const stepped = page.undoStep() !== step;
+  if (acting || ran || modal || finished.length || stepped) {
     const moving = moves(ran?.idname) || moves(modal?.idname);
     if (modal) page.view({ moving });
     else page.end({ moving });
     if (modal) page.notify(status());
     else if (ran || finished.length) page.notify('');
     if (finished.length) mine?.finished(finished);
-    // Operators that push their own undo steps (sculpt and paint strokes) are not flagged OPTYPE_UNDO.
-    if (finished.some(({ undo }) => undo) || page.undoStep() !== step) page.commit();
+    if (stepped || finished.some(({ undo }) => undo)) page.commit();
   }
   if (popup) page.popup(popup, area);
   ticking();
@@ -89,6 +95,7 @@ export const keeps = (native) => !!hostOf(native)?.window;
 export function send(native, kind, data, strings) {
   active = hostOf(native);
   blenderWindow().size = { width: innerWidth, height: innerHeight };
+  for (const layout of layouts) layout();
   for (const host of hosts) host.layout();
   // At the time the browser took the event, as GHOST's events carry the system's: a double click is timed by them.
   return runWindow((w) => w.event(kind, data, strings, native.timeStamp), { area: active.context, acting: kind !== 'pointermove', status: () => active?.area.status ?? '' });

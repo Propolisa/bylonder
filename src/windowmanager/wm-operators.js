@@ -54,23 +54,29 @@ export const defaultOperator = (idname, space = contextSpace()) => (withheld(idn
 
 // The failures of Blender's operators this session: { id, space, kind, message }, kind 'gap' (a function the module
 // lacks), 'trap' (its code stopped) or 'error' (a script's). One that failed in the module is withheld from then on.
+// operatorFailed records one once; whether it was new.
 export const operatorFailures = [];
 export function operatorFailed(id, error, space = contextSpace()) {
-  const kind = error.name === 'RuntimeError' ? 'trap' : /is not in this WebAssembly module$/.test(error.message) ? 'gap' : 'error';
-  operatorFailures.push({ id, space, kind, message: String(error.message ?? error) });
-  if (!id || kind === 'error') return;
+  const kind = error instanceof WebAssembly.RuntimeError ? 'trap' : /is not in this WebAssembly module$/.test(error.message) ? 'gap' : 'error';
+  const message = String(error.message ?? error);
+  if (operatorFailures.some((known) => known.id === id && known.space === space && known.message === message)) return false;
+  operatorFailures.push({ id, space, kind, message });
+  if (!id || kind === 'error') return true;
   failed.set(id, { status: kind === 'trap' ? 'crash' : 'missing', reason: `Failed in this session: ${error.message}` });
   revision++;
+  return true;
 }
 
 const supports = (operator, props) => !operator.unavailable && (operator.supports?.(props) ?? true);
 const takes = (operator, props, event) => supports(operator, props) && (operator.poll?.(props, event) ?? true);
 // The operator that takes a call: Bylonder's where it supports the properties and polls (object.mode_set into a mesh's
-// Edit Mode), else Blender's own where that polls (an armature's Pose Mode), else null.
+// Edit Mode), else Blender's own where that polls (an armature's Pose Mode), else null. One registered for the space that
+// does not poll means no: it asked in the event's region, where Blender's would run in the area's main one.
 function operatorFor(idname, props = {}, event) {
-  const own = registeredFor(idname, contextSpace());
+  const space = contextSpace(), own = registeredFor(idname, space);
   if (own && takes(own, props, event)) return own;
-  const next = own?.blender || own?.unavailable ? null : defaultOperator(idname);
+  const refused = own && (own.blender || own.unavailable || (spaceOperators.get(space)?.has(idname) && supports(own, props)));
+  const next = refused ? null : defaultOperator(idname);
   return next && takes(next, props, event) ? next : null;
 }
 // Why an operator cannot run here, shown with it greyed out in Blender's menus, or undefined.

@@ -53,10 +53,11 @@ void main() {
 }`,
 };
 
-// A material of points draws them as point sprites (point-sprites.js) on a mesh made pointSprites.
+// A material of points draws them as point sprites (point-sprites.js) on a mesh made pointSprites. Its name starts with
+// '__', which keeps it out of the material library and so out of Main.
 export function overlayMaterial(scene, name, { fillMode, pointSize = 1, ndcOffset = 0, round = 0, alpha = false }) {
   const points = fillMode === Material.PointListDrawMode || fillMode === Material.PointFillMode, sprites = points ? POINT_SPRITE_OPTIONS : { attributes: [], uniforms: [], defines: [] };
-  const material = new ShaderMaterial(name, scene, { vertexSource: SHADER.vertex, fragmentSource: SHADER.fragment }, {
+  const material = new ShaderMaterial(`__${name}`, scene, { vertexSource: SHADER.vertex, fragmentSource: SHADER.fragment }, {
     attributes: ['position', 'color', ...sprites.attributes], uniforms: ['worldViewProjection', 'pointSize', 'ndcOffsetFactor', 'ndcOffset', 'roundPoint', ...sprites.uniforms],
     defines: sprites.defines, needAlphaBlending: alpha,
   });

@@ -39,7 +39,6 @@ operators:
   - paint.vertex_paint_toggle
   - paint.image_paint
   - paint.vertex_paint
-  - paint.sample_color
   - paint.add_texture_paint_slot
   - paint.brush_colors_flip
   - ed.undo
@@ -56,6 +55,7 @@ tests:
 limits:
   - The color management's view transform (AgX, Filmic) is not applied to what Babylon draws; images display with the Standard view.
   - Brush textures and masks (Texture and Texture Mask panels) are not drawn in the brush cursor.
+  - S (Sample Color) does nothing, as it reads the drawn colors, which Blender's code does not have.
   - Clone and Smear brushes paint only within one image; Clone from another image's UV map is not checked.
   - In Texture Paint Mode, Numpad 0 and Numpad . do not move the view.
 ---

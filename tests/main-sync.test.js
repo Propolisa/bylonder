@@ -293,6 +293,33 @@ sync.run(() => blender.run('object.location_clear'));
 assert.equal(world.modifiers.stack(other).find((m) => m.id === deform.id).values.object, nodeId(rig), 'a scene modifier keeps its target');
 assert.deepEqual(sync.check(), []);
 
+// What Blender's code made or changed whole, undone: a material goes from both sides, a curve converted to a mesh is a
+// mesh in Babylon and a curve again, and an object in no collection is in none here.
+history.commit();
+const names = () => world.materials.all().map(({ name }) => name).sort(), held = names();
+const operate = (idname, props) => { sync.run(() => blender.run(idname, props)); history.commit(); };
+operate('object.material_slot_add');
+operate('material.new');
+assert.equal(names().length, held.length + 1);
+history.undo();
+assert.deepEqual(names(), held, 'the undone material is gone');
+const slotted = world.materials.newMaterial(cube);
+assert.deepEqual(blender.materials(ob(cube)).at(0), sync.materialOf(slotted), "New Material is in the object's slot");
+history.commit();
+history.undo();
+operate('curve.primitive_bezier_curve_add');
+const typeOf = () => sync.entryOf(selection.active).type;
+operate('object.convert', { target: 'MESH' });
+assert.equal(typeOf(), 'MESH');
+history.undo();
+assert.equal(typeOf(), 'CURVE');
+const loose = nodeId(selection.active);
+operate('collection.objects_remove_all');
+assert.deepEqual(world.collections.memberships(loose), []);
+history.undo();
+assert.deepEqual(sync.check(), []);
+selection.replace([cube]);
+
 // Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read.
 for (let i = 0; i < 300; i++) box('Many ' + i, [i, 0, 0]);
 sync.flush();

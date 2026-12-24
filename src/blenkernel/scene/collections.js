@@ -8,7 +8,8 @@ import { createCollectionVisibility } from './collections-babylon.js';
 //   viewLayers:   scene.view_layers; per collection a LayerCollection with exclude and hideViewport,
 //                 plus the active collection that new objects go into
 // Objects are referenced by id. As in Blender's startup file, the Scene Collection holds one "Collection", and an
-// object linked nowhere (built by code) counts as its member, or the Scene Collection's once it is deleted.
+// object linked nowhere (built by code) counts as its member, or the Scene Collection's once it is deleted; one Main holds
+// in no collection (collection.objects_remove_all) is `unlinked`, a member of none.
 // Parenting is separate from collections, as in Blender.
 // Document slice "collections": Main's collections as main-sync.js reads them, which its edits change by Blender's
 // functions there. The Babylon side is collections-babylon.js.
@@ -34,8 +35,9 @@ export function createCollections(world, { commit = () => {} } = {}) {
   const parentIds = id => [...(state.scene.children.includes(id) ? [MASTER] : []), ...state.collections.filter(c => c.children.includes(id)).map(c => c.id)];
   const home = () => (byId(DEFAULT) ? DEFAULT : MASTER);
   const linked = objectId => [...(state.scene.objects.includes(objectId) ? [MASTER] : []), ...state.collections.filter(c => c.objects.includes(objectId)).map(c => c.id)];
-  const memberships = objectId => { const list = linked(objectId); return list.length ? list : [home()]; };
-  const members = id => [...byId(id).objects, ...(id === home() ? ids().filter(o => !linked(o).length) : [])];
+  const unplaced = objectId => !linked(objectId).length && !state.unlinked?.includes(objectId);
+  const memberships = objectId => (unplaced(objectId) ? [home()] : linked(objectId));
+  const members = id => [...byId(id).objects, ...(id === home() ? ids().filter(unplaced) : [])];
   const descendants = (id, found = new Set()) => { for (const child of byId(id)?.children || []) if (!found.has(child)) { found.add(child); descendants(child, found); } return found; };
 
   // Resolves each object's state in the active view layer, walking collection paths from the Scene Collection.

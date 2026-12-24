@@ -44,16 +44,22 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     return rect;
   }
 
-  // Main's depsgraph evaluates the edit data and the view draws it; the page keeps it as the node's data. An operator's
-  // change is an undo step.
-  function sync({ commit = true } = {}) {
-    const { node, object } = ed;
-    // Evaluating lays the text out, which places the cursor and selection the overlay draws.
-    world.mainSync.redraw();
-    const data = object.data;
+  // The edit data as Main holds it, kept as the node's and drawn: after each change here, and whenever Main evaluates it
+  // anew, as Blender's own operators change it in Main (blender-operators.js).
+  function drawn() {
+    const { node, object } = ed, data = object.data;
     node.metadata = { ...node.metadata, wbCreation: { curve: data } };
     if (ed.text) ed.text.update(data.text);
     else ed.overlay.update(data);
+  }
+  const follow = (updates) => { if (updates.has(ed.object.ob)) drawn(); };
+
+  // Main's depsgraph evaluates the edit data and the view draws it; the page keeps it as the node's data. An operator's
+  // change is an undo step.
+  function sync({ commit = true } = {}) {
+    // Evaluating lays the text out, which places the cursor and selection the overlay draws.
+    world.mainSync.redraw();
+    drawn();
     if (commit) history.commit();
     changed();
     world.onModeChange?.();
@@ -65,7 +71,8 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     const object = curves.object(node);
     object.enter();
     const text = object.type === 'FONT';
-    ed = { node, object, kind: object.type, overlay: text ? null : createEditCurveOverlay(node), text: text ? createEditTextOverlay(node) : null };
+    ed = { node, object, kind: object.type, overlay: text ? null : createEditCurveOverlay(node), text: text ? createEditTextOverlay(node) : null,
+      unfollow: world.mainSync.onEvaluated(follow) };
     node.metadata = { ...node.metadata, editing: true };
     curves.editing = { node, data: () => object.data, update(fn) { const data = object.data; fn(data); object.data = data; sync(); } };
     sync({ commit: false });
@@ -77,11 +84,13 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     if (!ed) return;
     const { node, object } = ed;
     curves.editing = null;
+    ed.unfollow();
     object.exit();
     const data = object.data;
     (ed.overlay ?? ed.text).dispose();
     ed = null;
-    node.metadata = { ...node.metadata, editing: false };
+    // Its mode is the page's again, which Main's view may have set to Edit Mode's.
+    node.metadata = { ...node.metadata, editing: false, wbMode: 'OBJECT' };
     curves.set(node, data);
     editor.reconcile();
     history.commit();

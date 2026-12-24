@@ -10,7 +10,8 @@ import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../s
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
 import { regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
-import { operatorFailures, registerOperator, registerOperators } from '../src/windowmanager/wm-operators.js';
+import { operatorFailures, pollOperator, registerOperator, registerOperators, windowRuns } from '../src/windowmanager/wm-operators.js';
+import policy from '../src/windowmanager/operator-policy.json' with { type: 'json' };
 
 const TOP = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
 const round = (values) => Array.from(values, (v) => Math.round(v * 1e4) / 1e4 + 0);
@@ -88,18 +89,23 @@ const undo = key('KeyZ', 'z');
 window.event('keyup', [0], { code: 'ControlLeft', key: 'Control' });
 assert.deepEqual([undo.unhandled.map(({ type, value }) => [type, value]), undo.finished], [[['Z', 'PRESS']], []], 'Ctrl Z is the page\'s');
 
-// A function the module lacks (the depth under the pointer, view3d.cursor3d) is a failure on record, and the window goes on.
-window.allow(['view3d.cursor3d']);
+// A function the module lacks (the depth under the pointer, view3d.view_center_pick without its policy row) is a failure
+// of the operator the press ran, which is withheld from then on, and the window goes on.
+delete policy['view3d.view_center_pick'];
+window.allow([]);
+window.space = 'VIEW_3D';
 move(700, 500);
-window.event('keydown', [0], { code: 'ShiftLeft', key: 'Shift' });
-window.event('buttondown', [2]);
-window.event('buttonup', [2]);
-window.event('keyup', [0], { code: 'ShiftLeft', key: 'Shift' });
-assert.ok(operatorFailures.some(({ space, kind }) => space === 'VIEW_3D' && kind === 'gap'), 'the gap is recorded');
+window.event('keydown', [0], { code: 'AltLeft', key: 'Alt' });
+window.event('buttondown', [1]);
+window.event('buttonup', [1]);
+window.event('keyup', [0], { code: 'AltLeft', key: 'Alt' });
+assert.deepEqual([...new Set(operatorFailures.map(({ id, space, kind }) => `${id} ${space} ${kind}`))], ['view3d.view_center_pick VIEW_3D gap'], 'the gap names its operator');
+assert.equal(windowRuns('view3d.view_center_pick', 'VIEW_3D'), false, 'which is withheld');
 
 // An operator Bylonder owns in one space is Blender's in the others: G is the page's in the 3D View here, and moves keys
 // in the Graph Editor below.
-registerOperator('transform.translate', { run() {} }, 'VIEW_3D');
+registerOperator('transform.translate', { poll: () => false, run() {} }, 'VIEW_3D');
+assert.equal(pollOperator('transform.translate'), false, 'an entry for the space that does not poll means no');
 window.space = 'VIEW_3D';
 move(900, 500);
 const owned = key('KeyG', 'g');
