@@ -7,7 +7,7 @@ import { configureWindow, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TY
 import { regionView3D } from './view3d-project.js';
 import { RV3D_CAMOB } from './navigation.js';
 import { tagRedraw } from '../../draw/overlay-tool.js';
-import { blenderWindow, runWindow, watchLayout, watchRedraws, windowModal } from '../../windowmanager/wm-areas.js';
+import { blenderWindow, layoutAreas, runWindow, watchLayout, watchRedraws, windowModal } from '../../windowmanager/wm-areas.js';
 
 // The regions Blender draws in the page (view3d-regions.js), drawn again when its listeners tag them.
 const REGIONS = [RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
@@ -58,7 +58,7 @@ export function createView3DWindow({ views, takes, context, wake }) {
   }
 
   function send(kind, data, strings, view) {
-    for (const v of views()) area(v);
+    layoutAreas();
     return run((w) => w.event(kind, data, strings), view, kind !== 'pointermove');
   }
 

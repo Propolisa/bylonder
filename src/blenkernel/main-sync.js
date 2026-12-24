@@ -677,9 +677,10 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       pushScene();
       sceneChanged = false;
     }
-    // Main put new objects in the active collection, as Blender adds them, and deleted ones left theirs.
-    if (came && world.collections) readCollections();
     evaluate(draw);
+    // Main put new objects in the active collection, as Blender adds them, and deleted ones left theirs. Read once they
+    // are evaluated: whether one is hidden is its evaluated copy's, which the depsgraph finds by address.
+    if (came && world.collections) readCollections();
     if (api.debug) assertEqual('flush');
   }
   // Main evaluated by its depsgraph and what it updated drawn (main-view.js).

@@ -1870,6 +1870,15 @@ const checks = {
     await app.page.keyboard.type("import bpy\nbpy.context.object.location.x = 2\n");
     await app.page.keyboard.press("Alt+p");
     await app.until((b) => Math.abs(b.editor.selection.nodes.at(-1).position.x - 2) < 1e-6, null, 60000);
+    // Back in Layout, the hidden Text Editor takes no key of the 3D View's.
+    const texts = () => app.bylonder((b) => [...b.modules.bpyRna.blendData().texts].map((text) => text.as_string()));
+    const written = await texts();
+    await app.page.click('[data-workspace="layout"]');
+    await app.hover(0.5, 0.5);
+    await app.page.keyboard.press("g");
+    await app.page.keyboard.press("Escape");
+    await app.settled();
+    assert.deepEqual(await texts(), written);
   },
 
   // Camera view looks through the scene camera in the view's own Solid shading, with its overlays (the bones).

@@ -98,12 +98,17 @@ export const takes = (native) => !!hostOf(native);
 // Whether an event is over an area in a window of its own (the File Browser's), whose events the page never gets.
 export const keeps = (native) => !!hostOf(native)?.window;
 
-export function send(native, kind, data, strings) {
-  active = hostOf(native);
-  taken = native;
+// Every area where the page shows it now, before an event: one left at its place on another screen would take it.
+export function layoutAreas() {
   blenderWindow().size = { width: innerWidth, height: innerHeight };
   for (const layout of layouts) layout();
   for (const host of hosts) host.layout();
+}
+
+export function send(native, kind, data, strings) {
+  active = hostOf(native);
+  taken = native;
+  layoutAreas();
   // At the time the browser took the event, as GHOST's events carry the system's: a double click is timed by them.
   return runWindow((w) => w.event(kind, data, strings, native.timeStamp), { area: active.context, acting: kind !== 'pointermove', status: () => active?.area.status ?? '' });
 }

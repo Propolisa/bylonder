@@ -8,9 +8,9 @@ import { registerMenu } from '../../python/bpy_interface.js';
 import { menuTree } from './ui-tree.js';
 
 const { exports: x } = blenderModule;
-const floats = (address, count) => Array.from(new Float32Array(x.memory.buffer, address, count));
-const word = (address, i) => new Uint32Array(x.memory.buffer, address, i + 1)[i];
-const ints = (address, count) => Array.from(new Int32Array(x.memory.buffer, address, count));
+const floats = (address, count) => Array.from(new Float32Array(x.memory.buffer, address >>> 0, count));
+const word = (address, i) => new Uint32Array(x.memory.buffer, address >>> 0, i + 1)[i];
+const ints = (address, count) => Array.from(new Int32Array(x.memory.buffer, address >>> 0, count));
 
 // A button's property on its struct: an RNA property by its identifier, a custom property (an ID property, which RNA
 // names by its key) by its `["key"]` path.
@@ -81,7 +81,7 @@ export const curveEdits = {
   // The shown part moved, within the clipping where that is on (ui_numedit_but_CURVE); a bevel profile's stays whole.
   pan(b, address, [dx, dy]) {
     if (b.type !== 'CURVE') return;
-    const view = new Float32Array(x.memory.buffer, address + CURR, 4), clip = clipOf(mapping(address));
+    const view = new Float32Array(x.memory.buffer, (address >>> 0) + CURR, 4), clip = clipOf(mapping(address));
     const [left, down] = [clamp(dx, view[1] - clip.xmax, view[0] - clip.xmin), clamp(dy, view[3] - clip.ymax, view[2] - clip.ymin)];
     view.set([view[0] - left, view[1] - left, view[2] - down, view[3] - down]);
   },
@@ -96,7 +96,7 @@ export const curveEdits = {
 // ---- ColorBand (DNA_color_types.h): `short tot, cur; char...`, then its CBData elements, `float r, g, b, a, pos; int cur`.
 const BAND_DATA = 8, STOP_SIZE = 24;
 const ramp = (b) => { const data = pointerStruct(...b.rna.pointer)[b.rna.prop]; return { data, address: pointerOf(data)[2] }; };
-const header = (address) => new Int16Array(x.memory.buffer, address, 2);
+const header = (address) => new Int16Array(x.memory.buffer, address >>> 0, 2);
 function rampState(b) {
   const { data, address } = ramp(b);
   return { current: header(address)[1], stops: [...data.elements].map((stop) => ({ position: stop.position, color: [...stop.color] })),
@@ -109,7 +109,7 @@ export const rampEdits = {
   move(b, position) {
     const { data, address } = ramp(b), [total, current] = header(address);
     data.elements[current].position = clamp(position, 0, 1);
-    const stop = (i) => new Uint8Array(x.memory.buffer, address + BAND_DATA + i * STOP_SIZE, STOP_SIZE);
+    const stop = (i) => new Uint8Array(x.memory.buffer, (address >>> 0) + BAND_DATA + i * STOP_SIZE, STOP_SIZE);
     const order = Array.from({ length: total }, (_, i) => i).sort((a, c) => data.elements[a].position - data.elements[c].position), copies = order.map((i) => stop(i).slice());
     copies.forEach((copy, i) => stop(i).set(copy));
     header(address)[1] = order.indexOf(current);

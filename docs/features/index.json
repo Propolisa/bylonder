@@ -92,13 +92,13 @@
   "example_title": "Basic Character",
   "coverage": {
    "operators": {
-    "supported": 17,
-    "partial": 10,
+    "supported": 26,
+    "own": 19,
     "total": 32
    },
    "ui": {
-    "supported": 6,
-    "partial": 1,
+    "supported": 9,
+    "own": 2,
     "total": 9
    }
   }
@@ -190,13 +190,13 @@
   "example_title": "Akari Noodle House",
   "coverage": {
    "operators": {
-    "supported": 109,
-    "partial": 1,
-    "total": 173
+    "supported": 168,
+    "own": 2,
+    "total": 172
    },
    "ui": {
-    "supported": 30,
-    "partial": 0,
+    "supported": 31,
+    "own": 0,
     "total": 31
    }
   }
@@ -269,13 +269,13 @@
   "example_title": "Neon Sign",
   "coverage": {
    "operators": {
-    "supported": 118,
-    "partial": 0,
+    "supported": 138,
+    "own": 60,
     "total": 140
    },
    "ui": {
-    "supported": 37,
-    "partial": 0,
+    "supported": 43,
+    "own": 2,
     "total": 43
    }
   }
@@ -344,13 +344,13 @@
   "example_title": "Window Light",
   "coverage": {
    "operators": {
-    "supported": 3,
-    "partial": 0,
-    "total": 4
+    "supported": 1,
+    "own": 2,
+    "total": 3
    },
    "ui": {
-    "supported": 2,
-    "partial": 0,
+    "supported": 3,
+    "own": 0,
     "total": 3
    }
   }
@@ -420,13 +420,13 @@
   "example_title": "Steam Engine",
   "coverage": {
    "operators": {
-    "supported": 71,
-    "partial": 0,
+    "supported": 99,
+    "own": 105,
     "total": 106
    },
    "ui": {
-    "supported": 10,
-    "partial": 0,
+    "supported": 21,
+    "own": 6,
     "total": 21
    }
   }
@@ -491,13 +491,13 @@
   "example_title": "Rigged Character",
   "coverage": {
    "operators": {
-    "supported": 3,
-    "partial": 10,
+    "supported": 6,
+    "own": 3,
     "total": 13
    },
    "ui": {
-    "supported": 0,
-    "partial": 1,
+    "supported": 1,
+    "own": 0,
     "total": 1
    }
   }
@@ -565,13 +565,13 @@
   "example_title": "Rigged Character",
   "coverage": {
    "operators": {
-    "supported": 3,
-    "partial": 10,
+    "supported": 6,
+    "own": 3,
     "total": 13
    },
    "ui": {
-    "supported": 0,
-    "partial": 1,
+    "supported": 1,
+    "own": 0,
     "total": 1
    }
   }
@@ -643,12 +643,12 @@
   "coverage": {
    "operators": {
     "supported": 1,
-    "partial": 0,
+    "own": 0,
     "total": 1
    },
    "ui": {
     "supported": 1,
-    "partial": 0,
+    "own": 0,
     "total": 1
    }
   }
@@ -657,7 +657,7 @@
   "id": "geometry-node-editor",
   "title": "Geometry Node Editor",
   "summary": "Show and edit the node group of the active Geometry Nodes modifier: add nodes from Shift A's search, link sockets and set values, here to lay out a sunflower's seeds by the golden angle.",
-  "expect": "Node groups open, edit and evaluate as in Blender; the sidebar's Group tab is missing, and Bylonder's own Geometry Nodes modifier opens in Babylon's editor instead.",
+  "expect": "Node groups open, edit and evaluate as in Blender, with Blender's menus, toolbar and sidebar; Bylonder's own Geometry Nodes modifier opens in Babylon's editor instead.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/editors/geometry_node.html",
@@ -686,7 +686,9 @@
    "NODE_MT_node*",
    "NODE_MT_context_menu*",
    "NODE_MT_group*",
-   "NODE_PT_active*"
+   "NODE_PT_active*",
+   "NODE_PT_node_tree*",
+   "NODE_PT_tools_active"
   ],
   "operators": [
    "node.add_node",
@@ -699,6 +701,8 @@
    "src/editors/space_node/main-node-tree.js",
    "src/editors/space_node/node-editor-controller.js",
    "src/editors/space_node/node-add-menu.js",
+   "src/editors/space_node/node-buttons.js",
+   "src/editors/space_node/node-editor.js",
    "src/editors/space_node/contexts.js"
   ],
   "tests": [
@@ -706,22 +710,21 @@
    "tests/node-editor.test.js"
   ],
   "limits": [
-   "Bylonder's own Geometry Nodes modifier keeps its Babylon graph and opens in Babylon's Node Geometry Editor, not here.",
-   "The sidebar's Group tab (interface panels) is not shown yet; inputs are added from Group Input's empty socket."
+   "Bylonder's own Geometry Nodes modifier keeps its Babylon graph and opens in Babylon's Node Geometry Editor, not here."
   ],
   "page": "docs/features/geometry-node-editor.md",
   "open": "https://propolisa.github.io/bylonder/#example=geometry-node-editor",
   "example_title": "Sunflowers",
   "coverage": {
    "operators": {
-    "supported": 391,
-    "partial": 2,
+    "supported": 388,
+    "own": 6,
     "total": 401
    },
    "ui": {
-    "supported": 76,
-    "partial": 0,
-    "total": 81
+    "supported": 84,
+    "own": 0,
+    "total": 84
    }
   }
  },
@@ -786,22 +789,20 @@
    "Evaluation runs on all cores where the page is cross-origin isolated; in Safari, and in a page that embeds the app without isolation, it runs on one thread.",
    "Instances draw where their geometry is a mesh, an object or a point cloud; instanced curves and volumes do not.",
    "Instance attributes (a color per instance) do not reach the material yet: an instance draws in its mesh's first material.",
-   "Points are spheres in their material in every shading mode; Solid does not give them Workbench's studio light yet.",
-   "The Node Editor's header has View only; its Select, Add and Node menus are reached by their keys (Shift A adds).",
-   "The sidebar's Group tab (the interface panels and their sockets' settings) is not shown yet."
+   "Points are spheres in their material in every shading mode; Solid does not give them Workbench's studio light yet."
   ],
   "page": "docs/features/geometry-nodes.md",
   "open": "https://propolisa.github.io/bylonder/#example=geometry-nodes",
   "example_title": "Geometry Nodes Planet",
   "coverage": {
    "operators": {
-    "supported": 375,
-    "partial": 1,
+    "supported": 403,
+    "own": 0,
     "total": 406
    },
    "ui": {
-    "supported": 73,
-    "partial": 0,
+    "supported": 75,
+    "own": 0,
     "total": 75
    }
   }
@@ -897,13 +898,13 @@
   "example_title": "Dusk Lake",
   "coverage": {
    "operators": {
-    "supported": 85,
-    "partial": 0,
+    "supported": 114,
+    "own": 1,
     "total": 115
    },
    "ui": {
-    "supported": 86,
-    "partial": 0,
+    "supported": 102,
+    "own": 0,
     "total": 103
    }
   }
@@ -963,13 +964,13 @@
   "example_title": "Sea Anemone",
   "coverage": {
    "operators": {
-    "supported": 36,
-    "partial": 0,
+    "supported": 60,
+    "own": 9,
     "total": 66
    },
    "ui": {
-    "supported": 21,
-    "partial": 0,
+    "supported": 22,
+    "own": 0,
     "total": 22
    }
   }
@@ -1023,13 +1024,13 @@
   "example_title": "Window Light",
   "coverage": {
    "operators": {
-    "supported": 3,
-    "partial": 0,
-    "total": 4
+    "supported": 1,
+    "own": 2,
+    "total": 3
    },
    "ui": {
     "supported": 11,
-    "partial": 0,
+    "own": 0,
     "total": 11
    }
   }
@@ -1107,13 +1108,13 @@
   "example_title": "Framed Print",
   "coverage": {
    "operators": {
-    "supported": 19,
-    "partial": 0,
+    "supported": 14,
+    "own": 7,
     "total": 19
    },
    "ui": {
-    "supported": 19,
-    "partial": 0,
+    "supported": 20,
+    "own": 0,
     "total": 20
    }
   }
@@ -1306,13 +1307,13 @@
   "example_title": "Import and Export",
   "coverage": {
    "operators": {
-    "supported": 24,
-    "partial": 22,
+    "supported": 33,
+    "own": 9,
     "total": 50
    },
    "ui": {
-    "supported": 8,
-    "partial": 2,
+    "supported": 10,
+    "own": 0,
     "total": 10
    }
   }
@@ -1382,13 +1383,13 @@
   "example_title": "Newton's Cradle",
   "coverage": {
    "operators": {
-    "supported": 79,
-    "partial": 0,
+    "supported": 102,
+    "own": 93,
     "total": 112
    },
    "ui": {
-    "supported": 19,
-    "partial": 0,
+    "supported": 25,
+    "own": 6,
     "total": 25
    }
   }
@@ -1466,13 +1467,13 @@
   "example_title": "Reading Corner",
   "coverage": {
    "operators": {
-    "supported": 8,
-    "partial": 0,
+    "supported": 5,
+    "own": 3,
     "total": 8
    },
    "ui": {
     "supported": 12,
-    "partial": 0,
+    "own": 0,
     "total": 12
    }
   }
@@ -1549,13 +1550,13 @@
   "example_title": "Meditation",
   "coverage": {
    "operators": {
-    "supported": 4,
-    "partial": 10,
+    "supported": 9,
+    "own": 1,
     "total": 14
    },
    "ui": {
-    "supported": 2,
-    "partial": 1,
+    "supported": 9,
+    "own": 0,
     "total": 9
    }
   }
@@ -1619,13 +1620,13 @@
   "example_title": "Link and Append",
   "coverage": {
    "operators": {
-    "supported": 28,
-    "partial": 22,
+    "supported": 40,
+    "own": 9,
     "total": 57
    },
    "ui": {
-    "supported": 15,
-    "partial": 2,
+    "supported": 21,
+    "own": 0,
     "total": 21
    }
   }
@@ -1699,13 +1700,13 @@
   "example_title": "Rangefinder Camera",
   "coverage": {
    "operators": {
-    "supported": 187,
-    "partial": 0,
+    "supported": 193,
+    "own": 0,
     "total": 199
    },
    "ui": {
-    "supported": 29,
-    "partial": 0,
+    "supported": 32,
+    "own": 0,
     "total": 32
    }
   }
@@ -1758,13 +1759,13 @@
   "example_title": "Spiral Stair",
   "coverage": {
    "operators": {
-    "supported": 29,
-    "partial": 0,
+    "supported": 59,
+    "own": 2,
     "total": 59
    },
    "ui": {
-    "supported": 8,
-    "partial": 0,
+    "supported": 9,
+    "own": 0,
     "total": 9
    }
   }
@@ -1839,13 +1840,13 @@
   "example_title": "Carousel",
   "coverage": {
    "operators": {
-    "supported": 63,
-    "partial": 0,
+    "supported": 64,
+    "own": 67,
     "total": 72
    },
    "ui": {
-    "supported": 15,
-    "partial": 0,
+    "supported": 22,
+    "own": 3,
     "total": 22
    }
   }
@@ -1900,13 +1901,13 @@
   "example_title": "Grass Hill",
   "coverage": {
    "operators": {
-    "supported": 9,
-    "partial": 0,
+    "supported": 10,
+    "own": 1,
     "total": 11
    },
    "ui": {
-    "supported": 58,
-    "partial": 0,
+    "supported": 59,
+    "own": 0,
     "total": 59
    }
   }
@@ -1990,14 +1991,14 @@
   "example_title": "Chess Endgame",
   "coverage": {
    "operators": {
-    "supported": 19,
-    "partial": 0,
+    "supported": 13,
+    "own": 7,
     "total": 20
    },
    "ui": {
-    "supported": 16,
-    "partial": 164,
-    "total": 188
+    "supported": 161,
+    "own": 0,
+    "total": 187
    }
   }
  },
@@ -2085,13 +2086,13 @@
   "example_title": "Project Files",
   "coverage": {
    "operators": {
-    "supported": 23,
-    "partial": 22,
+    "supported": 32,
+    "own": 9,
     "total": 49
    },
    "ui": {
-    "supported": 13,
-    "partial": 2,
+    "supported": 18,
+    "own": 0,
     "total": 18
    }
   }
@@ -2163,13 +2164,13 @@
   "example_title": "Python Scripts and Add-ons",
   "coverage": {
    "operators": {
-    "supported": 219,
-    "partial": 16,
+    "supported": 276,
+    "own": 20,
     "total": 292
    },
    "ui": {
-    "supported": 41,
-    "partial": 5,
+    "supported": 54,
+    "own": 0,
     "total": 54
    }
   }
@@ -2272,13 +2273,13 @@
   "example_title": "Window Light",
   "coverage": {
    "operators": {
-    "supported": 6,
-    "partial": 0,
-    "total": 7
+    "supported": 3,
+    "own": 3,
+    "total": 6
    },
    "ui": {
     "supported": 28,
-    "partial": 0,
+    "own": 0,
     "total": 28
    }
   }
@@ -2396,13 +2397,13 @@
   "example_title": "Desk Lamp",
   "coverage": {
    "operators": {
-    "supported": 146,
-    "partial": 0,
+    "supported": 147,
+    "own": 20,
     "total": 167
    },
    "ui": {
-    "supported": 92,
-    "partial": 1,
+    "supported": 98,
+    "own": 1,
     "total": 99
    }
   }
@@ -2458,13 +2459,13 @@
   "example_title": "Ceramic Owl",
   "coverage": {
    "operators": {
-    "supported": 51,
-    "partial": 1,
+    "supported": 52,
+    "own": 7,
     "total": 54
    },
    "ui": {
     "supported": 19,
-    "partial": 0,
+    "own": 0,
     "total": 19
    }
   }
@@ -2577,7 +2578,7 @@
    "Normal Map and Tangent read Blender's tangents of the active UV map; for another UV map, or a mesh Blender does not draw, they take the tangent from the UV map's screen derivatives.",
    "Attribute, Color Attribute and a named UV Map read the attributes of meshes Blender draws, not of Babylon's own meshes.",
    "Object Info's Material Index is 0; Geometry's Parametric and Random Per Island are 0.",
-   "Curves nodes draw the curves a file holds; the node has no curve widget to edit them.",
+   "A material with a Babylon block, or one Use Nodes makes of a material with Babylon's textures or from its material library, is a graph of Babylon's. Its curves nodes have no curve widget, and only selecting, moving, linking, muting, hiding, joining and deleting nodes run on it.",
    "Material Output's Displacement is not applied; a texture node's legacy texture mapping is ignored.",
    "With EEVEE Parity off (Properties > Render), lobes are lit as one and the view direction is Babylon's eye, as plain Babylon PBR does.",
    "File > Export writes a material of Blender's nodes as Babylon's own blocks, its Blender nodes one CustomBlock of their code: their values, the drawn object's color, index and texture space are fixed at export, and a color ramp's table is 8 bits.",
@@ -2589,13 +2590,13 @@
   "example_title": "Blue Planet",
   "coverage": {
    "operators": {
-    "supported": 150,
-    "partial": 2,
+    "supported": 169,
+    "own": 17,
     "total": 173
    },
    "ui": {
-    "supported": 38,
-    "partial": 0,
+    "supported": 41,
+    "own": 0,
     "total": 41
    }
   }
@@ -2667,12 +2668,12 @@
   "coverage": {
    "operators": {
     "supported": 28,
-    "partial": 0,
+    "own": 1,
     "total": 28
    },
    "ui": {
     "supported": 7,
-    "partial": 0,
+    "own": 0,
     "total": 7
    }
   }
@@ -2719,12 +2720,12 @@
   "coverage": {
    "operators": {
     "supported": 1,
-    "partial": 0,
+    "own": 0,
     "total": 1
    },
    "ui": {
     "supported": 3,
-    "partial": 0,
+    "own": 0,
     "total": 3
    }
   }
@@ -2773,7 +2774,6 @@
    "paint.vertex_paint_toggle",
    "paint.image_paint",
    "paint.vertex_paint",
-   "paint.sample_color",
    "paint.add_texture_paint_slot",
    "paint.brush_colors_flip",
    "ed.undo"
@@ -2793,6 +2793,7 @@
   "limits": [
    "The color management's view transform (AgX, Filmic) is not applied to what Babylon draws; images display with the Standard view.",
    "Brush textures and masks (Texture and Texture Mask panels) are not drawn in the brush cursor.",
+   "S (Sample Color) does nothing, as it reads the drawn colors, which Blender's code does not have.",
    "Clone and Smear brushes paint only within one image; Clone from another image's UV map is not checked.",
    "In Texture Paint Mode, Numpad 0 and Numpad . do not move the view."
   ],
@@ -2801,13 +2802,13 @@
   "example_title": "Texture Paint",
   "coverage": {
    "operators": {
-    "supported": 12,
-    "partial": 0,
+    "supported": 13,
+    "own": 1,
     "total": 16
    },
    "ui": {
-    "supported": 38,
-    "partial": 0,
+    "supported": 40,
+    "own": 0,
     "total": 40
    }
   }
@@ -2902,13 +2903,13 @@
   "example_title": "Robot Arm",
   "coverage": {
    "operators": {
-    "supported": 10,
-    "partial": 0,
+    "supported": 6,
+    "own": 8,
     "total": 14
    },
    "ui": {
-    "supported": 5,
-    "partial": 0,
+    "supported": 8,
+    "own": 0,
     "total": 8
    }
   }
@@ -2978,13 +2979,13 @@
   "example_title": "Tin Cans",
   "coverage": {
    "operators": {
-    "supported": 15,
-    "partial": 0,
+    "supported": 16,
+    "own": 0,
     "total": 17
    },
    "ui": {
     "supported": 23,
-    "partial": 0,
+    "own": 0,
     "total": 23
    }
   }
@@ -3047,12 +3048,12 @@
   "coverage": {
    "operators": {
     "supported": 13,
-    "partial": 0,
+    "own": 2,
     "total": 16
    },
    "ui": {
     "supported": 5,
-    "partial": 0,
+    "own": 0,
     "total": 5
    }
   }
@@ -3121,13 +3122,13 @@
   "example_title": "Temple Light",
   "coverage": {
    "operators": {
-    "supported": 4,
-    "partial": 0,
+    "supported": 1,
+    "own": 3,
     "total": 4
    },
    "ui": {
     "supported": 7,
-    "partial": 0,
+    "own": 0,
     "total": 7
    }
   }

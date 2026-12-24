@@ -321,7 +321,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     const progress = view.rendered || view.preview ? ctx.shaderCompile.progress : null, queued = !!progress;
     const text = progress ? `Compiling shaders ${progress.done}/${progress.total}` : '';
     // The view draws until what it waits on has compiled, and until Solid's film holds all its samples.
-    if (queued || (solidFilm && !solidFilm.converged)) views.wake();
+    if (queued || (solidFilm && !solidFilm.converged && view.cssSize()[0])) views.wake();
     if (info.textContent !== text) Object.assign(info, { textContent: text, hidden: !text });
   };
   view.setDetail = text => { if (detail.textContent !== text) detail.textContent = text; };
