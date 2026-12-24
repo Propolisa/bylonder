@@ -1902,7 +1902,7 @@
   "coverage": {
    "operators": {
     "supported": 10,
-    "own": 1,
+    "own": 2,
     "total": 11
    },
    "ui": {
@@ -1992,7 +1992,7 @@
   "coverage": {
    "operators": {
     "supported": 13,
-    "own": 7,
+    "own": 8,
     "total": 20
    },
    "ui": {
