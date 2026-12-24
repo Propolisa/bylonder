@@ -47,4 +47,18 @@ close(paint.albedoColor.asArray(), [0.5, 0, 0.5], 'the albedo at frame 11');
 animation.seek(21);
 close(paint.albedoColor.asArray(), [0, 0, 1], 'the albedo at frame 21');
 assert.deepEqual(sync.check(), []);
+
+// A material of Blender's is drawn from its nodes in Main: a node material once they are more than a Principled BSDF.
+sync.newMaterial(cube);
+const made = idStruct(sync.objectOf(cube)).active_material;
+assert.equal(cube.material.getClassName(), 'PBRMaterial');
+assert(sync.drawsNodes(cube.material) && !sync.drawsNodes(Object.assign(paint, { metadata: { ...paint.metadata, wbCreated: true } })), 'the Shader Editor edits them in Main');
+sync.run(() => made.node_tree.nodes.new('ShaderNodeTexNoise'));
+assert.deepEqual(cube.material.blenderTree?.nodes.map((node) => node.idname).sort(), ['ShaderNodeBsdfPrincipled', 'ShaderNodeOutputMaterial', 'ShaderNodeTexNoise']);
+// Two edits in a tick, the second deleting its output, build one shader, which draws.
+const { nodes } = made.node_tree;
+for (const edit of [() => nodes.new('ShaderNodeMath'), () => nodes.remove(nodes.get('Material Output'))]) sync.run(edit);
+const node = cube.material;
+if (node._buildIsInProgress) await new Promise((built) => node.onBuildObservable.addOnce(built));
+assert.deepEqual([node._vertexCompilationState, node._fragmentCompilationState].map((state) => state.compilationString.match(/void main/g).length), [1, 1]);
 console.log("Material color: keyed on Blender's RNA paths, evaluated by Blender's animation, drawn as the albedo");

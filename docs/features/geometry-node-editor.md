@@ -2,7 +2,7 @@
 id: geometry-node-editor
 title: Geometry Node Editor
 summary: Show and edit the node group of the active Geometry Nodes modifier: add nodes from Shift A's search, link sockets and set values, here to lay out a sunflower's seeds by the golden angle.
-expect: Node groups open, edit and evaluate as in Blender; the sidebar's Group tab is missing, and Bylonder's own Geometry Nodes modifier opens in Babylon's editor instead.
+expect: Node groups open, edit and evaluate as in Blender, with Blender's menus, toolbar and sidebar; Bylonder's own Geometry Nodes modifier opens in Babylon's editor instead.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/editors/geometry_node.html
@@ -30,6 +30,8 @@ ui:
   - NODE_MT_context_menu*
   - NODE_MT_group*
   - NODE_PT_active*
+  - NODE_PT_node_tree*
+  - NODE_PT_tools_active
 operators:
   - node.add_node
   - node.mute_toggle
@@ -40,13 +42,14 @@ code:
   - src/editors/space_node/main-node-tree.js
   - src/editors/space_node/node-editor-controller.js
   - src/editors/space_node/node-add-menu.js
+  - src/editors/space_node/node-buttons.js
+  - src/editors/space_node/node-editor.js
   - src/editors/space_node/contexts.js
 tests:
   - tests/geometry-node-editor.test.js
   - tests/node-editor.test.js
 limits:
   - Bylonder's own Geometry Nodes modifier keeps its Babylon graph and opens in Babylon's Node Geometry Editor, not here.
-  - The sidebar's Group tab (interface panels) is not shown yet; inputs are added from Group Input's empty socket.
 ---
 # Geometry Node Editor
 

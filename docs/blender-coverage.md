@@ -138,11 +138,11 @@ Project code calls `shadeSmooth(mesh)` (and `shadeSmooth(mesh, false)` for Shade
 Typed values, the Global and Local cycling of repeated axis keys and the header text follow transform.cc. The scene orientation is always Global, so the second axis press is Local. Ctrl snaps to 1 unit in every view; Blender's orthographic axis views step the grid with zoom.
 
 ## node.add_node
-Shift A opens Blender's own Add menu (`node_add_menu*.py`, transpiled), with search as you type. It adds the Blender nodes Bylonder runs (Math, Mix, Color Balance so far); Babylon's blocks are in a Babylon sub-menu of each category. See `docs/node-editors.md`.
+Shift A opens Blender's own Add menu (`node_add_menu*.py`, transpiled), with search as you type. On a tree of Main's it adds every node Blender has, on a graph of Babylon's the ones Bylonder runs; Babylon's blocks are in a Babylon sub-menu of each category. See `docs/node-editors.md`.
 
 ## node.select
 Status: partial
-Click, Shift click and box selection of nodes work in every Node Editor, by the editor's own pointer handling (`node-editor-controller.js`, after node_select.cc), not by Blender's operator with its properties.
+Click, Shift click and box selection of nodes work in every Node Editor, by the editor's own pointer handling (`node-editor-controller.js`, after node_select.cc), as do the toolbar's lasso and circle select, not by Blender's operator with its properties.
 
 ## node.link
 Status: partial

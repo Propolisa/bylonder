@@ -2,9 +2,9 @@
 // module for the editor's tree type, its entries adding the nodes Bylonder runs: Blender's own (src/nodes/blender) and,
 // appended to Blender's categories as an add-on extends them, Babylon's blocks from its editors' catalogs
 // (babylon/*-blocks.js).
-import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
+import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { registerMenu } from '../../python/bpy_interface.js';
-import { pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { spaceStruct } from './node-buttons.js';
 import { AnimArea, RGN_TYPE_WINDOW } from '../animation/anim-area.js';
 import { menuTree, inMenuMode, MENU_SEARCH, MENU_POPUP } from '../interface/ui-tree.js';
 import { menuEntries, treeMenu } from '../interface/tree-menu.js';
@@ -47,35 +47,35 @@ function addBabylonMenus(tree) {
   }
 }
 
-// A Python literal as node.add_node's settings hold them ('RGBA', 0.5, (1.0, 1.0, 1.0)).
-const literal = (text) => {
-  const value = String(text).trim();
-  if (/^'.*'$|^".*"$/.test(value)) return value.slice(1, -1);
-  if (value.startsWith('(')) return value.slice(1, -1).split(',').filter((v) => v.trim()).map(Number);
-  return value === 'True' ? true : value === 'False' ? false : Number(value);
-};
-const settings = (list = []) => Object.fromEntries(list.map((s) => [s.name, literal(s.value)]));
 const SEARCH = new Set(['WM_OT_search_single_menu', 'wm.search_single_menu']);
 const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
 
-// The editor's Node Editor area in the module, showing its tree type, and the region contract its menus run through.
+// What a tree's nodes can be: a menu's other entries are shown greyed out.
+const added = (tree) => new Set([...Object.keys(tree.blenderClasses), 'NodeReroute', 'NodeFrame', ...Object.values(tree.catalog.categories).flat()]);
+export function greyMissingNodes(menu, tree) {
+  addBabylonMenus(tree);
+  const types = added(tree), runs = tree.runs ?? ((type) => types.has(type));
+  buttons(menu).forEach((b) => { if (b.operator === 'node.add_node' && !runs(b.properties?.type)) b.disabled = true; });
+}
+
+// The region contract the editor's menus run through: its area's (blender-area.js), or for an editor without one an
+// area of its own in the module, showing its tree type.
 const areas = new WeakMap();
 function addMenuUI(editor) {
+  const { tree } = editor;
+  addBabylonMenus(tree);
+  if (editor.menuUI) return editor.menuUI;
   if (areas.has(editor)) return areas.get(editor);
-  const { tree } = editor, area = tree.area ?? new AnimArea(blenderMain(), SPACE_NODE);
+  const area = tree.area ?? new AnimArea(blenderMain(), SPACE_NODE);
   if (!tree.area) {
     area.layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
-    pointerStruct(structFind('SpaceNodeEditor'), 0, blenderModule.exports.anim_area_space(area.pointer) >>> 0).tree_type = TREE_TYPES[tree.kind];
+    spaceStruct(area).tree_type = TREE_TYPES[tree.kind];
   }
-  addBabylonMenus(tree);
-  const runs = tree.runs ?? ((type) => types.has(type));
-  const types = new Set([...Object.keys(tree.blenderClasses), 'NodeReroute', 'NodeFrame', ...Object.values(tree.catalog.categories).flat()]);
   const ui = {
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     runs: (idname) => idname === 'node.add_node' || SEARCH.has(idname),
-    run: (idname, props) => (idname === 'node.add_node' ? editor.add(props.type, settings(props.settings)) : editor.openAddSearch()),
-    // A node Bylonder does not run is shown greyed out.
-    adjust: (menu) => buttons(menu).forEach((b) => { if (b.operator === 'node.add_node' && !runs(b.properties?.type)) b.disabled = true; }),
+    run: (idname, props) => (idname === 'node.add_node' ? editor.run(idname, props) : editor.openAddSearch()),
+    adjust: (menu) => greyMissingNodes(menu, tree),
     undoPush() {},
     refresh() {},
   };

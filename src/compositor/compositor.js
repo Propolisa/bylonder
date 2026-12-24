@@ -211,6 +211,12 @@ export function createCompositor(world, { commit = () => {}, notify = console.wa
       bind();
       commit();
     },
+    // Main's compositing node group followed after Blender's code changed or chose it; a new one turns compositing on.
+    async follow() {
+      if (!graph && !shown && mainScene().compositing_node_group) return api.setEnabled(true, { record: false });
+      if (shown) await fromMain();
+      bind();
+    },
     syncCamera() { api.bindCamera(scene.activeCamera); },
     // A read file's compositing node group in Main, composited when the file's render uses compositing. Returns the node
     // types it does not run. A compositor of Babylon's own the project already has is kept.

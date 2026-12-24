@@ -947,8 +947,10 @@ function undoRedo(redo) {
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands
 // run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys).
 const acceptsKey = (e) => e.isTrusted && !e.repeat && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
-  !e.target.closest('input,textarea,select,[contenteditable="true"],.node-editor-host,.anim-editor,.bl-outliner,.wm-area,[data-game-input]') &&
-  !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key);
+  !e.target.closest('input,textarea,select,[contenteditable="true"],.anim-editor,.bl-outliner,.wm-area,[data-game-input]') &&
+  !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key) &&
+  // The Node Editor runs its own keys, but for an operator running modally in it.
+  (blenderAreas.windowModal() || !e.target.closest(".node-editor-host"));
 const viewAt = (e) => (e ? views.all.find((v) => v.canvas === e.target) ?? null : activeView());
 const inView = (event) => !!event?.view;
 // The page runs every gesture; Mesh Edit Mode (editmesh-mode.js) and the modes Blender runs on Main (main-modes.js)
@@ -991,6 +993,11 @@ registerOperators({
         select: (center, r, m) => (blenderSelect() ? blenderSelect().selectCircle(view, center, r, m) : selectRegion(view, circleRegion(center, r), m)) });
     },
   },
+  "wm.toolbar": { poll: () => !!contextView(), run: () => contextView().toolbar.popup(editor.pointer) },
+  "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
+});
+// The 3D View's own: other editors run Blender's.
+registerOperators({
   // A transform starts at the mouse (initTransInfo), the 3D cursor's at a drag's press; release_confirm ends it on
   // release, cursor_transform moves the 3D cursor.
   ...Object.fromEntries([["transform.translate", "move"], ["transform.rotate", "rotate"], ["transform.resize", "scale"]].map(([idname, type]) => [idname, {

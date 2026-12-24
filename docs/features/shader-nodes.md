@@ -100,7 +100,7 @@ limits:
   - Normal Map and Tangent read Blender's tangents of the active UV map; for another UV map, or a mesh Blender does not draw, they take the tangent from the UV map's screen derivatives.
   - Attribute, Color Attribute and a named UV Map read the attributes of meshes Blender draws, not of Babylon's own meshes.
   - Object Info's Material Index is 0; Geometry's Parametric and Random Per Island are 0.
-  - Curves nodes draw the curves a file holds; the node has no curve widget to edit them.
+  - A material with a Babylon block, or one Use Nodes makes of a material with Babylon's textures or from its material library, is a graph of Babylon's. Its curves nodes have no curve widget, and only selecting, moving, linking, muting, hiding, joining and deleting nodes run on it.
   - Material Output's Displacement is not applied; a texture node's legacy texture mapping is ignored.
   - With EEVEE Parity off (Properties > Render), lobes are lit as one and the view direction is Babylon's eye, as plain Babylon PBR does.
   - File > Export writes a material of Blender's nodes as Babylon's own blocks, its Blender nodes one CustomBlock of their code: their values, the drawn object's color, index and texture space are fixed at export, and a color ramp's table is 8 bits.

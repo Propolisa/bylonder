@@ -85,7 +85,7 @@ editor.pointerUp([middle[0], middle[1] + 40], { button: 2 });
 assert.equal(mix.getInputByName('Factor_Float').connectedPoint, null, 'the cut link is removed');
 
 // Blender's Node Editor keymap: M mutes, H collapses, A selects all, X deletes; Node > Join in New Frame frames.
-const keys = keymapHandler(['Node Editor']), area = { nodeEditor: editor, menu: () => null };
+const keys = keymapHandler(['Node Editor']), area = { nodeEditor: editor, space: 'NODE_EDITOR', menu: () => null };
 const press = (type, mods = {}) => inArea(area, () => keys({ type, value: 'PRESS', shift: false, ctrl: false, alt: false, ...mods }));
 editor.selectAll('DESELECT');
 click(screen([tree.location(mix).x + 20, tree.location(mix).y + 10]));

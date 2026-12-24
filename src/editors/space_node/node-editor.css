@@ -6,6 +6,8 @@
 .node-editor-empty button{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 12px;border:0;border-radius:var(--bl-radius);background:var(--bl-widget);color:var(--bl-text);font:var(--bl-font);cursor:pointer}
 .node-editor-empty button:hover{background:var(--bl-widget-hi)}
 .node-editor-title{padding:0 6px;color:var(--bl-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node-editor-extras{display:contents}
+.bl-area-view:has(>.bl-toolbar:not([hidden])) .bl-node-path{left:calc(var(--bl-row)*3)}
 .node-editor-actions{display:flex;gap:4px;align-items:center}
 .bl-toggle{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 6px;color:var(--bl-text);font:var(--bl-font);white-space:nowrap;cursor:pointer}
 .bl-toggle input{width:14px;height:14px;margin:0;accent-color:var(--bl-select)}
@@ -27,9 +29,9 @@
 .logic-value{width:62px;height:18px;padding:0 4px;border:0;border-radius:4px;background:#545454;color:#e6e6e6;font:var(--bl-font);text-align:right}
 .logic-hint{position:absolute;left:10px;bottom:8px;color:#a6a6a6a0;font:var(--bl-font);font-size:11px;pointer-events:none}
 .compositor-backdrop{position:absolute;inset:0;margin:auto;pointer-events:none;z-index:0}
-.node-editor-host.bl-backdrop .node-editor-stage{z-index:1}
-.node-editor-host.bl-backdrop :is([id$=-graph-root],#graph-canvas,[class*=diagram-c]){background-color:transparent!important}
-.node-editor-host.bl-backdrop :is([id$=NodeList],:has(>#propertyTab)){background:#1d1d1d}
+.bl-backdrop .node-editor-stage{z-index:1}
+.bl-backdrop :is([id$=-graph-root],#graph-canvas,[class*=diagram-c]){background-color:transparent!important}
+.bl-backdrop :is([id$=NodeList],:has(>#propertyTab)){background:#1d1d1d}
 /* Babylon's editors block themselves below a 900px window; fit them to small areas instead. */
 .node-editor-host .blocker,.node-editor-host .wait-screen.hidden{display:none!important}
 .node-editor-host{container-type:size}

@@ -367,7 +367,7 @@ export function createMainView(state) {
   }
   // A read Material: Bylonder's kind of it (its custom properties tell a Standard or Node material, which a file
   // Bylonder wrote keeps), its values and its Principled BSDF inputs.
-  function adoptMaterial(ma, scene, warnings) {
+  function adoptMaterial(ma, scene, warnings, useNodes = false) {
     const name = blender.name(ma), kind = blender.property(ma, PROPERTIES.material), graph = blender.property(ma, PROPERTIES.graph);
     // Bylonder's material of that name (the project's code built it) is the one a project's .blend saved.
     const own = world.materials?.all().find((material) => material.name === name && !materials.has(material));
@@ -378,7 +378,7 @@ export function createMainView(state) {
       return;
     }
     const tree = !graph && !kind ? nodeTreeOf(ma, warnings) : null;
-    const nodes = tree && (!tree.nodes.every((node) => PRINCIPLED_TREE.includes(node.idname)) || tree.nodes.some(scatters)) ? nodeMaterialFromTree(name, scene, tree) : null;
+    const nodes = tree && (useNodes || !tree.nodes.every((node) => PRINCIPLED_TREE.includes(node.idname)) || tree.nodes.some(scatters)) ? nodeMaterialFromTree(name, scene, tree) : null;
     if (nodes?.missing.length) warnings.push(`Material "${name}": its ${nodes.missing.join(', ')} nodes are not opened`);
     const material = graph ? Material.Parse(JSON.parse(graph), scene, '') : nodes ? nodes.material : kind === 'standard' ? new StandardMaterial(name, scene, true)
       : Object.assign(new PBRMaterial(name, scene), { metallic: 0, roughness: 0.5, albedoColor: new Color3(0.8, 0.8, 0.8) });
@@ -388,6 +388,32 @@ export function createMainView(state) {
     materials.set(material, record);
     ids.adopted.set(material, ma);
     drawShading(record, material, 'Material', warnings);
+    return material;
+  }
+  // Whether a material is drawn from its nodes in Main: a node material Main's tree made, or a PBR material of a
+  // Principled BSDF alone. Not one Babylon's material library made and keeps, or with Babylon's textures, whose tree Main
+  // does not hold whole.
+  const drawsNodes = (material) => (!!material.blenderTree && !material.metadata?.wbGraphEdited)
+    || (!material.metadata?.wbCreated && materialType(material) === 'pbr' && !material.getActiveTextures().length);
+  // Such a PBR material whose tree has more nodes since than it draws.
+  const outgrown = (material, record) => materialType(material) === 'pbr' && drawsNodes(material)
+    && !blender.nodeTree(record.ma).nodes.every((node) => PRINCIPLED_TREE.includes(node.idname));
+  // Such a material as a node material from now on, whatever its nodes become.
+  const useNodes = (material) => (materialType(material) === 'pbr' ? remakeMaterial(material) : material);
+  // A material made again as Main's tree's node material, in the slots that have it.
+  function remakeMaterial(material) {
+    const record = materials.get(material);
+    for (const name of [PROPERTIES.material, PROPERTIES.graph]) if (blender.property(record.ma, name)) blender.setProperty(record.ma, name, '');
+    materials.delete(material);
+    material.name += '~';
+    const next = adoptMaterial(record.ma, world.scene, [], true);
+    for (const { node } of objects.values()) {
+      const slots = world.materials.slots(node);
+      if (slots.includes(material)) world.materials.drawSlots(node, slots.map((slot) => (slot === material ? next : slot)));
+    }
+    material.dispose(false, false);
+    world.materials.sync();
+    return next;
   }
   // A material's node tree in Main as plain data (nodeMaterialFromTree), its nodes' properties as RNA reads them. One with
   // node groups or zones is the tree EEVEE compiles, inlined.
@@ -646,7 +672,9 @@ export function createMainView(state) {
       if (updates.size) runtimes.evaluated({ ...runtimeView, updates });
       const shading = [...materials.values()].map((record) => record.ma).concat([...worlds.values()].map((record) => record.wo));
       const nodeTrees = [...updates.keys()].some((id) => !drawn.has(id) && id !== blender.scene && !shading.includes(id));
-      for (const [material, record] of materials) if (nodeTrees || updates.has(record.ma)) drawShading(record, material, 'Material');
+      const redrawn = [...materials].filter(([, record]) => nodeTrees || updates.has(record.ma));
+      for (const [material, record] of redrawn) drawShading(record, material, 'Material');
+      for (const [material, record] of redrawn) if (world.materials && outgrown(material, record)) useNodes(material);
       for (const [id, record] of worlds) if (world.worlds.byId(id) && (nodeTrees || updates.has(record.wo))) drawShading(record, world.worlds.byId(id), 'World');
       if (scene ?? updates.has(blender.scene)) {
         for (const record of state.sceneRecords()) pull(record, world);
@@ -905,7 +933,7 @@ function redrawProbesDrawnOnce(scene) {
   }
 
   return {
-    pull, view, adopt, adoptScene, compositingTree, nodeTreeOf, drawData, drawShading, shadeCopy, drawEvaluated, redrawAll, cameraInstances,
+    pull, view, adopt, adoptScene, compositingTree, nodeTreeOf, drawData, drawShading, shadeCopy, drawsNodes, useNodes, remakeMaterial, drawEvaluated, redrawAll, cameraInstances,
     keepMesh: (entry) => { keepMesh(entry, blender); return true; },
     dispose: () => world.scene.onBeforeRenderObservable.remove(displayed),
   };

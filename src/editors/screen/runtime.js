@@ -20,7 +20,7 @@ const WORKSPACES = Object.fromEntries([...screens.General, ...screens['2D_Animat
 
 const section = (id) => Object.assign(document.createElement('section'), { id: `${id}-section` });
 // The editors whose header is not Blender's, which have the screen's own editor type button.
-const OWN_HEADER = ['nodes', 'sequencer', 'files', 'export'];
+const OWN_HEADER = ['sequencer', 'files', 'export'];
 
 // The dock's items: Blender's editor types in its menu's order, those one editor shows (the Image and UV Editors) as its
 // variants, then the additions.

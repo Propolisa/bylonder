@@ -199,7 +199,7 @@ export function createNodeTree(graph, { changed = () => {} } = {}) {
       changed(true);
       return true;
     },
-    unlink(to) { to.connectedPoint?.disconnectFrom(to); changed(true); },
+    unlink(list) { for (const { from, to } of list) from.disconnectFrom(to); changed(true); },
     // A block from Blender's idname or Babylon's menu name, as Babylon's editor makes it; a Blender node with the
     // settings its Add menu entry gives (node.add_node's settings: properties, and inputs' default values).
     add(name, x, y, settings = {}) {
@@ -231,16 +231,17 @@ export function createNodeTree(graph, { changed = () => {} } = {}) {
       changed(true);
       return [...copies.values()];
     },
-    // node.add_reroute: a reroute on the link, at (x, y).
-    insertReroute(from, to, x, y) {
-      const reroute = make(REROUTE);
-      graph.attachedBlocks.push(reroute);
-      editor().locations.push({ blockId: reroute.uniqueId, x, y, isCollapsed: false });
-      from.disconnectFrom(to);
-      from.connectTo(reroute.inputs[0]);
-      reroute.outputs[0].connectTo(to);
+    // node.add_reroute: a reroute at (x, y) on the links from an output, for each { from, to: [], x, y }.
+    insertReroutes(list) {
+      for (const { from, to, x, y } of list) {
+        const reroute = make(REROUTE);
+        graph.attachedBlocks.push(reroute);
+        editor().locations.push({ blockId: reroute.uniqueId, x, y, isCollapsed: false });
+        for (const input of to) from.disconnectFrom(input);
+        from.connectTo(reroute.inputs[0]);
+        for (const input of to) reroute.outputs[0].connectTo(input);
+      }
       changed(true);
-      return reroute;
     },
     remove(list) {
       for (const block of list) {

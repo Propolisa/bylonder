@@ -122,6 +122,12 @@ export function createMaterialLibrary(world, { commit = () => {}, asset = path =
       api.assign(mesh, index, material);
       return material;
     },
+    // material.new: Blender's material, drawn from its nodes, in an empty slot of an object Main holds; else one of
+    // Babylon's, the slot's copied.
+    newInSlot(mesh) {
+      if (!api.activeMaterial(mesh) && world.mainSync?.newMaterial(mesh)) commit();
+      else api.newMaterial(mesh);
+    },
     create(type, name) { const material = create(type, name); changed(); return material; },
     duplicate(material, notify = true) {
       const copy = material.clone(unique(material.name));
@@ -205,7 +211,11 @@ export function createMaterialLibrary(world, { commit = () => {}, asset = path =
       }
       for (const [id, json] of Object.entries(state.graphs || {})) {
         const material = byId(id);
-        if (material instanceof NodeMaterial) { material.parseSerializedObject(json); buildMaterial(material); material.metadata = { ...material.metadata, wbGraphEdited: true }; }
+        if (material instanceof NodeMaterial) { material.blenderTree = undefined; material.parseSerializedObject(json); buildMaterial(material); material.metadata = { ...material.metadata, wbGraphEdited: true }; }
+      }
+      // A graph of Babylon's own undone: Main's tree draws the material again.
+      for (const material of scene.materials.filter((m) => m instanceof BlenderNodeMaterial && m.metadata?.wbGraphEdited && !internal(m))) {
+        if (!state.graphs?.[materialId(material)] && world.mainSync?.materialOf(material)) world.mainSync.remakeMaterial(material);
       }
       for (const id of state.fake || []) { const m = byId(id); if (m) m.metadata = { ...m.metadata, wbFakeUser: true }; }
       for (const [id, map] of Object.entries(state.textures || {})) {

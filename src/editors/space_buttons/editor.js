@@ -82,7 +82,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
         const node = ob(), library = world.materials;
         if (!node?.getTotalVertices || !library) return null;
         return { count: () => library.slots(node).length, add: () => library.addSlot(node), remove: () => library.removeSlot(node),
-          move: (delta) => library.moveSlot(node, library.active(node), delta), newMaterial: () => library.newMaterial(node) };
+          move: (delta) => library.moveSlot(node, library.active(node), delta), newMaterial: () => library.newInSlot(node) };
       },
     },
     // The modifier an operator of a modifier's panel names (its `modifier` property), else the last.

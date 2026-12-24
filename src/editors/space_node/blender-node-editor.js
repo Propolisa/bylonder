@@ -1,6 +1,9 @@
-// Bylonder's Node Editor, Blender's (see docs/node-editors.md), on a Babylon graph: a NodeMaterial or NodeRenderGraph
-// holding Babylon's blocks and Blender's nodes, or on a tree given (a node group of Main's, main-node-tree.js). Keys run Blender's Node Editor keymaps, then View2D, Frames, Screen
-// and Window. `changed(rebuild)` follows every edit: rebuild when the graph's code or links changed.
+// The Node Editor's canvas (docs/node-editors.md): a Babylon graph, a NodeMaterial or NodeRenderGraph holding Babylon's
+// blocks and Blender's nodes, or a tree given (a node tree of Main's, main-node-tree.js), drawn in the main region of
+// Blender's Node Editor area (node-editor.js). `changed(rebuild)` follows every edit: rebuild when the graph's code or
+// links changed. menuUI: the area's region contract, for the Add menu; selected(): after the selection changed; contextMenu(event),
+// enter(node), leave(): a right click, a double click and the pointer leaving; toolPress(event, value): a press
+// or drag of a tool whose operator is Blender's; whether it took it.
 import { createApp, h } from 'vue';
 import '../interface/components/tailwind.css';
 import NodeEditor from './NodeEditor.vue';
@@ -8,12 +11,8 @@ import { createNodeTree } from './node-tree.js';
 import { createNodeEditorController } from './node-editor-controller.js';
 import { addMenuEntries, addMenuItems } from './node-add-menu.js';
 import { openMenu, searchMenu } from '../interface/menu.js';
-import { keymapHandler } from '../../windowmanager/keyconfig.js';
-import { keyType } from '../../windowmanager/input/keymap.js';
-import { inArea } from '../../windowmanager/wm-operators.js';
 
-
-export function mountBlenderNodeEditor(host, graph, { changed = () => {}, tree = createNodeTree(graph, { changed: (rebuild) => changed(rebuild) }) } = {}) {
+export function mountBlenderNodeEditor(host, graph, { changed = () => {}, tree = createNodeTree(graph, { changed }), title = '', menuUI = null, selected, contextMenu, enter, leave, toolPress } = {}) {
   const screen = (at) => {
     const r = host.getBoundingClientRect();
     return { x: r.left + at[0], y: r.top + at[1] };
@@ -21,27 +20,17 @@ export function mountBlenderNodeEditor(host, graph, { changed = () => {}, tree =
   const editor = createNodeEditorController(tree, {
     viewport: () => ({ width: host.clientWidth, height: host.clientHeight }),
     openAddMenu: (at) => openMenu(addMenuItems(editor), screen(at), 'Add', { search: () => addMenuEntries(editor) }),
+    selected,
+    toolPress,
   });
+  editor.menuUI = menuUI;
   // WM_OT_search_single_menu: the Add menu, searching from the start.
   editor.openAddSearch = () => {
     editor.operators['wm.call_menu']({ name: 'NODE_MT_add' });
     searchMenu('');
   };
-
-  // This editor as the context area: its operators and its menus (Shift A's wm.call_menu opens its Add menu).
-  const area = { nodeEditor: editor, space: 'NODE_EDITOR', get inContext() { return tree.area && ((fn) => tree.area.inContext(0, fn)); }, menu: (name) => (name === 'NODE_MT_add' ? () => editor.operators['wm.call_menu']({ name }) : null) };
-  const keys = keymapHandler(['Node Editor', 'Node Generic', 'View2D', 'Frames', 'Screen', 'Window']);
-  const onKey = (e) => {
-    if (e.target.closest('input,textarea,select') || e.repeat) return;
-    const event = { type: keyType(e), value: 'PRESS', shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, oskey: e.metaKey, native: e };
-    const handled = editor.modalKey(e.key) || inArea(area, () => keys(event));
-    if (!handled) return;
-    e.preventDefault();
-    e.stopPropagation();
-    editor.refresh();
-  };
-
-  const app = createApp({ render: () => h(NodeEditor, { editor, onKey }) });
+  editor.pullSelection();
+  const app = createApp({ render: () => h(NodeEditor, { editor, title, onContextMenu: contextMenu, onEnter: enter, onLeave: leave }) });
   app.mount(host);
   if (import.meta.env?.DEV) host.nodeEditor = editor;
   // Undo and Babylon's own editor rebuild the graph: redraw from it.

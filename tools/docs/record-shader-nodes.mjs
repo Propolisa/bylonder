@@ -79,12 +79,12 @@ if (wanted("steps")) await record("shader-nodes", { size: SIZE }, async (r) => {
     const ramp = nodes("ShaderNodeValToRGB");
     const built = () => app.until((b) => b.world.scene.materials.every((m) => !m._buildIsInProgress), null, 60000);
     const stop = async (end, color, position) => {
-      const band = await ramp.getByLabel("Color ramp").boundingBox();
+      const band = await ramp.locator('[data-widget="color-ramp"]').boundingBox();
       await app.page.mouse.click(end ? band.x + band.width - 3 : band.x + 3, band.y + band.height / 2);
       await ramp.locator('input[type="color"]').fill(color);
       await app.settled();
       await built();
-      await ramp.getByRole("button", { name: /^Pos/ }).click();
+      await ramp.getByRole("spinbutton", { name: /^Pos/ }).click();
       await ramp.locator("input:not([type])").fill(position);
       await app.page.keyboard.press("Enter");
       await app.settled();

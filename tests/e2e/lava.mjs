@@ -70,7 +70,7 @@ export async function lavaMaterial(app) {
   const [coord, ramp, bump, principled] = ["ShaderNodeTexCoord", "ShaderNodeValToRGB", "ShaderNodeBump", "ShaderNodeBsdfPrincipled"].map(nodes);
   const [noise, detail] = [nodes("ShaderNodeTexNoise").first(), nodes("ShaderNodeTexNoise").last()];
   for (const node of [noise, detail]) {
-    await node.getByRole("button", { name: "3D" }).dispatchEvent("pointerdown");
+    await node.getByRole("button", { name: "3D" }).click();
     await app.frame().getByRole("menuitem", { name: "4D" }).click();
   }
   // A click on a number field types its value.
@@ -85,14 +85,14 @@ export async function lavaMaterial(app) {
   await link(detail, "Fac", bump, "Height");
   await link(bump, "Normal", principled, "Normal");
   // The ramp's white stop, picked on the band, made orange.
-  const band = await ramp.getByLabel("Color ramp").boundingBox();
+  const band = await ramp.locator('[data-widget="color-ramp"]').boundingBox();
   await app.page.mouse.click(band.x + band.width - 3, band.y + band.height / 2);
   // The widget shows the stop picked: its position.
-  await ramp.getByRole("button", { name: /^Pos/ }).filter({ hasText: "1.000" }).waitFor({ timeout: 5000 });
+  await ramp.getByRole("spinbutton", { name: /^Pos/ }).filter({ hasText: "1.000" }).waitFor({ timeout: 5000 });
   await ramp.locator('input[type="color"]').fill("#ff6000");
   // Cracks: the black stop moved to the middle, and a dark surface around them.
   await app.page.mouse.click(band.x + 3, band.y + band.height / 2);
-  await ramp.getByRole("button", { name: /^Pos/ }).click();
+  await ramp.getByRole("spinbutton", { name: /^Pos/ }).click();
   await ramp.locator("input:not([type])").fill("0.5");
   await app.page.keyboard.press("Enter");
   await principled.locator('input[type="color"]').first().fill("#0a0a0a");

@@ -1,7 +1,7 @@
 // Blender's menu trees (ui-tree.js) as menu.js entries, and the presses their buttons make, for the editors that open
 // Blender's menus; without components, so that scripts and tests can lay menus out too.
 //   ui: block-view.js's region contract; `runs(idname)` may say which operators ui.run takes (else all; Blender's own
-//   runs the others), `adjust(tree)` may change a tree before its entries are made.
+//   runs the others), `unavailable(idname)` why one cannot run in its area, `adjust(tree)` may change a tree before its entries are made.
 import { buttonMenu, buttonPress, buttonSearch, buttonSearchApply, buttonTextSet, inButtonContext } from './ui-tree.js';
 import { pointerStruct } from '../../python/bpy_rna.js';
 import '../../windowmanager/blender-operators.js';
@@ -66,7 +66,7 @@ export function treeMenu(tree, ui, editorTypeOwner) {
             run: () => askScreen(editorTypeOwner, { label: text, choose: true }) });
           break;
         }
-        const unavailable = () => node.operator && unavailableReason(node.operator);
+        const unavailable = () => node.operator && (ui.unavailable ?? unavailableReason)(node.operator);
         items.push({
           label: text, icon: iconName, ...rendered, title: () => unavailable() || node.tip, blender: node.operator,
           enabled: () => !node.disabled && !unavailable(),

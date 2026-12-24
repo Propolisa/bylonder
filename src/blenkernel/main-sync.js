@@ -20,7 +20,7 @@ import { keptImages } from './bpath.js';
 import { layerKey } from './scene/collections.js';
 import { dnaGet, dnaSet, dnaProperty, dnaIsText } from '../makesrna/dna-struct.js';
 import { syncBindings } from '../makesrna/rna-bylonder.js';
-import { idStruct, pointerOf, pointerStruct, structFind } from '../python/bpy_rna.js';
+import { blendData, idStruct, pointerOf, pointerStruct, structFind } from '../python/bpy_rna.js';
 import { INFO } from '../makesrna/rna.js';
 import { mainDefinition, writeModifier, createMainModifiers } from '../modifiers/main-modifiers.js';
 import { objectMesh } from '../editors/object/object-mesh.js';
@@ -729,8 +729,10 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       for (const [owner, record] of records) {
         if (alive.has(record[field])) continue;
         const id = held.get(nameOf(owner, record));
-        if (id) record[field] = record.ptr = id;
-        else if (records !== materials) records.delete(owner);
+        if (id) {
+          record[field] = record.ptr = id;
+          if (ids.adopted.has(owner)) ids.adopted.set(owner, id);
+        } else if (records !== materials) records.delete(owner);
       }
     };
     again(materials, ID_MA, 'ma', (material) => material.name);
@@ -771,9 +773,9 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
           diffs.push(`${label}: geometry differs`);
       }
     }
-    // A node tree's input values, as Main holds them.
+    // A node tree's input values, as Main holds them, its groups inlined as they are drawn.
     const compareTree = (label, id, data) => {
-      const main = blender.nodeTree(id), byName = new Map(main.nodes.map((node) => [node.name, node]));
+      const main = mainView.nodeTreeOf(id) ?? blender.nodeTree(id), byName = new Map(main.nodes.map((node) => [node.name, node]));
       for (const node of shaderTree(data.node_tree).nodes) {
         const held = byName.get(node.name);
         if (!held || held.idname !== node.idname) { diffs.push(`${label}.node_tree: no ${node.idname} "${node.name}" in Main`); continue; }
@@ -903,9 +905,17 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       // One made for the slot (New Material) goes into Main first.
       sceneChanged ||= list.some((material) => material && !materials.has(material));
       flush();
+      if (list.some((material) => material && !materials.has(material))) pushMaterials();
       blender.setMaterials(entry.ob, list.map((material) => (material ? materials.get(material)?.ma ?? 0 : 0)));
       evaluate();
       if (drawsSlots(entry)) RELATIONS.material_slots.apply(node, blender.materials(entry.ob));
+      return true;
+    },
+    // material.new: a material of Blender's in the active slot of an object Main holds (else false).
+    newMaterial(node) {
+      const entry = objects.get(node);
+      if (!hasMaterials(entry)) return false;
+      run(() => { idStruct(entry.ob).active_material = blendData().materials.new('Material'); });
       return true;
     },
     // An object's material slots in Main, as Babylon's materials; null for an object Main does not hold or whose type
@@ -1013,6 +1023,11 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // The Babylon material drawing a Main Material, and a Material's or World's node tree as plain data (main-view.js).
     materialFor: (ma) => [...materials].find(([, record]) => record.ma === ma)?.[0] ?? null,
     shadingTree: (id) => mainView.nodeTreeOf(id),
+    // Whether a material is drawn from its nodes in Main, for the Shader Editor to edit them there, and its node material
+    // where it is a PBR one so far (main-view.js).
+    drawsNodes: (material) => mainView.drawsNodes(material),
+    useNodes: (material) => { flush(); return mainView.useNodes(material); },
+    remakeMaterial: (material) => mainView.remakeMaterial(material),
     shadeCopy: (copy, ma) => mainView.shadeCopy(copy, ma),
     entryOf,
     // A change Babylon makes that no hook sees (a slice's state): the next flush writes everything.

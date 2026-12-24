@@ -54,8 +54,6 @@ limits:
   - Instances draw where their geometry is a mesh, an object or a point cloud; instanced curves and volumes do not.
   - Instance attributes (a color per instance) do not reach the material yet: an instance draws in its mesh's first material.
   - Points are spheres in their material in every shading mode; Solid does not give them Workbench's studio light yet.
-  - The Node Editor's header has View only; its Select, Add and Node menus are reached by their keys (Shift A adds).
-  - The sidebar's Group tab (the interface panels and their sockets' settings) is not shown yet.
 ---
 # Geometry Nodes
 

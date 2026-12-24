@@ -766,7 +766,7 @@ The Properties editor (`editors/space_buttons/editor.js`) is Blender's `space_pr
 
 ## Node editors
 
-The Shader Editor and Compositor build on the same foundations: Blender's node declarations and GLSL run as runtime-registered Babylon blocks, and the editor's Add menu and keys are Blender's menus and keymaps. See `docs/node-editors.md`.
+The Shader Editor and Compositor build on the same foundations: Blender's node declarations and GLSL run as runtime-registered Babylon blocks, and the editor is Blender's area, its header, menus, toolbar, sidebar and keys Blender's, around a canvas of Bylonder's. See `docs/node-editors.md`.
 
 ## Using it
 

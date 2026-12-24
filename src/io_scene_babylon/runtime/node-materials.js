@@ -98,6 +98,11 @@ export class BlenderNodeMaterial extends NodeMaterial {
   get #hashed() { return !!this.blenderDithered && this.transparencyMode == null; }
   needAlphaBlending() { return !this.#hashed && super.needAlphaBlending(); }
   needAlphaTesting() { return this.#hashed || super.needAlphaTesting(); }
+  // A build still waiting for its blocks' code would go on into the next one's.
+  clear() {
+    for (const block of this.attachedBlocks) block.onCodeIsReadyObservable.clear();
+    super.clear();
+  }
   // A copy (a game run's own) built from the same tree, with the same settings: Babylon's copy of the serialized blocks
   // would lack the helper blocks a build links.
   /** @param {string} name @returns {Any} */
@@ -631,7 +636,8 @@ export const blenderShader = (Base) => class extends Base {
 
   /** @param {Any} serialized @param {Any} scene @param {string} rootUrl */
   _deserialize(serialized, scene, rootUrl) {
-    super._deserialize(serialized, scene, rootUrl);
+    // The inputs a build adds for Babylon's geometry are added again by the next one.
+    super._deserialize({ ...serialized, inputs: serialized.inputs?.slice(0, this.inputs.length) }, scene, rootUrl);
     const { properties, values, mute } = serialized.blender ?? {};
     Object.assign(this.properties, structuredClone(properties ?? {}));
     Object.assign(this.values, values);
@@ -835,11 +841,13 @@ export function refreshNodeMaterial(material, tree, volumeOutput = null) {
 
 /** @param {Any} material @param {Tree} tree @param {Any} volumeOutput */
 function fillNodeMaterial(material, tree, volumeOutput) {
-  const blocks = new Map(), missing = new Set(), output = outputNode(tree.nodes);
+  // A tree with no output for EEVEE draws as one whose output has no links.
+  const nodes = outputNode(tree.nodes) ? tree.nodes : [...tree.nodes, { idname: 'ShaderNodeOutputMaterial', name: '' }];
+  const blocks = new Map(), missing = new Set(), output = outputNode(nodes);
   material.clear();
   material.blenderTree = tree;
   material.blenderWorld = output?.idname === 'ShaderNodeOutputWorld';
-  for (const node of tree.nodes) {
+  for (const node of nodes) {
     if (node.idname === 'GeometryNodeRepeatInput') {
       const paired = tree.nodes.find((n) => n.name === node.properties?.paired_output);
       if (!paired || !library.zone) { missing.add(node.idname); continue; }

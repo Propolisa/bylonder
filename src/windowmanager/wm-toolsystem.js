@@ -81,7 +81,7 @@ export function createToolSystem({ inContext, mode: editMode, changed = () => {}
     python,
   };
 
-  // Blender's operators setting tools (bl_operators/wm.py's WM_OT_tool_set_by_id and _by_index), in the mode Bylonder
+  // Blender's operators setting tools (bl_operators/wm.py's WM_OT_tool_set_by_id and _by_index) in the 3D View, in the mode Bylonder
   // edits in: a tool set as the fallback makes drags use it.
   const space = ({ space_type }) => space_type ?? 'VIEW_3D';
   const activate = (context, props, idname) => {
@@ -97,6 +97,6 @@ export function createToolSystem({ inContext, mode: editMode, changed = () => {}
   registerOperators({
     'wm.tool_set_by_id': { run: set((context, props) => props.name) },
     'wm.tool_set_by_index': { run: set((context, props) => ((props.expand ?? true) ? item_from_flat_index : item_from_index_active)(context, space(props), props.index ?? 0)?.idname) },
-  });
+  }, 'VIEW_3D');
   return system;
 }
