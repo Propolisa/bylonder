@@ -4,12 +4,13 @@
 // As). Its main region's image and UVs are drawn by Babylon (image-view.js) under what Blender's region draw records,
 // through the region's View2D.
 import { mountBlenderArea } from '../screen/blender-area.js';
-import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
+import { kw, registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
 import { activeSpace } from '../screen/editor-types.js';
 import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { files } from '../../port/wasm.js';
 import { module } from '../../python/bpy_interface.js';
-import { kw } from '../../windowmanager/wm-operators.js';
+import { pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { RGN_TYPE_UI } from '../../windowmanager/wm-window.js';
 import { createImageView } from './image-view.js';
 
 const { exports: x, withArrays } = blenderModule;
@@ -26,8 +27,12 @@ export function mountImageEditor(section, { header, engine, views, sync, editObj
       view ??= createImageView(main, engine, views);
       const view2d = area.inContext((C) => withArrays([new Float32Array(8)], ([p]) => { x.region_view2d(C, p); return Array.from(new Float32Array(x.memory.buffer, p >>> 0, 8)); }));
       view.draw({ space: editor.space(), view2d, edit: editObject() });
+      if (scopesShown()) area.area.draw(RGN_TYPE_UI);
     } });
   editor.space = () => activeSpace(area.area.pointer);
+  // The sidebar's draw samples the image for the scopes its layout shows (image_buttons_region_draw), which takes long
+  // on a large image.
+  const scopesShown = () => editor.space().show_region_ui && [...pointerStruct(structFind('Area'), 0, area.area.pointer).regions].some((region) => region.type === 'UI' && region.active_panel_category === 'Scopes');
   editor.refresh = area.refresh;
   editor.inContext = (fn) => area.inContext(fn);
   // The UV Editing and Texture Paint workspaces' editors show their toolbar and tool settings, as in Blender's startup file.

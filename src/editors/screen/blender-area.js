@@ -10,9 +10,7 @@ import { blenderWindow, edited, registerArea, tick, ticking } from '../../window
 import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { report as windowReport } from '../../windowmanager/wm-reports.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
-import { menuTree, regionHeader, regionLayout, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
-import { openMenu } from '../interface/menu.js';
-import { treeMenu } from '../interface/tree-menu.js';
+import { regionHeader, regionLayout, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
 import { BlockView, keepDrawn, PanelsView, sidebarView } from '../interface/block-view.js';
 import { createToolbar } from '../space_view3d/view3d-toolbar.js';
 import { contextStruct, idStruct, inPythonContext, structNames } from '../../python/bpy_rna.js';
@@ -125,14 +123,11 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   };
   const keymapNames = (event) => [...python(({ space_data: data }) => REGION_KEYMAPS[name]?.(data, inPreview(event)) ?? []).filter(Boolean),
     ...keymaps.filter((keymap) => !ONE_REGION.has(keymap)), 'Frames', 'Screen', 'Window'];
-  // This editor as the context area, and its menus at an event's place.
+  // This editor as the context area.
   const context = {
     space: name,
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
-    menu: (id) => {
-      const tree = area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, id));
-      return tree && ((event) => openMenu(treeMenu(tree, regionUI(RGN_TYPE_HEADER)), { x: event?.clientX ?? event?.x ?? 0, y: event?.clientY ?? event?.y ?? 0 }));
-    },
+    get ui() { return regionUI(RGN_TYPE_WINDOW); },
     ...own,
   };
   const run = (idname, props = {}, event = {}) => {

@@ -152,18 +152,7 @@ export function createToolbar({ panel, python, run, keys, width = TOOLBAR_SNAP[0
     edge.onpointerup = () => { edge.onpointermove = edge.onpointerup = null; };
   };
 
-  // wm.toolbar: the tools with their labels in a popup at the mouse (draw_cls without layout detection).
-  const popup = (at) => {
-    const layout = new ToolbarLayout('column');
-    python((ctx) => panel.draw_cls(layout, ctx, { detect_layout: false, scale_y: 1, __kwargtrans__: null }));
-    const items = layout.children.flatMap((column) => ['-', ...column.children.filter((b) => b.kind === 'button').map((b) => ({
-      label: b.text, image: toolIconUrl(b.icon), checked: undefined, blender: 'wm.tool_set_by_id:' + b.props.name,
-      run: () => run('wm.tool_set_by_id', { name: b.props.name }),
-    }))]).slice(1);
-    openMenu(items, at, '');
-  };
-
   draw();
   document.body.append(tooltip);
-  return { el, draw, popup, get width() { return width; }, dispose: () => { el.remove(); tooltip.remove(); } };
+  return { el, draw, get width() { return width; }, dispose: () => { el.remove(); tooltip.remove(); } };
 }

@@ -5,10 +5,9 @@
 import { createApp, h, reactive, Teleport, markRaw } from 'vue';
 import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { AnimArea, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_UI } from '../animation/anim-area.js';
-import { regionPanels, regionHeader, menuTree, panelClosedSet } from '../interface/ui-tree.js';
-import { BlockView, PanelsView, treeMenu } from '../interface/block-view.js';
+import { regionPanels, regionHeader, panelClosedSet } from '../interface/ui-tree.js';
+import { BlockView, PanelsView } from '../interface/block-view.js';
 import { focusUnlessInside } from '../../overrides/browser/region-focus.js';
-import { openMenu } from '../interface/menu.js';
 import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
@@ -48,8 +47,7 @@ export function mountPreferences(host, { headerHost } = {}) {
   const contextArea = {
     space: 'PREFERENCES',
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
-    menu: (name) => (event) => openMenu(treeMenu(area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name)) ?? { children: [] }, ui[RGN_TYPE_WINDOW]),
-      event?.currentTarget instanceof Element ? event.currentTarget : { x: event?.native?.clientX ?? event?.clientX ?? 0, y: event?.native?.clientY ?? event?.clientY ?? 0 }),
+    get ui() { return ui[RGN_TYPE_WINDOW]; },
   };
   const keys = keymapHandler(KEYMAPS);
   const onKeydown = (e) => {

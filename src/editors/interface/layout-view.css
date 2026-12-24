@@ -142,7 +142,7 @@
 .bl-icon.bl-icon-id{color:inherit}
 .bl-node-link{background:var(--bl-wcol-menu)}
 .bl-properties-header>.bl-row{flex:1}
-/* An area's header (area-ui.js): its row spans the header, items keep their widths (ED_region_header_layout). */
+/* An area's header (blender-area.js): its row spans the header, items keep their widths (ED_region_header_layout). */
 .bl-area-bar{padding:0 calc(var(--bl-row)*.4)}
 .bl-area-header>.bl-row{flex:1}.bl-area-header .bl-widget{flex:none}
 /* A popover's block (UI_block_theme_style POPUP): the menu's back, its panels' layouts inside. */

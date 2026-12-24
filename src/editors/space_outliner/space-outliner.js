@@ -10,11 +10,10 @@ import { keyType } from '../../windowmanager/input/keymap.js';
 import { contextArea, inArea, invokeOperator, registerOperator } from '../../windowmanager/wm-operators.js';
 import { trackpadGesture } from '../../windowmanager/wm-event-system.js';
 import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
-import { openMenu } from '../interface/menu.js';
 import { buttonAt, drawRecording } from '../interface/region-draw.js';
 import { SvgContext } from '../interface/svg-context.js';
-import { BlockView, treeMenu } from '../interface/block-view.js';
-import { regionHeader, menuTree, menuLabel } from '../interface/ui-tree.js';
+import { BlockView } from '../interface/block-view.js';
+import { regionHeader } from '../interface/ui-tree.js';
 import { inPythonContext } from '../../python/bpy_rna.js';
 import { activeSpace } from '../screen/editor-types.js';
 import { createApp, h, reactive, markRaw } from 'vue';
@@ -59,8 +58,8 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
   region.replaceChildren(view);
   let recording = { draw: [], buttons: [] }, textField = null, pointer = [0, 0];
 
-  // The Outliner as the context area: its operators act on it, and wm.call_menu opens its menus.
-  const outlinerArea = { space: 'OUTLINER', outliner: { run, poll: (idname) => area.inContext((C) => pollOperator(C, idname)) }, menu: (name) => (event) => openOutlinerMenu(name, event), inContext: (fn) => area.inContext(fn) };
+  // The Outliner as the context area: its operators act on it, and its menus draw with its header's `ui`.
+  const outlinerArea = { space: 'OUTLINER', outliner: { run, poll: (idname) => area.inContext((C) => pollOperator(C, idname)) }, get ui() { return headerUI; }, inContext: (fn) => area.inContext(fn) };
   const inOutliner = (fn) => (...args) => inArea(outlinerArea, () => fn(...args));
 
   const keys = keymapHandler(KEYMAPS);
@@ -106,17 +105,11 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
     return finished(result);
   }
 
-  // Menus: one an operator called (WM_menu_name_call), or wm.call_menu's, at the pointer.
-  function openOutlinerMenu(name, at = lastClient) {
-    const tree = area.inContext((C) => menuTree(C, name), RGN_TYPE_HEADER);
-    if (!tree) return 'CANCELLED';
-    openMenu(treeMenu(tree, headerUI), { x: at.clientX ?? at.x, y: at.clientY ?? at.y }, menuLabel(name));
-    return 'FINISHED';
-  }
-  function openCalledMenu() {
+  // The menu an operator called (WM_menu_name_call), at the pointer.
+  const openCalledMenu = inOutliner(() => {
     const name = cString(x.operator_menu_called());
-    if (name) openOutlinerMenu(name);
-  }
+    if (name) invokeOperator('wm.call_menu', { name }, lastClient);
+  });
 
   // The box gesture an invoke started (WM_gesture_box_invoke), run by Bylonder's window manager: from a drag it has
   // begun at the press. Its box goes to the operator in region pixels, with the mode gesture_modal_state_to_operator

@@ -9,7 +9,9 @@ const SUBMENU_DELAY = 200, SCROLL_INTERVAL = 100, TOWARDS_TIMEOUT = 1000, TOWARD
 
 const levels = [];
 const memory = new Map();
-const pointer = { x: 0, y: 0 };
+const pointer = { x: NaN, y: NaN };
+// Where the pointer last was in this window, else its middle.
+export const pointerPosition = () => (Number.isNaN(pointer.x) ? { x: innerWidth / 2, y: innerHeight / 2 } : { ...pointer });
 let bar = null, towards = null, dragOpened = false, releaseBack = null;
 
 const resolve = items => (typeof items === 'function' ? items() : items);
@@ -299,16 +301,21 @@ function step(menu, dir) {
 // (BLOCK_POPUP_HOLD). `search` makes the menu one Blender opens with SEARCH_ON_KEY_PRESS: typing searches what
 // search() gives, every entry of the menu and its sub-menus as { path: [sub-menu labels], item }. `find` makes it a
 // search button's box (ui_searchbox): the entries find(query) gives for what is typed, the `active` one highlighted.
-export function openMenu(items, at, title, { side = false, scale = 1, hold = false, search, find } = {}) {
+// `query` opens the menu searching from the start. `keyed(event)` gives the entry a key runs, before any other key.
+export function openMenu(items, at, title, { side = false, scale = 1, hold = false, search, find, query, keyed } = {}) {
   const anchor = at instanceof Element
     ? side ? { kind: 'submenu', rect: at.getBoundingClientRect() } : { kind: 'pulldown', rect: pulldownRect(at) }
     : { kind: 'popup', x: at.x, y: at.y, title: title ?? '' };
   closeMenus();
   dragOpened = hold;
   const menu = render(items, { ...anchor, scale }, 0, title, search ?? find);
-  Object.assign(menu, { search, find });
+  Object.assign(menu, { search, find, keyed });
   releaseBack ??= onBack(() => (closeMenus(), true));
-  if (find) searchMenu('', menu);
+  if (find || query !== undefined) {
+    // Typed in the window that shows it, also when another's button opened it (the app page's Edit menu).
+    globalThis.focus?.();
+    searchMenu(query ?? '', menu);
+  }
   return menu.el;
 }
 
@@ -386,7 +393,8 @@ const DIGITS = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, Digit6: 
 // accelerator letters. A menu is modal, so other keys do not reach the editors.
 function menuKey(e, menu) {
   const level = menu.level;
-  const plain = !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  const plain = !e.ctrlKey && !e.metaKey && !e.shiftKey, keyed = menu.keyed?.(e);
+  if (keyed) { closeMenus(); keyed.run(); return true; }
   switch (e.key) {
     case 'Escape': closeMenus(); return true;
     case 'ArrowDown': case 'ArrowUp': step(menu, e.key === 'ArrowDown' ? 1 : -1); return true;
@@ -417,12 +425,16 @@ function menuKey(e, menu) {
   return !!letter;
 }
 
-globalThis.addEventListener?.('pointermove', e => { pointer.x = e.clientX; pointer.y = e.clientY; }, true);
+for (const type of ['pointermove', 'pointerdown']) globalThis.addEventListener?.(type, e => { pointer.x = e.clientX; pointer.y = e.clientY; }, true);
 globalThis.addEventListener?.('pointerup', () => { dragOpened = false; });
 globalThis.addEventListener?.('pointerdown', e => { if (levels.length && !e.target.closest('.bl-menu,.bl-pulldown.open')) closeMenus(); }, true);
+// A key a menu took is its until released: the editors, which never saw the press, do not get the release either.
+const held = new Set();
+globalThis.addEventListener?.('keyup', e => { if (held.delete(e.code)) e.stopImmediatePropagation(); }, true);
 globalThis.addEventListener?.('keydown', e => {
   if (!levels.length) return;
+  held.add(e.code);
   if (menuKey(e, levels.at(-1))) e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
-globalThis.addEventListener?.('blur', closeMenus);
+globalThis.addEventListener?.('blur', () => { closeMenus(); held.clear(); });

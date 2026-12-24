@@ -6,7 +6,7 @@ import { buttonMenu, buttonPress, buttonSearch, buttonSearchApply, buttonTextSet
 import { pointerStruct } from '../../python/bpy_rna.js';
 import '../../windowmanager/blender-operators.js';
 import { defaultOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
-import { toolIconName } from './icon.js';
+import { iconUrl, toolIconName } from './icon.js';
 import { iconSource, isRendered, previewIconElement } from './preview-image.js';
 import { BYLONDER_ICON } from '../../python/bpy_icons.js';
 
@@ -50,14 +50,15 @@ export function treeMenu(tree, ui, editorTypeOwner) {
     // A menu's entry shows its shortcut after UI_SEP_CHAR (ui_menu_block_set_keymaps).
     const [text, shortcut] = (node.text || node.display || '').split('|');
     const iconName = node.icon && node.icon !== 'NONE' ? node.icon : toolIconName(node.icon_value) === BYLONDER_ICON ? 'BYLONDER' : undefined;
-    // A rendered icon (an ID's preview, a studio light's: template_icon_view's items) as the row's image.
-    const rendered = isRendered(iconSource(node)) ? { imageEl: () => previewIconElement(iconSource(node)) } : {};
+    // A rendered icon (an ID's preview, a studio light's: template_icon_view's items) or a tool's, in its colors, as the
+    // row's image.
+    const rendered = isRendered(iconSource(node)) ? { imageEl: () => previewIconElement(iconSource(node)) } : iconName?.startsWith('tools/') ? { image: iconUrl(iconName) } : {};
     switch (node.type) {
       case 'SEPR': case 'SEPR_LINE': items.push('-'); break;
       case 'SEPR_SPACER': break;
       case 'LABEL': if (text) items.push({ heading: text }); break;
       case 'PULLDOWN': case 'MENU': case 'POPOVER': case 'BLOCK':
-        items.push({ label: text, icon: iconName, keys: shortcut, blender: node.menu, items: () => treeMenu(ui.inContext((C) => buttonMenu(C, node)) ?? { children: [] }, ui) });
+        items.push({ label: text, icon: iconName, keys: shortcut, blender: node.menu ?? node.operator, items: () => treeMenu(ui.inContext((C) => buttonMenu(C, node)) ?? { children: [] }, ui) });
         break;
       default:
         if (editorTypeOwner) {
@@ -78,6 +79,18 @@ export function treeMenu(tree, ui, editorTypeOwner) {
   visit(tree);
   if (editorTypeOwner) items.push('-', { heading: 'Bylonder' }, ...askScreen(editorTypeOwner, { own: [] }).own);
   return items.filter((item, i, all) => item !== '-' || (i > 0 && all[i - 1] !== '-' && i < all.length - 1));
+}
+
+// Every entry of a menu and its sub-menus, each sub-menu once, as menu.js's `search` takes them: { path: [sub-menu
+// labels], item }. An enum property's items are no entries of their own.
+export function menuEntries(items, path = [], seen = new Set()) {
+  return items.flatMap((item) => {
+    if (item === '-' || item.heading) return [];
+    if (!item.items) return [{ path, item }];
+    if (!item.blender || seen.has(item.blender)) return [];
+    seen.add(item.blender);
+    return menuEntries(item.items(), item.label ? [...path, item.label] : path, seen);
+  });
 }
 
 // A search popup's tree (an ID selector's, template_common_search_menu: its search button over the space for its items)

@@ -1,5 +1,5 @@
 // Blender's UILayout (UI_interface_layout.hh, as bpy exposes it) for Blender's scripts compiled by Transcrypt
-// (src/bl_py): a draw records what it lays out as a tree, which menus (ui-layout.js) and panels (layout-view.js) draw.
+// (src/bl_py): a draw records what it lays out as a tree, which layout-view.js draws (the Adjust Last Operation HUD).
 // What Blender's area regions show is laid out by Blender's own uiLayout instead (ui-tree.js, block-view.js).
 //
 // A layout node is { kind, children, ...its settings }: kind is column, row, split, box, grid_flow, column_flow,
@@ -10,7 +10,6 @@
 // active, enabled and alert apply to all it holds, as Blender applies them when the layout ends.
 
 import { pyArgs as args } from '../../makesrna/rna.js';
-import { setContext } from '../../python/bpy_interface.js';
 
 // OperatorProperties: what a script sets on an operator button; a macro's operators (props.MESH_OT_rip) have their own.
 const MACRO_PART = /_OT_/;
@@ -22,12 +21,6 @@ export const operatorProperties = () => new Proxy({}, {
   get: (target, key) => (MACRO_PART.test(key) ? (target[key] ??= operatorProperties())
     : COLLECTIONS.has(key) ? (target[key] ??= itemCollection()) : typeof key === 'string' ? (target[key] ??= []) : target[key]),
 });
-// The values a script set, without a macro's parts. Transcrypt renames Python names its runtime uses (type becomes
-// py_metatype, clear py_clear); no operator property starts with py_.
-const pythonName = (key) => (key === 'py_metatype' ? 'type' : key.replace(/^py_/, ''));
-export const operatorValues = (props) => Object.fromEntries(Object.entries(props)
-  .filter(([key, value]) => !MACRO_PART.test(key) && !(Array.isArray(value) && !value.length))
-  .map(([key, value]) => [pythonName(key), value]));
 
 const ITEM_ARGS = {
   prop: ['data', 'property', 'text', 'text_ctxt', 'translate', 'icon', 'placeholder', 'expand', 'slider', 'toggle', 'icon_only', 'event',
@@ -177,19 +170,3 @@ export class UILayout {
   enum_item_description(data, property, identifier) { return this.context.enumItem?.(data, property, identifier)?.[2] ?? ''; }
   enum_item_icon(data, property, identifier) { return this.context.enumItem?.(data, property, identifier)?.[3] ?? 'NONE'; }
 }
-
-// A registered class's callback as bpy_class_call runs it: an exception is printed and the UI goes on with what was laid out.
-export function pyCall(name, call) {
-  try {
-    return call();
-  } catch (error) {
-    console.error(`Python: ${name}`, error);
-  }
-}
-
-// Whether a layout node is a layout (holds others) rather than an item.
-export const isLayout = (node) => node instanceof UILayout || Array.isArray(node.children);
-
-// bpy.context, which some scripts read in place of the context they are given, is the one being drawn with, and
-// bpy.data has what its blend_data binds.
-export const useContext = (context) => setContext(context);

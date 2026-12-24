@@ -4,7 +4,7 @@ import { loadRNAUI } from '../makesrna/rna.js';
 import { invokeOperator, runOperator, pollOperator, runsOperator, ownsOperator, unavailableReason, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
 import { hasOperator as blenderHasOperator, operatorNames, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
 import { set, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
-import { registerClass, inPythonContext, contextPointer, setContextPointer, inClassCall, defineAssignedProperties } from './bpy_rna.js';
+import { registerClass, inPythonContext, contextPointer, setContextPointer, inClassCall, defineAssignedProperties, bindDraws, contextStruct } from './bpy_rna.js';
 
 const { exports: x, withString, cString } = blenderModule;
 
@@ -17,6 +17,17 @@ const _bpy = globalThis.__py_modules._bpy;
 // (wm_init_scripts_extensions_once), with the module's Preferences.
 setContextPointer(blenderMain().C);
 globalThis.__py_modules['bpy.utils'].load_scripts_extensions();
+
+// bpy.app.build_options as this module is built, by an operator each option adds: Blender's menus leave out what a build
+// lacks, where an operator it does not have would end their draw. USD and Alembic stay on: File > Import and Export list
+// them with why they do not run (editors/io/io-ops.js).
+const BUILD_OPTIONS = { freestyle: 'mesh.mark_freestyle_edge', input_ndof: 'view3d.ndof_all', potrace: 'grease_pencil.trace_image',
+  pugixml: 'wm.grease_pencil_export_svg', haru: 'wm.grease_pencil_export_pdf', xr_openxr: 'wm.xr_session_toggle' };
+const { build_options } = globalThis.__py_modules['_bpy.app'];
+for (const [option, idname] of Object.entries(BUILD_OPTIONS)) build_options[option] = blenderHasOperator(idname);
+
+// An RNA function without self, which Python also calls on the class.
+globalThis.__py_modules['_bpy.types'].WindowManager.operator_properties_last = (idname) => contextStruct().window_manager.operator_properties_last(idname);
 
 // bpy.ops (the boundary's _bpy.ops, bpy_operator.cc): an operator Bylonder runs its own way, or any its registry has
 // outside Blender's callbacks (a script's, with the scene made current around it), runs in the registry; the others go
@@ -58,6 +69,8 @@ globalThis.__bylonder_operators__ = {
 
 // Registered classes by Blender's idname (VIEW3D_MT_object, PROPERTIES_PT_context_object, OBJECT_OT_...).
 export const registered = _bpy.registered;
+// bpy.types gives registered operators by class name (POSE_OT_selection_set_select); the tree's module has fixed exports.
+Object.defineProperty(registered.POSE_MT_selection_sets_select, 'poll', { value: (context) => registered['pose.selection_set_select'].poll(context) });
 
 // Blender's panels, menus, headers, lists, asset shelves and operators become Blender's types in the module, in the order the scripts
 // register them, as register_class makes them (bpy_rna.js), so Blender's regions lay them out and its window manager
@@ -94,15 +107,12 @@ onRegister((idname) => {
     console.error(`register_class(${idname}):`, error.__args__?.[0] ?? error);
   }
 });
-// Menu.append and Menu.prepend of Bylonder's draw functions (appendMenu), on Blender's menu types. They make the class's
-// draw a function (_GenericUI._dyn_ui_initialize), which Python binds to the instance and Transcrypt does not: it is
-// given through __get__, as the class's own methods are.
+// Menu.append and Menu.prepend of Bylonder's draw functions (appendMenu), on Blender's menu types.
 extendMenus((idname, side, draw) => {
   const cls = registered[idname];
   if (!cls) return;
   cls[side](draw);
-  const own = Object.getOwnPropertyDescriptor(cls, 'draw');
-  if (typeof own?.value === 'function') Object.defineProperty(cls, 'draw', { get() { return __get__(this, own.value); }, configurable: true });
+  bindDraws(cls);
 });
 
 // A menu type of Bylonder's, as an add-on registers a Menu: `draw(layout, context)`.

@@ -1,7 +1,7 @@
 // The Properties editor's operators (buttons_ops.cc, and the modifier panels' in object_modifier.cc), run by Blender's
 // "Property Editor" keymap in the editor's context area (editor.js), and on the operator buttons its panels draw. The
 // area is { properties: the editor, modifier(): the modifier panel under the pointer or the active one, ... }.
-import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
+import { registerOperators, contextArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 
 const editor = () => contextArea()?.properties;
 const modifier = () => contextArea()?.modifier?.();
@@ -15,7 +15,7 @@ registerOperators({
   'buttons.clear_filter': { supports: () => !!editor(), run: () => editor().clearFilter() },
   'object.add_modifier_menu': {
     supports: () => !!editor()?.canAddModifier(),
-    run: (props, event) => contextArea().menu('OBJECT_MT_modifier_add')(event),
+    run: (props, event) => invokeOperator('wm.call_menu', { name: 'OBJECT_MT_modifier_add' }, event),
   },
   'material.new': { supports: () => !!editor()?.materials(), run: () => editor().materials().newMaterial() },
   'object.material_slot_add': { supports: () => !!editor()?.materials(), run: () => editor().materials().add() },

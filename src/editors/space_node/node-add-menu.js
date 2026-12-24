@@ -7,7 +7,7 @@ import { registerMenu } from '../../python/bpy_interface.js';
 import { pointerStruct, structFind } from '../../python/bpy_rna.js';
 import { AnimArea, RGN_TYPE_WINDOW } from '../animation/anim-area.js';
 import { menuTree, inMenuMode, MENU_SEARCH, MENU_POPUP } from '../interface/ui-tree.js';
-import { treeMenu } from '../interface/tree-menu.js';
+import { menuEntries, treeMenu } from '../interface/tree-menu.js';
 import { appendMenu, kw } from '../../windowmanager/wm-operators.js';
 
 const SPACE_NODE = 16;
@@ -92,14 +92,8 @@ export function addMenuItems(editor) {
 
 // Every entry of the menu and its sub-menus, drawn as for a search (is_menu_search), with their sub-menu path.
 export function addMenuEntries(editor) {
-  const ui = addMenuUI(editor), entries = [];
-  const visit = (items, path) => {
-    for (const item of items) {
-      if (item === '-' || item.heading || SEARCH.has(item.blender)) continue;
-      if (item.items) visit(item.items(), [...path, item.label]);
-      else entries.push({ path, item: path.includes('Babylon') ? { ...item, weight: 2 } : item });
-    }
-  };
-  inMenuMode(MENU_SEARCH, () => visit(treeMenu(addMenu(ui, MENU_SEARCH), ui), []));
-  return entries;
+  const ui = addMenuUI(editor);
+  return inMenuMode(MENU_SEARCH, () => menuEntries(treeMenu(addMenu(ui, MENU_SEARCH), ui)))
+    .filter(({ item }) => !SEARCH.has(item.blender))
+    .map(({ path, item }) => ({ path, item: path.includes('Babylon') ? { ...item, weight: 2 } : item }));
 }

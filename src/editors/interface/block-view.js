@@ -13,13 +13,21 @@
 //   keys(idname, props): a shortcut, panelClosed(id, closed), report(error), button(b): a property button as the
 //   active button its keymap and context menu act on (keyframing-button.js blenderButton), dragged(b, event): a grid
 //   view's item dragged (what its drag starts runs on in Blender's window) }
-import { cloneVNode, defineComponent, h } from 'vue';
+import { cloneVNode, createApp, defineComponent, h, ref } from 'vue';
 import { unavailable } from '../../coverage/unavailable.js';
 import { NumberField } from './components/ui/number-field/index.js';
+import { CurveField } from './components/ui/curve-field/index.js';
+import { ColorField, ColorWheel } from './components/ui/color-picker/index.js';
+import { ColorRamp } from './components/ui/color-ramp/index.js';
+import { DirectionBall } from './components/ui/direction-ball/index.js';
+import { ListGrip, ListScroll } from './components/ui/list-handle/index.js';
+import { Scope } from './components/ui/scope/index.js';
+import { HSL, HSV, toDisplay, toScene } from './components/color.js';
+import { buttonState, curveEdits, rampEdits, rnaKey } from './button-data.js';
 import { openMenu } from './menu.js';
 import { icon, label, button, checkbox, textField, menuButton, pulldown, colorSwatch, displayValue, itemChar } from './layout-view.js';
 import { rnaProperty } from '../../makesrna/rna.js';
-import { pointerStruct } from '../../python/bpy_rna.js';
+import { contextStruct, pointerStruct } from '../../python/bpy_rna.js';
 import { buttonMenu, buttonApplied, buttonValueSet, buttonTextSet, buttonRename, viewItemContextMenu, regionHeader, regionPanels, categorySet } from './ui-tree.js';
 import { WM_DRAG_THRESHOLD_MOUSE } from '../../windowmanager/wm-event-system.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
@@ -60,9 +68,6 @@ function corners(aligned = '') {
 }
 
 // A property button's value and its setting through RNA, then the button's functions (ui_apply_but_funcs_after).
-// A button's property on its struct: an RNA property by its identifier, a custom property (an ID property, which RNA
-// names by its key) by its `["key"]` path.
-const rnaKey = (data, prop) => (data[prop] !== undefined ? prop : `["${prop}"]`);
 function rnaValue(b) {
   const data = struct(b.rna), value = data[rnaKey(data, b.rna.prop)];
   return b.rna.index >= 0 && value?.__getitem__ ? value.__getitem__(b.rna.index) : value;
@@ -125,6 +130,9 @@ function relocated(C, b) {
   return find(regionHeader(C)) ?? find(regionPanels(C));
 }
 
+// How far over the pointer a popup starts, in pixels: the pointer stands in its first row.
+const POPUP_ABOVE = 16;
+
 const buttonsOf = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttonsOf));
 // A block whose buttons Blender placed itself in a grid (uiDefBut's rects, as template_icon_view's popup lays its icons):
 // no layout, so the module gives its buttons as one column, though they stand side by side.
@@ -133,16 +141,20 @@ const placedGrid = (tree) => {
   return buttons.length > 1 && buttons.every((b) => b.kind === 'button' && b.x !== undefined) && new Set(buttons.map((b) => b.x)).size > 1;
 };
 
-// A popover's panel, below the button that opened it, its tree loaded again after each edit in its region (Blender
-// redraws an open popup); a press outside or Escape closes it (the topmost one, as ui_handle_menu_event), and one of its
-// buttons when it is a menu's block (`closeOnPress`).
-function openPopover(load, ui, owner, closeOnPress = false) {
-  const tree = load(), r = owner.getBoundingClientRect(), host = document.createElement('div');
+// A popover's panel, below the button that opened it or, at a point (wm.call_panel), under the pointer; its tree is
+// loaded again after each edit in it or its region (Blender redraws an open popup). A press outside or Escape closes it
+// (the topmost one, as ui_handle_menu_event), and one of its buttons when it closes on a press (`closeOnPress`: a menu's
+// block).
+export function openPopover(load, regionUI, at, closeOnPress = false) {
+  const edits = ref(0), after = (fn) => (...args) => { fn(...args); edits.value++; };
+  const ui = Object.create(regionUI, Object.fromEntries(['refresh', 'undoPush', 'run'].map((name) => [name, { value: after(regionUI[name]) }])));
+  const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, top: at.y, bottom: at.y };
+  const tree = load(), host = document.createElement('div');
   host.className = 'bl-ui bl-popover-block flex flex-col';
   const width = tree.children?.[0]?.kind === 'placed' ? 'max-content' : `calc(var(--bl-row) * ${Math.max(10, tree.children?.[0]?.w ?? 10)})`;
   Object.assign(host.style, { left: `${r.left}px`, top: `${r.bottom + 2}px`, width });
   document.body.append(host);
-  const dismiss = () => { host.remove(); removeEventListener('pointerdown', close, true); removeEventListener('keydown', escape, true); releaseBack(); return true; };
+  const dismiss = () => { app.unmount(); host.remove(); removeEventListener('pointerdown', close, true); removeEventListener('keydown', escape, true); releaseBack(); return true; };
   // A press in a popover opened from it (a sub-menu's block) keeps it open.
   const close = (e) => { if (!host.contains(e.target) && !e.target.closest?.('.bl-popover-block')) dismiss(); };
   const releaseBack = onBack(dismiss);
@@ -155,17 +167,18 @@ function openPopover(load, ui, owner, closeOnPress = false) {
   addEventListener('pointerdown', close, true);
   addEventListener('keydown', escape, true);
   if (closeOnPress) host.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(dismiss); });
-  import('vue').then(({ createApp }) => {
-    let shown = ui.edits, current = tree;
-    createApp({ render: () => {
-      if (ui.edits !== shown) { shown = ui.edits; current = load() ?? current; }
-      return h(BlockView, { tree: current, ui });
-    } }).mount(host);
-    // Inside the window, as Blender keeps a popup (ui_popup_block_position).
-    const { right, width, bottom, height } = host.getBoundingClientRect();
-    if (right > innerWidth) host.style.left = `${Math.max(0, innerWidth - width)}px`;
-    if (bottom > innerHeight) host.style.top = `${Math.max(0, r.top - height - 2)}px`;
-  });
+  const version = () => `${ui.edits} ${edits.value}`;
+  let shown = version(), current = tree;
+  const app = createApp({ render: () => {
+    if (version() !== shown) { shown = version(); current = load() ?? current; }
+    return h(BlockView, { tree: current, ui });
+  } });
+  app.mount(host);
+  // Inside the window, as Blender keeps a popup (ui_popup_block_position), a point near its middle and first row.
+  const { width: w, height } = host.getBoundingClientRect(), popup = !(at instanceof Element);
+  const left = popup ? r.left - w / 2 : r.left, top = popup ? r.top - POPUP_ABOVE : r.bottom + 2;
+  host.style.left = `${Math.max(0, Math.min(left, innerWidth - w))}px`;
+  host.style.top = `${Math.max(0, top + height <= innerHeight ? top : popup ? innerHeight - height : r.top - height - 2)}px`;
 }
 
 // The RNA property a number button edits, as the interface shows it: its type, subtype, unit and precision as Blender
@@ -189,7 +202,51 @@ function number(b, env) {
   });
 }
 
-const TOGGLES = new Set(['TOGGLE', 'TOGGLE_N', 'ICON_TOGGLE', 'ICON_TOGGLE_N', 'BUT_TOGGLE']);
+// Blender's button types a layout had that no widget draws yet, for the Blender Coverage view.
+export const undrawnButtons = new Set();
+
+// A property's whole array set (a color, a direction), whatever element its button shows.
+const setArray = (b, value, ui, finish) => setRna({ ...b, rna: { ...b.rna, index: -1 } }, value, ui, finish);
+
+// An edit of the data a button draws, then its functions; `finish` ends it as an undo step.
+function editData(b, ui, edit, finish) {
+  edit();
+  ui.inContext((C) => buttonApplied(C, b));
+  if (finish) ui.undoPush(b.tip || b.rna?.prop || b.text || b.type);
+  ui.refresh();
+}
+// What the square and the strip of each color picker show across and up them (Preferences > Interface > Color Picker
+// Type, uiTemplateColorPicker); beside a circle the strip is the value, or the lightness.
+const PICKER_AXES = { SQUARE_SV: [['v', 's'], ['h']], SQUARE_HS: [['h', 's'], ['v']], SQUARE_HV: [['h', 'v'], ['s']] };
+const LIST_ROW = 20;
+
+// The buttons that draw data their tree leaves out (button-data.js).
+const DATA_BUTTONS = new Set(['CURVE', 'CURVEPROFILE', 'COLORBAND', 'HSVCIRCLE', 'HSVCUBE', 'UNITVEC', 'HISTOGRAM', 'WAVEFORM', 'VECTORSCOPE', 'SCROLL', 'GRIP']);
+function dataWidget(b, { ui }, disabled) {
+  const state = buttonState(b, ui), name = b.tip || b.text || b.rna?.prop, props = { state, name, disabled };
+  if (b.type === 'GRIP') return h(ListGrip, { value: b.value, row: LIST_ROW, disabled, onChange: (value) => { ui.inContext((C) => buttonValueSet(C, b, value)); ui.refresh(); } }, () => icon(b.icon));
+  if (!state) return null;
+  switch (b.type) {
+    case 'SCROLL': return h(ListScroll, { value: state.value, max: state.max, rows: b.h, onChange: (value) => { ui.inContext((C) => buttonValueSet(C, b, value)); ui.refresh(); } });
+    case 'CURVE': case 'CURVEPROFILE': {
+      const on = (edit) => (...args) => editData(b, ui, () => curveEdits[edit](b, state.address, ...args));
+      return h(CurveField, { ...props, onSelect: on('select'), onAdd: on('add'), onMove: on('move'), onPan: on('pan'), onRemove: on('remove'), onCommit: () => editData(b, ui, () => {}, true) });
+    }
+    case 'COLORBAND': {
+      const on = (edit) => (...args) => editData(b, ui, () => rampEdits[edit](b, ...args));
+      return h(ColorRamp, { ...props, onSelect: on('select'), onAdd: on('add'), onMove: on('move'), onCommit: () => editData(b, ui, () => {}, true) });
+    }
+    case 'UNITVEC': return h(DirectionBall, { direction: state, name, disabled, onChange: (value, finish) => setArray(b, value, ui, finish) });
+    case 'HSVCIRCLE': case 'HSVCUBE': {
+      const gamma = b.rna.subtype === 'COLOR_GAMMA', type = contextStruct().preferences.view.color_picker_type, model = type === 'CIRCLE_HSL' ? HSL : HSV;
+      const color = { color: toDisplay(state, gamma), model, name, disabled, onChange: (value, finish) => setArray(b, [...toScene(value, gamma), ...state.slice(3)], ui, finish) };
+      if (b.type === 'HSVCIRCLE') return h(ColorWheel, color);
+      const [square, strip] = PICKER_AXES[type] ?? [], [across, up] = square ? (b.h > 2 ? square : strip) : [undefined, model.third];
+      return h(ColorField, { ...color, across, up });
+    }
+    default: return h(Scope, { ...props, type: b.type });
+  }
+}
 
 // A property button is the region's active button while the pointer is over it, and its right click opens Blender's
 // context menu of it.
@@ -206,8 +263,8 @@ function buttonNode(b, env) {
 
 function widgetNode(b, env) {
   const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
-  // A scaled layout's buttons (scale_y), and a tree view's spacer labels, keep the height Blender gave them.
-  const style = { ...corners(b.aligned), ...((b.h > 1 || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
+  // A scaled layout's buttons (scale_y), those that draw data and a tree view's spacer labels keep the height Blender gave them.
+  const style = { ...corners(b.aligned), ...((b.h > 1 || DATA_BUTTONS.has(b.type) || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
   const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active || !!unavailableOf(b), title: buttonTip(b) };
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };
@@ -219,12 +276,12 @@ function widgetNode(b, env) {
     case 'NUM': case 'NUMSLIDER': return number(b, env);
     case 'CHECKBOX': case 'CHECKBOX_N':
       return checkbox({ checked: !!b.selected, text: shown, ...common, onChange: () => press(b, ui) });
-    case 'TEXT':
+    case 'TEXT': case 'TEXTBOX':
       return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, ...common, flat, editing: !!b.renaming,
         onChange: (v) => (b.rna ? setRna(b, v, ui) : (ui.inContext((C) => buttonTextSet(C, b, v)), ui.refresh())) }));
     case 'COLOR':
-      return withStyle(colorSwatch({ value: b.rna ? [...rnaValue({ ...b, rna: { ...b.rna, index: -1 } })] : [0, 0, 0], ...common, onChange: (v, finish) => setRna({ ...b, rna: { ...b.rna, index: -1 } }, v, ui, finish) }));
-    case 'MENU': case 'POPOVER': case 'BLOCK': case 'COLOR_BAND':
+      return withStyle(colorSwatch({ value: buttonState(b), gamma: b.rna?.subtype === 'COLOR_GAMMA', ...common, onChange: (v, finish) => setArray(b, v, ui, finish) }));
+    case 'MENU': case 'POPOVER': case 'BLOCK':
       return withStyle(menuButton({ text: shown, iconName, ...common, iconOnly: !shown && !!iconName, socket: b.node_link, onClick: (e) => open(b, ui, e) }));
     case 'PULLDOWN':
       return env.header ? pulldown({ text: shown, iconName, disabled: common.disabled, menu: b.menu, items: () => treeMenu(ui.inContext((C) => buttonMenu(C, b)) ?? { children: [] }, ui) })
@@ -238,7 +295,8 @@ function widgetNode(b, env) {
     case 'DECORATOR':
       return h('button', { type: 'button', class: 'bl-decorator flex h-unit w-unit shrink-0 items-center justify-center', 'aria-label': b.tip || 'Decorator', title: b.tip,
         disabled: common.disabled, onClick: () => press(b, ui) }, icon(iconName));
-    case 'LISTBOX': return null;
+    case 'LISTBOX': case 'ROUNDBOX': return null;
+    case 'PROGRESS': return withStyle(label(shown, { iconName }));
     // template_preview's preview of its ID (ED_preview_draw).
     case 'EXTRA': return b.preview ? h('div', { class: 'bl-preview min-w-0 overflow-hidden rounded-md', style: { ...style, height: `calc(var(--bl-row) * ${b.h})` }, 'data-blender': 'template_preview' },
       h(PreviewImage, { source: { preview: b.preview } })) : null;
@@ -257,12 +315,18 @@ function widgetNode(b, env) {
       if (b.type === 'VIEW_ITEM') return cloneVNode(vnode, { onDblclick: () => ui.inContext((C) => buttonRename(C, b)) && ui.refresh() });
       return vnode;
     }
-    default:
-      if (TOGGLES.has(b.type)) {
-        return withStyle(button({ text: shown, iconName, kind: 'toggle', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: !flat, textLeft: b.text_left, onClick: () => press(b, ui) }));
-      }
+    case 'TOGGLE': case 'TOGGLE_N': case 'ICON_TOGGLE': case 'ICON_TOGGLE_N': case 'BUT_TOGGLE':
+      return withStyle(button({ text: shown, iconName, kind: 'toggle', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: !flat, textLeft: b.text_left, onClick: () => press(b, ui) }));
+    case 'BUT': case 'BUTMENU':
       return withStyle(button({ text: shown, iconName, kind: 'tool', ...common, iconOnly: !shown && !!iconName, emboss: !flat, pressed: !!b.selected, className: 'flex-1', textLeft: b.text_left,
         onClick: (event) => (b.operator ? runOperator(b, ui, event) : b.opens ? open(b, ui, event) : press(b, ui)) }));
+    default:
+      if (DATA_BUTTONS.has(b.type)) {
+        const vnode = dataWidget(b, env, common.disabled);
+        return withStyle(vnode && common.inactive ? cloneVNode(vnode, { class: 'opacity-50' }) : vnode);
+      }
+      undrawnButtons.add(b.type);
+      return null;
   }
 }
 
@@ -393,10 +457,11 @@ function adoptAddresses(kept, drawn) {
   if ('id' in drawn) kept.id = drawn.id;
   for (const name in drawn) if (typeof drawn[name] === 'object') adoptAddresses(kept[name], drawn[name]);
 }
-// What draw(trees) made for Blender's layout trees, kept in `cache` while Blender lays them out the same again: Vue then
+// What draw(trees) made for Blender's layout trees, kept in `cache` while Blender lays them out the same again, with the same
+// data in the buttons that draw some: Vue then
 // leaves the drawn nodes as they are, and the kept trees' buttons take the new layout's addresses, which pressing reads.
 export function keepDrawn(cache, trees, draw) {
-  const key = JSON.stringify(trees, (name, value) => (name === 'id' ? undefined : value));
+  const key = JSON.stringify(trees, (name, value) => (name === 'id' ? undefined : value?.kind === 'button' ? { ...value, data: buttonState(value) } : value));
   if (cache.key === key) adoptAddresses(cache.trees, trees);
   else Object.assign(cache, { key, trees, nodes: draw(trees) });
   return cache.nodes;

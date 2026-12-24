@@ -67,7 +67,7 @@ import { createMeshEditMode } from "./editors/mesh/editmesh-mode.js";
 import { createEditModes } from "./editors/object/edit-modes.js";
 import { createEditCurve, registerCurveAddOperators } from "./editors/curve/editcurve.js";
 import { createCurveObjects } from "./editors/curve/curve-objects.js";
-import { registerObjectOperators, openModulePopup, runBlenderOperator } from "./editors/object/object-operators.js";
+import { registerObjectOperators, runBlenderOperator } from "./editors/object/object-operators.js";
 import { volumeProbeCaches } from "./draw/light-probes.js";
 import { lightProbesSettled, registerLightProbeOperators } from "./draw/light-probe-operators.js";
 import { createMainModes } from "./editors/object/main-modes.js";
@@ -570,7 +570,7 @@ world.toolsystem = createToolSystem({
 });
 // The tools' operators and the active tool's gizmos in the 3D View under the pointer.
 const tools = createView3DTools({
-  world, editor, views, area: { get space() { return activeView(); }, menu: () => null }, mode: contextMode, commit, notify,
+  world, editor, views, area: { get space() { return activeView(); } }, mode: contextMode, commit, notify,
   toolSettings: () => blenderRNA.pointer("ToolSettings", world),
   addPreset: (idname, placement) => creator.add(creator.catalog.find((preset) => preset.operator === idname), placement),
 });
@@ -655,17 +655,10 @@ const switchBackend = (next) => {
 onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); switchBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
 registerUserprefOperators({ showArea: () => viewportDock.show("preferences", true) });
-// The 3D View under the pointer as the context area, with its menus for wm.call_menu and its view (space) for tools.
+// The 3D View under the pointer as the context area, with its regions' `ui` for its menus and its view (space) for tools.
 const view3dArea = {
   get space() { return activeView(); },
-  // Blender's Python menus, else those its C defines (drawn by the module).
-  menu: (name) => {
-    const menu = activeView()?.menu(name);
-    if (menu) return (event) => openMenu(menu.items(), event ?? editor.pointer, menu.title);
-    world.mainSync.flush();
-    const popup = world.mainSync.blender.menu(name);
-    return popup && ((event) => openModulePopup(world.mainSync, popup, event ?? editor.pointer));
-  },
+  get ui() { return activeView()?.regions.blenderUI; },
 };
 view3dWindow = createView3DWindow({ views: viewports, takes: () => !editCurve.active, context: view3dArea, wake: () => views.wake() });
 // Frame Selected (Numpad .) is the page's so Curve Edit Mode, which keeps its input from Blender's window, has it too; in
@@ -951,9 +944,10 @@ function undoRedo(redo) {
   world.editMode.reload();
 }
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands
-// run as synthetic key events) or for an open dialog or menu.
+// run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys).
 const acceptsKey = (e) => e.isTrusted && !e.repeat && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
-  !e.target.closest('input,textarea,select,[contenteditable="true"],.node-editor-host,.anim-editor,.bl-outliner,.wm-area,[data-game-input]');
+  !e.target.closest('input,textarea,select,[contenteditable="true"],.node-editor-host,.anim-editor,.bl-outliner,.wm-area,[data-game-input]') &&
+  !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key);
 const viewAt = (e) => (e ? views.all.find((v) => v.canvas === e.target) ?? null : activeView());
 const inView = (event) => !!event?.view;
 // The page runs every gesture; Mesh Edit Mode (editmesh-mode.js) and the modes Blender runs on Main (main-modes.js)
@@ -1007,7 +1001,6 @@ registerOperators({
       return runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event });
     },
   }])),
-  "wm.toolbar": { poll: () => !!contextView(), run: () => contextView().toolbar.popup(editor.pointer) },
   "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
 });
 registerOperators({
@@ -1094,8 +1087,6 @@ const view3dKeys = keymapHandler(
     Font: world.editMode.kind === "FONT" })[name] ?? true) && world.mainModes.keymapActive(name),
   (name, idname) => world.toolsystem.keymapProperties(contextMode(), name, idname));
 const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
-// A menu of the 3D View opened as wm.call_menu opens it, at a point of the page.
-world.callMenu = (name, at) => inArea(view3dArea, () => view3dArea.menu(name)?.(at));
 // The handler stack below modal handlers: the gizmo map, the mode's own keymaps, then Blender's and Bylonder's.
 // The gizmo map's handler comes first: a press on the tool's gizmo is the gizmo's (Babylon's transform gizmos drag
 // themselves; the tools' gizmos run their keymaps).

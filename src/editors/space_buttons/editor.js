@@ -6,11 +6,10 @@
 import { createApp, h, reactive, Teleport, markRaw } from 'vue';
 import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { AnimArea, RGN_TYPE_WINDOW, RGN_TYPE_HEADER } from '../animation/anim-area.js';
-import { regionPanels, regionHeader, menuTree, panelClosedSet } from '../interface/ui-tree.js';
-import { BlockView, keepDrawn, PanelsView, treeMenu } from '../interface/block-view.js';
+import { regionPanels, regionHeader, panelClosedSet } from '../interface/ui-tree.js';
+import { BlockView, keepDrawn, PanelsView } from '../interface/block-view.js';
 import { focusUnlessInside } from '../../overrides/browser/region-focus.js';
 import { panelState } from '../interface/layout-view.js';
-import { openMenu } from '../interface/menu.js';
 import { pointerStruct, structFind } from '../../python/bpy_rna.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
@@ -69,8 +68,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
   const contextArea = {
     space: 'PROPERTIES',
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
-    menu: (name) => (event) => openMenu(treeMenu(area.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name)) ?? { children: [] }, ui[RGN_TYPE_WINDOW]),
-      event?.currentTarget instanceof Element ? event.currentTarget : { x: event?.native?.clientX ?? event?.clientX ?? 0, y: event?.native?.clientY ?? event?.clientY ?? 0 }),
+    get ui() { return ui[RGN_TYPE_WINDOW]; },
     properties: {
       cycle(step) {
         const at = tabs.indexOf(space().context);

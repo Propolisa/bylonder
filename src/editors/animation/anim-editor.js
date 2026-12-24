@@ -15,9 +15,8 @@ import { keymapHandler, modalItem } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
 import { inArea, contextArea, registerOperator, registerOperators, invokeOperator, menuUI } from '../../windowmanager/wm-operators.js';
 import { WM_DRAG_THRESHOLD_MOUSE } from '../../windowmanager/wm-event-system.js';
-import { openMenu } from '../interface/menu.js';
-import { BlockView, PanelsView, treeMenu } from '../interface/block-view.js';
-import { regionPanels, regionHeader, menuTree, menuLabel, panelClosedSet, categorySet } from '../interface/ui-tree.js';
+import { BlockView, PanelsView } from '../interface/block-view.js';
+import { regionPanels, regionHeader, panelClosedSet, categorySet } from '../interface/ui-tree.js';
 import { drawRecording, buttonAt } from '../interface/region-draw.js';
 import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import { createApp, h, reactive, markRaw, shallowRef } from 'vue';
@@ -77,7 +76,6 @@ export function registerAnimOperators(animation) {
     for (const [idname, steps] of Object.entries(MACROS).filter(([name]) => SPACE_OPERATOR[space].test(name))) registerOperator(idname, { run: (props, event) => animEditor().macro(steps, event) }, space);
     registerOperators({
       'wm.context_toggle': { supports: ({ data_path }) => /^(space_data|tool_settings|scene)\./.test(data_path ?? ''), run: ({ data_path }) => animEditor().toggle(data_path) },
-      'wm.call_menu_pie': { run: ({ name }, event) => animEditor().menu(name)(event) },
     }, space);
   }
   const time = animation.time;
@@ -138,11 +136,11 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
     area, space, uiType, rna,
     changed: () => redraw(),
   };
-  // This editor as the context area: its space for its operators, and Blender's menus for wm.call_menu.
-  const contextAreaOf = { animEditor: null, space, inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), menu: (name) => (event) => openAreaMenu(name, screenPoint(event)) };
+  // This editor as the context area: its space for its operators, and the `ui` its menus draw with.
+  const contextAreaOf = { animEditor: null, space, inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), get ui() { return headerUI; } };
   const ui = menuUI({ keymaps: () => KEYMAPS[space][RGN_TYPE_WINDOW] });
   const inThisArea = (fn) => (...args) => inArea(contextAreaOf, () => fn(...args));
-  Object.assign(ui, { run: inThisArea((idname, props, event) => (MODULE_OPERATOR.test(idname) || MACROS[idname] ? runFromMenu(idname, props) : invokeOperator(idname, props, event ?? {}))), supported: inThisArea(ui.supported), poll: inThisArea(ui.poll), keys: inThisArea(ui.keys) });
+  Object.assign(ui, { run: inThisArea((idname, props, event) => (MODULE_OPERATOR.test(idname) || MACROS[idname] ? runFromMenu(idname, props) : invokeOperator(idname, props, event ?? {}))), keys: inThisArea(ui.keys) });
   const headerState = reactive({ revision: 0 });
 
   // The sidebar (RGN_TYPE_UI): Blender's region lays out its panels (graph_buttons.cc's, the F-Modifiers' instanced
@@ -157,11 +155,6 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
     panelClosed: (id, closed) => area.inContext(type, (C) => panelClosedSet(C, id, closed)),
   });
   const sidebarUI = regionUI(RGN_TYPE_UI), headerUI = regionUI(RGN_TYPE_HEADER);
-  // A menu Blender lays out (wm.call_menu, a pie's), opened at a page point.
-  function openAreaMenu(name, at) {
-    const tree = headerUI.inContext((C) => menuTree(C, name));
-    if (tree) openMenu(treeMenu(tree, headerUI), at, menuLabel(name));
-  }
   const sidebarApp = createApp({ render: () => {
     void headerState.revision;
     if (sidebar.hidden) return null;
@@ -236,7 +229,6 @@ export function mountAnimEditor(section, { header, space, uiType = space === 'GR
     if (owner && typeof owner[name] === 'boolean') owner[name] = !owner[name];
     redraw();
   };
-  editor.menu = (name) => contextAreaOf.menu(name);
   contextAreaOf.animEditor = editor;
 
   // A menu entry runs its operator as Blender's menus do (INVOKE_REGION_WIN): invoked in the main region at the

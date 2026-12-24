@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { BlenderMain, blenderModule } from '../src/bmesh/bmesh-wasm.js';
-import '../src/python/bpy_interface.js';
+import { menus as MENUS, registerMenu } from '../src/python/bpy_interface.js';
 import { blendData, setContextPointer, pointerStruct, structFind } from '../src/python/bpy_rna.js';
 import { AnimArea, RGN_TYPE_WINDOW, RGN_TYPE_HEADER } from '../src/editors/animation/anim-area.js';
 import { createTopbarArea } from '../src/editors/space_topbar/topbar-area.js';
 import { kw } from '../src/windowmanager/wm-operators.js';
 import { loadKeyconfig } from '../src/windowmanager/wm-window.js';
-import { propSearchItems } from '../src/editors/interface/tree-menu.js';
-import { regionPanels, regionHeader, menuTree, buttonMenu, buttonPress, buttonApplied, buttonOperator, buttonSearch, buttonSearchApply, inButtonContext, panelClosedSet } from '../src/editors/interface/ui-tree.js';
+import { buttonState, curveEdits, rampEdits } from '../src/editors/interface/button-data.js';
+import { menuEntries, propSearchItems, treeMenu } from '../src/editors/interface/tree-menu.js';
+import { regionPanels, regionHeader, menuTree, buttonMenu, buttonPress, buttonApplied, buttonOperator, buttonSearch, buttonSearchApply, inButtonContext, panelClosedSet, categorySet, inMenuMode, MENU_SEARCH } from '../src/editors/interface/ui-tree.js';
 
 // Blender's Properties editor laid out by Blender's uiLayout in the module, its panels Blender's Python registered as
 // Blender's panel types, drawing Main's data; the trees the browser draws (ui-tree.cc).
@@ -158,4 +159,90 @@ const orientation = view3d.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).fl
 assert.ok(orientation, 'the Transform Orientation button names its popover');
 assert.ok(buttons(view3d.inContext(RGN_TYPE_HEADER, (C) => buttonMenu(C, orientation))).length, 'its popover draws');
 
-console.log(`Blender's uiLayout: ${drawn.length} panels, the header and menus as trees`);
+// What the buttons that draw data show and edit: a color ramp's stops, a curve's points and a list's scroll.
+displace.texture.use_color_ramp = true;
+const view = blendData().scenes[0].view_settings;
+view.use_curve_mapping = true;
+for (let i = 0; i < 9; i++) ob.data.materials.append(red);
+registerMenu('TEST_MT_data', 'Data', (layout) => {
+  layout.template_color_ramp(displace.texture, 'color_ramp', kw({ expand: true }));
+  layout.template_curve_mapping(view, 'curve_mapping', kw({ type: 'COLOR' }));
+  layout.template_list('MATERIAL_UL_matslots', '', ob, 'material_slots', ob, 'active_material_index', kw({ rows: 3 }));
+});
+const dataButton = (type) => buttons(regionUI.inContext((C) => menuTree(C, 'TEST_MT_data'))).find((b) => b.type === type);
+const ramp = dataButton('COLORBAND');
+rampEdits.add(ramp, 0.5);
+rampEdits.move(ramp, 0.25);
+assert.deepEqual(buttonState(ramp).stops.map((stop) => stop.position), [0, 0.25, 1]);
+rampEdits.select(ramp, 0);
+rampEdits.move(ramp, 0.75);
+assert.deepEqual([buttonState(ramp).current, ...buttonState(ramp).stops.map((stop) => stop.position)], [1, 0.25, 0.75, 1], 'a stop moved past another stays the current one');
+const curve = dataButton('CURVE'), { address, line, points } = buttonState(curve, regionUI);
+assert.deepEqual([points.length, line.at(-1)], [2, [1, 1]]);
+curveEdits.add(curve, address, [0.5, 0.75]);
+curveEdits.move(curve, address, [0.25, 0]);
+assert.deepEqual(buttonState(curve, regionUI).points.map(({ x, y, selected }) => [x, y, selected]), [[0, 0, false], [0.75, 0.75, true], [1, 1, false]]);
+curveEdits.pan(curve, address, [-0.5, 0]);
+assert.equal(buttonState(curve, regionUI).view.xmin, 0, 'the view stays in the clipping');
+view.curve_mapping.use_clip = false;
+curveEdits.pan(curve, address, [-0.5, 0]);
+assert.deepEqual(buttonState(curve, regionUI).view, { xmin: 0.5, xmax: 1.5, ymin: 0, ymax: 1 });
+curveEdits.remove(curve, address);
+assert.equal(buttonState(curve, regionUI).points.length, 2);
+assert.deepEqual(buttonState(dataButton('SCROLL'), regionUI), { value: 0, min: 0, max: 5 });
+
+// The Sidebar's Tool tab drawn again and again with Filter Add-ons open, whose list's filter gives an empty order.
+const RGN_TYPE_UI = 4;
+view3d.layout(RGN_TYPE_UI, 0, 0, 300, 800);
+view3d.layout(RGN_TYPE_WINDOW, 0, 0, 1400, 800);
+const flat = (list) => list.flatMap((panel) => [panel, ...flat(panel.children)]);
+const sidebar = () => view3d.inContext(RGN_TYPE_UI, (C) => flat(regionPanels(C).panels));
+view3d.inContext(RGN_TYPE_UI, (C) => { regionPanels(C); categorySet(C, 'Tool'); });
+for (const id of ['WORKSPACE_PT_main', 'WORKSPACE_PT_addons']) if (find(sidebar(), id)?.closed) view3d.inContext(RGN_TYPE_UI, (C) => panelClosedSet(C, id, false));
+for (let i = 0; i < 3; i++) assert.ok(panelButtons(find(sidebar(), 'WORKSPACE_PT_addons')).some((b) => b.type === 'LISTBOX'), 'Filter Add-ons lists them');
+
+// Every menu Blender's scripts register draws whole in its editor, but these, which read data the scene here has none of.
+const SPACES = { VIEW3D: 1, GRAPH: 2, OUTLINER: 3, FILEBROWSER: 5, ASSETBROWSER: 5, IMAGE: 6, UV: 6, INFO: 7, SEQUENCER: 8, TEXT: 9, DOPESHEET: 12, TIME: 12, NLA: 13, NODE: 16,
+  CONSOLE: 18, USERPREF: 19, CLIP: 20, MASK: 20, TOPBAR: 21, SPREADSHEET: 23 };
+const NEEDS_DATA = new Set(['WM_MT_operator_presets', 'WM_MT_splash_quick_setup', 'WM_MT_toolsystem_submenu', 'ARMATURE_MT_collection_tree_context_menu',
+  'CURVES_MT_add_attribute', 'POINTCLOUD_MT_add_attribute', 'PARTICLE_MT_context_menu', 'MASK_MT_move_to_layer', 'CLIP_MT_track', 'GREASE_PENCIL_MT_layer_mask_add',
+  'GREASE_PENCIL_MT_grease_pencil_add_layer_extra', 'GREASE_PENCIL_MT_move_to_layer_SEARCH', 'FILEBROWSER_MT_context_menu', 'ASSETBROWSER_MT_context_menu',
+  'NODE_MT_node_tree_interface_new_item', 'NODE_MT_node_tree_interface_context_menu', 'OUTLINER_MT_collection', 'OUTLINER_MT_object', 'SEQUENCER_MT_strip_effect_change',
+  'SEQUENCER_MT_context_menu', 'SEQUENCER_MT_view_pie', 'VIEW3D_MT_sculpt', 'VIEW3D_MT_sculpt_automasking_pie', 'VIEW3D_MT_edit_curve_ctrlpoints',
+  'VIEW3D_MT_edit_font_kerning', 'VIEW3D_MT_edit_armature', 'VIEW3D_MT_armature_context_menu']);
+const areas = { 1: view3d, 4: area };
+const areaOf = (name) => {
+  const space = SPACES[name.split('_')[0]] ?? SPACE_VIEW3D;
+  if (!areas[space]) (areas[space] = new AnimArea(blender, space)).layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
+  return areas[space];
+};
+const failed = new Set(), consoleError = console.error;
+let drawing = null;
+console.error = (...message) => { if (!/^Python line lookup/.test(message[0])) failed.add(drawing); if (!NEEDS_DATA.has(drawing)) consoleError(...message); };
+for (const name of Object.keys(MENUS)) {
+  drawing = name;
+  assert.ok(buttons(areaOf(name).inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name)) ?? {}).length, `${name} draws`);
+}
+view3d.inContext(RGN_TYPE_WINDOW, () => { blender.run('object.mode_set', { mode: 'EDIT' }); blender.run('mesh.select_mode', { type: 'EDGE' }); });
+// Edit Mode's menus with Freestyle's entries in a build with it draw to their last one.
+for (const [name, last] of Object.entries({ VIEW3D_MT_edit_mesh_faces_data: 'mesh.flip_quad_tessellation', VIEW3D_MT_edit_mesh_context_menu: 'mesh.delete' })) {
+  drawing = name;
+  assert.equal(buttons(view3d.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, name))).findLast((b) => b.operator).operator, last);
+}
+// The headers of the editors it opened.
+for (const [space, opened] of Object.entries(areas)) {
+  opened.layout(RGN_TYPE_HEADER, 0, 800, 1400, 26);
+  drawing = `header of space ${space}`;
+  assert.ok(opened.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).flatMap(buttons).length, `the ${drawing}`);
+}
+console.error = consoleError;
+assert.deepEqual([...failed].sort(), [...NEEDS_DATA].sort());
+
+// Menu search (F3): the entries of the 3D View's menus with their path.
+view3d.inContext(RGN_TYPE_WINDOW, () => blender.run('object.mode_set', { mode: 'OBJECT' }));
+const searched = { inContext: (fn) => view3d.inContext(RGN_TYPE_WINDOW, fn), run: (idname, props) => blender.run(idname, props), undoPush() {}, refresh() {} };
+const entries = inMenuMode(MENU_SEARCH, () => menuEntries(treeMenu(searched.inContext((C) => menuTree(C, 'VIEW3D_MT_editor_menus')), searched)));
+const hide = entries.find(({ item }) => item.label === 'Hide Selected');
+assert.deepEqual(hide.path, ['Object', 'Show/Hide']);
+
+console.log(`Blender's uiLayout: ${drawn.length} panels, the header and ${Object.keys(MENUS).length} menus as trees`);

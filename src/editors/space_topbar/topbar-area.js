@@ -12,14 +12,14 @@ import { blenderKeys } from '../../windowmanager/keyconfig.js';
 import { bylonderIcon } from '../../python/bpy_icons.js';
 
 const SPACE_TOPBAR = 21;
-// The Top Bar as the context area.
-const TOPBAR = { space: 'TOPBAR', menu: () => null };
 // HEADERY: a header region's height in pixels at 1x scale.
 const HEADER_HEIGHT = 26;
 
 //   main: the scene's BlenderMain; sync: its Main sync (main-sync.js), made current before Blender reads it.
 export function createTopbarArea(main, sync) {
   const area = new AnimArea(main, SPACE_TOPBAR);
+  // The Top Bar as the context area.
+  const TOPBAR = { space: 'TOPBAR', get ui() { return ui; } };
   const ui = markRaw({
     inContext: (fn) => {
       sync?.flush();

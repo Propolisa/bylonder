@@ -269,6 +269,8 @@ const structHandler = {
   get(target, key, receiver) {
     if (typeof key !== 'string' || (key.startsWith('_') && !(key in STRUCT_METHODS))) return Reflect.get(target, key, receiver);
     const ptr = target[POINTER_RNA], name = rnaName(key);
+    // pyrna_struct_repr, which JS compares the structs of a sorted list by.
+    if (key === 'toString') return () => `<bpy_struct, ${structIdentifier(ptr[0])} at ${ptr[2]}>`;
     if (!key.startsWith('_')) {
       const own = operatorProperty(ptr, name);
       if (own) return propertyGet(...own);
@@ -498,6 +500,8 @@ function setParameter(parms, index, [, kind, flags, , length], value) {
     case BOOLEAN: case INT: case FLOAT: {
       // A boolean is Python's truth of the value (poll returning the object it found).
       const list = kind === BOOLEAN && !length ? [Number(bool(value))] : numberList(value);
+      // An empty array stays unset (null): the module would allocate one element, which Blender reads as an item for each.
+      if (!list.length && flags & INFO_DYNAMIC) return;
       ensureNumbers(list.length);
       numbers().set(list);
       x.bpy_param_numbers_set(parms, index, numbersPointer, list.length);

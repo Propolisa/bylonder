@@ -1,6 +1,5 @@
-// The context and RNA boundary (blenkernel/context.js, makesrna/rna-bylonder.js): Blender's own 3D View menus draw in
-// Object and Edit Mode from the context built over a Babylon scene, and bound properties read and write through in
-// Blender's axes.
+// The context and RNA boundary (blenkernel/context.js, makesrna/rna-bylonder.js): the context built over a Babylon scene,
+// whose bound properties read and write through in Blender's axes; Bylonder's actions in Blender's Object menu.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { NullEngine, Scene, MeshBuilder, TransformNode, Vector3, Camera } from '@babylonjs/core';
@@ -9,13 +8,14 @@ import { createSceneSettings } from '../src/blenkernel/scene/settings.js';
 import { createRenderSettings } from '../src/blenkernel/scene/render.js';
 import { createModifierSystem } from '../src/modifiers/stack.js';
 import { createSelection } from '../src/editors/object/selection.js';
-import { createRNA, propBinding } from '../src/makesrna/rna-bylonder.js';
+import { createRNA } from '../src/makesrna/rna-bylonder.js';
 import { createContext } from '../src/blenkernel/context.js';
-import { drawMenu } from '../src/editors/interface/ui-layout.js';
-import { menuUI } from '../src/windowmanager/wm-operators.js';
-import { menus } from '../src/python/bpy_interface.js';
+import { menuTree } from '../src/editors/interface/ui-tree.js';
+import { treeMenu } from '../src/editors/interface/tree-menu.js';
+import { AnimArea, RGN_TYPE_WINDOW } from '../src/editors/animation/anim-area.js';
+import { blenderKeys } from '../src/windowmanager/keyconfig.js';
 import { registerObjectOperators } from '../src/editors/object/object-operators.js';
-import { registerOperator } from '../src/windowmanager/wm-operators.js';
+import { registerOperator, runOperator } from '../src/windowmanager/wm-operators.js';
 import { keymapHandler, keyconfig } from '../src/windowmanager/keyconfig.js';
 import { loadKeyconfig } from '../src/windowmanager/wm-window.js';
 import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
@@ -35,37 +35,14 @@ world.modifiers = createModifierSystem(world, { notify: (message) => { throw Err
 // Edit Mode as editors/object/edit-modes.js gives it.
 world.editMode = { object: null, selectmode: 1, get active() { return !!this.object; }, get stats() { return this.object && { verts: [8, 8], edges: [12, 12], faces: [6, 6] }; } };
 const selection = createSelection(scene, objects);
-const updates = [], undo = [];
-const host = { world, selection, update: (struct, name) => updates.push(`${struct}.${name}`), undoPush: (name) => undo.push(name) };
+const updates = [];
+const host = { world, selection, update: (struct, name) => updates.push(`${struct}.${name}`) };
 const view = { state: { shading: 'solid', overlays: true, cameraView: false }, editorCamera: { mode: Camera.PERSPECTIVE_CAMERA }, sync() {} };
 const r = createRNA(host);
 const context = () => createContext(r, { space: view });
 
-// Stub operators: every one supported and enabled, so every entry and submenu draws.
-const ui = { ...menuUI({ menus, context, prop: propBinding(host) }), supported: () => true, poll: () => true, run: () => {}, keys: () => undefined };
-function drawAll() {
-  const ids = new Set();
-  const walk = (items, depth) => items.forEach((item) => {
-    if (item === '-') return;
-    ids.add(item.blender);
-    item.enabled?.();
-    item.checked?.();
-    void item.keys;
-    if (item.items && depth < 6) walk(typeof item.items === 'function' ? item.items() : item.items, depth + 1);
-  });
-  const top = drawMenu('VIEW3D_MT_editor_menus', ui);
-  walk(top, 0);
-  return { top: top.filter((item) => item !== '-').map((item) => item.blender), ids };
-}
-
 selection.replace([cube]);
-const object = drawAll();
-assert.deepEqual(object.top, ['VIEW3D_MT_view', 'VIEW3D_MT_select_object', 'VIEW3D_MT_add', 'VIEW3D_MT_object']);
-assert.ok(object.ids.has('VIEW3D_MT_object_apply') && object.ids.has('VIEW3D_MT_mesh_add') && object.ids.has('object.delete'));
 world.editMode.object = cube;
-const edit = drawAll();
-assert.ok(['VIEW3D_MT_view', 'VIEW3D_MT_select_edit_mesh', 'VIEW3D_MT_mesh_add', 'VIEW3D_MT_edit_mesh', 'VIEW3D_MT_edit_mesh_vertices', 'VIEW3D_MT_edit_mesh_edges', 'VIEW3D_MT_edit_mesh_faces'].every((id) => edit.top.includes(id)));
-assert.ok(edit.ids.has('mesh.extrude_region_move') || edit.ids.has('VIEW3D_MT_edit_mesh_extrude'));
 
 const c = context();
 assert.equal(c.mode, 'EDIT_MESH');
@@ -129,21 +106,17 @@ world.modifiers.add(cube);
 assert.equal(ob.modifiers[0].type, 'NODES');
 assert.equal(ob.modifiers.get('Array (Nodes)'), ob.modifiers[0]);
 
-// The 3D Viewport's shading and overlays; layout.prop edits are undo steps.
+// The 3D Viewport's shading and overlays.
 assert.equal(c.space_data.shading.type, 'SOLID');
 c.space_data.shading.type = 'WIREFRAME';
 assert.equal(view.state.shading, 'wire');
 assert.equal(c.space_data.overlay.show_floor, true, 'unbound: Blender default');
 assert.equal(c.region_data.view_perspective, 'PERSP');
-const overlays = propBinding(host)(c.space_data.overlay, 'show_overlays');
-overlays.set(!overlays.get());
+c.space_data.overlay.show_overlays = false;
 assert.equal(view.state.overlays, false);
-assert.equal(propBinding(host)(c.space_data.overlay, 'show_floor'), null, 'unbound properties are not shown');
-assert.deepEqual(undo, ['Show Overlays']);
 assert.ok(['Object.location', 'Scene.frame_current', 'ToolSettings.mesh_select_mode', 'View3DOverlay.show_overlays'].every((u) => updates.includes(u)));
 
-// Blender's Object menu runs Bylonder's actions by the operators they name, and greys out what nothing runs (Blender's
-// own object operators register with the scene's Main, absent here).
+// Blender's Object menu, laid out in a 3D View of its window, runs Bylonder's actions by the operators they name.
 const ran = [];
 const action = (id, blender, keys = []) => ({ id, blender, label: id, keys, run: () => ran.push(id) });
 const registry = {
@@ -152,13 +125,14 @@ const registry = {
   invoke(id) { this.actions.find((a) => a.id === id).run(); },
 };
 registerObjectOperators(registry);
-const keymaps = () => ['Object Mode', 'Object Non-modal', '3D View', '3D View Generic', 'Frames', 'Screen', 'Window'];
-const objectMenu = drawMenu('VIEW3D_MT_object', menuUI({ menus, context, prop: propBinding(host), keymaps }));
+const SPACE_VIEW3D = 1, main = blenderMain(), area = new AnimArea(main, SPACE_VIEW3D);
+main.setBase(main.add('MESH', 'Cube'), { select: true, active: true });
+area.layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
+const ui = { inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), run: (idname, props) => runOperator(idname, props),
+  keys: (idname, props) => blenderKeys(['Object Mode', 'Window'], idname, props), undoPush() {}, refresh() {} };
+const objectMenu = treeMenu(ui.inContext((C) => menuTree(C, 'VIEW3D_MT_object')), ui);
 const entry = (items, label) => items.find((item) => item.label === label);
-assert.equal(entry(objectMenu, 'Delete').keys, 'X');
-assert.equal(entry(objectMenu, 'Delete Global').enabled(), false, 'shown, greyed out');
-assert.deepEqual(['Join', 'Delete Global', 'Apply', 'Link/Transfer Data'].map((label) => entry(objectMenu, label).keys), ['Ctrl J', 'Shift X', 'Ctrl A', 'Ctrl L'], "shortcuts from Blender's keymap");
-assert.equal(entry(objectMenu, 'Join').enabled(), false, 'what Bylonder lacks is shown, greyed out');
+assert.deepEqual(['Delete', 'Join', 'Delete Global', 'Apply', 'Link/Transfer Data'].map((label) => entry(objectMenu, label).keys), ['X', 'Ctrl J', 'Shift X', 'Ctrl A', 'Ctrl L'], "shortcuts from Blender's keymap");
 entry(entry(objectMenu, 'Show/Hide').items(), 'Hide Selected').run();
 entry(objectMenu, 'group').run();
 assert.deepEqual(ran, ['hide', 'group']);
@@ -188,4 +162,4 @@ assert.deepEqual(viewed, ['FRONT', 'BOTTOM']);
 world.modifiers.dispose();
 scene.dispose();
 engine.dispose();
-console.log(`Context and RNA: Blender's 3D View menus draw ${object.ids.size} ids in Object Mode and ${edit.ids.size} in Edit Mode from Bylonder's data; bound properties read and write through; Blender's 280 keymaps transpile exactly`);
+console.log(`Context and RNA: bound properties read and write through; Blender's 280 keymaps transpile exactly`);

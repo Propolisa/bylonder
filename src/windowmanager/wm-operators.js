@@ -39,6 +39,11 @@ export const unregisterOperator = (idname) => { operators.delete(idname); revisi
 export const spaceOf = (area) => (typeof area?.space === 'string' ? area.space : 'VIEW_3D');
 const contextSpace = () => spaceOf(area);
 const registeredFor = (idname, space) => spaceOperators.get(space)?.get(idname) ?? operators.get(idname);
+// The registration that takes a call's properties: a space's that does not leaves it to the one for every space.
+const registeredWith = (idname, space, props) => {
+  const own = spaceOperators.get(space)?.get(idname);
+  return own && supports(own, props) ? own : operators.get(idname) ?? own;
+};
 
 // Blender's own operators, set once by blender-operators.js: operator(idname), an operator as registered ones are or null
 // where the module has none, and names(), every idname the module has.
@@ -73,7 +78,7 @@ const takes = (operator, props, event) => supports(operator, props) && (operator
 // Edit Mode), else Blender's own where that polls (an armature's Pose Mode), else null. One registered for the space that
 // does not poll means no: it asked in the event's region, where Blender's would run in the area's main one.
 function operatorFor(idname, props = {}, event) {
-  const space = contextSpace(), own = registeredFor(idname, space);
+  const space = contextSpace(), own = registeredWith(idname, space, props);
   if (own && takes(own, props, event)) return own;
   const refused = own && (own.blender || own.unavailable || (spaceOperators.get(space)?.has(idname) && supports(own, props)));
   const next = refused ? null : defaultOperator(idname);
@@ -101,7 +106,7 @@ const finished = (idname, props, result) => {
   return result;
 };
 export function runOperator(idname, props = {}, context) {
-  const operator = operatorFor(idname, props) ?? registeredFor(idname, contextSpace()) ?? defaultOperator(idname);
+  const operator = operatorFor(idname, props) ?? registeredWith(idname, contextSpace(), props) ?? defaultOperator(idname);
   if (!operator) throw new Error(`${idname} does not run here: ${unavailableReason(idname) ?? 'Blender\'s module does not have it'}`);
   return finished(idname, props, operator.run(props, undefined, context));
 }
@@ -142,8 +147,8 @@ export function invokeOperator(idname, props, event, context) {
 }
 
 // The area an event is handled in, Blender's context area: an editor sets it while its keymaps run, so operators act
-// on that editor. An area is { menu(idname): a Blender menu's popup opener, or null when the area has none, space: its
-// Blender space type, inContext(fn(C)): fn with Blender's context in it, ... }.
+// on that editor. An area is { space: its Blender space type, inContext(fn(C)): fn with Blender's context in it, ui: what its
+// menus and popups draw and run with (block-view.js), menu(idname): the opener of a menu it draws itself, ... }.
 let area = null;
 export function inArea(handled, run) {
   const outer = area;
@@ -219,22 +224,12 @@ function ownKeys(operator, props) {
   return Object.keys(props).every((name) => read.has(name)) ? keys : undefined;
 }
 
-// What drawMenu needs (see ui-layout.js), from the menus (classes by idname), the context the scripts read, the
-// properties Bylonder binds (prop(data, name) giving { label, get, set }) and the Blender keymaps whose shortcuts the
-// menus show where Bylonder binds none (keymaps() giving their names, in the order Blender's handlers run).
-export const menuUI = ({ menus, context, prop, keymaps = () => ['Window', 'Screen'] }) => ({
-  menus,
-  context,
-  prop,
-  supported: (idname, props) => { const own = registeredFor(idname, contextSpace()); return (!!own && supports(own, props)) || !!defaultOperator(idname); },
-  poll: pollOperator,
+// What an editor's menus and buttons ask of the operators, and the Blender keymaps whose shortcuts they show where
+// Bylonder binds none (keymaps() giving their names, in the order Blender's handlers run).
+export const menuUI = ({ keymaps = () => ['Window', 'Screen'] } = {}) => ({
   // An entry that invokes its operator (an invoke call context, event.invoke) has its popups open.
   run: (idname, props, event) => (event?.invoke ? invokeOperator(idname, props, event) : runOperator(idname, props)),
   // An operator button's shortcut, as Blender's buttons find it: a binding whose properties are the ones the button sets.
   keys: (idname, props) => ownKeys(registeredFor(idname, contextSpace()), setProperties(idname, props)) ?? operatorKeys(idname, props) ?? blenderKeys(keymaps(), idname, props, true),
   enumItems: (idname, prop) => registeredFor(idname, contextSpace())?.enumItems?.(prop) ?? defaultOperator(idname)?.enumItems?.(prop) ?? rnaOperators[idname]?.properties[prop]?.items ?? [],
 });
-
-// A script's menu classes by idname (the module's exports named *_MT_*).
-export const menuClasses = (...modules) =>
-  Object.fromEntries(modules.flatMap((module) => Object.entries(module)).filter(([name]) => name.includes('_MT_')));

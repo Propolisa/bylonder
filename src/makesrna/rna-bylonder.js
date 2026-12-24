@@ -864,11 +864,3 @@ export function createRNA(host) {
   }
   return r;
 }
-
-// What layout.prop shows (editors/interface/ui-layout.js, as `ui.prop`): a bound boolean as a check item whose edit is an
-// undo step.
-export const propBinding = (host) => (data, name) => {
-  if (!data || typeof data[name] !== 'boolean' || !Object.getOwnPropertyDescriptor(Object(data), name)?.set) return null;
-  const label = name.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
-  return { label, get: () => data[name], set: (value) => { data[name] = value; host.undoPush?.(label); } };
-};

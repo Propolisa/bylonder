@@ -87,8 +87,8 @@ export function registerObjectOperators(registry) {
   for (const id of OBJECT_MENU_EXTRAS) {
     registerOperator(bylonder(id), { poll: () => extra(id).enabled?.() ?? true, run: () => registry.invoke(id) });
   }
-  // F2's panel (TOPBAR_PT_name) renames the active object.
-  registerOperator('wm.call_panel', { supports: ({ name }) => name === 'TOPBAR_PT_name', poll: () => extra('rename').enabled(), run: () => registry.invoke('rename') });
+  // F2's panel (TOPBAR_PT_name) renames the active object in the 3D View.
+  registerOperator('wm.call_panel', { supports: ({ name }) => name === 'TOPBAR_PT_name', poll: () => extra('rename').enabled(), run: () => registry.invoke('rename') }, 'VIEW_3D');
   appendMenu('VIEW3D_MT_object', ({ layout }) => {
     layout.separator();
     for (const id of OBJECT_MENU_EXTRAS) layout.operator(bylonder(id), kw({ text: extra(id).label }));

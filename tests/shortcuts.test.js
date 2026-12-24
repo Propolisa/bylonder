@@ -1,8 +1,8 @@
 // Operator buttons show a shortcut only where a binding's properties are the ones the button sets, as Blender's
 // buttons find it (ui_but_event_operator_string, WM_key_event_operator_string with is_strict).
 import assert from 'node:assert/strict';
-import { menus, module } from '../src/python/bpy_interface.js';
-import { drawMenu } from '../src/editors/interface/ui-layout.js';
+import '../src/python/bpy_interface.js';
+import { createTopbarArea } from '../src/editors/space_topbar/topbar-area.js';
 import { menuUI, registerOperators } from '../src/windowmanager/wm-operators.js';
 import { createKeymap, operatorKeys } from '../src/windowmanager/input/keymap.js';
 import { loadKeyconfig } from '../src/windowmanager/wm-window.js';
@@ -16,23 +16,20 @@ registerOperators({
   'wm.read_homefile': { keys: () => 'Ctrl N', run() {} },
   'wm.save_as_mainfile': { keys: ({ copy }) => (copy ? undefined : 'Shift Ctrl S'), run() {} },
 });
-// The topbar's context (workspace/topbar.js).
-const context = () => ({
-  area: { show_menus: true }, blend_data: { is_saved: true }, view_layer: { has_export_collections: false }, preferences: { view: { show_developer_ui: false } },
-  scene: { render: { use_multiview: false } }, sequencer_scene: null, tool_settings: {}, screen: { show_statusbar: true, show_fullscreen: false }, window: {},
-});
-const ui = menuUI({ menus, context });
+const ui = menuUI();
 assert.equal(ui.keys('wm.read_homefile', {}), 'Ctrl N');
 assert.equal(ui.keys('wm.read_homefile', { app_template: 'Still Life' }), undefined, 'a property the binding does not set');
 assert.equal(ui.keys('wm.save_as_mainfile', { copy: false }), 'Shift Ctrl S', 'a property at its default is no difference');
 assert.equal(ui.keys('wm.save_as_mainfile', { copy: true }), undefined);
 
 // File > New: the templates (app_template set) show none; File's New entry shows Blender's Ctrl N, which opens it.
-module('os.path')._mount('/blender/scripts/startup/bl_app_templates_system', ['Default Cube', 'Still Life']);
-const fileNew = drawMenu('TOPBAR_MT_file_new', ui);
+globalThis.innerWidth ??= 1200;
+const topbar = createTopbarArea(blenderMain(), null);
+topbar.host({}, [], ['Default Cube', 'Still Life']);
+const fileNew = topbar.items('TOPBAR_MT_file_new');
 assert.deepEqual(fileNew.filter((item) => item.label).map((item) => [item.label, item.keys]),
   [['General', undefined], ['Default Cube', undefined], ['Still Life', undefined]]);
-assert.equal(drawMenu('TOPBAR_MT_file', ui).find((item) => item.label === 'New').keys, 'Ctrl N');
+assert.equal(topbar.items('TOPBAR_MT_file').find((item) => item.label === 'New').keys, 'Ctrl N');
 
 // Bylonder's keymaps: a binding with properties for a button setting them, one without for a button setting none.
 const keymaps = [createKeymap([

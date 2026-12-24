@@ -1,17 +1,10 @@
 import { ArcRotateCamera, Color3, Color4, Vector3 } from '@babylonjs/core';
 import { iconEl, iconButton } from '../interface/icon.js';
-import { UILayout } from '../interface/layout.js';
 import { createNavigation, LENS_HALF_TAN } from './navigation.js';
-import { drawMenu } from '../interface/ui-layout.js';
-import { menuUI } from '../../windowmanager/wm-operators.js';
-import { propBinding } from '../../makesrna/rna-bylonder.js';
-import { menus } from '../../python/bpy_interface.js';
+import { inArea, menuUI } from '../../windowmanager/wm-operators.js';
 import { view_3d, user_interface, cssColor } from '../interface/userdef-default-theme.js';
 import { createToolbar } from './view3d-toolbar.js';
 import { createRegions } from './view3d-regions.js';
-import { treeMenu } from '../interface/tree-menu.js';
-import { menuTree, menuLabel } from '../interface/ui-tree.js';
-import { rnaProperty } from '../../makesrna/rna.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
 import { createToolOverlay } from '../../draw/overlay-tool.js';
 import { shadowDirection } from '../../draw/workbench-shadow.js';
@@ -33,13 +26,6 @@ const AXIS_TYPES = { x: 'RIGHT', 'x-': 'LEFT', y: 'BACK', 'y-': 'FRONT', z: 'TOP
 // The navigation gizmo (view3d_gizmo_navigate_type.cc) at its default size, in pixels.
 const WIDGET_RADIUS = 40, AXIS_HANDLE_SIZE = 0.2, AXIS_LINE_WIDTH = 2, AXIS_RING_WIDTH = 80 / 60;
 const mixColor = (a, b, t) => cssColor([0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t).concat(1));
-// uiTemplateEditModeSelection: Edit Mode's select mode buttons, each mesh.select_mode pressed while its mode is on.
-function selectModeLayout(selectmode) {
-  const row = new UILayout('row', null, { align: true });
-  [['VERT', 'VERTEXSEL'], ['EDGE', 'EDGESEL'], ['FACE', 'FACESEL']].forEach(([type, icon], i) =>
-    row.children.push({ kind: 'operator', operator: 'mesh.select_mode', text: '', icon, depress: !!(selectmode & (1 << i)), props: { type } }));
-  return row;
-}
 // The keymaps an Object Mode 3D View's handlers run, in order.
 const KEYMAPS = ['Object Mode', 'Object Non-modal', '3D View', '3D View Generic', 'Frames', 'Screen', 'Window'];
 
@@ -50,13 +36,6 @@ const LIGHTING_MATCAP = 2;
 // around its location, and its lens (LENS_HALF_TAN).
 const LOOK = ['alpha', 'beta', 'radius', 'mode', 'orthoLeft', 'orthoRight', 'orthoTop', 'orthoBottom'];
 const STARTUP_VIEW = { alpha: -0.415918, beta: 1.108752, radius: 18.388048, target: new Vector3(-0.020693, 0.000669, -0.046025) };
-// A bound property's check item, named as Blender's RNA names it (Toolbar for show_region_toolbar) once loaded.
-const namedBinding = (binding) => (data, name) => {
-  const bound = binding(data, name);
-  return bound && { ...bound, label: rnaProperty(data.bl_rna?.identifier, name)?.name ?? bound.label, keys: blenderKeys(KEYMAPS, 'wm.context_toggle', { data_path: dataPath(data, name) }) };
-};
-// A property's path from the context, for the keymap items toggling it (wm.context_toggle's data_path).
-const dataPath = (data, name) => ({ SpaceView3D: 'space_data.', ToolSettings: 'tool_settings.', View3DOverlay: 'space_data.overlay.' })[data.bl_rna?.identifier] + name;
 
 // One 3D Viewport area: its canvas, editor camera, navigation, header menus, overlays and per-view state
 // (shading, overlays, camera view), as in Blender where each 3D Viewport has its own view and shading.
@@ -150,12 +129,10 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   view.sceneCameraChanged = (next, previous) => { if (!state.cameraView) return; previous?.detachControl(); if (takesInput(next)) next.attachControl(canvas, true); sync(); ctx.shadingChanged(); };
 
   const header = dock.header(headerId);
-  const editMode = () => world.editMode?.active;
-  // Blender's Object Mode menus, from its own scripts over this view's context.
-  // Its operators act on this view, as Blender runs a menu's operators in the menu's area.
-  const blender = menuUI({ menus, context: () => world.blenderContext(view), prop: namedBinding(propBinding(ctx.rna.host)), keymaps: () => KEYMAPS });
+  // Its menus' and buttons' operators act on this view, as Blender runs a menu's operators in the menu's area.
+  const blender = menuUI({ keymaps: () => KEYMAPS }), area = { space: view, get ui() { return regions.blenderUI; } };
   const run = blender.run;
-  blender.run = (idname, props, event) => { views.setInput(view); run(idname, props, event); };
+  blender.run = (idname, props, event) => { views.setInput(view); inArea(area, () => run(idname, props, event)); };
   // The toolbar region, Blender's tool system's.
   const toolbar = createToolbar({
     panel: world.toolsystem.panel, run: blender.run, python: (fn) => world.toolsystem.python(fn, view),
@@ -164,25 +141,12 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   section.append(toolbar.el);
   view.toolbar = toolbar;
   // The header, the tool settings and the sidebar, Blender's, in every mode.
-  const editMesh = () => editMode() && (world.editMode.kind ?? 'MESH') === 'MESH';
-  const menuItems = (idname) => drawMenu(idname, blender);
-  // A Blender menu for wm.call_menu in this view: its items and title, or null without one. Blender lays it out in the
-  // view's area.
-  view.menu = (idname) => {
-    const ui = regions.blenderUI, tree = ui.inContext((C) => menuTree(C, idname));
-    return tree ? { items: () => treeMenu(tree, ui), title: menuLabel(idname) } : null;
-  };
   const headerUI = {
     ...blender,
     run: (idname, props, event) => (idname === 'mesh.select_mode' ? world.editMode.setSelectMode(props.type, !!event?.shiftKey) : blender.run(idname, props, event)),
-    supported: (idname, props) => idname === 'mesh.select_mode' || blender.supported(idname, props),
   };
   const regions = createRegions({
-    view, area: (layout) => world.view3dArea(view, layout), scene: world.mainSync, legacy: () => false, context: (region) => world.blenderContext(view, region), changed: () => sync(), undoPush: (name) => ctx.rna.host.undoPush?.(name),
-    ui: headerUI,
-    menu: menuItems,
-    templates: { template_header_3D_mode: () => (editMesh() ? selectModeLayout(world.editMode.selectmode) : null) },
-  });
+    view, area: (layout) => world.view3dArea(view, layout), scene: world.mainSync, changed: () => sync(), undoPush: (name) => ctx.rna.host.undoPush?.(name), ui: headerUI });
   header.replaceChildren(regions.header);
   section.append(regions.toolHeader, regions.sidebar, regions.shelf);
   view.regions = regions;
