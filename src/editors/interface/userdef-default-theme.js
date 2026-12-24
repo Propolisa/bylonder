@@ -26,7 +26,9 @@ export const view_3d = {
   // The background (TH_BACK): gradients.high_gradient with background_type SINGLE_COLOR.
   background: [0.2392, 0.2392, 0.2392, 1],
   nurb_uline: [0.5647, 0.5647, 0, 1],
+  nurb_vline: [0.502, 0.1882, 0.3765, 1],
   nurb_sel_uline: [0.9412, 1, 0.251, 1],
+  nurb_sel_vline: [0.9412, 0.5647, 0.6275, 1],
   normal: [0.1333, 0.8667, 0.8667, 1],
 };
 

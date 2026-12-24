@@ -87,6 +87,7 @@ path = [
   "src/draw/overlay-edit-mesh.js",
   "src/draw/overlay-extra.js",
   "src/draw/overlay-grid.js",
+  "src/draw/overlay-main-edit.js",
   "src/draw/overlay-origin.js",
   "src/draw/overlay-particle.js",
   "src/draw/overlay-pass.js",

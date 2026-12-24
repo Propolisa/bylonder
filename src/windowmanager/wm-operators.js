@@ -18,8 +18,9 @@ export const operatorsRevision = () => revision;
 // An operator: run(props, event, context), optionally poll(props, event) (the event when a key or click ran it), keys(props) for its shortcut when no keymap binds it, supports(props) when Bylonder runs it
 // with some properties only and enumItems(prop) for its enum properties' items where they differ from Blender's
 // (src/makesrna/rna-operators.json), as [identifier, name, description, icon]. One with `unavailable` (the reason) never
-// polls: Blender's menus show it greyed out. `reason` says why Bylonder has its own (describeOperators); `blender: true`
-// marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
+// polls: Blender's menus show it greyed out. One with
+// when() is Bylonder's only while that is true (a session of its own), Blender's otherwise. `reason` says why Bylonder has
+// its own (describeOperators); `blender: true` marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
 // ('GRAPH_EDITOR') runs when the context area is of that space, as Blender's operators act on the context area's space
 // (transform in a Graph Editor moves keys); elsewhere the operator registered without one runs.
 export function registerOperator(idname, operator, space = null) {
@@ -38,12 +39,15 @@ export const unregisterOperator = (idname) => { operators.delete(idname); revisi
 // The space type operators run in: the context area's; without one, or where the area is a 3D View itself, the 3D View's.
 export const spaceOf = (area) => (typeof area?.space === 'string' ? area.space : 'VIEW_3D');
 const contextSpace = () => spaceOf(area);
-const registeredFor = (idname, space) => spaceOperators.get(space)?.get(idname) ?? operators.get(idname);
+const now = (operator) => ((operator?.when?.() ?? true) ? operator : undefined);
+const registeredFor = (idname, space) => now(spaceOperators.get(space)?.get(idname)) ?? now(operators.get(idname));
 // The registration that takes a call's properties: a space's that does not leaves it to the one for every space.
 const registeredWith = (idname, space, props) => {
-  const own = spaceOperators.get(space)?.get(idname);
-  return own && supports(own, props) ? own : operators.get(idname) ?? own;
+  const own = now(spaceOperators.get(space)?.get(idname)), other = now(operators.get(idname));
+  return own && supports(own, props) ? own : other ?? own;
 };
+// What `when` tells changed.
+export const ownershipChanged = () => { revision++; };
 
 // Blender's own operators, set once by blender-operators.js: operator(idname), an operator as registered ones are or null
 // where the module has none, and names(), every idname the module has.
@@ -80,7 +84,7 @@ const takes = (operator, props, event) => supports(operator, props) && (operator
 function operatorFor(idname, props = {}, event) {
   const space = contextSpace(), own = registeredWith(idname, space, props);
   if (own && takes(own, props, event)) return own;
-  const refused = own && (own.blender || own.unavailable || (spaceOperators.get(space)?.has(idname) && supports(own, props)));
+  const refused = own && (own.blender || own.unavailable || (spaceOperators.get(space)?.get(idname) === own && supports(own, props)));
   const next = refused ? null : defaultOperator(idname);
   return next && takes(next, props, event) ? next : null;
 }

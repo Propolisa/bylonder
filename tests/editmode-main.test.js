@@ -9,6 +9,16 @@ import { createHistory } from '../src/editors/undo/storage.js';
 import { OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
 import { sceneMain } from './scene-main.js';
 import { createMeshEditMode } from '../src/editors/mesh/editmesh-mode.js';
+import '../src/python/bpy_interface.js';
+import { createContext } from '../src/blenkernel/context.js';
+import { createRNA } from '../src/makesrna/rna-bylonder.js';
+import { createMainModes } from '../src/editors/object/main-modes.js';
+import { createMainEditOverlay } from '../src/draw/overlay-main-edit.js';
+import { setOperatorScene } from '../src/windowmanager/blender-operators.js';
+import { registerOperator } from '../src/windowmanager/wm-operators.js';
+import { blenderWindow, runWindow } from '../src/windowmanager/wm-areas.js';
+import { SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../src/windowmanager/wm-window.js';
+import { createEventSystem } from '../src/windowmanager/wm-event-system.js';
 
 const scene = new Scene(new NullEngine()), objects = [];
 objects.scene = scene;
@@ -73,4 +83,104 @@ assert.equal(run('curve.primitive_bezier_curve_add').status, OPERATOR_FINISHED);
 assert.equal(run('object.editmode_toggle').status, OPERATOR_FINISHED);
 assert.deepEqual(blender.curves(), [], 'a curve in Edit Mode draws no curves');
 assert.equal(run('object.editmode_toggle').status, OPERATOR_FINISHED);
-console.log("Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo");
+
+// Lattices, metaballs, surfaces and Curves: Edit Mode with Blender's keymaps in Blender's window, their points drawn, each
+// finished operator one undo step. The page's own curve operators, there while it edits a curve, leave a surface's to Blender.
+globalThis.innerWidth = globalThis.innerHeight = 1000;
+registerOperator('curve.select_all', { when: () => false, run: () => assert.fail('the page edits no curve') });
+let commits = 0;
+setOperatorScene({ sync, ...host, commit: () => { commits++; history.commit(); } });
+const modes = createMainModes({ sync, selection, options: host }), rna = createRNA({ world, selection }), overlay = createMainEditOverlay({ scene, sync: () => sync, wake: () => {} });
+const area = blenderWindow().area(SPACE_VIEW3D), rect = { x: 0, y: 0, width: 1000, height: 1000 };
+area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+area.view3d = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
+const send = (kind, data, strings) => runWindow((w) => w.event(kind, data, strings), { area: { space: {} }, acting: kind !== 'pointermove' });
+const key = (code) => [send('keydown', [0], { code }), send('keyup', [0], { code })].flatMap(({ finished }) => finished.map(({ idname }) => idname));
+const move = (x) => send('pointermove', [x, 300]), confirm = () => [send('buttondown', [0]), send('buttonup', [0])].flatMap(({ finished }) => finished.map(({ idname }) => idname));
+const shift = (run) => { send('keydown', [0], { code: 'ShiftLeft' }); const result = run(); send('keyup', [0], { code: 'ShiftLeft' }); return result; };
+const TYPES = [
+  { add: ['object.add', { type: 'LATTICE' }], mode: 'EDIT_LATTICE', keymap: 'Lattice', select: 'LATTICE_OT_select_all', points: 8 },
+  { add: ['object.metaball_add', { type: 'BALL' }], mode: 'EDIT_METABALL', keymap: 'Metaball', select: 'MBALL_OT_select_all', points: 2, duplicate: 'MBALL_OT_duplicate_move', x: 'Delete selected metaball elements?' },
+  { add: ['surface.primitive_nurbs_surface_sphere_add'], mode: 'EDIT_SURFACE', select: 'CURVE_OT_select_all', points: 40, duplicate: 'CURVE_OT_duplicate_move' },
+  { add: ['object.curves_random_add'], mode: 'EDIT_CURVES', keymap: 'Curves', select: 'CURVES_OT_select_all', points: 4000, duplicate: 'CURVES_OT_duplicate_move', x: 'CURVES_OT_delete' },
+];
+for (const type of TYPES) {
+  run('object.select_all', { action: 'DESELECT' });
+  run(...type.add);
+  const node = selection.active;
+  const points = () => {
+    scene.getEngine().onBeginFrameObservable.notifyObservers(scene.getEngine());
+    return scene.meshes.find((mesh) => mesh.parent === node && mesh.metadata?.overlay && mesh.forcedInstanceCount)?.forcedInstanceCount;
+  };
+  assert(!mode.editable() && points() === undefined, `${type.mode}: not the page's mesh Edit Mode`);
+  run('object.mode_set', { mode: 'EDIT' });
+  history.commit();
+  assert.deepEqual([modes.contextMode, modes.mode(), createContext(rna).mode], [type.mode, 'EDIT', type.mode]);
+  assert(!modes.keymapActive('Object Mode') && (!type.keymap || modes.keymapActive(type.keymap)));
+  const drawn = points();
+  assert.equal(drawn, type.points, type.mode);
+  assert.equal(overlay.gizmoStats(node)?.center.length, type.mode === 'EDIT_CURVES' ? 3 : undefined, "where Curves' tools show their gizmo");
+  commits = 0;
+  move(300);
+  assert.deepEqual(key('KeyA'), [type.select]);
+  key('KeyG');
+  move(400);
+  assert.deepEqual(confirm(), ['TRANSFORM_OT_translate']);
+  assert.equal(commits, 2);
+  if (type.mode === 'EDIT_LATTICE') assert.equal(node.metadata.lattice.points[0].toFixed(4), '0.5000', 'its lines follow its points');
+  if (type.duplicate) {
+    shift(() => key('KeyD'));
+    move(300);
+    assert.deepEqual(confirm(), [type.duplicate]);
+    assert.deepEqual([commits, points()], [3, drawn * 2]);
+    history.undo();
+    assert.deepEqual([modes.contextMode, points()], [type.mode, drawn], 'one undo step');
+    // By Blender's window alone, as the page would open the popup.
+    const { finished, popup } = blenderWindow().event('keydown', [0], { code: 'KeyX' });
+    assert.deepEqual(popup?.title ?? finished[0]?.idname, type.x);
+    blenderWindow().event('keyup', [0], { code: 'KeyX' });
+  }
+  run('object.mode_set', { mode: 'OBJECT' });
+  assert.deepEqual([modes.mode(), points()], [null, undefined]);
+  assert.deepEqual(sync.check(), [], type.mode);
+}
+run('object.mode_set', { mode: 'SCULPT_CURVES' });
+assert.deepEqual([modes.contextMode, modes.keymapActive('Sculpt Curves')], ['SCULPT_CURVES', true]);
+run('object.mode_set', { mode: 'OBJECT' });
+run('object.armature_add');
+let told = 0;
+world.onModeChange = () => { told++; };
+run('object.mode_set', { mode: 'EDIT' });
+run('object.mode_set', { mode: 'OBJECT' });
+assert.equal(told, 2, "the page hears of an armature's mode too");
+overlay.dispose();
+
+// The browser's input through Blender's window: DOM events become Blender's, a modal transform runs on Blender's
+// handlers, and what Blender leaves unhandled reaches the page's keymaps with Blender's values (a press, then Blender's
+// click).
+run('object.select_all', { action: 'DESELECT' });
+run('object.empty_add');
+const listeners = {}, view = { id: 'view' }, page = [], empty = sync.objectOf(selection.active);
+globalThis.addEventListener = (name, fn) => { listeners[name] = fn; };
+globalThis.removeEventListener = () => {};
+const dom = (name, fields) => listeners[name]({ isTrusted: true, preventDefault() {}, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...fields });
+const wm = createEventSystem({
+  layers: () => [(event) => { page.push(`${event.type} ${event.value}`); return event.type === 'j'; }],
+  viewAt: () => view,
+  blender: { takes: () => true, send: (kind, data, strings) => blenderWindow().event(kind, data, strings), pressHandled: () => blenderWindow().pressHandled() },
+});
+const press = (code, k) => { dom('keydown', { code, key: k }); dom('keyup', { code, key: k }); };
+const click = () => { for (const name of ['pointerdown', 'pointerup']) dom(name, { button: 0, clientX: 600, clientY: 500, target: view }); };
+dom('pointermove', { clientX: 500, clientY: 500, target: view });
+press('KeyG', 'g');
+assert.ok(wm.modal?.blender, "G runs a modal operator of Blender's");
+dom('pointermove', { clientX: 600, clientY: 500, target: view });
+click();
+assert.equal(wm.modal, null, 'the click confirms');
+assert.deepEqual(Array.from(blender.transform(empty).location, (v) => Math.round(v * 1e4) / 1e4), [1, 0, 0]);
+assert.deepEqual(page, [], 'Blender handled all of it');
+press('KeyJ', 'j');
+click();
+assert.deepEqual(page.filter((e) => !e.endsWith('RELEASE')), ['j PRESS', 'leftmouse PRESS', 'leftmouse CLICK'],
+  "the page gets what Blender leaves: no click of a press it used, Blender's click of one it did not");
+console.log("Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo; lattices, metaballs, surfaces and Curves have theirs; the browser's input runs through Blender's window");

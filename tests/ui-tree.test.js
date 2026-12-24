@@ -207,7 +207,7 @@ const SPACES = { VIEW3D: 1, GRAPH: 2, OUTLINER: 3, FILEBROWSER: 5, ASSETBROWSER:
 const NEEDS_DATA = new Set(['WM_MT_operator_presets', 'WM_MT_splash_quick_setup', 'WM_MT_toolsystem_submenu', 'ARMATURE_MT_collection_tree_context_menu',
   'CURVES_MT_add_attribute', 'POINTCLOUD_MT_add_attribute', 'PARTICLE_MT_context_menu', 'MASK_MT_move_to_layer', 'CLIP_MT_track', 'GREASE_PENCIL_MT_layer_mask_add',
   'GREASE_PENCIL_MT_grease_pencil_add_layer_extra', 'GREASE_PENCIL_MT_move_to_layer_SEARCH', 'FILEBROWSER_MT_context_menu', 'ASSETBROWSER_MT_context_menu',
-  'NODE_MT_node_tree_interface_new_item', 'NODE_MT_node_tree_interface_context_menu', 'OUTLINER_MT_collection', 'OUTLINER_MT_object', 'SEQUENCER_MT_strip_effect_change',
+  'NODE_MT_node_tree_interface_new_item', 'NODE_MT_node_tree_interface_context_menu', 'SEQUENCER_MT_strip_effect_change',
   'SEQUENCER_MT_context_menu', 'SEQUENCER_MT_view_pie', 'VIEW3D_MT_sculpt', 'VIEW3D_MT_sculpt_automasking_pie', 'VIEW3D_MT_edit_curve_ctrlpoints',
   'VIEW3D_MT_edit_font_kerning', 'VIEW3D_MT_edit_armature', 'VIEW3D_MT_armature_context_menu']);
 const areas = { 1: view3d, 4: area };

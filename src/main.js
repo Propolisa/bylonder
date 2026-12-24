@@ -271,7 +271,7 @@ try {
 const { world, sdk, animation, scene, objects, documentState } = built;
 const authored = () => built.authoredCamera;
 // Theme wire color of an object (Resources::object_wire_theme_id): the active or selected color, else its type's.
-const wireColor = (node, type = "wire") => !editor?.selection.has(node) ? theme[type] : editor.selection.active === node ? theme.object_active : theme.object_selected;
+const wireColor = (node, type = "wire") => node.metadata?.wbMode === "EDIT" ? theme.wire_edit : !editor?.selection.has(node) ? theme[type] : editor.selection.active === node ? theme.object_active : theme.object_selected;
 // The meshes the view draws instances on (main-view.js drawInstances) of instancers that pass `instancer(node)`.
 const instancesOf = (instancer) => scene.meshes.filter((mesh) => mesh.isVisible && mesh.metadata?.instancers?.some(instancer));
 const overlays = createViewportOverlays(scene, {
@@ -557,7 +557,7 @@ function objectsMoving() { return contextMode() === "OBJECT" && /^transform\./.t
 const TOOL_GIZMOS = { "builtin.move": "move", "builtin.rotate": "rotate", "builtin.scale": "scale", "builtin.transform": "transform" };
 // Without a 3D View (the scene still loading, or one closing) there is no tool to apply.
 const applyTool = () => {
-  if (!world.wm?.modal && !world.editMode.active && contextView()) editor.setMode(TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ?? "select");
+  if (!world.wm?.modal && contextView()) editor.setMode((contextMode() === "OBJECT" && TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname]) || "select");
 };
 // The 3D View operators act on: the context area's (wm-operators.js; other editors name their space), else the one under the pointer.
 const contextView = () => (typeof contextArea()?.space === "object" ? contextArea().space : activeView());
@@ -572,6 +572,7 @@ world.toolsystem = createToolSystem({
 const tools = createView3DTools({
   world, editor, views, area: { get space() { return activeView(); } }, mode: contextMode, commit, notify,
   toolSettings: () => blenderRNA.pointer("ToolSettings", world),
+  gizmoStats: () => world.editMode.gizmoStats() ?? mainEditOverlay.gizmoStats(editor.selection.active),
   addPreset: (idname, placement) => creator.add(creator.catalog.find((preset) => preset.operator === idname), placement),
 });
 // Blender's Main, which owns the scene and its undo, drawn by Babylon (blenkernel/main-sync.js, main-view.js). As in
@@ -682,7 +683,7 @@ world.view3dArea = (view, layout) => view3dWindow.area(view, layout);
 world.view3dInvoke = (view, idname, props, native) => view3dWindow.invoke(view, idname, props, native);
 // The modes Blender runs on Main: an armature's Edit and Pose Modes, Particle Edit Mode.
 world.mainModes = createMainModes({ sync: world.mainSync, selection: editor.selection, options: objectOperatorHost });
-const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, selection: editor.selection, wake: () => views.wake() });
+const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, wake: () => views.wake() });
 registerAddOperators(creator);
 world.dock = viewportDock;
 const outliners = new Set();
@@ -735,7 +736,7 @@ registerAnimOperators(animation);
 const unsubscribeAnimation = animation.subscribe(() => { if (!world.wm?.modal) {editor.selection.sync();refreshUI();} });
 // The object in Edit Mode with its edit mesh, whose UVs the UV Editor shows.
 const editObject = () => {
-  const node = editor.selection.active, ob = node?.metadata?.wbMode === "EDIT" ? world.mainSync.objectOf(node) : null;
+  const ob = world.editMode.kind === "MESH" ? world.mainSync.objectOf(world.editMode.object) : null;
   const edit = ob && world.mainSync.blender.editMesh(ob);
   return edit ? { ob, mesh: edit.mesh } : null;
 };
@@ -1083,7 +1084,7 @@ const bylonderKeys = createKeymap([
 // 3D View's and the window's. Tool keymaps run with the tool's settings.
 const view3dKeys = keymapHandler(
   (event) => [...world.toolsystem.keymaps(contextMode(), gizmoState(event)), "Object Mode", "Mesh", "Curve", "Font", ...world.mainModes.keymaps, "Object Non-modal", "3D View", "3D View Generic", "Frames", "Screen", "Window"],
-  (name) => (({ "Object Mode": !world.editMode.active, Mesh: world.editMode.kind === "MESH", Curve: world.editMode.kind === "CURVE",
+  (name) => (({ "Object Mode": !world.editMode.active, Mesh: world.editMode.kind === "MESH", Curve: /^EDIT_(CURVE|SURFACE)$/.test(contextMode()),
     Font: world.editMode.kind === "FONT" })[name] ?? true) && world.mainModes.keymapActive(name),
   (name, idname) => world.toolsystem.keymapProperties(contextMode(), name, idname));
 const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));

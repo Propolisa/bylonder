@@ -15,7 +15,7 @@ import { runModal } from '../space_view3d/view3d-modal.js';
 import { createKeymap } from '../../windowmanager/input/keymap.js';
 import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
 import { boxRegion, SEL_OPS } from '../space_view3d/view3d-select.js';
-import { registerOperator, registerOperators } from '../../windowmanager/wm-operators.js';
+import { ownershipChanged, registerOperator } from '../../windowmanager/wm-operators.js';
 import { curveData } from './curve-objects.js';
 
 // Blender's window matrix (GL, right-handed) for a Babylon camera, as RegionView3D.winmat.
@@ -73,6 +73,7 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     const text = object.type === 'FONT';
     ed = { node, object, kind: object.type, overlay: text ? null : createEditCurveOverlay(node), text: text ? createEditTextOverlay(node) : null,
       unfollow: world.mainSync.onEvaluated(follow) };
+    ownershipChanged();
     node.metadata = { ...node.metadata, editing: true };
     curves.editing = { node, data: () => object.data, update(fn) { const data = object.data; fn(data); object.data = data; sync(); } };
     sync({ commit: false });
@@ -89,6 +90,7 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     const data = object.data;
     (ed.overlay ?? ed.text).dispose();
     ed = null;
+    ownershipChanged();
     // Its mode is the page's again, which Main's view may have set to Edit Mode's.
     node.metadata = { ...node.metadata, editing: false, wbMode: 'OBJECT' };
     curves.set(node, data);
@@ -172,7 +174,10 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     return true;
   }
 
-  const inEdit = (idname) => () => !!ed && ed.object.poll(idname);
+  // Bylonder's only in its own Edit Mode: a surface's is Blender's (object/main-modes.js).
+  const own = (idname, operator) => registerOperator(idname,
+    { when: () => !!ed, reason: "A curve's and a text's Edit Mode is the page's, which keeps their data with the object", ...operator });
+  const inEdit = (idname) => () => ed.object.poll(idname);
   // Blender's curve and font operators the module has, by idname; transforms are the Object Mode operators, which start
   // the modal transform here; primitives are add operators (registerCurveAddOperators).
   // An operator whose invoke is a menu of its enum (WM_menu_invoke: V for handle types) opens it when a key runs it
@@ -187,9 +192,9 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     };
   };
   for (const idname of Object.keys(rna).filter((id) => /^(curve|font)\./.test(id) && !id.startsWith('curve.primitive_') && hasOperator(id))) {
-    registerOperator(idname, { poll: inEdit(idname), run: invoke(idname), enumItems: (prop) => ed?.object.enumItems(idname, prop) });
+    own(idname, { poll: inEdit(idname), run: invoke(idname), enumItems: (prop) => ed.object.enumItems(idname, prop) });
   }
-  for (const idname of ['curve.extrude_move', 'curve.duplicate_move']) registerOperator(idname, { poll: inEdit(idname), run: (props, event) => module(idname, props, event) });
+  for (const idname of ['curve.extrude_move', 'curve.duplicate_move']) own(idname, { poll: inEdit(idname), run: (props, event) => module(idname, props, event) });
   // The text clipboard is the browser's: copy and cut write the selection (BKE_vfont_select_get) to it, paste inserts
   // what it holds, as editfont.cc does with the window manager's clipboard.
   const selection = () => {
@@ -200,13 +205,13 @@ export function createEditCurve({ world, editor, views, history, notify, changed
   };
   const inText = () => ed?.kind === 'FONT';
   const copy = () => globalThis.navigator?.clipboard?.writeText(selection());
-  registerOperators({
+  const textOperators = {
     'font.text_copy': { poll: inText, run: copy },
     'font.text_cut': { poll: inText, run: () => { copy(); exec('font.delete', { type: 'PREVIOUS_OR_SELECTION' }); } },
     'font.text_paste': { poll: inText, run: async () => { const text = await globalThis.navigator?.clipboard?.readText(); if (text && ed) exec('font.text_insert', { text }); } },
-  });
-
-  registerOperator('font.selection_set', { poll: (props, event) => !!event?.view && inText(), run: (props, event) => textClick(event) });
+    'font.selection_set': { poll: (props, event) => !!event?.view && inText(), run: (props, event) => textClick(event) },
+  };
+  for (const [idname, operator] of Object.entries(textOperators)) own(idname, operator);
   const modeKeys = createKeymap([
     { blender: 'object.mode_set', keys: 'Tab', poll: () => !!ed || editable(activeObject()), run: () => (ed ? exit() : enter()) },
   ], ['Object Non-modal']);

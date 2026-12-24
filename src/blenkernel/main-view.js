@@ -199,10 +199,12 @@ export function createMainView(state) {
   }));
   // What Blender's code changed of an armature (bones, pose, its mode), after Main is evaluated; its overlay draws
   // what Main evaluated anew.
+  let modeChanged = false;
   function pullArmature(entry, always = false) {
     const { node, ob } = entry, data = armatureData(ob), signature = JSON.stringify(data), mode = dnaGet('Object', ob, 'mode');
     armatureChanged(node);
     if (!always && signature === entry.armature && mode === node.metadata.wbMode) return;
+    modeChanged ||= mode !== (node.metadata.wbMode ?? 'OBJECT');
     entry.armature = signature;
     node.metadata = { ...node.metadata, wbCreation: { armature: data }, wbMode: mode };
     entry.armatureRecipe = data;
@@ -525,7 +527,7 @@ export function createMainView(state) {
   // their tags. Navigation tags nothing, so it reads nothing. `moving`: a transform moved elements of an edit mesh,
   // which kept its topology and selection.
   function view({ moving: transforming = false } = {}) {
-    let modeChanged = false, updates = new Map(), sceneUpdated = false;
+    let updates = new Map(), sceneUpdated = false;
     moving = transforming;
     state.applying = true;
     try {
@@ -602,6 +604,7 @@ export function createMainView(state) {
     if (world.collections && sceneUpdated) state.readCollections();
     if (updates.size) world.modifiers?.refresh();
     if (modeChanged) {
+      modeChanged = false;
       for (const node of objects.keys()) world.workbench?.refresh(node);
       world.onModeChange?.();
     }
@@ -630,6 +633,7 @@ export function createMainView(state) {
           pull(entry, entry.node);
           if (entry.data.ptr && entry.data.struct) pull(entry.data, entry.node);
           if (entry.type === 'ARMATURE') pullArmature(entry);
+          if (data !== undefined) extraDisplay(entry);
         }
         const recalc = entry.drawn ? object : ID_RECALC_ALL;
         if (!recalc || !DRAWN.includes(entry.type)) continue;

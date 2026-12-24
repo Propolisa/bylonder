@@ -20,8 +20,9 @@ import { unit_m3 } from '../../blenlib/math-matrix.js';
 const DRAG_ACTIONS = { TRANSLATE: ['transform.translate', 'move'], ROTATE: ['transform.rotate', 'rotate'], SCALE: ['transform.resize', 'scale'] };
 
 // `world` and `editor` are the app's; `mode()` is context.mode, `area` the 3D View's context area for keymaps,
-// `toolSettings()` the scene's ToolSettings RNA, `addPreset(idname, placement)` adds an Object Mode primitive.
-export function createView3DTools({ world, editor, views, area, mode, toolSettings, commit, notify, addPreset }) {
+// `toolSettings()` the scene's ToolSettings RNA, `gizmoStats()` the center and normal of what is selected in Edit Mode,
+// `addPreset(idname, placement)` adds an Object Mode primitive.
+export function createView3DTools({ world, editor, views, area, mode, toolSettings, commit, notify, gizmoStats, addPreset }) {
   const activeView = () => views.input;
   const tool = () => world.toolsystem.active(mode());
   const region = Object.assign((view) => view && viewProjection(view), { tag: tagRedraw });
@@ -65,7 +66,7 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
     return inArea(area, () => keymapHandler([ref.keymap], () => true, (name, idname) => world.toolsystem.keymapProperties(mode(), name, idname))(event));
   };
   registerToolGizmos({
-    region, stats: () => world.editMode.gizmoStats(), active: (gizmo) => world.editMode.active && toolActive(gizmo)(), toolKeymap,
+    region, stats: gizmoStats, active: (gizmo) => toolActive(gizmo)(), toolKeymap,
     properties: (group) => world.toolsystem.properties(tool(), group),
     extrude: (event, { normal }) => invokeOperator('mesh.extrude_context_move',
       { TRANSFORM_OT_translate: [['release_confirm', true], ...(normal ? [['orient_type', 'NORMAL']] : [])] }, event),
