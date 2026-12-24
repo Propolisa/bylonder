@@ -73,3 +73,4 @@ assert(named('Empty'), "the object Blender's code added");
 assert.deepEqual(second.mainSync.check(), []);
 assert.equal(second.mainSync.blender.ids(0x424f).length, 3, 'Main holds the objects once');
 console.log('Project state: a saved .blend over the code-built scene keeps names, transforms, geometry, deletions and added objects');
+process.exit(0);

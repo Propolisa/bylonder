@@ -58,8 +58,9 @@ const run = (test) => new Promise((resolve) => {
   child.stderr.on('data', (d) => { output += d; });
   // A process the test started that outlives it keeps its output open: the test ends when its own process does.
   child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 2000).unref());
-  child.on('close', (code) => {
+  child.on('close', (exit) => {
     clearTimeout(timer);
+    const code = exit ?? 1; // null: killed
     resolve({ test, code, output, seconds: (performance.now() - start) / 1000, mb: readPeak(peakFile) });
   });
 });
