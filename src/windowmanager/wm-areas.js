@@ -2,7 +2,7 @@
 // the page's editors that are Blender's own areas (editors/screen/blender-area.js). The window takes the input over
 // those, each laid out from its elements first, and they redraw the regions Blender tagged. What Blender leaves
 // unhandled goes to the page's keymaps with the area's own first (areaKeys).
-import { Window, configureWindow } from './wm-window.js';
+import { RGN_TYPE_HEADER, Window, configureWindow } from './wm-window.js';
 import { blenderMain, blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
 import { drawGestures } from './wm-gestures.js';
 import { provided } from '../port/wasm.js';
@@ -114,6 +114,9 @@ export function edited(ran = () => {}) {
   ran();
   page.commit();
 }
+
+// Every area drawn again whole, after an undo step brought other data (ED_undo's NC_WINDOW).
+export const redrawAreas = () => { for (const host of hosts) host.redraw([RGN_TYPE_HEADER]); };
 
 const hostOf = (native) => [...hosts].find((host) => host.element.contains(native.target) && (host.takes?.(native) ?? true));
 export const takes = (native) => !!hostOf(native);

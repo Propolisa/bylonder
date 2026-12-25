@@ -954,6 +954,7 @@ function undoRedo(redo) {
   redo ? history.redo() : history.undo();
   editor.reconcile();
   world.editMode.reload();
+  blenderAreas.redrawAreas();
 }
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands
 // run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys). A held key
