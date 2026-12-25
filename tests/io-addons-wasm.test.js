@@ -44,6 +44,10 @@ for (const [menu, labels] of Object.entries(ADDON_ROWS)) {
 // Opening File starts Python.
 topbar.items('TOPBAR_MT_file');
 await startPython();
+// As in Blender, the BVH exporter polls for an armature.
+const bvhOff = () => rows('TOPBAR_MT_file_export').find(({ label }) => /bvh/i.test(label)).disabled;
+assert.ok(bvhOff(), 'BVH export without an armature');
+main.run('object.armature_add');
 for (const [menu, labels] of Object.entries(ADDON_ROWS)) {
   const after = rows(menu);
   assert.deepEqual(after.map(({ label }) => label), before[menu].map(({ label }) => label), `${menu} keeps its rows in place`);
