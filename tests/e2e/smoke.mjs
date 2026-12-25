@@ -1038,9 +1038,12 @@ const checks = {
   },
 
   async "Edit Mode: Tab, select all, extrude and confirm"() {
+    // An object added and undone is not counted in Edit Mode's status bar either.
+    await app.bylonder((b) => { b.runOperator("object.empty_add"); b.runOperator("ed.undo"); });
     await app.click();
     await app.page.keyboard.press("Tab");
     await app.until((b) => b.world.editMode.active);
+    await expectStats(({ Verts, Objects }) => Verts[1] === 8 && Objects[1] === 3);
     await app.page.keyboard.press("a");
     const { Verts: [, before] } = await expectStats(({ Verts }) => Verts[0] > 0 && Verts[0] === Verts[1]);
     await app.page.keyboard.press("e");

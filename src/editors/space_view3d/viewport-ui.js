@@ -7,7 +7,7 @@ import { createOverlayPass } from '../../draw/overlay-pass.js';
 import { createArmatureOverlay } from '../../draw/overlay-armature.js';
 import { createRelationsOverlay } from '../../draw/overlay-relations.js';
 import { paintWeightView } from '../../draw/overlay-paint-weight.js';
-import { hidden } from '../object/identity.js';
+import { deleted, hidden } from '../object/identity.js';
 import { createStatusInfo } from '../space_statusbar/status-info.js';
 import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { runningJobs } from '../../windowmanager/wm-jobs.js';
@@ -82,7 +82,7 @@ export function createViewportStatus({ world, editor, views, send }) {
       : `Verts:${ratio(edit.verts)}`);
     // Outside an edit mesh or curve, Blender's own statistics: the evaluated scene with its instances (info_stats.cc).
     const { stats, offline } = blenderOnly() ? (statusInfo ??= createStatusInfo(world.mainSync.blender))() : { stats: edit && !armatureMode
-      ? `${collection}${active ? ' | ' + active.name : ''} | ${editGeometry()} | Objects:${editor.selection.size}/${world.objects.filter(n => !hidden(n)).length} | ${fps}`
+      ? `${collection}${active ? ' | ' + active.name : ''} | ${editGeometry()} | Objects:${editor.selection.size}/${world.objects.filter(n => !deleted(n) && !hidden(n)).length} | ${fps}`
       : `${world.mainSync.blender.statistics()} | ${fps}` };
     const viewLayers = cols && { list: cols.viewLayers().map(({ id, name }) => [id, name]), active: cols.layer().id };
     const jobs = runningJobs(), next = JSON.stringify([hints, stats, offline, viewLayers, jobs]);
