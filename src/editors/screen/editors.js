@@ -24,13 +24,14 @@ import { RGN_TYPE_UI, areaOf, areaRegionHide, areaSubtype } from '../../windowma
 // A Dope Sheet's space is made as the startup file's Timeline area's, whose Dope Sheet it becomes, keeping its regions
 // (the sidebar hidden), as Blender switches an area's sub-type.
 const asDopeSheet = (area) => { areaSubtype(area.pointer, editorType('TIMELINE').subtype); areaSubtype(area.pointer, editorType('DOPESHEET').subtype); areaRegionHide(area.pointer, RGN_TYPE_UI); };
+// An editor drawn again at each new frame, as Blender's playback and frame changes redraw it.
+const following = (animation, editor) => {
+  const unsubscribe = animation.subscribe(editor.tagRedraw);
+  return { ...editor, dispose() { unsubscribe(); editor.dispose(); } };
+};
 const anim = (item, uiType, init) => ({
   item, by: 'blender', reason: 'Draws again as the scene plays, and its keys reach what they animate in Babylon',
-  mount: (host, id, { header, animation }, place) => {
-    const editor = mountBlenderArea(host, { uiType, header: header(id), space: place?.space, init, respaced: true, edited: () => animation.edited() });
-    const unsubscribe = animation.subscribe(editor.tagRedraw);
-    return { ...editor, dispose() { unsubscribe(); editor.dispose(); } };
-  },
+  mount: (host, id, { header, animation }, place) => following(animation, mountBlenderArea(host, { uiType, header: header(id), space: place?.space, init, respaced: true, edited: () => animation.edited() })),
 });
 const image = {
   item: 'image', by: 'blender', reason: 'Babylon draws the image and UVs',
@@ -71,7 +72,11 @@ export const EDITOR_OVERRIDES = {
 
 // The dock item of Blender's own area of an editor type.
 const blenderItem = (uiType) => `blender:${uiType}`;
-const mountBlender = (uiType, options = {}) => (host, id, { header }, place) => mountBlenderArea(host, { uiType, header: header(id), space: place?.space, ...options });
+// `timed`: one that shows the scene's frame.
+const mountBlender = (uiType, { timed, ...options } = {}) => (host, id, { header, animation }, place) => {
+  const editor = mountBlenderArea(host, { uiType, header: header(id), space: place?.space, ...options });
+  return timed ? following(animation, editor) : editor;
+};
 // The Sequencer edits its workspace's scene, which Blender picks when a workspace first shows one.
 const sequencerScene = (area) => area.inContext(0, (C) => inPythonContext(C, () => {
   const { workspace, scene } = contextStruct();
@@ -82,11 +87,11 @@ const activeClip = (area) => area.inContext(0, (C) => inPythonContext(C, () => {
   const { space_data: space, scene } = contextStruct();
   if (scene.active_clip) space.clip ??= scene.active_clip;
 }));
-const SPACE_OPTIONS = { CLIP_EDITOR: { init: activeClip } };
+const SPACE_OPTIONS = { CLIP_EDITOR: { init: activeClip, timed: true } };
 
 export const EDITOR_ADDITIONS = {
   sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), uiType: 'SEQUENCE_EDITOR', label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
-    mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene }) },
+    mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene, timed: true }) },
   files: { item: 'files', label: 'Media Pool', icon: 'BYLONDER', by: 'bylonder', reason: 'The Video Sequencer\'s footage, sounds and images' },
   export: { item: 'export', label: 'Export', icon: 'BYLONDER', by: 'bylonder', reason: 'The exported page and the playing game' },
 };

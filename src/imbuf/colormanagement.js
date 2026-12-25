@@ -9,5 +9,7 @@ import { COLOR_MANAGEMENT } from '../bmesh/datafiles.js';
 import { files, read } from '../port/wasm.js';
 
 let fetched = null;
-export const colorManagementFiles = () => (fetched ??= Promise.all(COLOR_MANAGEMENT.filter(([name]) => !name.endsWith('config.ocio')).map(async ([name, url]) =>
-  files.set(`/blender/datafiles/${name}`, new Uint8Array(await read(url))))));
+const fetchFiles = () => Promise.all(COLOR_MANAGEMENT.filter(([name]) => !name.endsWith('config.ocio')).map(async ([name, url]) =>
+  files.set(`/blender/datafiles/${name}`, new Uint8Array(await read(url)))));
+// What failed to load is asked for again by the next that waits.
+export const colorManagementFiles = () => (fetched ??= fetchFiles().catch((error) => { fetched = null; throw error; }));
