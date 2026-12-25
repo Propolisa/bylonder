@@ -13,6 +13,11 @@ on:
         type: boolean
         default: true
   workflow_call:
+    inputs:
+      publish:
+        description: Publish the module as a release (off to only try the build)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -114,7 +119,7 @@ jobs:
         continue-on-error: true
         run: cd tools/blender-port && python3 host_headers.py ../../work/build-host
       - name: Publish the module
-        if: ${{ inputs.publish != false }}
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
