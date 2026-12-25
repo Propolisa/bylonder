@@ -1,7 +1,8 @@
 // The Preferences (Blender's U) in the module, kept per user in this browser: Blender's user directory (/user in the
 // module's file system, ghost-paths.cc) holds userpref.blend, which Blender's own wm.save_userpref writes and
 // wm.read_userpref reads; this keeps that directory in IndexedDB. Startup reads it as WM_init does, and leaving the page
-// saves changed preferences when Auto-Save Preferences is on, as WM_exit does.
+// saves changed preferences when Auto-Save Preferences is on, as WM_exit does; so does a pause after a change, as each
+// file opens in a frame of its own, which starts from what is saved.
 import { files } from '../port/wasm.js';
 import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
 import { contextStruct } from '../python/bpy_rna.js';
@@ -84,9 +85,14 @@ export function onPreferencesChanged(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
+let saving;
 export function preferencesChanged() {
   keyconfigUpdated(blenderMain().C);
   storePreferences();
+  if (globalThis.indexedDB) {
+    clearTimeout(saving);
+    saving = setTimeout(exitPreferences, 300);
+  }
   readInput(preferences());
   listeners.forEach((fn) => fn(preferences()));
 }
