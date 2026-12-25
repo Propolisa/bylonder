@@ -12,37 +12,42 @@ import { createStatusInfo } from '../space_statusbar/status-info.js';
 import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { runningJobs } from '../../windowmanager/wm-jobs.js';
 
+// The modes that paint: Blender draws no object origins in them (overlay_origin.hh), nor the 3D cursor in those of a mesh
+// and of curves and in Grease Pencil's Weight Paint (overlay_cursor.hh; Weight Paint keeps it, as over a posed armature).
+const PAINTS = new Set(['SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT', 'SCULPT_CURVES', 'PAINT_GREASE_PENCIL', 'SCULPT_GREASE_PENCIL', 'WEIGHT_GREASE_PENCIL', 'VERTEX_GREASE_PENCIL']);
+const CURSORLESS = new Set(['SCULPT', 'VERTEX_PAINT', 'TEXTURE_PAINT', 'SCULPT_CURVES', 'WEIGHT_GREASE_PENCIL']);
+
 // Overlays shared by every 3D Viewport (shown per view by view3d.js): the floor grid and axes, the 3D cursor, selected objects' origins
 // and outlines, the extras of cameras, lights and empties, armatures' bones and relationship lines. Each view's header, gizmo and
 // shading live in view3d.js.
 //   extras: options of createExtrasOverlay (draw/overlay-extra.js); origins: of createOriginOverlay (overlay-origin.js);
 //   outlines: of createOutlineOverlay (overlay-outline.js); armatures: of createArmatureOverlay (overlay-armature.js);
 //   relations: of createRelationsOverlay (overlay-relations.js);
-//   view3dCursor(): the scene's 3D cursor
-export function createViewportOverlays(scene, { extras, origins, outlines, armatures, relations: relationsOptions, view3dCursor }) {
+//   view3dCursor(): the scene's 3D cursor; mode(): the active object's mode
+export function createViewportOverlays(scene, { extras, origins, outlines, armatures, relations: relationsOptions, view3dCursor, mode = () => 'OBJECT' }) {
   const grid = createGridOverlay(scene), cursor = createCursorOverlay(scene, view3dCursor), origin = createOriginOverlay(scene, origins);
   const pass = createOverlayPass(scene), outline = createOutlineOverlay(scene, outlines, pass);
-  const extra = createExtrasOverlay(scene, extras), armature = createArmatureOverlay(scene, armatures), meshes = [...grid.meshes, ...cursor.meshes];
+  const extra = createExtrasOverlay(scene, extras), armature = createArmatureOverlay(scene, armatures);
   const relations = createRelationsOverlay(scene, relationsOptions);
-  let shown = true;
   return {
     extras: extra,
     // Called per view right before it renders, with its state (view3d.js).
     setEnabled(value, state = {}) {
-      const { shading, xray, overlays = true, show_bones = true } = state;
+      const { shading, xray, overlays = true, show_bones = true, show_extras = true, show_cursor = true, show_relationship_lines = true, show_outline_selected = true, show_object_origins = true } = state;
       // Edit Mode's overlay follows the view's Overlays toggle only: Blender shows it in Rendered shading too, as it does
       // Weight Paint's weights.
       for (const mesh of scene.meshes) {
         if (mesh.metadata?.editMode) mesh.isVisible = overlays;
         if (mesh.metadata?.paintWeight) paintWeightView(mesh, state);
       }
-      extra.setEnabled(value);
+      extra.setEnabled(value && show_extras);
       armature.setEnabled(value && show_bones, { shading, xray });
-      relations.setEnabled(value);
-      origin.update(value);
+      relations.setEnabled(value && show_relationship_lines);
+      origin.update(value && show_object_origins && !PAINTS.has(mode()), state);
       // Wireframe draws selected objects' edges in the selection colors instead (workbench.js).
-      outline.update(value && shading !== 'wire', { xray: !!xray });
-      if (shown !== value) { shown = value; meshes.forEach((mesh) => mesh.setEnabled(value)); }
+      outline.update(value && show_outline_selected && shading !== 'wire', { xray: !!xray });
+      grid.setEnabled(value, state);
+      cursor.meshes.forEach((mesh) => mesh.setEnabled(value && show_cursor && !CURSORLESS.has(mode())));
     },
     // Per view, after setEnabled: where its overlays draw (draw/overlay-pass.js); returns what to call once it rendered.
     use: (camera, film) => pass.use(camera, film),

@@ -273,7 +273,7 @@ function widgetNode(b, env) {
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };
   switch (b.type) {
-    case 'LABEL': return withStyle(label(shown, { iconName, align: b.text_right ? 'right' : 'left', className: common.inactive ? 'opacity-50' : '' }));
+    case 'LABEL': return withStyle(label(shown, { iconName, align: b.text_right ? 'right' : 'left', className: common.inactive || common.disabled ? 'opacity-50' : '' }));
     case 'SEPR': return h('div', { class: 'bl-separator shrink-0' });
     case 'SEPR_LINE': return h('div', { class: 'bl-separator shrink-0', 'data-type': 'LINE' });
     case 'SEPR_SPACER': return h('div', { class: 'flex-1' });

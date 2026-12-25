@@ -20,7 +20,7 @@ export function validateTime(input = {}) {
 // Listeners receive 'frame' (current frame moved), 'settings' (finished user edit, recorded for undo),
 // 'change' (in-progress edit such as a drag), 'load' or 'playback'.
 export function createSceneTime(initial) {
-  let state = validateTime(initial), playing = false, previous = null, clock = state.frameCurrent;
+  let state = validateTime(initial), playing = false, previous = null, clock = state.frameCurrent, startedAt = clock;
   const listeners = new Set();
   const emit = kind => listeners.forEach(fn => fn(kind));
   const range = () => (state.usePreviewRange ? [state.framePreviewStart, state.framePreviewEnd] : [state.frameStart, state.frameEnd]);
@@ -43,8 +43,10 @@ export function createSceneTime(initial) {
       state = { ...state, frameCurrent: Math.round(Math.max(-limit, Math.min(limit, frame))) }; clock = state.frameCurrent;
       emit('frame');
     },
-    play() { playing = !playing; previous = null; emit('playback'); },
+    play() { playing = !playing; previous = null; if (playing) startedAt = state.frameCurrent; emit('playback'); },
     pause() { if (playing) { playing = false; previous = null; emit('playback'); } },
+    // Playback stopped at the frame it started from (screen.animation_cancel with restore_frame).
+    cancel() { if (playing) api.seek(startedAt); },
     // Frame Dropping advances in real time at fps; Play Every Frame advances one frame step per tick. Either shows
     // whole frames, the clock keeping the rest (screen_animation_step); frame_step makes playback skip frames too.
     tick(now) {

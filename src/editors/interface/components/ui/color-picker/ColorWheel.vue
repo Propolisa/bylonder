@@ -1,6 +1,7 @@
 <script setup>
 // Blender's hue and saturation circle (interface_draw.cc draw_but_HSVCIRCLE, hsvcircle_vals_from_pos), at the color's
-// value or lightness: the hue around it from its bottom, the saturation from its center.
+// value or lightness: the hue around it from its bottom, the saturation from its center. It is not dimmed when it is
+// disabled.
 //   color: its display red, green and blue; model: HSV or HSL (color.js)
 import { computed, ref } from "vue";
 import { css } from "../../color.js";
@@ -42,7 +43,7 @@ function onPointerDown(event) {
   <div class="flex min-w-0 justify-center">
     <div
       role="application" :aria-label="name" data-widget="color-wheel" class="relative aspect-square h-full cursor-crosshair touch-none select-none rounded-full shadow-[0_0_0_1px_var(--bl-wcol-outline)]"
-      :class="disabled && 'opacity-50'" :style="{ background: wheel }" @pointerdown="onPointerDown"
+      :style="{ background: wheel }" @pointerdown="onPointerDown"
     >
       <span class="pointer-events-none absolute size-2 -translate-1/2 rounded-full ring-1 ring-text-sel outline-1 outline-wcol-outline" :style="mark" />
     </div>

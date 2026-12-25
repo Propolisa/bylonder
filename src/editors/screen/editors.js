@@ -31,7 +31,7 @@ const following = (animation, editor) => {
 };
 const anim = (item, uiType, init) => ({
   item, by: 'blender', reason: 'Draws again as the scene plays, and its keys reach what they animate in Babylon',
-  mount: (host, id, { header, animation }, place) => following(animation, mountBlenderArea(host, { uiType, header: header(id), space: place?.space, init, respaced: true, edited: () => animation.edited() })),
+  mount: (host, id, { header, animation }, place) => following(animation, mountBlenderArea(host, { uiType, header: header(id), place, init, respaced: true, edited: () => animation.edited() })),
 });
 const image = {
   item: 'image', by: 'blender', reason: 'Babylon draws the image and UVs',
@@ -62,11 +62,11 @@ export const EDITOR_OVERRIDES = {
   TEXT_EDITOR: {
     item: 'text', by: 'blender', reason: 'Its texts are the project\'s files',
     // A script or console line runs after the Add panel's object is done, as a new operator ends Blender's redo.
-    mount: (host, id, { header, world, rna, finishAdd }) => mountTextEditor(host, { header: header(id), files: world.texts, context: () => createContext(rna, { area: 'TEXT_EDITOR' }), beforeRun: finishAdd, afterRun: () => world.mainSync.view() }),
+    mount: (host, id, { header, world, rna, finishAdd }, place) => mountTextEditor(host, { header: header(id), place, files: world.texts, context: () => createContext(rna, { area: 'TEXT_EDITOR' }), beforeRun: finishAdd, afterRun: () => world.mainSync.view() }),
   },
-  CONSOLE: { item: 'console', by: 'blender', reason: 'Starts Python when it is shown', mount: (host, id, { header, world }) => mountConsole(host, { header: header(id), finished: () => world.mainSync.view() }) },
-  INFO: { item: 'info', by: 'blender', reason: 'Draws again with each report', mount: (host, id, { header }) => mountInfo(host, { header: header(id) }) },
-  SPREADSHEET: { item: 'spreadsheet', by: 'blender', reason: 'Draws again with each evaluation', mount: (host, id, { header, world }) => mountSpreadsheet(host, { header: header(id), sync: world.mainSync }) },
+  CONSOLE: { item: 'console', by: 'blender', reason: 'Starts Python when it is shown', mount: (host, id, { header, world }, place) => mountConsole(host, { header: header(id), place, finished: () => world.mainSync.view() }) },
+  INFO: { item: 'info', by: 'blender', reason: 'Draws again with each report', mount: (host, id, { header }, place) => mountInfo(host, { header: header(id), place }) },
+  SPREADSHEET: { item: 'spreadsheet', by: 'blender', reason: 'Draws again with each evaluation', mount: (host, id, { header, world }, place) => mountSpreadsheet(host, { header: header(id), place, sync: world.mainSync }) },
   PREFERENCES: { item: 'preferences', by: 'bylonder', reason: 'Greys out what does not apply in a browser', mount: (host, id, { header }) => mountWhenShown(host, () => mountPreferences(host, { headerHost: header(id) })) },
 };
 
@@ -74,7 +74,7 @@ export const EDITOR_OVERRIDES = {
 const blenderItem = (uiType) => `blender:${uiType}`;
 // `timed`: one that shows the scene's frame.
 const mountBlender = (uiType, { timed, ...options } = {}) => (host, id, { header, animation }, place) => {
-  const editor = mountBlenderArea(host, { uiType, header: header(id), space: place?.space, ...options });
+  const editor = mountBlenderArea(host, { uiType, header: header(id), place, ...options });
   return timed ? following(animation, editor) : editor;
 };
 // The Sequencer edits its workspace's scene, which Blender picks when a workspace first shows one.

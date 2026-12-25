@@ -6,6 +6,7 @@
 import { configureWindow, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
 import { regionView3D } from './view3d-project.js';
 import { RV3D_CAMOB } from './navigation.js';
+import { screenSettings, withContextArea } from '../screen/area-settings.js';
 import { tagRedraw } from '../../draw/overlay-tool.js';
 import { blenderWindow, layoutAreas, runWindow, watchLayout, watchRedraws, windowModal } from '../../windowmanager/wm-areas.js';
 
@@ -27,6 +28,13 @@ export function createView3DWindow({ views, context, wake, acted }) {
     view.leaveCameraView();
     view.nav.follow(rv3d);
   };
+  // A new view's area. Its settings and its asset shelf, which Blender shows by its polls, are a new area's before the
+  // page's first layout hides the regions it does not show.
+  const create = () => {
+    const a = window.area(SPACE_VIEW3D);
+    a.regionsShown([RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER]);
+    return Object.assign(a, { settle: screenSettings((fn) => a.inContext(RGN_TYPE_WINDOW, (C) => withContextArea(C, fn))) });
+  };
   const redrawn = (redraw) => {
     for (const [view, a] of areas) {
       const tagged = redraw.filter(([p, type]) => p === a.pointer && REGIONS.includes(type)).map(([, type]) => type);
@@ -42,7 +50,7 @@ export function createView3DWindow({ views, context, wake, acted }) {
   // A view's area, laid out from the page (unless `layout` is false: as it last was).
   function area(view, layout = true) {
     configureWindow(window);
-    if (!areas.has(view)) areas.set(view, window.area(SPACE_VIEW3D));
+    if (!areas.has(view)) areas.set(view, create());
     else if (!layout) return areas.get(view);
     window.size = { width: innerWidth, height: innerHeight };
     const a = areas.get(view), rect = pageRect(view.canvas.getBoundingClientRect());
@@ -80,5 +88,16 @@ export function createView3DWindow({ views, context, wake, acted }) {
     invoke,
     // A view's area, laid out from its elements (its header, tool header and sidebar are view.regions').
     area,
+    // What a view's screen says of it (screen/dock.js) set in its space, which taken() reads, then its camera where that
+    // puts it; nothing where the view stays on its screen.
+    place(view, at, taken) {
+      const a = area(view);
+      if (!a.settle(at)) return;
+      const rv3d = a.view3d;
+      taken();
+      view.nav.follow(rv3d);
+      if (rv3d.persp === RV3D_CAMOB) view.enterCameraView();
+      else view.leaveCameraView();
+    },
   };
 }

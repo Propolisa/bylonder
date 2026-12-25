@@ -1298,6 +1298,7 @@ void BLF_draw_svg_icon(uint icon_id,
 namespace blender::ui {
 
 std::string block_layout_json(const Block *block, rctf *r_rect);
+std::string number_layout_json(Button *but);
 
 /* The buttons the last draw drew, by their index in it, and the region they are in, whose blocks go at the next draw. */
 static Vector<Button *> &buttons()
@@ -1394,21 +1395,30 @@ static void label_draw(const bContext *C, ARegion *region, Block *block, Button 
   GPU_matrix_pop_projection();
 }
 
-/* port-override: a block's draw is recorded: its labels and icon buttons, every button with its rectangle, and its
- * layout's tree; the layout renderer draws the labels of a laid out block. */
+/* A layout's tree, which the layout renderer draws in its rectangle over the region. */
+static void layout_record(const rctf &rect, const std::string &layout)
+{
+  std::string &s = command("layout");
+  points_json(s, "rect", {to_region(rect.xmin, rect.ymin), to_region(rect.xmax, rect.ymax)});
+  s += ",\"layout\":" + layout + '}';
+}
+
+/* port-override: a block's draw is recorded: its labels and icon buttons, every button with its rectangle, its layout's
+ * tree and its number buttons as layouts of their own; the layout renderer draws the labels of a laid out block. */
 void block_draw(const bContext *C, Block *block)
 {
   drawn = {C, CTX_wm_region(C)};
   rctf layout_rect;
   const std::string layout = block_layout_json(block, &layout_rect);
   if (!layout.empty()) {
-    std::string &s = command("layout");
-    points_json(s, "rect", {to_region(layout_rect.xmin, layout_rect.ymin), to_region(layout_rect.xmax, layout_rect.ymax)});
-    s += ",\"layout\":" + layout + '}';
+    layout_record(layout_rect, layout);
   }
   for (Button &but : block->buttons()) {
     if (layout.empty() && but.type == ButtonType::Label && !(but.flag & (UI_HIDDEN | UI_SCROLLED))) {
       label_draw(C, drawn.region, block, &but);
+    }
+    else if (layout.empty() && ELEM(but.type, ButtonType::Num, ButtonType::NumSlider) && but.rnaprop && !(but.flag & (UI_HIDDEN | UI_SCROLLED))) {
+      layout_record(but.rect, number_layout_json(&but));
     }
     else {
       button_draw(&but);

@@ -2,9 +2,8 @@
 // by pane, three ways: look (the pixels of each region), data (areas, regions, headers, tools, tabs, panels, settings)
 // and behavior (the scene in numbers after each step of ui-states.json's `workspaces`, the same input in both).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { BOOT, openApp } from "../../tests/e2e/app.mjs";
-import { referenceBlender, version } from "../../tests/blender-reference.js";
+import { join } from "node:path";
+import { openApp } from "../../tests/e2e/app.mjs";
 import { comparePanes, contactSheet, DIFFERENT, EDGE } from "./compare.mjs";
 import { blenderKey, blenderText } from "./keys.mjs";
 
@@ -17,14 +16,13 @@ export const blenderPlan = (workspaces) => workspaces.map(({ steps, ...workspace
 
 // ---- Bylonder ----
 
-// The app with the workspace's startup file open and the workspace shown: the 2D Animation template is one of the app's,
-// the other templates' files are the reference Blender's.
+// The app with the workspace's startup file open by its link (src/workspace/examples.js), the Default Cube for Blender's
+// own, and the workspace shown.
 async function openWorkspace(browser, url, { id, template }, options) {
-  const ownTemplate = template === "2D_Animation", file = template && !ownTemplate;
-  const app = await openApp(browser, url, { ...options, ...(ownTemplate && { link: "2d-animation", node: null }), ...(file && BOOT) });
+  const link = !template ? "cube" : template === "2D_Animation" ? "2d-animation" : `template-${template.toLowerCase().replace("_", "-")}`;
+  const app = await openApp(browser, url, { ...options, link, node: null });
   try {
     app.page.setDefaultTimeout(60000);
-    if (file) await app.openFile(join(dirname(referenceBlender()), version.split(".", 2).join("."), "scripts/startup/bl_app_templates_system", template, "startup.blend"));
     await app.page.locator(`[data-workspace="${id}"]`).click();
     await rested(app);
     return app;
@@ -149,7 +147,8 @@ async function stepPoint(app, kind, at = [0.5, 0.5]) {
   const { type, index, python: pick } = areaOf(kind);
   const main = (await app.frame().evaluate(readMains)).filter(({ ui_type }) => ui_type === type).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[index];
   if (!main) throw Error(`No ${kind} area is shown`);
-  const [left, top, width, height] = main.rect;
+  // Blender counts a region's rows from its lowest, 0, the page from its highest (wm_window.cc).
+  const [left, , width, height] = main.rect, top = main.rect[1] - 1;
   if (Array.isArray(at)) return [left + width * at[0], top + height * at[1]];
   if (at.view) {
     const [x, y] = await python(app, `${pick}result = region.view2d.view_to_region(${at.view}, clip=False)`);

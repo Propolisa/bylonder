@@ -35,12 +35,14 @@
 #include "ED_util.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_access.hh"
+#include "UI_interface_c.hh"
 #include "UI_resources.hh"
 #include "RNA_enum_types.hh"
 #include "RNA_prototypes.hh"
 #include "WM_api.hh"
 #include "WM_keymap.hh"
 #include "WM_message.hh"
+#include "WM_toolsystem.hh"
 #include "WM_types.hh"
 #include "wm.hh"
 #include "wm_event_system.hh"
@@ -216,6 +218,82 @@ EXPORT(wm_area_new) ScrArea *wm_area_new(bContext *C, int spacetype, int subtype
   BLI_addtail(&screen->areabase, area);
   return area;
 }
+
+/* The window's workspace and its screen by the name of the workspace the page shows, for Blender's scripts
+ * (bpy.context.workspace). */
+EXPORT(wm_workspace_name_set) void wm_workspace_name_set(bContext *C, const char *name)
+{
+  const wmWindow *win = CTX_wm_window(C);
+  BLI_strncpy(WM_window_get_active_workspace(win)->id.name + 2, name, MAX_ID_NAME - 2);
+  BLI_strncpy(WM_window_get_active_screen(win)->id.name + 2, name, MAX_ID_NAME - 2);
+}
+
+/* Whether the page plays the scene, for ED_screen_animation_playing (Screen.is_animation_playing: the playback controls'
+ * Pause button): as while a frame is dragged, playback without a timer of Blender's. */
+EXPORT(wm_animation_playing_set) void wm_animation_playing_set(bContext *C, bool playing)
+{
+  WM_window_get_active_screen(CTX_wm_window(C))->scrubbing = playing;
+}
+
+/* What a screen keeps of a region beside its space's settings, a file's too: its View2D's rectangles (the visible one's
+ * xmin, xmax, ymin, ymax, then the total's), the size it was seen at and how it zooms, scrolls and aligns, as
+ * REGION_VIEW_LENGTH numbers; false for a region without one. */
+static constexpr int REGION_VIEW_LENGTH = 22;
+EXPORT(wm_region_view) bool wm_region_view(const ARegion *region, float *view)
+{
+  const View2D &v = region->v2d;
+  if (!(v.flag & V2D_IS_INIT)) {
+    return false;
+  }
+  const float values[REGION_VIEW_LENGTH] = {
+      v.cur.xmin, v.cur.xmax, v.cur.ymin, v.cur.ymax, v.tot.xmin,      v.tot.xmax,       v.tot.ymin,       v.tot.ymax,      float(v.oldwinx), float(v.oldwiny), v.min[0],
+      v.min[1],   v.max[0],   v.max[1],   v.minzoom,  v.maxzoom,       float(v.scroll),  float(v.keeptot), float(v.keepzoom), float(v.keepofs), float(v.flag),   float(v.align)};
+  std::copy_n(values, REGION_VIEW_LENGTH, view);
+  return true;
+}
+/* Set, the region's next layout fits the view to its size as Blender fits a file's to the window (view2d_region_reinit). */
+EXPORT(wm_region_view_set) void wm_region_view_set(ARegion *region, const float *view)
+{
+  View2D &v = region->v2d;
+  v.cur = {view[0], view[1], view[2], view[3]};
+  v.tot = {view[4], view[5], view[6], view[7]};
+  v.oldwinx = short(view[8]);
+  v.oldwiny = short(view[9]);
+  copy_v2_v2(v.min, view + 10);
+  copy_v2_v2(v.max, view + 12);
+  v.minzoom = view[14];
+  v.maxzoom = view[15];
+  v.scroll = eView2D_Scroll(int(view[16]));
+  v.keeptot = eView2D_KeepTot(int(view[17]));
+  v.keepzoom = eView2D_KeepZoom(int(view[18]));
+  v.keepofs = eView2D_KeepOfs(int(view[19]));
+  v.flag = eView2D_Flag(int(view[20]));
+  v.align = eView2D_Align(int(view[21]));
+}
+/* The offset an Image Editor or a Movie Clip Editor shows its image at (x, then y), or null. */
+EXPORT(wm_area_offset) float *wm_area_offset(ScrArea *area)
+{
+  SpaceLink *space = static_cast<SpaceLink *>(area->spacedata.first);
+  return area->spacetype == SPACE_IMAGE ? &reinterpret_cast<SpaceImage *>(space)->xof :
+         area->spacetype == SPACE_CLIP  ? &reinterpret_cast<SpaceClip *>(space)->xof :
+                                          nullptr;
+}
+/* An area's tool of its mode, Blender's default at first (WM_toolsystem_refresh_screen_area). */
+EXPORT(wm_area_tool_ensure) void wm_area_tool_ensure(bContext *C, ScrArea *area)
+{
+  WorkSpace *workspace = CTX_wm_workspace(C);
+  bToolKey key{};
+  if (WM_toolsystem_key_from_context(*CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C), area, &key) && !WM_toolsystem_ref_find(workspace, &key)) {
+    WM_toolsystem_update_from_context(C, workspace, CTX_data_scene(C), CTX_data_view_layer(C), area);
+  }
+}
+/* The sidebar tab chosen last, or ''. */
+EXPORT(wm_region_category) const char *wm_region_category(const ARegion *region)
+{
+  const auto *active = static_cast<const PanelCategoryStack *>(region->panels_category_active.first);
+  return active ? active->idname : "";
+}
+EXPORT(wm_region_category_set) void wm_region_category_set(ARegion *region, const char *idname) { ui::panel_category_active_set(region, idname); }
 
 /* What an operator shows in the area's header (ED_area_status_text), or ''. */
 EXPORT(wm_area_status) const char *wm_area_status(ScrArea *area) { return reinterpret_cast<BylonderArea *>(area)->status.c_str(); }

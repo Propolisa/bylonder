@@ -14,12 +14,12 @@ const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS 
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 // The view's state Bylonder draws with (view3d.js) as the area's SpaceView3D has it, by RNA path.
 const SHADING = { wire: 'WIREFRAME', solid: 'SOLID', material: 'MATERIAL', rendered: 'RENDERED' };
-// A View3DShading's settings by their RNA names (a .blend's, main-api.cc main_file_workspaces) as the view's state.
-export const shadingState = ({ type, ...values }) => ({ ...values, shading: Object.keys(SHADING).find((id) => SHADING[id] === type) ?? 'solid' });
 const SPACE_STATE = [
   ['show_gizmo', ['show_gizmo']],
   ['overlays', ['overlay', 'show_overlays']],
-  ['show_bones', ['overlay', 'show_bones']],
+  ...['show_bones', 'show_floor', 'show_ortho_grid', 'show_axis_x', 'show_axis_y', 'show_axis_z', 'show_cursor', 'show_text', 'show_extras',
+    'show_object_origins', 'show_object_origins_all', 'show_relationship_lines', 'show_outline_selected'].map((name) => [name, ['overlay', name]]),
+  ...['show_gizmo_navigate', 'lock_camera'].map((name) => [name, [name]]),
   ['xray', ['shading', 'show_xray'], (value) => !!value],
   ['color_type', ['shading', 'color_type']],
   ['use_compositor', ['shading', 'use_compositor']],
@@ -80,6 +80,8 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   };
   const fromSpace = () => {
     const data = space(false);
+    // Read first: a setting taken lays the page's regions out, which sets them.
+    const regions = Object.fromEntries(REGION_STATE.map((key) => [key, data[key]]));
     for (const [key, path, , back = (v) => v] of SPACE_STATE) {
       const raw = path.reduce((o, name) => o[name], data), value = back(raw);
       // An enum whose items are not there yet (the studio lights, before their files are) reads as ''.
@@ -88,8 +90,19 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
       if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value)
         : key.startsWith('use_scene_') ? view.setSceneLighting(key, value) : (view.state[key] = value));
     }
-    for (const key of REGION_STATE) if (data[key] !== laidOut[key]) view.state[key] = data[key];
+    for (const key of REGION_STATE) if (regions[key] !== laidOut[key]) view.state[key] = regions[key];
     view.sync?.();
+  };
+
+  // Its screen's settings, which put(taken) sets: the view draws by them, its regions as they say whatever the page last
+  // laid out.
+  const place = (put) => {
+    toSpace();
+    put(() => {
+      const data = space(false);
+      for (const key of REGION_STATE) laidOut[key] = view.state[key] = data[key];
+      fromSpace();
+    });
   };
 
   // What block-view.js needs to draw a region of the view's area: Main and the view made current before Blender reads
@@ -171,5 +184,5 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     .filter(([, el]) => el)
     .filter(([, el]) => !el.hidden && !el.parentElement?.hidden && el.isConnected).map(([type, el]) => [type, el.getBoundingClientRect()])
     .filter(([, r]) => r.width && r.height).map(([type, r]) => [type, { x: r.left, y: r.top, width: r.width, height: r.height }]));
-  return { header: headerRegion, toolHeader, sidebar, shelf, draw, rects, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf].forEach((el) => el.remove()); } };
+  return { header: headerRegion, toolHeader, sidebar, shelf, draw, rects, place, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf].forEach((el) => el.remove()); } };
 }

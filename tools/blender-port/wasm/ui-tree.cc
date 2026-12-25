@@ -39,6 +39,7 @@
 #include "DNA_world_types.h"
 #include "DNA_scene_types.h"
 #include "ED_screen.hh"
+#include "ED_view3d.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_enum_types.hh"
 #include "RNA_access.hh"
@@ -404,6 +405,16 @@ EXPORT(workbench_world) bool workbench_world(bContext *C, float *out)
   return true;
 }
 
+/* A 3D View's colors for what is drawn over it (display values): its background (3), its text's and its text's shadow's
+ * (4 each). */
+EXPORT(view3d_colors) void view3d_colors(const bContext *C, float *out)
+{
+  const Scene *scene = CTX_data_scene(C);
+  const View3D *v3d = CTX_wm_view3d(C);
+  ED_view3d_background_color_get(scene, v3d, out);
+  ED_view3d_text_colors_get(scene, v3d, out + 3, out + 7);
+}
+
 /* blender-port: workbench_materials.cc Material::Material(Object &, bool), which the draw engine (not in the module)
  * holds: Solid shading's Object or Random color of an object, its Object Color, or a hue hashed from its name (and its
  * library's path), in the scene linear space. */
@@ -662,6 +673,20 @@ std::string block_layout_json(const Block *block, rctf *r_rect)
   }
   recorded.erase(found);
   return out.str() + ']';
+}
+
+/* A number button a region's code places in a block without a layout (a channel's slider), as a row of its own. */
+std::string number_layout_json(Button *but)
+{
+  std::ostringstream out;
+  char scale[32];
+  SNPRINTF(scale, "%.3g", BLI_rctf_size_y(&but->rect) / UI_UNIT_Y);
+  out << "[{\"kind\":\"row\",\"scale_x\":1,\"scale_y\":" << scale;
+  rect_json(out, but->rect);
+  out << ",\"children\":[";
+  button_json(out, but);
+  out << "]}]";
+  return out.str();
 }
 
 static std::string block_json(const Block *block, const char *kind)

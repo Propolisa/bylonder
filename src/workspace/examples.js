@@ -1,4 +1,5 @@
 import { binaryFile, textFile } from "./project-model.js";
+import { blendProjectSource } from "./default-project.js";
 
 // Each example is a project folder under examples/, shipped as text, and its binary files (.blend files, sounds, pictures) as
 // assets fetched when it opens.
@@ -12,6 +13,19 @@ const files = async (id) => ({
   ...Object.fromEntries(inExample(id, sources).map(([path, source]) => [path, textFile(source)])),
   ...Object.fromEntries(await Promise.all(inExample(id, blends).map(async ([path, url]) => [path, binaryFile(new Uint8Array(await (await fetch(url)).arrayBuffer()))]))),
 });
+
+// The files File > New gives in Blender, General and each application template's, saved from it
+// (scripts/blender-screens.mjs): a new project's files, whose workspaces open with the .blend.
+const startups = import.meta.glob("./startup/*.blend", { query: "?url", import: "default", eager: true });
+export const startupFiles = async (name) => ({
+  "importmap.json": json({ imports: {} }),
+  "types.json": json({ imports: {} }),
+  "index.js": textFile(blendProjectSource("startup.blend")),
+  "startup.blend": binaryFile(new Uint8Array(await (await fetch(startups[`./startup/${name}.blend`])).arrayBuffer())),
+});
+// Blender's application templates (File > New) but 2D Animation, which is an example with a feature page of its own.
+const templates = ["Sculpting", "Storyboarding", "VFX", "Video_Editing"].map((name) =>
+  ({ id: `template-${name.toLowerCase().replace("_", "-")}`, title: name.replace("_", " "), template: true, files: () => startupFiles(name) }));
 
 // Blender's default workspaces with their object modes (startup.blend's WorkSpace.object_mode). A workspace's third item
 // is where its 3D View's overlay starts other than Blender's default (View3DOverlay settings).
@@ -79,4 +93,4 @@ export const examples = [
   { id: "animation", title: "Keyframe Animation" },
   // An application template: its startup file and workspaces (File > New > 2D Animation).
   { id: "2d-animation", title: "2D Animation", template: true, workspaces: [["2D Animation", "PAINT_GREASE_PENCIL"], ["2D Full Canvas", "PAINT_GREASE_PENCIL"]] },
-].map((example) => ({ ...example, files: () => files(example.id) }));
+].map((example) => ({ ...example, files: () => files(example.id) })).concat(templates);

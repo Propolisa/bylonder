@@ -9,6 +9,8 @@ import { view_3d as theme } from '../editors/interface/userdef-default-theme.js'
 
 const NONE = [];
 const OBJECT_CENTER = theme.object_origin_size + 1, PIXEL = 1;
+// The others' origins: TH_TRANSFORM with its alpha lowered by 80 (overlay_instance.cc).
+const DESELECTED = [...theme.transform.slice(0, 3), (255 - 80) / 255];
 // TH_WIRE with its alpha lowered by 30.
 const OUTLINE = [...theme.wire.slice(0, 3), (255 - 30) / 255];
 
@@ -54,8 +56,9 @@ export function createOriginOverlay(scene, { objects, color }) {
   let positions = new Float32Array(0), colors = new Float32Array(0);
   return {
     mesh,
-    // Fills the points from the objects and shows them, or hides them; called per view before it renders.
-    update(shown) {
+    // Fills the points from the objects and shows them, or hides them; called per view before it renders, with its
+    // state: Origins (All) shows those of the others too.
+    update(shown, { show_object_origins_all: all = false } = {}) {
       const list = shown ? objects() : NONE;
       if (positions.length < list.length * 3) {
         positions = new Float32Array(list.length * 6);
@@ -63,7 +66,7 @@ export function createOriginOverlay(scene, { objects, color }) {
       }
       let n = 0;
       for (const node of list) {
-        const c = color(node);
+        const c = color(node) ?? (all ? DESELECTED : null);
         if (!c) continue;
         const p = node.getAbsolutePosition();
         positions[n * 3] = p.x; positions[n * 3 + 1] = p.y; positions[n * 3 + 2] = p.z;

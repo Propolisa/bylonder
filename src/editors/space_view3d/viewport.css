@@ -18,7 +18,7 @@
 .nav-buttons{position:absolute;right:8px;top:93.2px;display:flex;flex-direction:column;gap:2px;padding:1.8px 0;border:1px solid var(--bl-view3d-header);border-radius:14px;background:var(--bl-view3d-header);z-index:3}
 .nav-buttons .bl-icon-button{width:28px;min-width:28px;height:28px;padding:0;border-radius:50%;background:transparent}
 .nav-buttons .bl-icon-button:hover{background:#ffffff26}
-.overlays-off .nav-gizmo,.overlays-off .nav-buttons,.overlays-off .view-label{display:none}
+.overlays-off .view-label,.view-label[hidden]{display:none}
 .gizmos-off .nav-gizmo,.gizmos-off .nav-buttons{display:none}
 /* The camera view's border, its lines where drawviewborder draws them (view3d.js), the passepartout
    (TH_CAMERA_PASSEPARTOUT at the camera's alpha) around it. */
@@ -26,7 +26,7 @@
 .camera-border.passepartout{border-color:var(--bl-viewport)}
 /* Its lines a pixel outside the camera frame (drawviewborder x1i = x1 - 1). drawviewborder's dashes: dash_width 6 at udash_factor 0.5, 3 pixels on and 3 off. */
 .camera-border.guides::after{content:"";position:absolute;inset:-1px;--dash:var(--bl-camera-border) 0 3px,transparent 3px 6px;background:repeating-linear-gradient(90deg,var(--dash)) top/100% 1px no-repeat,repeating-linear-gradient(90deg,var(--dash)) bottom/100% 1px no-repeat,repeating-linear-gradient(180deg,var(--dash)) left/1px 100% no-repeat,repeating-linear-gradient(180deg,var(--dash)) right/1px 100% no-repeat}
-.camera-border[hidden]{display:none}
+.camera-border[hidden],.nav-buttons [hidden]{display:none}
 #toast{left:50%;transform:translateX(-50%);bottom:10px;background:var(--bl-popup);border:1px solid var(--bl-popup-line);border-radius:5px;color:var(--bl-text);font:var(--bl-font)}
 dialog{background:var(--bl-header);color:var(--bl-text);border:1px solid var(--bl-gap);border-radius:5px;font:var(--bl-font);box-shadow:0 6px 20px #0008}
 /* The HUD region (ED_area_type_hud): Adjust Last Operation over the main region's bottom left corner. */

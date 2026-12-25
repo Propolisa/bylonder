@@ -17,15 +17,16 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   // The workspaces (examples.js GENERAL by default), each opening the screen the scene's window has by its id
   // (docs/blender-boundary.md, Workspaces), or Layout's where it has none; one with areas (a .blend's, or an added
   // template's) has a screen of them (file-screen.js).
-  const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas]) => ({ id: workspaceId(name), name, mode, overlay, areas,
+  const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas, show_statusbar = true]) => ({ id: workspaceId(name), name, mode, overlay, areas, show_statusbar,
     screen: areas?.length ? fileScreenName(name, areas) : workspaceId(name) }));
   let workspaces = workspacesOf(GENERAL);
   const isOwn = (id) => OWN_SCREENS.some(({ name }) => workspaceId(name) === id);
   let selected = 'layout';
   const current = () => selected;
   const screen = () => workspaces.find((w) => w.id === selected).screen;
-  // The workspace's id, the overlay settings its 3D View starts with and its file screen's areas.
-  const workspace = () => { const { id, overlay, areas } = workspaces.find((w) => w.id === selected); return { id, overlay, areas }; };
+  // The workspace's id and name, the overlay settings its 3D View starts with, its file screen's areas and whether it
+  // shows the status bar.
+  const workspace = () => { const { id, name, overlay, areas, show_statusbar } = workspaces.find((w) => w.id === selected); return { id, name, overlay, areas, show_statusbar }; };
   const sendScreen = (mode) => send('screen', { screen: screen(), workspace: workspace(), mode });
   // As ED_workspace_change: the workspace's object mode where it differs from the last one's.
   const setWorkspace = id => {
@@ -121,6 +122,10 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     const topbarArea = sceneTopbar();
     if (topbarArea && !hosted.has(topbarArea)) {
       hosted.add(topbarArea);
+      topbarArea.onEdit(() => {
+        workspaces.find((w) => w.id === selected).show_statusbar = topbarArea.statusbar;
+        sync();
+      });
       topbarArea.host(operators, extensions, examples.filter(isBlenders).map(titleOf), examples.filter((example) => !isBlenders(example)).map(titleOf));
     }
     return topbarArea;
@@ -162,11 +167,11 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const tabs = $('workspace-tabs');
   // Blender's Add Workspace: the startup file's workspaces and the application templates' (screens.json), each added after
   // the others with the screen it has there and shown.
-  const addWorkspace = ({ name, object_mode: mode, areas }) => {
+  const addWorkspace = ({ name, object_mode: mode, areas, show_statusbar }) => {
     const names = workspaces.map((w) => w.name), numbered = (n) => (n ? `${name}.${String(n).padStart(3, '0')}` : name);
     let n = 0;
     while (names.includes(numbered(n))) n++;
-    const before = workspaces.find((w) => w.id === selected).mode, list = [...listed, [numbered(n), mode, {}, areas]];
+    const before = workspaces.find((w) => w.id === selected).mode, list = [...listed, [numbered(n), mode, {}, areas, show_statusbar]];
     workspacesChanged(list, numbered(n));
     setWorkspaces(list, numbered(n));
     entering = null;
@@ -194,7 +199,11 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     entering = first.mode === 'OBJECT' ? null : first.mode;
     sync();
   };
-  const sync = () => tabs.querySelectorAll('[data-workspace]').forEach(b => b.classList.toggle('active', b.dataset.workspace === current()));
+  const statusbar = document.querySelector('.bl-statusbar');
+  const sync = () => {
+    tabs.querySelectorAll('[data-workspace]').forEach(b => b.classList.toggle('active', b.dataset.workspace === current()));
+    statusbar.hidden = !workspace().show_statusbar;
+  };
   setWorkspaces();
   new MutationObserver(sync).observe(document.querySelector('#workspace'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   sync();

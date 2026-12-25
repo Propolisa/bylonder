@@ -17,6 +17,7 @@ import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { contextStruct, idStruct, inPythonContext, structNames } from '../../python/bpy_rna.js';
 import { operatorIdname } from '../../makesrna/rna.js';
 import { areaRegions, editorType, spaceKeymaps, spaceName, toolbarPanel } from './editor-types.js';
+import { screenSettings, setAreaSettings, withContextArea } from './area-settings.js';
 import '../space_view3d/view3d-regions.css';
 import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
 import { colorManagementFiles } from '../../imbuf/colormanagement.js';
@@ -58,8 +59,8 @@ const makesUndo = ({ rna } = {}) => !rna || (!!rna.pointer[1] && !NO_UNDO.some((
 const tellError = (error) => windowReport('ERROR', error.message ?? String(error));
 
 //   uiType: its editor type (Area.ui_type); header: the element its header goes in, false for none; without: its region
-//   types not to show; space: its space data's settings at first ({ view: 'GRAPH' }); init(area): before Blender first
-//   lays the area out; drawn(main): after its main region drew, for what Babylon draws under it (main: the region's element); finished(ops): after operators finished in it;
+//   types not to show; place: what its screen says of it (dock.js), whose settings its space gets; init(area): before
+//   Blender first lays the area out; drawn(main): after its main region drew, for what Babylon draws under it (main: the region's element); finished(ops): after operators finished in it;
 //   edited(): after an operator that ends or runs in it, or a button, changed its data; context: what the page's own operators read of it as the
 //   context area (wm-operators.js); window: whether it is in a window of its own (wm-areas.js keeps);
 //   respaced: its space's refresh runs before each redraw (the Graph Editor's sets its curves' colors, which undo reads
@@ -67,10 +68,11 @@ const tellError = (error) => windowReport('ERROR', error.message ?? String(error
 //   operator runs modally; changed(name): after a button's edit, in place of an undo step; runs(run): runs an operator of
 //   its menus and buttons; adjust(tree): a menu before it opens (tree-menu.js); headerTrees(trees), headerEnd(): the
 //   header's layouts as the editor shows them, and what it adds after them.
-export function mountBlenderArea(section, { uiType, header: headerHost, without = [], space = {}, init = () => {}, drawn = () => {}, finished = () => {}, edited: changedData = () => {}, report = tellError, context: own = {}, window = false,
+export function mountBlenderArea(section, { uiType, header: headerHost, without = [], place = null, init = () => {}, drawn = () => {}, finished = () => {}, edited: changedData = () => {}, report = tellError, context: own = {}, window = false,
   respaced = false, pageMain = false, changed = null, runs = (run) => run(), adjust, headerTrees: shownTrees = (trees) => trees, headerEnd = () => null }) {
   const { spacetype, subtype } = editorType(uiType);
   const area = markRaw(blenderWindow().area(spacetype, subtype));
+  const inOwnArea = (fn) => area.inContext(RGN_TYPE_WINDOW, (C) => withContextArea(C, fn)), settle = screenSettings(inOwnArea);
   init(area);
   const name = spaceName(area.pointer), keymaps = spaceKeymaps(name), tools = toolbarPanel(name);
   const regions = areaRegions(area.pointer).filter(({ type }) => !without.includes(type)), regionOf = (type) => regions.find((region) => region.type === type);
@@ -101,6 +103,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     made = true;
     // An operator's File Browser is set up already (fileselect_area_set); its refresh is the window's.
     if (!window) area.refresh();
+    if (Object.keys(unsettled).length) inOwnArea((struct) => setAreaSettings(struct, unsettled));
   };
   // What Blender's code shows of the module's gaps is told once, and the region stays as it was.
   // Out of the region's layout, which its size must not change.
@@ -176,7 +179,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   };
   // An area that does not show draws nothing; it draws when it shows again (resized). One an operator closed as it
   // finished (the File Browser's window) is gone, though the window may still tell it so.
-  const refresh = () => { if (!showing()) return; layout(); if (respaced) area.refresh(); state.revision++; toolbar?.draw(); drawMain(); };
+  const refresh = () => { if (!showing()) return; layout(); if (toolbar) area.ensureTool(); if (respaced) area.refresh(); state.revision++; toolbar?.draw(); drawMain(); };
   // A redraw at the next frame, as ED_area_tag_redraw leaves it to the window's draw, however often it is tagged.
   let tagged = 0;
   const tagRedraw = () => { tagged ||= requestAnimationFrame(() => { tagged = 0; refresh(); }); };
@@ -226,16 +229,16 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     keys: (idname, props, strict) => blenderKeys(keymapNames(), idname, props, strict),
   });
   if (toolbar) elements[RGN_TYPE_TOOLS] = toolbar.el;
-  // The space's settings, in the space's screen's context: its region flags are found through it (rna_area_from_space).
-  // One a screen sets is the area's own again on a screen that does not name it.
-  const ownSettings = {};
-  const setSpace = (values = {}) => {
-    if (!Object.keys({ ...ownSettings, ...values }).length) return;
-    python(({ space_data: data }) => {
-      for (const name of Object.keys(values)) ownSettings[name] ??= data[name];
-      Object.assign(data, ownSettings, values);
-    });
-    refresh();
+  // Its screen's settings, in the space's screen's context: its region flags are found through it (rna_area_from_space).
+  // Those its space cannot have before its first refresh are set after it.
+  let unsettled = {};
+  const setPlace = (at) => {
+    if (!at) return;
+    const later = settle(at);
+    if (!later) return;
+    if (!made) unsettled = later;
+    // Laid out once the page has the screen's areas in place.
+    tagRedraw();
   };
 
   // Blender lays a region out once it has its rectangle (from its element, after the first render).
@@ -334,7 +337,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     },
   });
   app.mount(section);
-  setSpace(space);
+  setPlace(place);
   const inLayout = (e) => !!e.target.closest?.('.bl-area-layout');
   const drawnAt = (e) => !inLayout(e) && DRAWN.find((type) => elements[type]?.contains(e.target));
   // Keys go to the area under the pointer, as Blender's do.
@@ -344,7 +347,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const pressed = (e) => { if (!pageMain && drawnAt(e)) section.setPointerCapture?.(e.pointerId); };
   const noMenu = (e) => e.preventDefault();
   // Its screen's settings, each time the screen is switched to (screen/dock.js).
-  const placed = ({ detail }) => setSpace(detail.space);
+  const placed = ({ detail }) => setPlace(detail);
   const listeners = { pointerenter: entered, pointerdown: pressed, contextmenu: noMenu, 'editor-place': placed };
   for (const [type, listener] of Object.entries(listeners)) section.addEventListener(type, listener);
   const resized = new ResizeObserver(() => refresh());
@@ -377,11 +380,11 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     // The regions around the main one, drawn again.
     redrawBars: () => { state.revision++; },
     tagRedraw,
-    setSpace,
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     python,
     dispose() {
       freed = true;
+      settle.end();
       cancelAnimationFrame(tagged);
       unregister();
       for (const [type, listener] of Object.entries(listeners)) section.removeEventListener(type, listener);

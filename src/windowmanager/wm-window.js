@@ -181,6 +181,8 @@ export class Area {
   // needs once it is laid out: the File Browser's parameters and directory. After that the window's events run it when
   // Blender tags the area.
   refresh() { this.inContext(RGN_TYPE_WINDOW, (C) => x.anim_area_refresh(C, this.pointer)); }
+  // Its mode's tool, Blender's default at first.
+  ensureTool() { this.inContext(RGN_TYPE_WINDOW, (C) => x.wm_area_tool_ensure(C, this.pointer)); }
   free() { areaClose(this.window.C, this.pointer); }
 }
 
@@ -191,6 +193,13 @@ export class Window {
     this.C = main.C;
   }
   set size({ width, height }) { x.wm_window_size_set(this.C, width, height); }
+  // Whether the page plays the scene.
+  set playing(on) { x.wm_animation_playing_set(this.C, on); }
+  // The name of the workspace the page shows, its screen's too.
+  set workspace(name) { withString(name, (p) => x.wm_workspace_name_set(this.C, p)); }
+  // Whether the window shows its status bar (Window > Show Status Bar).
+  get statusbar() { return inContext(this.C, (context) => context.screen.show_statusbar); }
+  set statusbar(on) { inContext(this.C, (context) => { context.screen.show_statusbar = on; }); }
   // What events may run now: undefined before any, 'listed' as allow() gave it, or the space and revision it is of.
   allowed;
   // The operators (Python idnames) events may run; the others pass their events on, unhandled, to the page.

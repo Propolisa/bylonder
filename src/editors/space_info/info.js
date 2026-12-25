@@ -3,8 +3,8 @@
 import { mountBlenderArea } from '../screen/blender-area.js';
 import { subscribeReports } from '../../windowmanager/wm-reports.js';
 
-export function mountInfo(section, { header }) {
-  const area = mountBlenderArea(section, { uiType: 'INFO', header });
+export function mountInfo(section, { header, place }) {
+  const area = mountBlenderArea(section, { uiType: 'INFO', header, place });
   const unsubscribe = subscribeReports(() => area.refresh());
   return { ...area, dispose() { unsubscribe(); area.dispose(); } };
 }

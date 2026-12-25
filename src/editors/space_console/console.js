@@ -9,11 +9,11 @@ import { report } from '../../windowmanager/wm-reports.js';
 
 // finished(): after a line ran (console.execute), what it changed of Main drawn.
 const ran = (operators) => operators.some(({ idname }) => idname === 'CONSOLE_OT_execute');
-export function mountConsole(section, { header, finished = () => {} }) {
+export function mountConsole(section, { header, place, finished = () => {} }) {
   let area = null, disposed = false;
   const mount = () => {
     if (disposed) return;
-    area = mountBlenderArea(section, { uiType: 'CONSOLE', header, finished: (operators) => { if (ran(operators)) { pythonRan(); finished(); } } });
+    area = mountBlenderArea(section, { uiType: 'CONSOLE', header, place, finished: (operators) => { if (ran(operators)) { pythonRan(); finished(); } } });
   };
   const shown = new ResizeObserver(() => {
     if (!section.clientWidth || !section.clientHeight) return;

@@ -11,6 +11,7 @@ import { BlockView, keepDrawn, PanelsView } from '../interface/block-view.js';
 import { focusUnlessInside } from '../../overrides/browser/region-focus.js';
 import { panelState } from '../interface/layout-view.js';
 import { pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { screenSettings, withContextArea } from '../screen/area-settings.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
@@ -25,7 +26,7 @@ import '../interface/components/tailwind.css';
 const { exports: x } = blenderModule;
 const SPACE_PROPERTIES = 4, RGN_TYPE_NAV_BAR = 9;
 
-export function mountProperties(host, { world, editor, history, systems, properties, files = [] }, areaId = 'properties', headerHost) {
+export function mountProperties(host, { world, editor, history, systems, properties, files = [] }, areaId = 'properties', headerHost, place = null) {
   const key = 'bylonder:properties:' + areaId;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* No saved state: Blender's defaults. */ }
@@ -36,6 +37,9 @@ export function mountProperties(host, { world, editor, history, systems, propert
   const space = () => pointerStruct(structFind('SpaceProperties'), 0, x.anim_area_space(area.pointer) >>> 0);
   const ob = () => editor.selection.active;
   const sync = world.mainSync;
+  // Its screen's settings, set once its tabs are laid out: Blender lists only those the context has.
+  const settle = screenSettings((fn) => area.inContext(RGN_TYPE_WINDOW, (C) => withContextArea(C, fn)));
+  let unsettled = place;
 
   // Region sizes from the editor's own boxes, as the screen gives Blender's regions theirs.
   const size = { width: 300, height: 600, nav: 30, header: 26 };
@@ -101,7 +105,14 @@ export function mountProperties(host, { world, editor, history, systems, propert
       sync?.flush();
       layout();
       const header = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)) ?? [];
-      const nav = area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
+      const navigation = () => area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
+      let nav = navigation();
+      if (unsettled) {
+        settle(unsettled);
+        unsettled = null;
+        layout();
+        nav = navigation();
+      }
       const main = area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C));
       const headerView = h('div', { class: 'bl-ui bl-properties-header flex min-w-0 flex-1 items-center' }, keepDrawn(drawnHeader, header, (trees) => trees.map((tree) => h(BlockView, { tree, ui: ui[RGN_TYPE_HEADER], header: true }))));
       const tab = space().context;
@@ -130,6 +141,8 @@ export function mountProperties(host, { world, editor, history, systems, propert
   return {
     refresh() { state.revision++; },
     context(id) { space().context = id; state.revision++; },
-    dispose() { unsubscribers.forEach((fn) => fn()); observer.disconnect(); app.unmount(); area.dispose(); },
+    // Another screen's settings (screen/dock.js).
+    place(at) { unsettled = at; state.revision++; },
+    dispose() { settle.end(); unsubscribers.forEach((fn) => fn()); observer.disconnect(); app.unmount(); area.dispose(); },
   };
 }

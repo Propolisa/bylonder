@@ -12,9 +12,9 @@ import { activeSpace } from '../screen/editor-types.js';
 // The project's entry point, which the Text Editor shows first and cannot unlink.
 const ENTRY = 'index.js';
 
-export function mountTextEditor(section, { header, files, context, beforeRun = () => {}, afterRun = () => {} }) {
+export function mountTextEditor(section, { header, place, files, context, beforeRun = () => {}, afterRun = () => {} }) {
   const editor = { beforeRun, afterRun, context };
-  const area = mountBlenderArea(section, { uiType: 'TEXT_EDITOR', header, finished: () => files.flush(), context: { textEditor: editor } });
+  const area = mountBlenderArea(section, { uiType: 'TEXT_EDITOR', header, place, finished: () => files.flush(), context: { textEditor: editor } });
   editor.area = { space: 'TEXT_EDITOR' };
   editor.space = () => activeSpace(area.area.pointer);
   editor.refresh = area.refresh;

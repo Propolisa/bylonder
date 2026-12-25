@@ -1724,9 +1724,8 @@ EXPORT(main_context_refresh) void main_context_refresh(BlenderMain *ctx)
 
 /* The file's workspaces as File > Open with Load UI shows them, recorded before setup_app_data swaps them for the open
  * ones (G_FILE_NO_UI): its window's active workspace, then each workspace's name, object mode and screen, whose areas
- * have their vertices' rectangle (x1, y1, x2, y2 from the bottom left), Area.ui_type, a 3D View's shading, a Movie Clip
- * Editor's view and mode and their regions' visibility.
- * Empty when the file has no window. */
+ * have their vertices' rectangle (x1, y1, x2, y2 from the bottom left), Area.ui_type and the data-blocks they show; the
+ * page reads the rest of them through RNA (editors/screen/file-workspaces.js). Empty when the file has no window. */
 static std::string file_workspaces;
 static std::string json_string(const char *text)
 {
@@ -1736,60 +1735,38 @@ static std::string json_string(const char *text)
   }
   return out + "\"";
 }
-/* A property's value as JSON: an enum's by its item's identifier. */
-static std::string property_json(bContext *C, PointerRNA ptr, const char *name)
+/* An enum property's value as JSON, by its item's identifier. */
+static std::string enum_json(bContext *C, PointerRNA ptr, const char *name)
 {
   PropertyRNA *prop = RNA_struct_find_property(&ptr, name);
   const char *identifier = "";
-  switch (prop ? RNA_property_type(prop) : PROP_POINTER) {
-    case PROP_BOOLEAN:
-      return RNA_property_boolean_get(&ptr, prop) ? "true" : "false";
-    case PROP_INT:
-      return std::to_string(RNA_property_int_get(&ptr, prop));
-    case PROP_FLOAT:
-      return std::to_string(RNA_property_float_get(&ptr, prop));
-    case PROP_ENUM:
-      RNA_property_enum_identifier(C, &ptr, prop, RNA_property_enum_get(&ptr, prop), &identifier);
-      return json_string(identifier);
-    default:
-      return "null";
-  }
+  RNA_property_enum_identifier(C, &ptr, prop, RNA_property_enum_get(&ptr, prop), &identifier);
+  return json_string(identifier);
 }
-/* A 3D View's View3DShading settings a file opens with, by their RNA names. */
-static const char *VIEW3D_SHADING[] = {"type", "light", "studio_light", "studiolight_rotate_z", "studiolight_intensity", "studiolight_background_alpha",
-                                       "studiolight_background_blur", "use_scene_world", "use_scene_lights", "use_scene_world_render",
-                                       "use_scene_lights_render"};
-/* Settings by their RNA names, as a JSON object. */
-static std::string settings_json(bContext *C, const PointerRNA &ptr, Span<const char *> names)
+/* The data-blocks an area's space shows, by property: each its collection in bpy.data and name. */
+static std::string shown_ids_json(bScreen *screen, ScrArea &area)
 {
-  std::string settings;
-  for (const char *name : names) {
-    settings += (settings.empty() ? "" : ",") + json_string(name) + ":" + property_json(C, ptr, name);
+  std::string ids;
+  PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, RNA_Space, area.spacedata.first);
+  RNA_STRUCT_BEGIN (&ptr, prop) {
+    if (RNA_property_type(prop) != PROP_POINTER) {
+      continue;
+    }
+    const PointerRNA value = RNA_property_pointer_get(&ptr, prop);
+    const ID *id = value.data && RNA_struct_is_ID(value.type) ? static_cast<const ID *>(value.data) : nullptr;
+    if (id && !(id->flag & ID_FLAG_EMBEDDED_DATA)) {
+      ids += (ids.empty() ? "" : ",") + json_string(RNA_property_identifier(prop)) + ":[" + json_string(BKE_idtype_idcode_to_name_plural(GS(id->name))) + "," +
+             json_string(id->name + 2) + "]";
+    }
   }
-  return "{" + settings + "}";
+  RNA_STRUCT_END;
+  return "{" + ids + "}";
 }
 static std::string area_json(bContext *C, bScreen *screen, ScrArea &area)
 {
-  std::string regions;
-  for (const ARegion &region : area.regionbase) {
-    const char *type = nullptr;
-    if (RNA_enum_identifier(rna_enum_region_type_items, region.regiontype, &type)) {
-      regions += (regions.empty() ? "" : ",") + json_string(type) + ":" + ((region.flag & RGN_FLAG_HIDDEN) ? "false" : "true");
-    }
-  }
-  const auto rect = [](const ScrArea &a) {
-    return std::to_string(a.v1->vec.x) + "," + std::to_string(a.v1->vec.y) + "," + std::to_string(a.v3->vec.x) + "," + std::to_string(a.v3->vec.y);
-  };
-  std::string settings;
-  if (area.spacetype == SPACE_VIEW3D) {
-    View3D *v3d = static_cast<View3D *>(area.spacedata.first);
-    settings = ",\"shading\":" + settings_json(C, RNA_pointer_create_discrete(&screen->id, RNA_View3DShading, &v3d->shading), Span<const char *>(VIEW3D_SHADING, ARRAY_SIZE(VIEW3D_SHADING)));
-  }
-  else if (area.spacetype == SPACE_CLIP) {
-    settings = ",\"space\":" + settings_json(C, RNA_pointer_create_discrete(&screen->id, RNA_SpaceClipEditor, area.spacedata.first), Span<const char *>({"view", "mode"}));
-  }
-  return "{\"rect\":[" + rect(area) + "],\"ui_type\":" + property_json(C, RNA_pointer_create_discrete(&screen->id, RNA_Area, &area), "ui_type") +
-         settings + ",\"regions\":{" + regions + "}}";
+  return "{\"rect\":[" + std::to_string(area.v1->vec.x) + "," + std::to_string(area.v1->vec.y) + "," + std::to_string(area.v3->vec.x) + "," +
+         std::to_string(area.v3->vec.y) + "],\"ui_type\":" + enum_json(C, RNA_pointer_create_discrete(&screen->id, RNA_Area, &area), "ui_type") +
+         ",\"ids\":" + shown_ids_json(screen, area) + "}";
 }
 /* A file's window manager as record_file_workspaces reads it: its windows, with the scene, workspace and screen of each.
  * The module's own, which alone has a runtime, keeps to the type's defaults (modifier-api.cc IDType_ID_WM): its window's
@@ -1867,7 +1844,7 @@ static void record_file_workspaces(bContext *C, Main *file)
       }
     }
     workspaces += (workspaces.empty() ? "" : ",") + std::string("{\"name\":") + json_string(workspace.id.name + 2) + ",\"object_mode\":" +
-                  property_json(C, RNA_id_pointer_create(&workspace.id), "object_mode") + ",\"areas\":[" + areas + "]}";
+                  enum_json(C, RNA_id_pointer_create(&workspace.id), "object_mode") + ",\"areas\":[" + areas + "]}";
   }
   file_workspaces = "{\"active\":" + json_string(active->id.name + 2) + ",\"workspaces\":[" + workspaces + "]}";
 }

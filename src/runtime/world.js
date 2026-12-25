@@ -37,7 +37,7 @@ registerModifier(geometryNodesDefinition);
 //   input: run payload (base, importmap, files, animation, remember, overrides, scene: { id, name, builder })
 //   hooks: commit() for undo steps, changed() for scene edits, onAnimation(data), notify(text),
 //          setCamera(next) when the scene camera changes (the host decides what camera view means),
-//          renameScene(name) when the scene is renamed in Properties, fileWorkspaces(ui) when a .blend opened has a UI
+//          renameScene(name) when the scene is renamed in Properties, fileWorkspaces(read) when a .blend opened, whose UI read() gives
 //   audioContext: where the scene's Babylon audio engines play (a render job's OfflineAudioContext); the speakers if none
 export async function createWorld({ input, engine, canvas, hooks = {}, audioContext = null }) {
   const { commit = () => {}, changed = () => {}, onAnimation = () => {}, notify = console.warn, setCamera = () => {}, renameScene = () => {}, fileWorkspaces = () => {} } = hooks;
@@ -178,15 +178,15 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   world.shadows = createLightShadows(scene, { warn: (message) => report('WARNING', message) });
   // A Material Preview view or one showing the studio light (preview) draws in scene linear through its film too, over
   // its own background (a display color) where nothing is drawn, as EEVEE's film with the world's opacity 0.
-  world.beforeViewRender = ({ rendered, preview = false, background = null, compositor, frame = null, studio = { viewRotation: false, rotateZ: 0 } }) => {
+  world.beforeViewRender = ({ rendered, sceneWorld = rendered, preview = false, background = null, compositor, frame = null, studio = { viewRotation: false, rotateZ: 0 } }) => {
     world.shadows.setActive(rendered || preview, world.renderSettings.state.eevee.shadowRayCount);
     setCameraRays(rendered || preview);
     world.compositor?.setViewportActive(compositor, frame);
     // A rendered view draws in scene linear and displays through its camera's final post-process (the compositor works
     // before it); a compositor graph of Babylon's own displays what its blocks draw.
     const sceneLinear = rendered ? !world.compositor?.drawsScene : preview;
-    world.renderSettings.setView({ rendered, sceneLinear, background: preview ? background : null });
-    world.worlds.setViewportActive(rendered, sceneLinear);
+    world.renderSettings.setView({ rendered, sceneLinear, background: preview && (rendered || !sceneWorld) ? background : null });
+    world.worlds.setViewportActive(sceneWorld, sceneLinear);
     world.worlds.setStudio(studio);
   };
   world.compositor = documentState.register("compositor", createCompositor(world, { commit, notify }));

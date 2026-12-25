@@ -100,7 +100,8 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   });observer.observe(host);
   // Blender keeps each area at least one header high (screen_geom_vertices_scale).
   const minSize=horizontal=>{const header=parseFloat(getComputedStyle(host).getPropertyValue('--bl-header-h'))||26,length=horizontal?state.height:state.width;return length?Math.min(50,100*header/length):8;};
-  const place=id=>screenOf().places?.[id],elementOf=id=>items.find(item=>item.id===id).element;
+  // What the shown screen says of an area, with its id and the screen's name.
+  const place=id=>{const at=screenOf().places?.[id];return at&&{...at,id,screen:state.screen??''};},elementOf=id=>items.find(item=>item.id===id).element;
   // Makes the areas that show and are not made yet.
   const realize=()=>{for(const item of items){
     if(!item.type||instances.has(item.id)||!factories.has(item.type)||(lazy.has(item.type)&&item.id!==focus()&&!visible(state.layout.order.indexOf(item.id))))continue;
@@ -318,7 +319,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     if(added)screens[name]=screen;
     for(const [id,type] of screens[next]?.extras??[])if(!ids.includes(id))addArea(id,type);
     state.screen=next;load();
-    for(const [id,at] of Object.entries(screenOf().places??{}))tell(id,at);
+    for(const id of Object.keys(screenOf().places??{}))tell(id,place(id));
     persist();
   };
   return {show,toggle,reset,openMenu,setFactory,place,elementOf,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());host.removeEventListener('keydown',keyboard,true);app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};

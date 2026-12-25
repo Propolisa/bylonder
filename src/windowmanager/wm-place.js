@@ -8,6 +8,10 @@ export const PLACE_ROOT = '/';
 // The app page's place (workspace/app.js): files() as [path, bytes, modified ms if known], keep(path, bytes), open(path), and begin() and
 // done(what begin gave) around each browse.
 export const projectPlace = () => globalThis.parent?.bylonderPlace ?? null;
+// The root lists the names in shownAtRoot alone while there is one: this one, no file's, keeps the module's own folders
+// out of a File Browser editor between browses.
+const PLACE = '.place';
+shownAtRoot.add(PLACE);
 // The module's own files (its temporary and user folders, hidden caches), which are not the place's.
 const internal = (path) => /^\/(tmp|user)\/|\/\./.test(path) || path === PROJECT_BLEND;
 
@@ -28,6 +32,7 @@ export async function inPlace(place, browse) {
     const inside = (path) => !internal(path) && (shownAtRoot.has(path.split('/')[1]) || path.lastIndexOf('/') === 0);
     for (const [path, bytes] of files) if (before.get(path) !== bytes && inside(path)) place.keep(path.slice(PLACE_ROOT.length), bytes);
     shownAtRoot.clear();
+    shownAtRoot.add(PLACE);
     const { blendData } = await import('../python/bpy_rna.js');
     const linked = new Set([...blendData().libraries].map((library) => library.filepath.replace(/^\/+/, PLACE_ROOT)));
     for (const [path, bytes] of mounted) if (files.get(path) === bytes && !linked.has(path)) files.delete(path);

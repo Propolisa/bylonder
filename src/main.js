@@ -35,11 +35,11 @@ import * as BABYLON from "@babylonjs/core";
 import "./style.css";
 import "./theme.css";
 import "./editors/space_view3d/viewport.css";
+import { keepAreas, keptAreas } from "./editors/screen/area-settings.js";
 import { createViewportOverlays, createViewportStatus } from "./editors/space_view3d/viewport-ui.js";
 import { createViews } from "./editors/space_view3d/views.js";
 import { rememberLowLatency } from "./render/low-latency.js";
 import { createView3D } from "./editors/space_view3d/view3d.js";
-import { shadingState } from "./editors/space_view3d/view3d-regions.js";
 import "@babylonjs/core/Debug/debugLayer";
 
 import { createEditor } from "./editors/object/editor";
@@ -214,7 +214,8 @@ const input = await new Promise((resolve) => {
   });
   send("ready", {});
 });
-// The workspace's screen, which the topbar's tabs choose.
+// The workspace's screen, which the topbar's tabs choose, and the screens' areas as the project was saved with them.
+keepAreas(input.areas);
 viewportDock.setScreen(input.screen, input.workspace?.areas);
 // The engine renders into a hidden working canvas; every 3D Viewport is an engine view (src/editors/space_view3d/views.js).
 // User code gets the primary viewport's canvas, for camera.attachControl and input.
@@ -254,9 +255,17 @@ try {
     notify,
     // The scene's name belongs to the project's scene list, kept by the workspace.
     renameScene: (name) => send("rename-scene", name),
-    // A .blend the code opened keeps workspaces and screens, which the workspace's tabs take on the first open when
-    // Preferences > Save & Load > Load UI is on.
-    fileWorkspaces: (ui) => withPreferences.then(() => preferences().filepaths.use_load_ui && send("file-workspaces", ui)),
+    // A .blend the code opened keeps workspaces and screens, which a project without its own takes when Preferences >
+    // Save & Load > Load UI is on, and its scene's name.
+    fileWorkspaces(read) {
+      const ui = input.hasWorkspaces ? null : read();
+      if (!ui) return;
+      const { name } = bpyRna.contextStruct().scene;
+      withPreferences.then(() => {
+        world.sceneSettings.renamed(name);
+        send("file-workspaces", { ...(preferences().filepaths.use_load_ui && ui), scene: name });
+      });
+    },
     // Scene camera changed (Properties > Scene > Camera): views in camera view look through the new camera.
     setCamera(next, previous) {
       for (const view of viewports()) view.sceneCameraChanged(next, previous);
@@ -269,6 +278,8 @@ try {
 }
 const { world, sdk, animation, scene, objects, documentState } = built;
 const authored = () => built.authoredCamera;
+// Before the editors that show it are told.
+animation.time.subscribe((kind) => { if (kind === "playback") blenderAreas.blenderWindow().playing = animation.playing; });
 // Theme wire color of an object (Resources::object_wire_theme_id): the active or selected color, else its type's.
 const wireColor = (node, type = "wire") => node.metadata?.wbMode === "EDIT" ? theme.wire_edit : !editor?.selection.has(node) ? theme[type] : editor.selection.active === node ? theme.object_active : theme.object_selected;
 // The meshes the view draws instances on (main-view.js drawInstances) of instancers that pass `instancer(node)`.
@@ -293,6 +304,7 @@ const overlays = createViewportOverlays(scene, {
   },
   relations: { sync: () => world.mainSync, wake: () => views?.wake() },
   view3dCursor: () => world.sceneSettings.state.cursor,
+  mode: () => activeObject()?.metadata?.wbMode,
 });
 world.pickExtra = (x, y, camera, accept, scale) => overlays.extras.pick(x, y, camera, accept, scale);
 // The armature whose bones a click at a view's pixel (x, y) hits nearest in Object Mode, with its depth: { node, depth },
@@ -441,7 +453,7 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "snapshot") {
     const requestId = e.data.payload.requestId;
     if (creator?.pending || world.wm.modal) send("snapshot-result",{requestId,error:"Finish or cancel the active edit before sharing."});
-    else send("snapshot-result",{requestId,state:currentOverrides(),animation:{...animation.serialize(),sequenceEditor:sequenceEdit()}});
+    else send("snapshot-result",{requestId,state:currentOverrides(),animation:{...animation.serialize(),sequenceEditor:sequenceEdit()},areas:keptAreas()});
   }
   // Another scene became active while this one stays loaded (Keep Scenes Loaded); it waits hidden.
   if (e.data.type === "suspend") animation.pause();
@@ -698,6 +710,7 @@ setFileselectHost(async (run, { save }) => {
   for (const [path, bytes] of unkeptLibraries(keptLibraries)) { keptLibraries.add(path); send("library", { path, bytes }); }
 });
 world.view3dArea = (view, layout) => view3dWindow.area(view, layout);
+world.view3dPlace = (view, at, taken) => view3dWindow.place(view, at, taken);
 // The navigation gizmo's way into Blender's navigation operators (view3d-window.js).
 world.view3dInvoke = (view, idname, props, native) => view3dWindow.invoke(view, idname, props, native);
 // The modes Blender runs on Main: an armature's Edit and Pose Modes, Particle Edit Mode.
@@ -731,13 +744,22 @@ const backdrop = createCompositorBackdrop({
   shadingChanged: () => shadingReady && viewportCtx.shadingChanged(),
 });
 views.add(backdrop.view);
-// The first Node Editor and those of further areas, whose tree types a screen or the editor type menu gives by ui_type;
-// the backdrop is the first's.
+// The first Node Editor and those of further areas, whose tree types a screen or the editor type menu gives by ui_type, a
+// screen's the one it had when the screen last showed; the backdrop is the first's.
 const NODE_TREES = { ShaderNodeTree: "shader", GeometryNodeTree: "geometry", CompositorNodeTree: "compositor", ...Object.fromEntries(Object.entries(treeTypes).filter(([, tree]) => tree.idname).map(([id, tree]) => [tree.idname, id])) };
 const nodeEditors = new Set();
 const mountNodes = (host, id, place, options) => {
   const made = mountNodeEditor({ world, host, header: viewportDock.header(id), contexts: createNodeContexts({ world, editor, commit }), ...options });
-  const placed = (at) => { const type = NODE_TREES[at?.ui_type]; if (type && type !== made.type) made.setType(type); };
+  const kept = {};
+  let shown;
+  const placed = ({ ui_type, screen } = {}) => {
+    if (screen !== undefined) {
+      if (shown !== undefined) kept[shown] = made.type;
+      shown = screen;
+    }
+    const type = kept[screen] ?? NODE_TREES[ui_type];
+    if (type && type !== made.type) made.setType(type);
+  };
   host.addEventListener("editor-place", (e) => placed(e.detail));
   placed(place);
   nodeEditors.add(made);
@@ -836,50 +858,35 @@ const mountView = (options) => {
 };
 shadingReady = true;
 const primary = mountView({ section: document.querySelector("#viewport-section"), canvas, headerId: "viewport", cameraName: "__editorCamera" });
-// Each screen's 3D Viewport keeps its own shading and its Node Editor its own tree type, as each of Blender's screens
-// has its own, from what the screen says of them at first (screens.json). Each workspace keeps its 3D Viewport's overlay
-// settings, from those it starts with (examples.js GENERAL).
-const SCREEN_LOOK = ["shading", "studiolight_background_alpha", "show_region_toolbar", "show_region_ui", "show_region_tool_header"];
-const screenLook = {}, screenNodeTree = {}, screenCamera = {};
-// Whether a screen's 3D View looks through the scene camera, as its Blender screen keeps it.
-const throughCamera = (place) => place?.space?.view_perspective === "CAMERA";
-const lookThrough = (view, camera) => (camera ? view.enterCameraView() : view.leaveCameraView());
-const workspaceOverlay = {};
-let currentWorkspace = null;
-// How a 3D Viewport looks at first on a screen (file-screen.js): the regions it shows and its shading.
-const viewLook = ({ regions = {}, shading } = {}) => ({ show_region_toolbar: regions.TOOLS ?? true, show_region_ui: regions.UI ?? false, show_region_tool_header: regions.TOOL_HEADER ?? true,
-  ...(shading && shadingState(shading)) });
-function setScreen(name, { id: workspace, overlay, areas } = {}) {
-  const previous = viewportDock.screen ?? "layout", previousTree = nodeEditor.type;
-  viewportDock.setScreen(name, areas);
-  const look = viewLook(viewportDock.place("viewport"));
-  screenLook[previous] = Object.fromEntries(SCREEN_LOOK.map((key) => [key, primary.state[key]]));
-  screenNodeTree[previous] = previousTree;
-  screenCamera[previous] = primary.state.cameraView;
-  if (currentWorkspace) workspaceOverlay[currentWorkspace] = { show_bones: primary.state.show_bones };
-  currentWorkspace = workspace;
-  Object.assign(primary.state, { show_bones: true, ...overlay, ...workspaceOverlay[workspace] });
-  const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...look, ...screenLook[name] };
-  Object.assign(primary.state, studio);
-  primary.setShading(shading);
-  lookThrough(primary, screenCamera[name] ?? throughCamera(viewportDock.place("viewport")));
-  const tree = screenNodeTree[name];
-  if (tree && tree !== nodeEditor.type) nodeEditor.setType(tree);
+// An example's workspace may say where its 3D View's overlays start (examples.js GENERAL), once its screen has given it
+// its settings, which each screen keeps for its areas (screen/area-settings.js).
+const overlaid = new Set();
+function startOverlay({ overlay } = {}) {
+  const screen = viewportDock.place("viewport")?.screen;
+  if (!overlay || overlaid.has(screen)) return;
+  overlaid.add(screen);
+  Object.assign(primary.state, overlay);
+  primary.sync();
+}
+// Blender's window in the workspace the page shows.
+function startWorkspace(workspace) {
+  if (workspace) Object.assign(blenderAreas.blenderWindow(), { workspace: workspace.name, statusbar: workspace.show_statusbar });
+}
+function setScreen(name, workspace) {
+  viewportDock.setScreen(name, workspace?.areas);
+  startWorkspace(workspace);
+  startOverlay(workspace);
 }
 viewportDock.setFactory("viewport", (host, id, place) => {
-  const view = mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera }), { shading, ...look } = viewLook(place);
-  Object.assign(view.state, look);
-  if (shading) view.setShading(shading);
-  else view.sync();
-  if (throughCamera(place)) {
-    view.enterCameraView();
-    views.setInput(primary);
-  }
+  const view = mountView({ section: host, headerId: id, from: activeView()?.editorCamera || primary.editorCamera });
+  view.place(place);
+  views.setInput(primary);
   return view;
 });
 views.setInput(primary);
-currentWorkspace = input.workspace?.id;
-Object.assign(primary.state, input.workspace?.overlay, viewLook(viewportDock.place("viewport")));
+primary.place(viewportDock.place("viewport"));
+startWorkspace(input.workspace);
+startOverlay(input.workspace);
 views.onFocus = () => viewportCtx.shadingChanged();
 world.compositor.subscribe(() => viewportCtx.shadingChanged());
 const status = createViewportStatus({ world, editor, views, send });
@@ -988,7 +995,7 @@ registerOperators({
   "ed.redo": { run: () => undoRedo(true) },
   "screen.redo_last": { run: () => creator.reopen() },
   "screen.animation_play": { run: () => animation.play() },
-  "screen.animation_cancel": { poll: () => animation.playing, run: () => animation.pause() },
+  "screen.animation_cancel": { poll: () => animation.playing, run: ({ restore_frame = true }) => (restore_frame ? animation.cancel() : animation.pause()) },
   "render.render": { run: ({ animation: all }) => (all ? renderHost.renderAnimation : renderHost.renderImage)() },
   "render.view_show": { run: () => renderHost.viewRender() },
   "screen.info_log_show": { run: () => viewportDock.show("info") },
@@ -1190,7 +1197,6 @@ function dispose() {
   clearTimeout(toastTimer);
 }
 for (const view of viewports()) if (input.views?.[view.id]) view.setLook(input.views[view.id]);
-if (!input.views && throughCamera(viewportDock.place("viewport"))) primary.enterCameraView();
 performance.mark("bl:viewport-running");
 bootStep("Drawing the first frame", 0.95);
 send("running", {});

@@ -13,7 +13,7 @@ import { view_3d as theme, user_interface, colorShade, colorBlendShade } from '.
 import { drawView, DRAW_VIEW_GLSL } from './draw-view.js';
 
 const STEPS_LEN = 8, STEPS_DRAW = 3, ITER_LEN = 4;
-const SHOW_GRID = 1, SHOW_AXES = 2, AXIS_X = 4, AXIS_Y = 8, PLANE_XY = 32, PLANE_XZ = 64, PLANE_YZ = 128, GRID_ALIGNED = 256, GRID_BEHIND_GEOMETRY = 4096;
+const SHOW_GRID = 1, SHOW_AXES = 2, AXIS_X = 4, AXIS_Y = 8, AXIS_Z = 16, PLANE_XY = 32, PLANE_XZ = 64, PLANE_YZ = 128, GRID_ALIGNED = 256, GRID_BEHIND_GEOMETRY = 4096;
 
 const VERTEX = `precision highp float;
 attribute vec3 position;
@@ -238,19 +238,18 @@ export function createGridOverlay(scene) {
     }
   }
   const offset = [0, 0];
+  // The view's settings, of the overlays drawing now: Floor, Ortho Grid and Axes (View3DOverlay).
+  let shown = {};
   material.onBindObservable.add((mesh) => {
     const v = drawView(scene), effect = material.getEffect(), f = v.forward, eye = v.position;
     const aligned = v.persp ? -1 : alignedAxis(f);
-    let gridFlag, axisFlag;
-    if (aligned < 0) {
-      axisFlag = SHOW_AXES | AXIS_X | AXIS_Y;
-      gridFlag = SHOW_GRID | PLANE_XY | AXIS_X | AXIS_Y;
-    } else {
-      // Right/left views show Y and Z, top/bottom X and Y, front/back X and Z, on the plane they look at.
-      const shown = [[1, 2], [0, 2], [0, 1]][aligned];
-      axisFlag = SHOW_AXES | GRID_ALIGNED | GRID_BEHIND_GEOMETRY | shown.reduce((bits, a) => bits | (AXIS_X << a), 0);
-      gridFlag = SHOW_GRID | GRID_ALIGNED | GRID_BEHIND_GEOMETRY | [PLANE_YZ, PLANE_XZ, PLANE_XY][aligned] | AXIS_X | AXIS_Y;
-    }
+    // blender-port: overlay_grid.hh Grid::begin_sync: right and left views show Y and Z, top and bottom X and Y, front
+    // and back X and Z, on the plane they look at.
+    const { show_floor = true, show_ortho_grid = true, show_axis_x = true, show_axis_y = true, show_axis_z = false } = shown;
+    const allAxes = (show_axis_x && AXIS_X) | (show_axis_y && AXIS_Y) | (show_axis_z && AXIS_Z);
+    const kind = aligned < 0 ? 0 : GRID_ALIGNED | GRID_BEHIND_GEOMETRY, axesFacing = [AXIS_Y | AXIS_Z, AXIS_X | AXIS_Z, AXIS_X | AXIS_Y][aligned] ?? allAxes;
+    const axisFlag = allAxes & axesFacing && SHOW_AXES | kind | (allAxes & axesFacing);
+    const gridFlag = (aligned < 0 ? show_floor : show_ortho_grid) && SHOW_GRID | kind | ([PLANE_YZ, PLANE_XZ, PLANE_XY][aligned] ?? PLANE_XY) | allAxes;
     const camera = scene.activeCamera;
     let dist;
     if (v.persp) dist = Math.abs(eye[2] / f[2]) + (Math.abs(eye[2]) - Math.abs(eye[2] / f[2])) * (1 - Math.abs(f[2]));
@@ -285,6 +284,11 @@ export function createGridOverlay(scene) {
   });
   return {
     meshes: iterations,
+    // Called per view right before it renders, with its state.
+    setEnabled(value, state) {
+      shown = state;
+      for (const mesh of iterations) mesh.setEnabled(value);
+    },
     dispose() { iterations.forEach((mesh) => mesh.dispose()); material.dispose(); },
   };
 }

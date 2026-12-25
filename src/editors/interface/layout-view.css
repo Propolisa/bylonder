@@ -5,6 +5,8 @@
 .bl-area-side .bl-region-panels{flex:1;min-width:0;overflow:auto}
 .bl-widget{box-shadow:inset 0 0 0 1px var(--bl-wcol-outline),0 1px 0 var(--bl-wcol-emboss);color:var(--bl-text)}
 .bl-widget:disabled,.bl-widget:has(:disabled){opacity:.5;cursor:default}
+/* widget_draw_icon dims an operator button's icon once more. */
+.bl-tool:is(:disabled,.opacity-50) .bl-icon{opacity:.5}
 .bl-tool,.bl-toggle,.bl-radio{background:var(--bl-wcol-tool)}
 .bl-tool:hover:not(:disabled),.bl-toggle:hover:not(:disabled),.bl-radio:hover:not(:disabled){background:color-mix(in srgb,var(--bl-wcol-tool),white 9%)}
 .bl-toggle.is-pressed,.bl-radio.is-pressed,.bl-tool.is-pressed{background:var(--bl-wcol-tool-sel);color:var(--bl-text-sel)}
@@ -153,4 +155,4 @@
 .wm-popup-title{padding:0 calc(var(--bl-row)*.2)}
 .wm-popup{position:fixed;z-index:2000;display:flex;flex-direction:column;gap:var(--bl-row-gap);min-width:calc(var(--bl-row)*10);padding:calc(var(--bl-row)*.3);border-radius:var(--bl-radius);background:var(--bl-menu-back);color:var(--bl-text);font:var(--bl-widget-font);outline:none;max-height:calc(100vh - 2*var(--bl-row));overflow-y:auto}
 /* template_icon_view's button: its rendered icon fills it. */
-.bl-icon-view{padding:calc(var(--bl-row)*.1)}.bl-icon-view .bl-preview-image.bl-icon{width:auto;height:100%;aspect-ratio:1;flex:none}
+.bl-icon-view{padding:calc(var(--bl-row)*.1);justify-content:center}.bl-icon-view::after{display:none}.bl-icon-view .bl-preview-image.bl-icon{width:auto;height:100%;aspect-ratio:1;flex:none}

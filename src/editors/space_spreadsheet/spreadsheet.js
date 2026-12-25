@@ -5,8 +5,8 @@
 import { mountBlenderArea } from '../screen/blender-area.js';
 
 
-export function mountSpreadsheet(section, { header, sync }) {
-  const area = mountBlenderArea(section, { uiType: 'SPREADSHEET', header });
+export function mountSpreadsheet(section, { header, place, sync }) {
+  const area = mountBlenderArea(section, { uiType: 'SPREADSHEET', header, place });
   const unsubscribe = sync.onEvaluated(() => area.tagRedraw());
   return { ...area, dispose() { unsubscribe(); area.dispose(); } };
 }

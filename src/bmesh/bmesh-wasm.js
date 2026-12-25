@@ -591,23 +591,23 @@ export class BlenderMain {
     return loaded;
   }
   // A .blend opened as the Main, as Blender opens one (main_open): returns its warnings; throws when it cannot be read.
-  // Read from `filepath`, the project's file, so its links relative to it (`//libraries/...`) are the project's.
+  // Read as the project's file, so its links relative to it (`//libraries/...`) are the project's.
   // The undo stack starts again from the file, as reading one starts it (wm_file_read_post).
-  readBlend(bytes, filepath = PROJECT_BLEND) {
+  readBlend(bytes) {
     // A gzip-compressed file (Blender before 3.0) unzipped here: the module has no zlib (main-api.cc BLI_filereader_new_gzip).
     if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
-    files.set(filepath, bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
-    const report = withString(filepath, (p) => x.main_open(this.#context, p)) >>> 0;
-    files.delete(filepath);
+    files.set(PROJECT_BLEND, bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
+    const report = withString(PROJECT_BLEND, (p) => x.main_open(this.#context, p)) >>> 0;
+    files.delete(PROJECT_BLEND);
     if (this.#undo) this.undoInit();
     if (!report) throw new Error('Not a .blend file Blender can read');
     // A file without a screen is opened without its UI, which Bylonder never opens.
     return cString(report).split('\n').filter((line) => line && line !== 'Library file, loading empty scene');
   }
   // The last read file's workspaces and screens as Load UI would show them ({ active, workspaces }), or null for a file
-  // without them or a module without main_file_workspaces.
+  // without them.
   fileWorkspaces() {
-    const text = x.main_file_workspaces ? cString(x.main_file_workspaces()) : '';
+    const text = cString(x.main_file_workspaces());
     return text ? JSON.parse(text) : null;
   }
 
@@ -759,6 +759,14 @@ export const workbenchWorld = (C) => withArrays([new Float32Array(62)], ([out]) 
   const data = new Float32Array(x.memory.buffer, out >>> 0, 62);
   return { lighting: data[0], specular: !!data[1], flipped: !!data[2], lights: data.slice(3, 51), ambient: Array.from(data.slice(51, 54)),
     singleColor: Array.from(data.slice(54, 57)), backfaceCulling: !!data[57], background: { type: data[58], color: Array.from(data.slice(59, 62)) } };
+});
+
+// The context's 3D View's background and the colors of the text over it and of its shadow, as displayed (ui-tree.cc
+// view3d_colors).
+export const view3dColors = (C) => withArrays([new Float32Array(11)], ([out]) => {
+  x.view3d_colors(C, out);
+  const colors = Array.from(new Float32Array(x.memory.buffer, out >>> 0, 11));
+  return { background: colors.slice(0, 3), text: colors.slice(3, 7), shadow: colors.slice(7) };
 });
 
 // Solid shading's Object (or with `random`, Random) color of an object, scene linear RGB (ui-tree.cc

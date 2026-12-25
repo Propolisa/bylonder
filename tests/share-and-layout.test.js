@@ -25,5 +25,9 @@ assert.notEqual(fileScreenName('Layout',layout),fileScreenName('Layout',layout.s
 const {Animation}=Object.fromEntries(screens.General.map(({name,areas})=>[name,areas]));
 const screen=dockScreen('animation',Animation,['VIEW_3D','INFO','OUTLINER','PROPERTIES','DOPESHEET'],(type)=>type),{order,hidden}=screen.defaults();
 assert.deepEqual([order,hidden],[['PROPERTIES','OUTLINER','area:animation:2','DOPESHEET','VIEW_3D','INFO'],['INFO']]);
-assert.deepEqual([screen.extras,screen.places['area:animation:2'].space],[[['area:animation:2','VIEW_3D']],{view_perspective:'CAMERA'}]);
+const camera=screen.places['area:animation:2'].space;
+assert.deepEqual([screen.extras,camera['region_3d.view_perspective'],camera['overlay.show_overlays']],[[['area:animation:2','VIEW_3D']],'CAMERA',false]);
+// One saved before a project kept all of a space's settings.
+const older={rect:[0,0,10,10],ui_type:'VIEW_3D',regions:{HEADER:false,WINDOW:true},shading:{type:'MATERIAL'},space:{lens:35}},{places,headerless}=dockScreen('older',[older],['VIEW_3D'],(type)=>type);
+assert.deepEqual([places.VIEW_3D.space,headerless],[{'regions.HEADER.shown':false,'regions.WINDOW.shown':true,'shading.type':'MATERIAL',lens:35},['VIEW_3D']]);
 console.log('File screen area tree passed');

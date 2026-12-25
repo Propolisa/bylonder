@@ -8,6 +8,7 @@ import { createStore } from "./store";
 import { createMainSync } from "../blenkernel/main-sync.js";
 import { createRNA } from "../makesrna/rna-bylonder.js";
 import { report } from "../windowmanager/wm-reports.js";
+import { fileWorkspaces } from "../editors/screen/file-workspaces.js";
 import { createLight } from "../blenkernel/light/light-home.js";
 import { createWorld } from "../blenkernel/scene/world.js";
 export function createSDK(base, overrides, onChange, onAnimationChange = () => {}, onFileWorkspaces = () => {}) {
@@ -82,8 +83,7 @@ export function createSDK(base, overrides, onChange, onAnimationChange = () => {
       try {
         const { nodes, warnings } = sync.readBlend(bytes, scene);
         for (const warning of warnings) report("WARNING", warning);
-        const ui = sync.blender.fileWorkspaces();
-        if (ui) onFileWorkspaces(ui);
+        onFileWorkspaces(() => fileWorkspaces(sync.blender, bytes));
         return nodes;
       } catch (error) {
         report("ERROR", `Cannot read file "${path}": ${error.message}`);

@@ -240,6 +240,7 @@ export function createAnimationModel(onChange = () => {}, { time = createSceneTi
     seek(frame) { time.seek(frame); },
     play() { time.play(); },
     pause() { time.pause(); },
+    cancel() { time.cancel(); },
     tick(now) { time.tick(now); },
     captureEdits() {
       if (evaluating || time.playing) return;

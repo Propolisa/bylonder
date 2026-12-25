@@ -90,5 +90,7 @@ console.log('Scene: units, scene settings, world datablocks and Babylon mapping 
   assert.equal(loop.frame, 240, 'the last frame of the range plays');
   loop.tick(1000 / 24 * 2.5);
   assert.equal(loop.frame, 1, 'then the first: a loop of 240 frames repeats every 240');
+  loop.cancel();
+  assert.deepEqual([loop.playing, loop.frame], [false, 239], 'Escape goes back to the frame playback started from');
 }
 console.log('Scene time: playback sync modes passed');

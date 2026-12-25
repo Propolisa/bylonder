@@ -9,6 +9,7 @@ import { menuTree } from '../interface/ui-tree.js';
 import { treeMenu } from '../interface/tree-menu.js';
 import { invokeOperator, registerOperator, ownsOperator, inArea, appendMenu, prependMenu } from '../../windowmanager/wm-operators.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
+import { blenderWindow } from '../../windowmanager/wm-areas.js';
 import { blenderOnly, onBlenderOnly } from '../../windowmanager/blender-only.js';
 import { bylonderIcon } from '../../python/bpy_icons.js';
 
@@ -22,6 +23,7 @@ const HEADER_HEIGHT = 26;
 //   main: the scene's BlenderMain; sync: its Main sync (main-sync.js), made current before Blender reads it.
 export function createTopbarArea(main, sync) {
   const area = new AnimArea(main, SPACE_TOPBAR);
+  let edited = () => {};
   // The Top Bar as the context area.
   const TOPBAR = { space: 'TOPBAR', get ui() { return ui; } };
   const ui = markRaw({
@@ -30,7 +32,7 @@ export function createTopbarArea(main, sync) {
       area.layout(RGN_TYPE_HEADER, 0, 0, innerWidth, HEADER_HEIGHT);
       return area.inContext(RGN_TYPE_HEADER, fn);
     },
-    refresh: () => sync?.view(),
+    refresh: () => { sync?.view(); edited(); },
     undoPush: () => sync?.view(),
     report: (error) => console.warn(error),
     run: (idname, props, event) => { inArea(TOPBAR, () => invokeOperator(idname, props, event)); sync?.view(); },
@@ -40,6 +42,9 @@ export function createTopbarArea(main, sync) {
   const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
   return {
     ui,
+    // Whether the status bar shows; `edited` runs after a menu changed a setting.
+    get statusbar() { return blenderWindow().statusbar; },
+    onEdit(fn) { edited = fn; },
     // The app page's operators ({ idname: { run, poll, keys } }), draw functions ([idname, 'append' or 'prepend', draw, options]) and
     // application templates (File > New's, bpy.utils.app_template_paths), by name: Blender's own and those added to them.
     host(operators, extensions, templates, added = []) {

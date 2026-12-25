@@ -31,6 +31,9 @@ import { objectMesh } from '../src/editors/object/object-mesh.js';
 import { createCurveObjects } from '../src/editors/curve/curve-objects.js';
 import { referenceBlender } from './blender-reference.js';
 import { solidSurface } from '../src/draw/workbench.js';
+import { blendData } from '../src/python/bpy_rna.js';
+import { fileWorkspaces } from '../src/editors/screen/file-workspaces.js';
+import screens from '../src/editors/screen/screens.json' with { type: 'json' };
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const close = (a, b, tolerance = 1e-4) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < tolerance);
@@ -65,13 +68,15 @@ const opening = (bytes, report = []) => async (scene, animation) => {
   sync.dispose();
   return nodes;
 };
-// A file's own workspaces as Load UI shows them: Blender's 2D Animation template, with its screens' areas.
+// A file's own workspaces as Load UI shows them, each area with the settings of its space: Blender's 2D Animation
+// template as screens.json has it. Main keeps nothing of them.
 {
-  const file = new BlenderMain();
-  file.readBlend(new Uint8Array(readFileSync(join(root, 'examples/2d-animation/startup.blend'))));
-  const { active, workspaces } = file.fileWorkspaces();
-  assert(workspaces.length > 1 && workspaces.some(({ name }) => name === active));
-  assert(workspaces.every(({ areas }) => areas.length && areas.every(({ rect, ui_type }) => rect.length === 4 && rect[2] > rect[0] && ui_type)));
+  const file = new BlenderMain(), bytes = new Uint8Array(readFileSync(join(root, 'examples/2d-animation/startup.blend')));
+  file.readBlend(bytes);
+  const { active, workspaces } = fileWorkspaces(file, bytes);
+  assert(workspaces.some(({ name }) => name === active));
+  assert.deepEqual(workspaces, screens['2D_Animation']);
+  assert.deepEqual([blendData().workspaces.length, blendData().libraries.length], [0, 0]);
 }
 const rna = (world) => createRNA({ world });
 const object = (world, name) => rna(world).pointer('Object', world.objects.find((n) => n.name === name));

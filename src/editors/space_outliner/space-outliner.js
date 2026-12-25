@@ -15,8 +15,7 @@ import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/regio
 import { SvgContext } from '../interface/svg-context.js';
 import { BlockView } from '../interface/block-view.js';
 import { regionHeader } from '../interface/ui-tree.js';
-import { inPythonContext } from '../../python/bpy_rna.js';
-import { activeSpace } from '../screen/editor-types.js';
+import { screenSettings, withContextArea } from '../screen/area-settings.js';
 import { createApp, h, reactive, markRaw } from 'vue';
 import '../interface/layout-view.css';
 import { hidden } from '../object/identity.js';
@@ -48,8 +47,7 @@ for (const idname of operatorNames().filter((name) => /^(outliner\.(?!orphans_)|
 }
 
 //   world, editor, commands: Bylonder's; scene: the scene's Main (createMainSync); rna: createRNA(host); section: its
-//   area's element; header: the area's header element; place: what its screen says of it ({ space: {
-//   display_mode } }, screen/file-screen.js).
+//   area's element; header: the area's header element; place: what its screen says of it (screen/dock.js).
 export function createOutliner({ world, editor, commands, sync: scene, rna, section, header, place }) {
   const region = section.querySelector('.bl-outliner') ?? section.appendChild(Object.assign(document.createElement('div'), { className: 'bl-outliner' }));
   const area = new OutlinerArea(scene.blender);
@@ -347,9 +345,8 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
       draw();
     }
   }
-  // Its settings through RNA, which draws it.
-  const setSpace = (values) => { area.inContext((C) => inPythonContext(C, () => Object.assign(activeSpace(area.pointer), values))); draw(); };
-  const placed = ({ detail }) => detail.space && setSpace(detail.space);
+  const settle = screenSettings((fn) => area.inContext((C) => withContextArea(C, fn)));
+  const placed = ({ detail }) => { if (settle(detail)) draw(); };
   section.addEventListener('editor-place', placed);
   outliners.add(outlinerArea.outliner);
   if (place) placed({ detail: place });
@@ -358,5 +355,5 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
   const unsubscribe = world.collections.subscribe(() => refresh());
   draw();
 
-  return { refresh, draw, area, dispose() { outliners.delete(outlinerArea.outliner); section.removeEventListener('editor-place', placed); scroll.stop(); resized.disconnect(); unsubscribe(); area.cancel(); dragTip.remove(); headerApp.unmount(); } };
+  return { refresh, draw, area, dispose() { settle.end(); outliners.delete(outlinerArea.outliner); section.removeEventListener('editor-place', placed); scroll.stop(); resized.disconnect(); unsubscribe(); area.cancel(); dragTip.remove(); headerApp.unmount(); } };
 }

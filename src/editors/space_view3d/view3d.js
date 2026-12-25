@@ -10,7 +10,7 @@ import { createToolOverlay } from '../../draw/overlay-tool.js';
 import { shadowDirection } from '../../draw/workbench-shadow.js';
 import { outputSize } from '../../blenkernel/scene/render.js';
 import { studioLightURL } from '../../blenkernel/scene/world.js';
-import { shadedChange, studioLights, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
+import { shadedChange, studioLights, view3dColors, workbenchWorld } from '../../bmesh/bmesh-wasm.js';
 import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
 import { contextStruct } from '../../python/bpy_rna.js';
 import { createFilm } from '../../render/film.js';
@@ -74,7 +74,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     get composites() { return state.use_compositor === 'ALWAYS' || (state.use_compositor === 'CAMERA' && state.cameraView); },
   };
 
-  // Overlays: view name, navigation gizmo and buttons.
+  // The view name, the navigation gizmo and its buttons.
   const label = Object.assign(document.createElement('div'), { className: 'view-label' });
   const name = Object.assign(document.createElement('span'), { className: 'view-name' });
   const detail = Object.assign(document.createElement('span'), { className: 'view-detail' });
@@ -108,6 +108,10 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     sync(); ctx.shadingChanged();
   };
   view.toggleCameraView = toggleCameraView;
+  // What its screen says of it (screen/dock.js): its settings, its place and whether it looks through the camera.
+  view.place = (at) => { if (at) regions.place((taken) => world.view3dPlace(view, at, taken)); };
+  const placed = ({ detail }) => view.place(detail);
+  section.addEventListener('editor-place', placed);
   // Blender's operators that leave the view looking through the camera (Align Active Camera to View).
   view.enterCameraView = () => { if (!state.cameraView) toggleCameraView(); };
   view.leaveCameraView = () => { if (state.cameraView) toggleCameraView(); };
@@ -163,7 +167,10 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const projection = iconButton('view_perspective', 'Switch the current view from perspective/orthographic projection (Numpad 5)', () => operate('view3d.view_persportho'));
   const zoom = iconButton('viewzoom', 'Zoom in/out in the view (drag)', () => {});
   const pan = iconButton('view_pan', 'Move the view (drag)', () => {});
-  navButtons.append(zoom, pan, iconButton('view_camera', 'Toggle the camera view (Numpad 0)', toggleCameraView), projection);
+  // Lock Camera to View stands in for the projection while the view looks through the camera.
+  const lock = iconButton('view_unlocked', 'Lock Camera to View', () => { state.lock_camera = !state.lock_camera; sync(); });
+  const lookThrough = iconButton('view_camera_unselected', 'Toggle the camera view (Numpad 0)', toggleCameraView);
+  navButtons.append(zoom, pan, lookThrough, projection, lock);
   dragOperator(zoom, 'view3d.zoom');
   dragOperator(pan, 'view3d.move');
   gizmo.addEventListener('pointerdown', (e) => {
@@ -175,26 +182,39 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     const axis = target.dataset.axis;
     operate('view3d.view_axis', { type: AXIS_TYPES[axis], align_active: false, relative: false }, e);
   });
+  const navigates = () => state.show_gizmo && state.show_gizmo_navigate !== false;
+  // What is drawn over the view keeps apart from its background, as Blender's code has it.
+  let colors = { background: view_3d.background };
+  const colorView = () => {
+    const read = world.view3dArea?.(view)?.inContext(RGN_TYPE_WINDOW, view3dColors);
+    if (!read) return;
+    if (read.background.join() !== colors.background.join()) drawn = '';
+    colors = read;
+    Object.assign(label.style, { color: cssColor(colors.text), textShadow: `0 0 2px ${cssColor(colors.shadow)}` });
+  };
   let drawn = '';
   const drawGizmo = () => {
-    const key = [...editorCamera.getViewMatrix().m, editorCamera.mode].join();
+    const { camera } = view, key = [...camera.getViewMatrix().m, camera.mode].join();
     if (key === drawn) return;
     drawn = key;
-    const m = editorCamera.getViewMatrix(), r = WIDGET_RADIUS * (1 - AXIS_HANDLE_SIZE), view = view_3d.background;
+    const m = camera.getViewMatrix(), r = WIDGET_RADIUS * (1 - AXIS_HANDLE_SIZE), back = colors.background;
     // Back to front; depth is toward the viewer.
     const items = axes.flatMap(a => {
       const v = Vector3.TransformNormal(a.dir, m);
       return [{ a, x: v.x * r, y: -v.y * r, depth: -v.z, pos: true }, { a, x: -v.x * r, y: v.y * r, depth: v.z, pos: false }];
     }).sort((p, q) => p.depth - q.depth);
+    // The axis the view looks along, whose near end alone is drawn, with its sign.
+    const along = axes.find((a) => { const { x, y } = Vector3.TransformNormal(a.dir, m); return Math.hypot(x, y) < 1e-3; });
     gizmo.innerHTML = `<circle class="nav-gizmo-bg" r="${WIDGET_RADIUS}"/>` + items.map(({ a, x, y, depth, pos }) => {
-      const fading = mixColor(view, a.color, (depth + 1) * 0.25 + 0.5), middle = mixColor(view, a.color, 0.75);
+      if (a === along && depth < 0) return '';
+      const fading = mixColor(back, a.color, (depth + 1) * 0.25 + 0.5), middle = mixColor(back, a.color, 0.75);
       const rad = WIDGET_RADIUS * AXIS_HANDLE_SIZE * ((depth + 1) * 0.08 + 0.92), k = AXIS_LINE_WIDTH / WIDGET_RADIUS * 0.66 / (1 - AXIS_HANDLE_SIZE);
       const id = `${headerId}-nav-${a.id}`;
       const line = pos ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${-x * k}" y1="${-y * k}" x2="${x}" y2="${y}"><stop offset="0" stop-color="${middle}"/><stop offset="1" stop-color="${fading}"/></linearGradient>` +
         `<line x1="${-x * k}" y1="${-y * k}" x2="${x}" y2="${y}" stroke="url(#${id})" stroke-width="${AXIS_LINE_WIDTH}" stroke-linecap="round"/>` : '';
-      const inner = pos ? fading : mixColor(view, a.color, 0.25), opacity = pos ? 1 : Math.min(depth + 1, 1);
+      const inner = pos || a === along ? fading : mixColor(back, a.color, 0.25), opacity = pos ? 1 : Math.min(depth + 1, 1);
       return line + `<g data-axis="${a.id}${pos ? '' : '-'}" class="nav-axis"><circle cx="${x}" cy="${y}" r="${rad - AXIS_RING_WIDTH / 2}" fill="${inner}" fill-opacity="${opacity}" stroke="${fading}" stroke-width="${AXIS_RING_WIDTH}"/>` +
-        (pos ? `<text x="${x}" y="${y + 3.6}" text-anchor="middle">${a.id.toUpperCase()}</text>` : '') + '</g>';
+        (pos || a === along ? `<text x="${x}" y="${y + 3.6}" text-anchor="middle">${pos ? '' : '-'}${a.id.toUpperCase()}</text>` : '') + '</g>';
     }).join('');
     projection.replaceChildren(iconEl(editorCamera.mode === 0 ? 'view_perspective' : 'view_ortho'));
   };
@@ -254,10 +274,16 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const sync = () => {
     nameView();
     section.classList.toggle('overlays-off', !state.overlays);
-    section.classList.toggle('gizmos-off', !state.show_gizmo);
+    section.classList.toggle('gizmos-off', !navigates());
+    label.hidden = state.show_text === false;
     section.classList.toggle('camera-view', state.cameraView);
+    projection.hidden = state.cameraView;
+    lock.hidden = !state.cameraView;
+    lock.replaceChildren(iconEl(state.lock_camera ? 'view_locked' : 'view_unlocked'));
+    lookThrough.replaceChildren(iconEl(state.cameraView ? 'view_camera' : 'view_camera_unselected'));
     if (shadedCamera !== view.camera) { world.workbench.setShading(shadedCamera, null); shadedCamera = view.camera; }
     workbenchShading();
+    colorView();
     toolbar.el.hidden = !state.show_region_toolbar;
     if (state.show_region_toolbar) toolbar.draw();
     section.classList.toggle('toolbar-shown', state.show_region_toolbar);
@@ -279,7 +305,9 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     const eevee = rendered || view.preview, studioWorld = !!view.lookdev?.world;
     const film = eevee ? (!scene.frameGraph ? world.renderSettings.film(view.camera) : null) : solidFilm;
     authored = null;
-    if (!rendered || studioWorld) { authored = scene.clearColor; scene.clearColor = eevee && film ? CLEAR : viewBackground; }
+    // Material Preview with Scene World shows the scene's world, as Rendered does.
+    const sceneWorld = rendered || (view.preview && !studioWorld);
+    if (!sceneWorld || studioWorld) { authored = scene.clearColor; scene.clearColor = eevee && film ? CLEAR : viewBackground; }
     // Camera view shows the scene's output framed in the region, the passepartout darkening around it.
     const area = state.cameraView && world.renderSettings && world.view3dArea?.(view);
     const frame = area ? world.mainSync?.viewCamera(view.camera, outputSize(world.renderSettings.state.render), area.camera(), { width, height }) : null;
@@ -299,7 +327,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       cameraBorder.classList.toggle('passepartout', frame.passepartout > 0);
       cameraBorder.classList.toggle('guides', !!state.overlays);
     }
-    world.beforeViewRender({ rendered, preview: !!film && (view.preview || studioWorld), background, compositor: view.wantsCompositor, frame, studio: {
+    world.beforeViewRender({ rendered, sceneWorld, preview: !!film && (view.preview || studioWorld), background, compositor: view.wantsCompositor, frame, studio: {
       viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
       intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: studioWorld } });
     // Rendered and Material Preview draw the overlays after the film (and the compositor), as Blender does; a compositor graph of Babylon's own
@@ -317,7 +345,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   view.tick = () => {
     // The tool overlay reads the page's layout: before the gizmo changes it, so the read forces no layout.
     toolOverlay.tick();
-    if (!state.cameraView && state.overlays) drawGizmo();
+    if (navigates()) drawGizmo();
     const progress = view.rendered || view.preview ? ctx.shaderCompile.progress : null, queued = !!progress;
     const text = progress ? `Compiling shaders ${progress.done}/${progress.total}` : '';
     // The view draws until what it waits on has compiled, and until Solid's film holds all its samples.
@@ -328,6 +356,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   view.sync = sync;
   view.dispose = () => {
     views.remove(view);
+    section.removeEventListener('editor-place', placed);
     if (state.cameraView) ctx.sceneCamera()?.detachControl();
     world.workbench.setShading(editorCamera, null);
     solidFilm?.dispose();

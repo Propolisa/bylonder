@@ -1,7 +1,7 @@
 # 2D Animation
 
-Blender 5.2's 2D Animation application template, as File > New > 2D Animation opens it in Blender: its `startup.blend`
-(from `scripts/startup/bl_app_templates_system/2D_Animation`), read with Blender's own reader.
+Blender 5.2's 2D Animation application template, as File > New > 2D Animation opens it in Blender: the file it gives,
+saved from there (Blender and the template's script set its defaults as it opens), read with Blender's own reader.
 
 - **Workspaces.** 2D Animation (the 3D Viewport over the Dope Sheet, the Outliner and the Properties editor) and 2D Full
   Canvas, both in Draw Mode.

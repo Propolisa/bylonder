@@ -409,7 +409,7 @@ const running = () => frame && $("run-status").textContent === "Running";
 const commands = [];
 const loading = () => /^(Preparing modules|Running createScene)/.test($("run-status").textContent);
 const command = (type, payload) => { if (running()) toScene(type, payload); else if (loading()) commands.push([type, payload]); };
-const takeScene = async () => { if (running()) ({ state: project.overrides, animation: project.animation } = await sceneSnapshot()); };
+const takeScene = async () => { if (running()) ({ state: project.overrides, animation: project.animation, areas: project.settings.areas } = await sceneSnapshot()); };
 // Before another project opens: whether the open one's unsaved changes may go, as Blender asks before closing a file.
 const keepChanges = () => !dirty || confirm(`Discard the unsaved changes to ${project.name}?`);
 // File > Save, as Blender saves: the project's files and its scene as a .blend, where it lives.
@@ -894,7 +894,8 @@ function parkedMessage(sceneId, { type, payload }) {
   if (type === "animation") setSceneData(project, sceneId, { animation: payload });
   if (type === "rename-scene") renameSceneTo(sceneId, payload);
 }
-// The running scene's state now: { state: its .blend and the rest a save keeps, animation: its action and video edit }.
+// The running scene's state now: { state: its .blend and the rest a save keeps, animation: its action and video edit,
+// areas: its screens' areas as the workspaces show them }.
 const sceneSnapshot = () => new Promise((resolve, reject) => {
   const requestId = crypto.randomUUID();
   const timer = setTimeout(() => { snapshotRequests.delete(requestId); reject(Error("Scene did not respond. Finish any active operation and retry.")); }, 5000);
@@ -921,15 +922,20 @@ window.addEventListener("message", (e) => {
   if (type === "rename-scene") renameSceneTo(activeSceneId(project), payload);
   if (type === "ready") {
     frame.contentWindow.postMessage(
-      { channel, type: "init", payload: { ...runData, screen: topbar.screen(), workspace: topbar.workspace(), views: carriedViews } },
+      { channel, type: "init", payload: { ...runData, screen: topbar.screen(), workspace: topbar.workspace(), hasWorkspaces: !!project.settings.workspaces, areas: project.settings.areas, views: carriedViews } },
       location.origin,
     );
     carriedViews = null;
   }
   if (type === "text") textChanged(payload);
-  // The workspaces of a .blend opened for the first time become the project's, its active one shown, as Load UI does.
+  // The scene of a .blend opened for the first time gives the project's its name, and its workspaces become the project's,
+  // its active one shown, as Load UI does.
   if (type === "file-workspaces" && !project.settings.workspaces) {
-    project.settings.workspaces = payload.workspaces.map(({ name, object_mode, areas }) => [name, object_mode, {}, areas]);
+    renameScene(project, activeSceneId(project), payload.scene);
+    renderScenes();
+  }
+  if (type === "file-workspaces" && !project.settings.workspaces && payload.workspaces) {
+    project.settings.workspaces = payload.workspaces.map(({ name, object_mode, areas, show_statusbar }) => [name, object_mode, {}, areas, show_statusbar]);
     project.settings.workspace = payload.active;
     topbar.setWorkspaces(project.settings.workspaces, payload.active);
     topbar.showScreen();
