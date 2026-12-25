@@ -10,7 +10,7 @@
 //   node scripts/coverage.mjs --diff A [B]         the rows that differ between two commits (B: the checkout), by layer
 import { execFileSync } from 'node:child_process';
 import { STATUS, coverage } from '../src/coverage/coverage.js';
-import { percent } from '../src/coverage/format.js';
+import { percent, plainCounts } from '../src/coverage/format.js';
 import { readLayers, rowDiff, statuses, writeLayer } from './coverage-layers.mjs';
 
 const [flag, ...names] = process.argv.slice(2);
@@ -20,7 +20,7 @@ function summary() {
   console.log(`Blender's own code: ${percent(blender)} of ${blender.total} places available (${places(blender.counts)})`);
   for (const area of [...blender.tree].sort((a, b) => b.total - a.total)) console.log(`  ${area.id.padEnd(20)} ${percent(area).padStart(4)} of ${String(area.total).padStart(4)}: ${places(area.counts)}`);
   const unexplained = bylonder.overrides.filter(({ reason }) => !reason).length;
-  console.log(`Bylonder: ${bylonder.overrides.length} overrides (${unexplained} without a reason), ${bylonder.additions.length} additions`);
+  console.log(`Bylonder: ${bylonder.overrides.length} overrides (${unexplained} without a reason), ${bylonder.additions.length} additions; in Blender Only ${plainCounts(bylonder)}`);
 }
 const print = (title, rows) => { if (rows.length) console.log([`${title}: ${rows.filter((row) => row[0] === '+').length} rows now, ${rows.filter((row) => row[0] === '-').length} before`, ...rows].join('\n')); };
 

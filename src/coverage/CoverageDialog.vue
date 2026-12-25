@@ -9,7 +9,7 @@ import { Button } from "@/editors/interface/components/ui/button";
 import BlIcon from "@/editors/interface/components/BlIcon.vue";
 import CoverageBar from "./CoverageBar.vue";
 import { STATUS, coverage, works } from "./coverage.js";
-import { AREA_ICONS, KIND_ICONS, KIND_LABELS, percent } from "./format.js";
+import { AREA_ICONS, KIND_ICONS, KIND_LABELS, percent, plainCounts } from "./format.js";
 
 const open = defineModel("open", { default: true });
 const data = shallowRef(null);
@@ -115,7 +115,7 @@ async function reveal(node) {
             </ul>
             <p class="mt-3 text-muted-foreground">
               Bylonder: {{ data.bylonder.overrides.length }} overrides<template v-if="unexplained"> ({{ unexplained }} without a reason)</template>,
-              {{ data.bylonder.additions.length }} additions.
+              {{ data.bylonder.additions.length }} additions. In Blender Only: {{ plainCounts(data.bylonder) }}.
             </p>
             <h3 class="mb-1 mt-4 text-xs text-muted-foreground">Editors, strongest first</h3>
             <button

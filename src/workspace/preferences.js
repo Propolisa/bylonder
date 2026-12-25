@@ -3,16 +3,18 @@
 // (windowmanager/wm-userdef.js). The Preferences editor shows them in the System section's Bylonder panel.
 import { __class__, __kwargtrans__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { registerClass } from '../python/bpy_rna.js';
-import { preferences as userdef } from '../windowmanager/wm-userdef.js';
-import { appendMenu } from '../windowmanager/wm-operators.js';
+import { onPreferencesChanged, preferences as userdef, preferencesChanged } from '../windowmanager/wm-userdef.js';
+import { blenderOnly, followPreference, leaveAddress } from '../windowmanager/blender-only.js';
+import { appendMenu, registerOperator } from '../windowmanager/wm-operators.js';
 
-const ADDON = 'bylonder';
+const ADDON = 'bylonder', SWITCH = 'its switch';
 const kw = (keywords) => __kwargtrans__(keywords);
 const types = () => globalThis.__py_modules['_bpy.types'];
 const props = () => globalThis.__py_modules['_bpy.props'];
 
 // Each setting: [name, label, description, default], booleans.
 const SETTINGS = [
+  ['blender_only', 'Blender Only', "Show Blender's interface alone: every panel, menu entry, editor and workspace Bylonder adds is hidden, and the Video Sequencer is Blender's own. What they made stays in the file. The application menu, by the File menu, shows them again; #ui=blender in the address opens this way for one visit", false],
   ['prepare_shaders', 'Prepare Shaders Ahead', 'On WebGPU, once the views settle after shaders change, every object draws once so it shows without a stall when it comes into view', true],
   ['low_latency_views', 'Low-Latency Views', "The 3D Views and the Export editor's game and page draw straight to the screen, past the browser's compositor queue, so a change shows sooner; used from the next start", true],
   ['play_fullscreen', 'Play in Focus Mode', "The Export editor's Game mode's Play takes the area into Focus Mode, fullscreen in the browser; Esc, Back or its corner button go back", true],
@@ -57,11 +59,25 @@ export function registerBylonderPreferences(icon) {
     col.prop(bylonderPreferences(), 'auto_save_idle_delay', kw({ text: 'Idle Delay (Seconds)', icon_value: icon }));
   });
   if (!userdef().addons.get(ADDON)) userdef().addons.py_new().module = ADDON;
+  // The switch itself, in the application menu in both ways of showing.
+  registerOperator('bylonder.blender_only', { stays: SWITCH, description: "Show Blender's interface alone, or with everything Bylonder adds. What is hidden keeps working, and stays in the file", run() {
+    const chosen = !blenderOnly();
+    leaveAddress();
+    setBylonderPreferences({ blender_only: chosen });
+  } });
+  appendMenu('TOPBAR_MT_blender', ({ layout }) => {
+    layout.separator();
+    layout.operator('bylonder.blender_only', kw({ text: blenderOnly() ? "Show Bylonder's Features" : 'Blender Only', icon_value: icon }));
+  }, { stays: SWITCH });
+  const follow = () => followPreference(!!bylonderPreferences()?.blender_only);
+  onPreferencesChanged(follow);
+  follow();
 }
 
 function drawSettings(layout, settings) {
   layout.use_property_split = true;
   layout.use_property_decorate = false;
+  layout.prop(settings, 'blender_only');
   layout.prop(settings, 'gpu_backend');
   layout.prop(settings, 'threads');
   layout.prop(settings, 'prepare_shaders');
@@ -75,3 +91,9 @@ function drawSettings(layout, settings) {
 }
 
 export const bylonderPreferences = () => userdef().addons.get(ADDON)?.preferences ?? null;
+// Settings chosen outside the Preferences editor, whose buttons mark the Preferences changed, so that they are kept.
+export function setBylonderPreferences(values) {
+  Object.assign(bylonderPreferences(), values);
+  userdef().is_dirty = true;
+  preferencesChanged();
+}

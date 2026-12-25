@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
-import { chromium, openApp, startServer } from "./app.mjs";
+import { appSeam, chromium, openApp, startServer } from "./app.mjs";
 import { displacedSphere, lavaMaterial } from "./lava.mjs";
 
 const renderStatus = ".render-result [data-status]";
@@ -87,12 +87,27 @@ const checks = {
   // The new project's scene (sphere and ground), as a first visit shows it.
   "app boots": { open: { example: null, node: "sphere" }, async run() {} },
 
-  // The docs' Open in Bylonder link: index.html#example=<id> opens that example as a new project, without the splash.
-  "an #example= link opens the example": {
-    open: { link: "rigged-character", node: "Rig" },
+  // The docs' Open in Bylonder link: index.html#example=<id> opens that example as a new project, without the splash; with
+  // &ui=blender in Blender Only (src/windowmanager/blender-only.js), where nothing Bylonder adds shows until the
+  // application menu brings it back, each way of showing with its own layout.
+  "an #example= link opens the example, with ui=blender as Blender lays it out": {
+    open: { link: "rigged-character", node: "Rig", ui: "blender" },
     async run() {
       assert.equal(await app.page.locator("dialog.bl-splash[open]").count(), 0, "no splash");
       assert.equal(await app.page.locator("#project option:checked").textContent(), "Rigged Character");
+      const additions = async () => Object.entries(await appSeam(app)).filter(([, { kind, stays }]) => kind === "addition" && !stays).length;
+      const marks = '[data-bylonder]:visible, .bl-icon[style*="logo/bylonder"]:visible';
+      const marked = async () => (await app.page.locator(marks).count()) + (await app.locator(marks).count());
+      const runtime = app.locator('[data-blender="DATA_PT_bylonder_armature_runtime"]:visible');
+      const editor = async (title, name) => { await app.locator(`.dock-editor-type[title="Editor Type · ${title}"], [data-section="${title}"] [data-blender="ui_type"]`).first().click(); await app.frame().getByRole("menuitem", { name, exact: true }).click(); };
+      await app.bylonder((b) => b.editor.selection.replace([b.world.scene.getNodeByName("Rig")]));
+      await app.locator('[role="tab"][aria-label="Data"]').click();
+      await app.settled();
+      assert.deepEqual([await additions(), await marked(), await runtime.count()], [0, 0, 0], "nothing of Bylonder's shows");
+      await menu("TOPBAR_MT_blender", "Show Bylonder's Features");
+      await runtime.waitFor();
+      assert.ok(await additions() > 40 && await marked() > 0, "all of it shows again");
+      assert.equal(await app.page.evaluate(() => location.hash), "", "the choice made ends the address's");
     },
   },
 

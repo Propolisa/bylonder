@@ -8,6 +8,7 @@ import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { provided } from '../port/wasm.js';
 import { set, tuple, bool, float, dict, AttributeError, py_TypeError, ValueError, KeyError, IndexError, __get__, __pyexcept__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { Matrix, fromRNA, isEulerOrder, isMath, isMatrix, own } from './mathutils.js';
+import { blenderOnly } from '../windowmanager/blender-only.js';
 
 const { exports: x } = blenderModule;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -101,6 +102,7 @@ export function structIdentifier(type) {
 const isListed = (type) => identifiers.has(type) || (structIdentifier(type), identifiers.has(type));
 export const structFind = (name) => withText([name], (p) => x.rna_struct_find(p) >>> 0);
 const baseOf = (type) => x.bpy_struct_base(type) >>> 0;
+const isKindOf = (type, name) => !!type && (structIdentifier(type) === name || isKindOf(baseOf(type), name));
 // A struct's type and its bases, by identifier (Object, ID).
 export function structNames(value) {
   const names = [];
@@ -752,7 +754,7 @@ provided.bpy_class_validate = (id, type, owner, data, haveFunction) => {
     const { functions: funcs, properties: props } = registrableOf(ptr[0]);
     const have = new Uint8Array(x.memory.buffer, haveFunction >>> 0, funcs.length);
     funcs.forEach(([name, flag], i) => {
-      have[i] = typeof cls[name] === 'function' ? 1 : 0;
+      have[i] = typeof cls[name] === 'function' || (name === 'poll' && hideable.has(cls)) ? 1 : 0;
       if (!have[i] && (flag & FUNC_REGISTER_OPTIONAL) !== FUNC_REGISTER_OPTIONAL) throw AttributeError(`expected ${cls.__name__} class to have an "${name}" attribute`);
     });
     for (const [name, flag] of props) {
@@ -801,7 +803,7 @@ provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPython
     const self = flag & FUNC_NO_SELF ? cls : instance(ptr, cls);
     const added = method === 'draw' && isUI(ptr[0]);
     if (added) x.python_draw_added(CPointer || C, ...ptr, true);
-    const result = self[method](...args);
+    const result = method === 'poll' && hideable.has(cls) ? !blenderOnly() && (!self.poll || self.poll(...args)) : self[method](...args);
     if (added) x.python_draw_added(CPointer || C, ...ptr, false);
     if (outputs.length === 1) setParameter(parms >>> 0, outputs[0], parameters[outputs[0]], result);
     else outputs.forEach((index, i) => setParameter(parms >>> 0, index, parameters[index], result[i]));
@@ -863,11 +865,24 @@ export function bindDraws(cls) {
   }
 }
 
-// Registers a class as Blender's register_class does; returns its type.
-export function registerClass(cls) {
+// The classes Bylonder adds to Blender's interface, for the Blender Coverage view and Blender Only: { id, kind }, the
+// kind their RNA type (Panel, Menu, NodeTree, Operator).
+const INTERFACE = ['Panel', 'Menu', 'NodeTree', 'Operator'];
+export const addedClasses = [];
+// Those a poll hides in Blender Only (blender-only.js): an operator still runs what Blender's own entries ask of it.
+const hideable = new Set();
+
+// Registers a class as Blender's register_class does; returns its type. `addition: false`: Blender's own, or what the page
+// draws Blender's interface with; any other of the interface is an addition.
+export function registerClass(cls, { addition = true } = {}) {
   bindDraws(cls);
   const base = baseType(cls);
   if (!base) throw ValueError(`register_class(...): expected a subclass of a registerable RNA type (${cls.__name__})`);
+  const kind = addition && INTERFACE.find((name) => isKindOf(base, name));
+  if (kind) {
+    addedClasses.push({ id: cls.bl_idname ?? cls.__name__, kind });
+    if (kind !== 'Operator') hideable.add(cls);
+  }
   const id = classes.push(cls) - 1;
   const type = withText([cls.__name__], (p) => x.bpy_register(C, base, id, p) >>> 0);
   if (!type) {

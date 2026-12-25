@@ -12,6 +12,7 @@ import { runWindow, tick, windowModal } from '../../windowmanager/wm-areas.js';
 import { pointerOf } from '../../python/bpy_rna.js';
 import { inArea, invokeOperator, kw } from '../../windowmanager/wm-operators.js';
 import { keymapHandler } from '../../windowmanager/keyconfig.js';
+import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { RGN_TYPE_WINDOW, View2D } from '../animation/anim-area.js';
@@ -71,6 +72,8 @@ export function mountNodeEditor({ world, host, header, contexts, backdrop, stora
     render(true);
   };
   extras.append(title, actions, babylonButton);
+  // Blender's header and an empty editor have neither.
+  for (const element of [extras, empty]) element.dataset.bylonder = '';
 
   const area = mountBlenderArea(host, {
     uiType: treeTypes[type].idname, header, pageMain: true,
@@ -209,8 +212,9 @@ export function mountNodeEditor({ world, host, header, contexts, backdrop, stora
     const both = !!(ctx.mount && tree.load && ctx.babylon !== false);
     babylonButton.hidden = !both;
     babylonButton.setAttribute('aria-pressed', String(babylonEditor));
-    if (both && babylonEditor) delete ctx.mount;
-    const key = type + '|' + (ctx.key ?? ctx.graph?.uniqueId ?? '') + (both && babylonEditor ? '|babylon' : '');
+    const inBabylon = both && babylonEditor && !blenderOnly();
+    if (inBabylon) delete ctx.mount;
+    const key = type + '|' + (ctx.key ?? ctx.graph?.uniqueId ?? '') + (inBabylon ? '|babylon' : '');
     // The same tree, changed (undone, or edited elsewhere): drawn again.
     if (!force && key === lastKey) return mounted?.refresh?.();
     lastKey = key;

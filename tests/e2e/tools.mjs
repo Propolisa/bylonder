@@ -17,6 +17,8 @@ const GL_BY_PLATFORM = {
 // Playwright's Chromium for Windows ships no DXC, so its WebGPU compiles with FXC, which fails shaders DXC compiles;
 // E2E_CHROME, the path of an installed Chrome, runs local WebGPU checks on it instead (a fresh temporary profile).
 export const E2E_ENGINE = process.env.E2E_ENGINE === 'webgpu' ? 'webgpu' : null;
+// E2E_UI=blender: the app opens in Blender Only (src/windowmanager/blender-only.js), as Blender lays it out.
+export const E2E_UI = process.env.E2E_UI || null;
 export const E2E_CHROME = process.env.E2E_CHROME || undefined;
 const FXC = process.platform === 'win32' && !E2E_CHROME ? ['--disable-dawn-features=use_dxc'] : [];
 // Always on: an exported page asked for WebGPU makes its own engine whatever the app draws with, and without them

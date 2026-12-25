@@ -114,7 +114,8 @@ function bylonderAt(seam) {
 
 /** Coverage as two results that do not depend on each other. `blender`: how Blender's own code does, as the surface's
  * `tree` of nodes with their status, reason, note, counts by status and total (what is relevant on the web). `bylonder`:
- * its `overrides` and `additions`, as rows; a node's `own` is the row that applies there. */
+ * its `overrides` and `additions`, as rows, and those of `blenderOnly` (windowmanager/blender-only.js), where only an
+ * addition that `stays` shows; a node's `own` is the row that applies there. */
 export function coverage({ surface, seam = {}, notes = '', ...layers }) {
   const status = blenderStatus(layers), own = bylonderAt(seam), parsed = parseNotes(notes);
   const tree = located(surface), all = flat(tree);
@@ -124,10 +125,10 @@ export function coverage({ surface, seam = {}, notes = '', ...layers }) {
     node.note = parsed.find(({ path }) => matches(path, node));
   }
   for (const { note } of all) if (note?.see) note.target ??= all.find((node) => matches(segments(note.see), node));
-  const rows = seamRows(seam);
+  const rows = seamRows(seam), of = (wanted, shown = () => true) => rows.filter((row) => row.kind === wanted && shown(row));
   return {
     blender: { version: surface.blender, tree, ...roll(tree) },
-    bylonder: { overrides: rows.filter(({ kind }) => kind === 'override'), additions: rows.filter(({ kind }) => kind === 'addition') },
+    bylonder: { overrides: of('override'), additions: of('addition'), blenderOnly: { overrides: of('override', ({ replaced }) => !replaced), additions: of('addition', ({ stays }) => stays) } },
   };
 }
 // Each node's counts by status over what it holds, and the total of those relevant on the web.

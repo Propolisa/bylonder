@@ -3,11 +3,12 @@
 import { markRaw } from 'vue';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { moduleOperators, registered, registerMenu } from '../python/bpy_interface.js';
-import { contextStruct } from '../python/bpy_rna.js';
+import { addedClasses, contextStruct } from '../python/bpy_rna.js';
 import { openMenu, pointerPosition } from '../editors/interface/menu.js';
 import { menuEntries, treeMenu } from '../editors/interface/tree-menu.js';
 import { MENU_POPUP, MENU_SEARCH, buttonMenu, inMenuMode, menuLabel, menuTree } from '../editors/interface/ui-tree.js';
 import { contextArea, inArea, invokeOperator, kw, pollOperator, registerOperators, spaceOf } from './wm-operators.js';
+import { blenderOnly } from './blender-only.js';
 import { blenderKeys, matchesKey } from './keyconfig.js';
 import { keyType } from './input/keymap.js';
 
@@ -51,7 +52,7 @@ function callMenu(name, event, mode, query) {
 // A menu of Bylonder's holding the one button that opens a panel or an asset shelf, which Blender lays out through it.
 const POPUP_MENU = 'WM_MT_bylonder_popup';
 let drawPopup = () => {};
-registerMenu(POPUP_MENU, 'Popup', (layout) => drawPopup(layout));
+registerMenu(POPUP_MENU, 'Popup', (layout) => drawPopup(layout), { addition: false });
 // Opens what the button `draw(layout)` adds opens; keepOpen: whether it stays after a button in it was pressed.
 function callPopover(draw, event, keepOpen = true) {
   if (!drawsIn(contextArea())) return 'PASS_THROUGH';
@@ -103,7 +104,8 @@ function editorMenus(area) {
 const MAX_FOUND = 40;
 const operatorName = (idname) => registered[idname]?.bl_label ?? rnaOperators[idname]?.name ?? idname;
 function findOperators(area, ui) {
-  const named = [...new Set(moduleOperators())].map((idname) => ({ idname, name: operatorName(idname) })).filter(({ name }) => name).sort((a, b) => a.name.localeCompare(b.name));
+  const hidden = new Set(blenderOnly() ? addedClasses.map(({ id }) => id) : []);
+  const named = [...new Set(moduleOperators())].filter((idname) => !hidden.has(idname)).map((idname) => ({ idname, name: operatorName(idname) })).filter(({ name }) => name).sort((a, b) => a.name.localeCompare(b.name));
   return (query) => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean), found = [];
     for (const { idname, name } of named) {

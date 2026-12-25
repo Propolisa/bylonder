@@ -1,5 +1,4 @@
-import { bylonderPreferences } from '../../workspace/preferences.js';
-import { preferencesChanged } from '../../windowmanager/wm-userdef.js';
+import { bylonderPreferences, setBylonderPreferences } from '../../workspace/preferences.js';
 
 // Asks what to set up (SequencerSetup.vue): resolves to { video, scene, audio, remember }, all false when declined,
 // or null when dismissed.
@@ -27,8 +26,7 @@ export async function offerSequencerSetup({ empty, scene, render, time, add, com
     : { video: prefs.sequencer_setup_video, scene: prefs.sequencer_setup_scene, audio: prefs.sequencer_setup_audio };
   if (!choice || !empty()) return;
   if (choice.remember) {
-    Object.assign(prefs, { sequencer_setup_video: choice.video, sequencer_setup_scene: choice.scene, sequencer_setup_audio: choice.audio, ask_sequencer_setup: false });
-    preferencesChanged();
+    setBylonderPreferences({ sequencer_setup_video: choice.video, sequencer_setup_scene: choice.scene, sequencer_setup_audio: choice.audio, ask_sequencer_setup: false });
   }
   const audio = choice.scene && choice.audio;
   if (choice.video) {

@@ -1,6 +1,6 @@
 // The top bar's file title (FileTitle.vue), its place menu, and the dialog asking where to keep files
 // (StoragePrompt.vue), on the page's own actions.
-import { createApp, h, ref } from "vue";
+import { createApp, h, ref, watchEffect } from "vue";
 import { openMenu } from "../../editors/interface/menu.js";
 import { place } from "../place.js";
 import FileTitle from "./FileTitle.vue";
@@ -19,6 +19,8 @@ export function mountStorageUI(host, file, actions) {
     const download = { label: "Download .blend", icon: "import", title: "Save the current version as a .blend file to your downloads", run: actions.download };
     openMenu(place.kind === "opfs" ? [download, change] : [change], at);
   };
+  // Blender Only shows it while the browser has to be asked for the file again, which no entry of Blender's does.
+  watchEffect(() => host.toggleAttribute("data-bylonder", !place.reconnect));
   createApp({ render: () => h(FileTitle, { file, onRename: actions.rename, onSave: actions.save, onPlace: placeMenu }) }).mount(host);
 
   // Where to keep files, asked in a dialog: resolves once it closes, whether a place is chosen. `mode`: what was asked

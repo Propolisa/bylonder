@@ -35,7 +35,7 @@ const BUTTON = "flex h-(--bl-row) items-center gap-1.5 rounded-md bg-secondary p
       <h3 class="m-0 text-sm font-semibold">{{ asked.title }}</h3>
       <p class="m-0 text-muted-foreground">{{ files || asked.open ? asked.intro : "This browser cannot save files on disk, so files are kept in its own storage." }}</p>
       <p v-if="SHARED" class="m-0 text-status-partial" data-shared-storage>{{ SHARED_NOTE.trim() }}</p>
-      <div v-if="installable && files" class="flex flex-wrap items-center gap-1.5 rounded-md bg-muted p-1.5" data-install-offer>
+      <div v-if="installable && files" class="flex flex-wrap items-center gap-1.5 rounded-md bg-muted p-1.5" data-install-offer data-bylonder>
         <span class="flex-1 text-muted-foreground">Install Bylonder first to keep access to your files and folders between visits.</span>
         <Tip label="Install" text="Install Bylonder as an app. It keeps the files and folders you allow, so it asks once.">
           <button type="button" :class="BUTTON" @click="install"><BlIcon name="BYLONDER" />Install</button>

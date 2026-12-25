@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { preview } from "vite";
-import { GL_ARGS as gl, E2E_CHROME, E2E_ENGINE } from "./tools.mjs";
+import { GL_ARGS as gl, E2E_CHROME, E2E_ENGINE, E2E_UI } from "./tools.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 // Playwright's Chromium is in .tools/ (npm run tools). Pyodide loads from its CDN, through the environment's proxy
@@ -56,10 +56,11 @@ export async function startServer({ build = true } = {}) {
 // session to. `persistent`: a browser profile of its own instead of an incognito context. `touch`: a touch device
 // (touch events, a coarse pointer, no hover). `init`: scripts (Playwright addInitScript arguments) every document of the
 // context runs before its own. `place`: where files are kept as if the user had chosen it ("opfs"), or null to be asked
-// (workspace/place.js). `fullResolution`: the 3D Views, the Export editor's game and page draw at full
+// (workspace/place.js). `ui`: "blender" to open in Blender Only by its address, whose splash hides the examples.
+// `fullResolution`: the 3D Views, the Export editor's game and page draw at full
 // resolution, for checks of pixels and recordings; else at a quarter of it (the app's Viewport resolution setting), so a
 // software renderer (CI) draws them many times faster, the UI around them unchanged.
-export async function openApp(browser, url, { example = "Default Cube", node = "Cube", link, size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", fullResolution = false } = {}) {
+export async function openApp(browser, url, { example = "Default Cube", node = "Cube", link, size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", ui = E2E_UI, fullResolution = false } = {}) {
   const options = { viewport: size, deviceScaleFactor: scale, acceptDownloads: true, ...(touch && { hasTouch: true, isMobile: true }), ...(video && { recordVideo: { dir: video, size } }) };
   const context = await (persistent ? persistentContext(options) : browser.newContext(options));
   if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("bylonder:render-resolution:v1") ?? localStorage.setItem("bylonder:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
@@ -71,16 +72,18 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   // Babylon warns of a GPU error no scope caught; on WebGPU it invalidates the frame's command buffer, so nothing draws.
   page.on("console", (message) => { if (message.type() === "error" || message.text().includes("WebGPU uncaptured error")) errors.push(message.text()); });
   const start = E2E_ENGINE ? `${url}${url.includes("?") ? "&" : "?"}gpu=${E2E_ENGINE}` : url;
-  await page.goto(link ? `${start}#example=${link}` : start);
+  const hash = [link && `example=${link}`, ui && `ui=${ui}`].filter(Boolean).join("&");
+  await page.goto(hash ? `${start}#${hash}` : start);
   const frame = () => page.frames().findLast((f) => f.url().includes("viewport.html") && !f.isDetached());
   const splash = page.locator("dialog.bl-splash");
-  if (link) await page.waitForURL((url) => !url.hash);
+  if (link) await page.waitForURL((url) => !url.hash.includes("example="));
   else if (example) {
     // The example's button where the splash shows it, else behind Examples…, once the splash shows either.
     const button = splash.getByRole("button", { name: example, exact: true }), more = splash.getByRole("button", { name: "Examples…" });
-    await button.or(more).first().waitFor({ timeout: 60000 }).catch(() => { throw Error(`the splash showed neither ${example} nor Examples… within 60 s`); });
-    if (!(await button.count())) await more.click();
-    await button.click();
+    const state = ui === "blender" ? "attached" : "visible", press = (entry) => (ui === "blender" ? entry.evaluate((element) => element.click()) : entry.click());
+    await button.or(more).first().waitFor({ state, timeout: 60000 }).catch(() => { throw Error(`the splash showed neither ${example} nor Examples… within 60 s`); });
+    if (!(await button.count())) await press(more);
+    await press(button);
   }
   else {
     await splash.waitFor();

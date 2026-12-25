@@ -1,3 +1,5 @@
+/** Bylonder's counts in Blender Only, where the additions that stay are named by why. */
+export const plainCounts = ({ blenderOnly: { overrides, additions } }) => `${overrides.length} overrides, 0 additions${additions.length ? ` but ${[...new Set(additions.map(({ stays }) => stays))].join(', ')}` : ''}`;
 /** The share of a node's places where Blender's own code works. */
 export const percent = ({ counts, total }) => (total ? Math.round(((counts.ran + counts.available) / total) * 100) + "%" : "n/a");
 

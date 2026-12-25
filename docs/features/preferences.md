@@ -19,9 +19,11 @@ media:
   - preferences/keymap.png
   - preferences/themes.png
   - preferences/bylonder.png
+  - preferences/blender-only.png
 ui:
   - PREFERENCES
   - VIEW_3D
+  - TOPBAR_MT_blender
   - TOPBAR_MT_edit
   - USERPREF_*
 operators:
@@ -48,6 +50,7 @@ code:
   - src/editors/space_view3d/navigation.js
   - src/editors/interface/theme-tokens.js
   - src/workspace/preferences.js
+  - src/windowmanager/blender-only.js
   - tools/blender-port/wasm/wm-api.cc
   - tools/blender-port/wasm/ghost-paths.cc
 tests:
@@ -132,7 +135,32 @@ looks (Themes) shape the work. The steps below change Preferences over it.
 
    ![System > Bylonder](../media/features/preferences/bylonder.png)
 
-7. **Keep them.** Save Preferences (or Auto-Save Preferences) keeps them in this browser; reload the page and they
+7. **Show Blender's interface alone.** Blender Only, in System > Bylonder and in the application menu (the icon left of
+   File), hides everything Bylonder adds: its panels, menu entries, editors, workspaces, node types and runtime choices,
+   and the file title and run state around them. The Video Sequencer entry then opens Blender's own Sequencer instead of
+   KubeezCut. What is left is laid out as Blender lays it out. The application menu's icon turns into Blender's, and its
+   last entry, Show Bylonder's Features, brings everything back. Areas arranged in one way of showing stay as they were
+   when the other is shown.
+
+   ![Chess Endgame in Blender Only](../media/features/preferences/blender-only.png)
+
+   Hidden is not removed: a runtime other than Blender's, a behavior, a lightmap or a video edit made before stays in
+   the file and in effect. A link opens the app this way for one visit, without changing the preference:
+   [#example=chess&ui=blender](https://propolisa.github.io/bylonder/#example=chess&ui=blender), or `#ui=blender` alone;
+   `#ui=bylonder` shows everything where the preference hides it.
+
+   What a browser needs and Blender has no place for is where Blender has the nearest entry:
+
+   | Need | In Blender Only |
+   | --- | --- |
+   | Open a file from disk, a folder or browser storage | File > Open; recent projects in File > Open Recent |
+   | Choose where a file is kept, or keep a copy on disk | The first File > Save, File > Save As and File > Save Copy |
+   | Which file is open, and whether it is saved | The browser tab's title, with a `*` before an unsaved file's name |
+   | Allow access to a file or folder on disk again | The file title comes back until access is given |
+   | External files the browser has to be shown | File > External Data > Find Missing Files |
+   | Recover work after a crash | File > Recover |
+
+8. **Keep them.** Save Preferences (or Auto-Save Preferences) keeps them in this browser; reload the page and they
    apply at startup.
 
 ## Project files

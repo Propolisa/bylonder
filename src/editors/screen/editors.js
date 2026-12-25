@@ -4,7 +4,9 @@
 //   main.js gives every editor and `place` what its screen says of the area (file-screen.js: { ui_type, space }), or none
 //   where main.js mounts it itself; by: 'bylonder' for one Bylonder draws, 'blender' for Blender's own area with
 //   additions; reason: why the type is listed.
-// EDITOR_ADDITIONS are the editors Blender's menu has no entry for, listed after its own.
+// EDITOR_ADDITIONS are the editors Blender's menu has no entry for, listed after its own; one with a `uiType` is Blender's
+// own area of a type whose entry shows another editor, and takes that entry back in Blender Only
+// (windowmanager/blender-only.js), where the others show nowhere.
 import { mountConsole } from '../space_console/console.js';
 import { mountImageEditor } from '../space_image/image-editor.js';
 import { mountInfo } from '../space_info/info.js';
@@ -16,6 +18,7 @@ import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import { mountBlenderArea } from './blender-area.js';
 import { editorType, editorTypes } from './editor-types.js';
 import { provided } from '../../port/wasm.js';
+import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { RGN_TYPE_UI, areaOf, areaRegionHide, areaSubtype } from '../../windowmanager/wm-window.js';
 
 // A Dope Sheet's space is made as the startup file's Timeline area's, whose Dope Sheet it becomes, keeping its regions
@@ -82,7 +85,7 @@ const activeClip = (area) => area.inContext(0, (C) => inPythonContext(C, () => {
 const SPACE_OPTIONS = { CLIP_EDITOR: { init: activeClip } };
 
 export const EDITOR_ADDITIONS = {
-  sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
+  sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), uiType: 'SEQUENCE_EDITOR', label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
     mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene }) },
   files: { item: 'files', label: 'Media Pool', icon: 'BYLONDER', by: 'bylonder', reason: 'The Video Sequencer\'s footage, sounds and images' },
   export: { item: 'export', label: 'Export', icon: 'BYLONDER', by: 'bylonder', reason: 'The exported page and the playing game' },
@@ -95,8 +98,9 @@ function mountWhenShown(host, mount) {
   return { dispose() { observer.disconnect(); editor?.dispose?.(); } };
 }
 
-// The dock item of an editor type, Blender's or an addition's.
-export const editorOf = (uiType) => EDITOR_OVERRIDES[uiType]?.item ?? EDITOR_ADDITIONS[uiType]?.item ?? blenderItem(uiType);
+// The dock item of an editor type, Blender's or an addition's, in Blender Only (`plain`) or not.
+export const editorOf = (uiType, plain = blenderOnly()) => (plain && Object.values(EDITOR_ADDITIONS).find((own) => own.uiType === uiType)?.item)
+  || (EDITOR_OVERRIDES[uiType]?.item ?? EDITOR_ADDITIONS[uiType]?.item ?? blenderItem(uiType));
 
 // Every editor as data, for the Blender Coverage view: { uiType (null for an addition), item, by, kind: 'default',
 // 'override' or 'addition', reason }.

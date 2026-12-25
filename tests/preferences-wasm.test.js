@@ -5,8 +5,16 @@
 import assert from 'node:assert/strict';
 import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { files } from '../src/port/wasm.js';
-import '../src/python/bpy_interface.js';
-import { setContextPointer, contextStruct } from '../src/python/bpy_rna.js';
+import { __class__ } from '../src/bl_py/org.transcrypt.__runtime__.js';
+import { AnimArea, RGN_TYPE_WINDOW } from '../src/editors/animation/anim-area.js';
+import { regionPanels } from '../src/editors/interface/ui-tree.js';
+import { areaStruct, editorTypes } from '../src/editors/screen/editor-types.js';
+import { createStatusInfo } from '../src/editors/space_statusbar/status-info.js';
+import { createTopbarArea } from '../src/editors/space_topbar/topbar-area.js';
+import { registerNodeTree } from '../src/python/bpy_interface.js';
+import { setContextPointer, contextStruct, enumItems, registerClass } from '../src/python/bpy_rna.js';
+import { addressed, blenderOnly, followAddress, splitHash } from '../src/windowmanager/blender-only.js';
+import { appendMenu, kw, runOperator } from '../src/windowmanager/wm-operators.js';
 import { loadKeyconfig, keyconfigUpdated } from '../src/windowmanager/wm-window.js';
 import { keyconfig, blenderKeys } from '../src/windowmanager/keyconfig.js';
 import { restorePreferences, readPreferences, preferences, inputPreferences, preferencesChanged } from '../src/windowmanager/wm-userdef.js';
@@ -49,6 +57,54 @@ assert.equal(blenderKeys(['Object Mode'], 'object.delete', { use_global: false }
 // Bylonder's own settings are part of the Preferences.
 bylonderPreferences().keep_scenes_loaded = false;
 bylonderPreferences().gpu_backend = 'WEBGPU';
+
+// Blender Only (windowmanager/blender-only.js): what Bylonder registers is gone from Blender's panels, menus and editor
+// types, whatever feature registers it, and comes back; its switch stays, and the address chooses for one visit alone.
+{
+  const { Panel } = globalThis.__py_modules['_bpy.types'], place = { bl_space_type: 'PREFERENCES', bl_region_type: 'WINDOW', bl_context: 'system' };
+  registerClass(__class__('USERPREF_PT_later', [Panel], { bl_label: 'Later', ...place, draw() {} }));
+  registerClass(__class__('USERPREF_PT_blenders', [Panel], { bl_label: "Blender's", ...place, draw() {} }), { addition: false });
+  registerNodeTree('LaterNodeTree', 'Later Editor', 'NODETREE');
+  appendMenu('TOPBAR_MT_help', ({ layout }) => layout.operator('wm.splash', kw({ text: 'Later' })));
+  prefs.active_section = 'SYSTEM';
+  globalThis.innerWidth ??= 1200;
+  const area = new AnimArea(blender, 19), topbar = createTopbarArea(blender, null), labels = (menu) => topbar.items(menu).map(({ label }) => label);
+  topbar.host({}, [], ['2D Animation'], ['Chess Endgame']);
+  area.layout(RGN_TYPE_WINDOW, 0, 0, 900, 900);
+  const shown = () => ({
+    panels: area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C)).panels.map(({ id }) => id).filter((id) => /bylonder|later|blenders/.test(id)),
+    help: labels('TOPBAR_MT_help').includes('Later'), templates: labels('TOPBAR_MT_file_new').filter((label) => label !== 'General'),
+    editors: enumItems(areaStruct(area.pointer), 'ui_type').some(([id]) => id === 'LaterNodeTree'), switch: labels('TOPBAR_MT_blender').at(-1),
+  });
+  const all = { panels: ['USERPREF_PT_bylonder', 'USERPREF_PT_later', 'USERPREF_PT_blenders'], help: true, templates: ['2D Animation', 'Chess Endgame'], editors: true, switch: 'Blender Only' };
+  const plain = { panels: ['USERPREF_PT_blenders'], help: false, templates: ['2D Animation'], editors: false, switch: "Show Bylonder's Features" };
+  assert.deepEqual(shown(), all);
+  prefs.is_dirty = false;
+  runOperator('bylonder.blender_only');
+  assert.deepEqual([shown(), bylonderPreferences().blender_only, prefs.is_dirty], [plain, true, true], 'the switch is kept with the Preferences');
+  assert.ok(editorTypes().some(({ uiType }) => uiType === 'LaterNodeTree'), 'the page keeps every editor type, for after');
+  runOperator('bylonder.blender_only');
+  assert.deepEqual([shown(), bylonderPreferences().blender_only], [all, false]);
+
+  assert.deepEqual(splitHash('#example=chess&ui=blender'), { choice: '#ui=blender', rest: '#example=chess' });
+  assert.deepEqual([addressed('#ui=blender'), addressed('#ui=bylonder'), addressed('#example=chess'), addressed('')], [true, false, undefined, undefined]);
+  const location = { hash: '#ui=blender', pathname: '/', search: '' };
+  globalThis.top = { location, history: { state: null, replaceState: (state, title, address) => { location.hash = address.slice(1); } } };
+  followAddress();
+  preferencesChanged();
+  assert.deepEqual([blenderOnly(), bylonderPreferences().blender_only], [true, false], "the address's choice is no preference");
+  runOperator('bylonder.blender_only');
+  assert.deepEqual([blenderOnly(), location.hash], [false, ''], "the user's choice ends the address's");
+  delete globalThis.top;
+  area.dispose();
+
+  // The status bar's right side then is Blender's: its version, and what Interface > Status Bar adds.
+  const statusInfo = createStatusInfo(blender);
+  assert.equal(statusInfo(), '5.2.3');
+  prefs.view.show_statusbar_stats = true;
+  assert.equal(statusInfo(), 'Scene Collection | Verts:0 | Faces:0 | Tris:0 | 5.2.3');
+  prefs.view.show_statusbar_stats = false;
+}
 
 // Save Preferences writes Blender's userpref.blend into the user directory, which the page keeps.
 assert.equal(blender.run('wm.save_userpref').report, 'Preferences saved');

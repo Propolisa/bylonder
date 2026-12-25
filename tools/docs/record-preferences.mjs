@@ -30,4 +30,9 @@ await record("preferences", { example: "chess", node: null }, async (r) => {
   await section("System");
   await prefs.getByText("Keep Scenes Loaded").scrollIntoViewIfNeeded();
   await r.shot("bylonder", WINDOW);
+  await prefs.getByRole("button", { name: "Close" }).click();
+  await app.page.click('[data-blender="TOPBAR_MT_blender"]');
+  await app.page.getByRole("menuitem", { name: "Blender Only" }).click();
+  await app.settled();
+  await r.shot("blender-only");
 });

@@ -97,7 +97,9 @@ fallback with its kind, the setting it concerns and a message).
 Bylonder's logo, small and in the icon color, marks what is Bylonder's and not Blender's: panels, settings, menu
 entries, operators, modifiers, node types and editors Bylonder adds (Array (Nodes), Babylon's blocks in a node Add menu,
 Babylon's node editors, File > Export > Babylon, the runtime panels), and features running on Babylon. Blender's own UI
-carries no mark: an unmarked control behaves as in Blender 5.2.
+carries no mark: an unmarked control behaves as in Blender 5.2. Blender Only (`windowmanager/blender-only.js`,
+`docs/blender-boundary.md` Workspaces) hides what carries the icon in the page, so new UI needs no code for it; page UI
+of Bylonder's without the icon is marked `data-bylonder`.
 
 ## Scenarios
 

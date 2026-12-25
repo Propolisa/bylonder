@@ -3,6 +3,7 @@
 import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { registered } from '../../python/bpy_interface.js';
 import { enumItems, pointerStruct, structFind } from '../../python/bpy_rna.js';
+import { withAdditions } from '../../windowmanager/blender-only.js';
 import { areaClose, areaNew, SPACE_INFO } from '../../windowmanager/wm-window.js';
 
 const { exports: x } = blenderModule;
@@ -15,7 +16,7 @@ let types = null;
 export function editorTypes() {
   if (types) return types;
   const { C } = blenderMain(), area = areaNew(C, SPACE_INFO);
-  types = enumItems(areaStruct(area), 'ui_type').map(([uiType, label, , icon, value]) => ({ uiType, label, icon, spacetype: value >> 16, subtype: value & 0xffff }));
+  types = withAdditions(() => enumItems(areaStruct(area), 'ui_type')).map(([uiType, label, , icon, value]) => ({ uiType, label, icon, spacetype: value >> 16, subtype: value & 0xffff }));
   areaClose(C, area);
   return types;
 }

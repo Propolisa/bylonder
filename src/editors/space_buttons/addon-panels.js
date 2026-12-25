@@ -11,6 +11,7 @@ import { geometryGraph } from '../../nodes/geometry-nodes.js';
 import { nodeId } from '../object/identity.js';
 import { particlePanels, compositingPanel } from './node-panels.js';
 import { materialPanels } from './material-panels.js';
+import { blenderOnly } from '../../windowmanager/blender-only.js';
 
 // The tab of a panel registered with Bylonder's earlier tab ids.
 const TABS = { object: 'OBJECT', modifiers: 'MODIFIER', particles: 'PARTICLES', material: 'MATERIAL', scene: 'SCENE', render: 'RENDER', output: 'OUTPUT',
@@ -52,6 +53,7 @@ export function nodeModifierRows({ world, ob, modifier, definition, history = { 
 }
 
 export function addonPanels({ world, editor, history, systems, properties, files, tab, node, state, registered, ui }) {
+  if (blenderOnly()) return [];
   const panel = chrome(state, ui), row = rowFor(world, history), commit = () => history.commit();
   const out = [];
   if (tab === 'SCENE') {

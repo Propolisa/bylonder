@@ -33,7 +33,7 @@ function buttonsArea() {
     bl_idname: PANEL, bl_label: '', bl_space_type: 'NODE_EDITOR', bl_region_type: 'UI', bl_category: CATEGORY, bl_options: new Set(['HIDE_HEADER']),
     get poll() { return __getcm__(this, () => !!laidOut); },
     get draw() { return __get__(this, (self) => drawPanel(self.layout)); },
-  }));
+  }), { addition: false });
   panelArea = new AnimArea(blenderMain(), SPACE_NODE);
   panelArea.layout(RGN_TYPE_UI, 0, 0, 300, 600);
   return panelArea;

@@ -19,7 +19,7 @@ export const rnaKey = (data, prop) => (data[prop] !== undefined ? prop : `["${pr
 // ---- Blender's Button (interface_intern.hh): `char *poin`, then its range, `float hardmin, hardmax, softmin, softmax`.
 // Their place, found once in a button whose range is known.
 const RANGE_MENU = 'UI_MT_bylonder_range', BUTTON_WORDS = 128;
-registerMenu(RANGE_MENU, 'Range', (layout) => layout.prop(contextStruct().scene, 'frame_start'));
+registerMenu(RANGE_MENU, 'Range', (layout) => layout.prop(contextStruct().scene, 'frame_start'), { addition: false });
 let rangeAt;
 function findRange(ui) {
   const find = (node) => (node.type === 'NUM' ? node : (node.children ?? []).reduce((found, child) => found ?? find(child), null));

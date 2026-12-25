@@ -23,6 +23,8 @@ Coverage is two results that do not depend on each other. Blender's: how its own
 
 Bylonder's: its overrides (operators and editors of its own in the place of Blender's) and additions. Taking an override away changes only this one.
 
+Blender Only (`docs/features/preferences.md`) hides every addition, so its count of them is 0 but its own switch, whose row in `seam.json` says why it stays (`stays`); an override marked `replaced` (the Video Sequencer entry's KubeezCut) gives Blender's own its place back. Blender's result is the same in both. In the running app `__bylonder.seam()` gives the rows of what shows.
+
 `node scripts/coverage.mjs --check` draws the module again and lists the rows that differ from `module.json`; `npm test` does the same. `--summary` prints the counts. `--diff A B` lists the rows that differ between two commits, by layer and then by place (one commit: against the checkout). `--sweep` runs at most three processes and goes on where it was when stopped; it takes states (`edit_mesh`) or operators (`mesh.bevel`) to try only those. A failure is written only after it happened again in a process of its own. Run the sweep after a module change and before a release.
 
 A row says that Blender's code ran, not that its result is right or drawn right.

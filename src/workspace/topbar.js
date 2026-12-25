@@ -1,10 +1,11 @@
 import { menuButton, openMenu, reopenBarMenu } from '../editors/interface/menu.js';
 import { registerOperators, kw } from '../windowmanager/wm-operators.js';
-import { iconEl, iconButton } from '../editors/interface/icon.js';
+import { iconEl, iconButton, iconStyle } from '../editors/interface/icon.js';
 import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
-import { fileScreenName, workspaceId } from '../editors/screen/file-screen.js';
+import { OWN_SCREENS, fileScreenName, workspaceId } from '../editors/screen/file-screen.js';
+import { blenderOnly, onBlenderOnly } from '../windowmanager/blender-only.js';
 import templates from '../editors/screen/screens.json' with { type: 'json' };
 
 export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow, workspacesChanged }) {
@@ -19,6 +20,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const workspacesOf = (list) => list.map(([name, mode, overlay = {}, areas]) => ({ id: workspaceId(name), name, mode, overlay, areas,
     screen: areas?.length ? fileScreenName(name, areas) : workspaceId(name) }));
   let workspaces = workspacesOf(GENERAL);
+  const isOwn = (id) => OWN_SCREENS.some(({ name }) => workspaceId(name) === id);
   let selected = 'layout';
   const current = () => selected;
   const screen = () => workspaces.find((w) => w.id === selected).screen;
@@ -100,8 +102,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const check = (layout, idname, text, on) => op(layout, idname, text, on ? 'CHECKBOX_HLT' : 'CHECKBOX_DEHLT');
   const extensions = [
     ['TOPBAR_MT_file', 'append', ({ layout }) => { layout.separator(); op(layout, 'bylonder.project_share', 'Share Project Link...'); op(layout, 'bylonder.app_source', 'Download App Source'); }],
-    // Open Recent lists Bylonder's recent projects.
-    ['TOPBAR_MT_file_open_recent', 'append', ({ layout }) => { for (const project of recent) op(layout, 'wm.open_mainfile', project.name, 'FILE_BLEND').filepath = project.id; }],
+    // Open Recent lists the recent projects, as Blender's lists its recent files.
+    ['TOPBAR_MT_file_open_recent', 'append', ({ layout }) => { for (const project of recent) op(layout, 'wm.open_mainfile', project.name, 'FILE_BLEND').filepath = project.id; }, { addition: false }],
     ['TOPBAR_MT_file_import', 'append', ({ layout }) => op(layout, 'bylonder.project_import', 'Project ZIP (.zip)')],
     ['TOPBAR_MT_file_export', 'append', ({ layout }) => { op(layout, 'bylonder.export_babylon', 'Babylon (.babylon)'); op(layout, 'bylonder.export_js', 'JavaScript (.zip)'); op(layout, 'bylonder.export_js_live', 'JavaScript, Live Modifiers (.zip)'); op(layout, 'bylonder.project_export', 'Project ZIP (.zip)'); }],
     ['TOPBAR_MT_render', 'prepend', ({ layout }) => { op(layout, 'bylonder.run', 'Run'); op(layout, 'bylonder.stop', 'Stop'); check(layout, 'bylonder.auto_run_toggle', 'Auto-run', autoRun.checked); layout.separator(); }],
@@ -113,14 +115,28 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   // `sceneTopbar()`): each scene window gets Bylonder's operators and entries once, and the bar its menus from the
   // first that runs (connect()).
   const hosted = new WeakSet();
+  // The examples Blender has as application templates.
+  const titleOf = ({ title }) => title, isBlenders = ({ template, title }) => template && title.replaceAll(' ', '_') in templates;
   const scene = () => {
     const topbarArea = sceneTopbar();
     if (topbarArea && !hosted.has(topbarArea)) {
       hosted.add(topbarArea);
-      topbarArea.host(operators, extensions, examples.map((example) => example.title));
+      topbarArea.host(operators, extensions, examples.filter(isBlenders).map(titleOf), examples.filter((example) => !isBlenders(example)).map(titleOf));
     }
     return topbarArea;
   };
+  // The application menu's icon: Blender's where the interface is Blender's alone (Blender Only), whose tabs leave
+  // Bylonder's workspaces out, and whose window is the scene's alone, the project's code beside it put away meanwhile.
+  const LOGO = 'TOPBAR_MT_blender', logo = () => (blenderOnly() ? 'blender' : 'bylonder');
+  const showPlain = () => {
+    Object.assign(menus.querySelector(`[data-blender="${LOGO}"] .bl-icon`)?.style ?? {}, iconStyle(logo()));
+    const shown = blenderOnly() && isOwn(selected) && workspaces.find(({ id }) => !isOwn(id));
+    if (shown) setWorkspace(shown.id);
+    if (blenderOnly() ? dock.maximized !== 'scene' : codePutAway) { codePutAway = blenderOnly(); dock.maximize('scene'); }
+  };
+  let codePutAway = false;
+  showPlain();
+  onBlenderOnly(showPlain);
   // The first workspace's object mode, entered once the project's scene runs (ED_workspace_change on opening a file).
   let entering = null;
   // Whether a menu opened while the scene loads: it shows that, and its entries once the scene runs.
@@ -129,14 +145,13 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     if (entering && scene()) { sendScreen(entering); entering = null; }
     if (menus.childElementCount || !scene()) return;
     for (const { label, menu } of scene().bar()) {
-      const logo = menu === 'TOPBAR_MT_blender';
       const items = () => {
         refreshRecent();
         waiting = !scene();
         if (waiting) return [{ heading: 'Loading the scene...' }];
         try { return scene().items(menu); } catch (error) { queueMicrotask(() => { throw error; }); return recovery; }
       };
-      menus.append(menuButton(logo ? '' : label, items, { blender: menu, icon: logo ? 'bylonder' : undefined }));
+      menus.append(menuButton(menu === LOGO ? '' : label, items, { blender: menu, icon: menu === LOGO ? logo() : undefined }));
     }
     bar.querySelector('.bl-logo')?.remove();
   };
@@ -170,9 +185,11 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     tabs.replaceChildren(...workspaces.map(({ id, name }) => {
       const tab = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => setWorkspace(id) });
       tab.dataset.workspace = id;
+      tab.toggleAttribute('data-bylonder', isOwn(id));
       return tab;
     }), addButton);
-    const first = workspaces.find((w) => w.name === active) ?? workspaces[0];
+    const shown = blenderOnly() ? workspaces.filter(({ id }) => !isOwn(id)) : workspaces;
+    const first = shown.find((w) => w.name === active) ?? shown[0] ?? workspaces[0];
     selected = first.id;
     entering = first.mode === 'OBJECT' ? null : first.mode;
     sync();
@@ -212,24 +229,26 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     const brand = Object.assign(document.createElement('div'), { className: 'bl-splash-brand' });
     brand.append(Object.assign(document.createElement('span'), { className: 'bl-splash-logo' }), Object.assign(document.createElement('span'), { className: 'bl-splash-wordmark', textContent: 'bylonder' }));
     banner.append(brand, versionLabel());
+    // What Blender's splash has no entry for (Blender Only leaves it out).
+    const added = (element) => { element.dataset.bylonder = ''; return element; };
     const recent = column('Recent Files', []);
-    recentProjects().then((projects) => recent.append(...projects.slice(0, 5).map((p) => item(p.name, 'file_blend', () => openProject(p.id))), item('More…', 'viewzoom', openProjects)));
+    recentProjects().then((projects) => recent.append(...projects.slice(0, 5).map((p) => item(p.name, 'file_blend', () => openProject(p.id))), added(item('More…', 'viewzoom', openProjects))));
     const files = Object.assign(document.createElement('div'), { className: 'bl-splash-columns' });
     // As Blender's: General and the application templates; the examples open in their place.
     const newFile = column('New File', []);
-    const exampleItem = (example) => item(example.title, 'file_new', () => openExample(example));
+    const exampleItem = (example) => { const entry = item(example.title, 'file_new', () => openExample(example)); return isBlenders(example) ? entry : added(entry); };
     const showExamples = () => newFile.replaceChildren(newFile.firstChild, ...examples.filter((e) => !e.template).map(exampleItem));
     // Blender's demo files, each downloaded only once the user confirms it (demo-files.js).
     const showDemoFiles = () => newFile.replaceChildren(newFile.firstChild,
       ...listedDemoFiles.map((file) => item(file.title, 'url', () => openDemoFile(file, openBlend))));
     newFile.append(item('General', 'file_new', newProject), ...examples.filter((e) => e.template).map(exampleItem),
-      Object.assign(item('Examples…', 'file_folder', showExamples), { onclick: showExamples }),
-      Object.assign(item('Blender Demo Files…', 'url', showDemoFiles), { onclick: showDemoFiles }));
+      added(Object.assign(item('Examples…', 'file_folder', showExamples), { onclick: showExamples })),
+      added(Object.assign(item('Blender Demo Files…', 'url', showDemoFiles), { onclick: showDemoFiles })));
     files.append(newFile, recent);
     const links = Object.assign(document.createElement('div'), { className: 'bl-splash-columns bl-splash-links' });
     links.append(
-      column('', [item('Open…', 'file_folder', openFile), item('Open from URL…', 'url', () => openFromUrl(openBlend))]),
-      column('', [item('Blender Coverage', 'blender', () => import('../coverage/open.js').then((m) => m.openCoverage())), item('Documentation', 'help', () => open(import.meta.env.BASE_URL + 'docs.html', '_blank', 'noopener')), item('Changelog', 'time', () => import('./changelog/open.js').then((m) => m.openChangelog()))]),
+      column('', [item('Open…', 'file_folder', openFile), item('Recover Last Session', 'recover_last', recoverLastSession), added(item('Open from URL…', 'url', () => openFromUrl(openBlend)))]),
+      added(column('', [item('Blender Coverage', 'blender', () => import('../coverage/open.js').then((m) => m.openCoverage())), item('Documentation', 'help', () => open(import.meta.env.BASE_URL + 'docs.html', '_blank', 'noopener')), item('Changelog', 'time', () => import('./changelog/open.js').then((m) => m.openChangelog()))])),
     );
     dialog.append(banner, files, links);
     dialog.addEventListener('close', () => dialog.remove());

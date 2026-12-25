@@ -41,9 +41,9 @@
     <header id="appbar">
       <span class="bl-logo"></span><nav id="topbar-menus" aria-label="Main menu"></nav>
       <nav id="workspace-tabs" aria-label="Workspaces"></nav>
-      <span class="spacer"></span><span id="file-title"></span><span class="spacer"></span>
-      <span class="bl-datablock bl-scene-selector" title="Scene"><span class="bl-icon" style="mask-image:url(icons/blender/scene_data.svg);-webkit-mask-image:url(icons/blender/scene_data.svg)"></span><select id="scene" aria-label="Scene"></select><span id="scene-actions"></span></span>
-      <span class="bl-datablock bl-scene-selector" title="View Layer"><span class="bl-icon" style="mask-image:url(icons/blender/renderlayers.svg);-webkit-mask-image:url(icons/blender/renderlayers.svg)"></span><select id="view-layer" aria-label="View Layer"></select><span id="view-layer-actions"></span></span>
+      <span class="spacer"></span><span id="file-title" data-bylonder></span><span class="spacer"></span>
+      <span class="bl-scene-selector" title="Scene"><span class="bl-icon" style="mask-image:url(icons/blender/scene_data.svg);-webkit-mask-image:url(icons/blender/scene_data.svg)"></span><span class="bl-icon" style="mask-image:url(icons/blender/downarrow_hlt.svg);-webkit-mask-image:url(icons/blender/downarrow_hlt.svg)"></span><select id="scene" aria-label="Scene"></select><span id="scene-actions"></span></span>
+      <span class="bl-scene-selector" title="View Layer"><span class="bl-icon" style="mask-image:url(icons/blender/renderlayers.svg);-webkit-mask-image:url(icons/blender/renderlayers.svg)"></span><span class="bl-icon" style="mask-image:url(icons/blender/downarrow_hlt.svg);-webkit-mask-image:url(icons/blender/downarrow_hlt.svg)"></span><select id="view-layer" aria-label="View Layer"></select><span id="view-layer-actions"></span></span>
       <details id="app-more" hidden><summary aria-label="Project actions">⋯</summary><div>
         <select id="project" aria-label="Project"></select>
         <button id="share-project">Share project</button><button id="stop">Stop scene</button>
@@ -105,7 +105,7 @@
     <footer class="bl-statusbar">
       <span id="status-hints"></span>
       <span id="running-jobs"></span>
-      <span class="bl-status-right"><span id="scene-stats"></span><span id="run-status">Starting…</span><span id="active-file">index.js</span><span id="type-status">Loading IntelliSense…</span></span>
+      <span class="bl-status-right"><span id="scene-stats"></span><span id="run-status" data-bylonder>Starting…</span><span id="active-file" data-bylonder>index.js</span><span id="type-status" data-bylonder>Loading IntelliSense…</span></span>
     </footer>
     <input type="file" id="import-input" accept=".zip" hidden /><input
       type="file"

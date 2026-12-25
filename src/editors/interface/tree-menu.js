@@ -49,7 +49,7 @@ export function treeMenu(tree, ui, editorTypeOwner) {
     if (node.kind !== 'button') return node.children?.forEach(visit);
     // A menu's entry shows its shortcut after UI_SEP_CHAR (ui_menu_block_set_keymaps).
     const [text, shortcut] = (node.text || node.display || '').split('|');
-    const iconName = node.icon && node.icon !== 'NONE' ? node.icon : toolIconName(node.icon_value) === BYLONDER_ICON ? 'BYLONDER' : undefined;
+    const named = node.icon && node.icon !== 'NONE' ? node.icon : undefined, iconName = (named ?? toolIconName(node.icon_value)) === BYLONDER_ICON ? 'BYLONDER' : named;
     // A rendered icon (an ID's preview, a studio light's: template_icon_view's items) or a tool's, in its colors, as the
     // row's image.
     const rendered = isRendered(iconSource(node)) ? { imageEl: () => previewIconElement(iconSource(node)) } : iconName?.startsWith('tools/') ? { image: iconUrl(iconName) } : {};
@@ -77,7 +77,8 @@ export function treeMenu(tree, ui, editorTypeOwner) {
     }
   };
   visit(tree);
-  if (editorTypeOwner) items.push('-', { heading: 'Bylonder' }, ...askScreen(editorTypeOwner, { own: [] }).own);
+  const own = editorTypeOwner ? askScreen(editorTypeOwner, { own: [] }).own : [];
+  if (own.length) items.push('-', { heading: 'Bylonder' }, ...own);
   return items.filter((item, i, all) => item !== '-' || (i > 0 && all[i - 1] !== '-' && i < all.length - 1));
 }
 

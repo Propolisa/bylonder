@@ -37,6 +37,7 @@ import { menuButton } from "../editors/interface/menu.js";
 import { iconButton } from "../editors/interface/icon.js";
 import { mountTouch, showScale } from "../editors/interface/touch.js";
 import { installBack } from "../windowmanager/wm-back.js";
+import { blenderOnly, followAddress, onBlenderOnly, showBlenderOnly, splitHash } from "../windowmanager/blender-only.js";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { createApp, h, reactive, ref } from "vue";
 import FileTree from "./explorer/FileTree.vue";
@@ -65,7 +66,10 @@ const showError = mountErrorTray({ showLog: () => toScene("invoke", "screen.info
 catchErrors(window, (entry) => { showError(entry); toScene("error", entry); });
 // The open file as the top bar shows it (storage/FileTitle.vue): saved, unsaved, saving or error.
 const file = reactive({ name: "", state: "saved", error: "", savedAt: 0 });
-const setState = (state, error = "") => Object.assign(file, { state, error }, state === "saved" && { savedAt: Date.now() });
+const setState = (state, error = "") => { Object.assign(file, { state, error }, state === "saved" && { savedAt: Date.now() }); showTitle(); };
+// Blender's window title names the open file, with a * before an unsaved one, which Blender Only shows nowhere else.
+const showTitle = () => { document.title = file.name ? `${blenderOnly() && file.state !== "saved" ? "* " : ""}${file.name} - Bylonder` : "Bylonder"; };
+onBlenderOnly(showTitle);
 let repo,
   // The open project's folder on disk (folder-repository.js), or null for one kept in OPFS.
   folder = null,
@@ -718,9 +722,8 @@ async function updateProjects() {
     }),
   );
   if (project) $("project").value = project.id;
-  // Blender's window title names the open file.
-  document.title = project ? `${project.name} - Bylonder` : "Bylonder";
   file.name = project?.name ?? "";
+  showTitle();
 }
 function renderScenes() {
   const select = $("scene");
@@ -760,7 +763,7 @@ async function activateScene(sceneId) {
     if (frame) { frame.remove(); removeRun(runData.base).catch(console.warn); }
     ({ frame, channel, runData } = loaded);
     frame.hidden = false;
-    frame.contentWindow.postMessage({ channel, type: "resume" }, location.origin);
+    frame.contentWindow.postMessage({ channel, type: "resume", payload: blenderOnly() }, location.origin);
     $("run-status").textContent = "Running";
     return;
   }
@@ -936,6 +939,7 @@ window.addEventListener("message", (e) => {
   if (type === "missing-files") findMissingFiles(payload).catch(failure);
   if (type === "recovery") keepRecovery(payload).catch(failure);
   if (type === "preferences" && !payload.keep_scenes_loaded) unloadParked();
+  if (type === "blender-only") showBlenderOnly(payload);
   if (type === "gpu-backend") switchBackend(payload.views).catch(failure);
   if (type === "running" || type === "run-error") requestAnimationFrame(() => requestAnimationFrame(() => { reveal(); setTimeout(code, 0); }));
   // A folder's project always has its .blend: one opened without it gets it once the scene runs.
@@ -1277,11 +1281,13 @@ const openExample = action(async (example) => {
 // A link to index.html#example=<id> (the docs' Open in Bylonder) opens that example as a new project. The hash leaves
 // the address at once, keeping the entry's state, so Back never comes to it and opens the example again.
 const linkedExample = () => {
-  const example = examples.find(({ id }) => location.hash === `#example=${id}`);
-  if (example) history.replaceState(history.state, "", location.pathname + location.search);
+  const { choice, rest } = splitHash(location.hash), example = examples.find(({ id }) => rest === `#example=${id}`);
+  if (example) history.replaceState(history.state, "", location.pathname + location.search + choice);
   return example;
 };
 window.addEventListener("hashchange", () => {
+  followAddress();
+  toScene("address");
   const example = linkedExample();
   if (example) openExample(example);
 });
@@ -1429,7 +1435,7 @@ document.addEventListener("visibilitychange", () => {
     const example = startExample;
     if (example) id = (await createExample(example)).id;
     else if (!id) id = (await repo.create("Untitled", defaultFiles())).id;
-    const shared = location.hash.startsWith("#project=");
+    const shared = splitHash(location.hash).rest.startsWith("#project=");
     if (last?.startsWith("folder:") && !example && !shared) {
       await load(id, false);
       if (!(await reconnectFolder(last))) await run();

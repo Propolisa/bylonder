@@ -18,6 +18,16 @@ function cutOf(rects, axis) {
 // A workspace's id, by which its screen is known.
 export const workspaceId = (name) => name.toLowerCase().replaceAll(' ', '-');
 
+// Bylonder's own screens, which Blender Only (windowmanager/blender-only.js) has no tab for. Game, for a project with game
+// code: the 3D Viewport beside a large Export area, and the Outliner over the Properties editor (where Object properties >
+// Behaviors is) as in Layout.
+export const OWN_SCREENS = [
+  { name: 'Game', areas: [
+    { rect: [0, 21, 662, 1054], ui_type: 'VIEW_3D' }, { rect: [662, 21, 1577, 1054], ui_type: 'export' },
+    { rect: [1577, 863, 1919, 1054], ui_type: 'OUTLINER' }, { rect: [1577, 21, 1919, 863], ui_type: 'PROPERTIES' },
+  ] },
+];
+
 export function areaTree(areas) {
   const sizes = {}, horizontal = {};
   const build = (slots) => {

@@ -8,17 +8,23 @@ body{height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-
 #appbar .bl-logo{display:inline-flex;align-items:center;padding:0 6px 0 3px;color:var(--bl-text)}#appbar .bl-logo .bl-icon{width:17px;height:17px}
 #topbar-menus{display:flex;gap:0;height:auto;padding:0;background:none;border:0}
 /* template_ID_tabs: each tab its name and a unit wide, after the menus' separator. */
-#workspace-tabs{display:flex;align-items:flex-end;align-self:stretch;gap:0;height:auto;margin:2px 0 0 17px;padding:0 1px;background:var(--bl-tabs);border:0}
-#workspace-tabs button{height:var(--bl-row);margin-bottom:1px;padding:0 calc(var(--bl-row)*.5);border:0;border-radius:var(--bl-radius) var(--bl-radius) 0 0;background:transparent;color:var(--bl-text-dim);font:var(--bl-font)}
+#workspace-tabs{position:relative;display:flex;align-items:flex-end;align-self:stretch;gap:0;height:auto;margin:2px 0 0 17px;padding:0 1px;background:var(--bl-tabs);border:0}
+#workspace-tabs::before{content:"";position:absolute;left:-8px;top:-1px;width:1px;height:var(--bl-row);background:var(--bl-header)}
+#workspace-tabs button{height:var(--bl-row);margin-bottom:1px;padding:0 calc(var(--bl-row)*.5);border:0;border-radius:var(--bl-radius);background:transparent;color:var(--bl-text-dim);font:var(--bl-font)}
 #workspace-tabs button:hover{color:var(--bl-text);background:#ffffff0a}#workspace-tabs button.active{background:var(--bl-header);color:var(--bl-text)}
-.bl-datablock{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 0 0 5px;background:var(--bl-field);border-radius:var(--bl-radius);box-shadow:inset 0 0 0 1px var(--bl-widget-line);color:var(--bl-text)}
-.bl-datablock select{height:20px;max-width:180px;border:0;background:transparent;color:var(--bl-text);font:var(--bl-font);padding:0 4px}
-.bl-datablock select option{background:var(--bl-menu)}
-.bl-scene-selector{padding-right:1px}
-.bl-scene-selector #scene-actions{display:inline-flex}
-.bl-scene-selector .bl-pulldown,.bl-scene-selector .bl-icon-button{height:18px;min-width:20px;padding:0 3px;border-radius:0}
-.bl-scene-selector .bl-icon-button{background:transparent;border:0;color:var(--bl-text)}
-.bl-scene-selector .bl-icon-button:disabled{opacity:.4}
+/* The Scene and View Layer selectors as template_ID lays them out, in UI units: the type's icon and arrow, which open the
+   list with the name (a select over both), then the name, New and Unlink, each a line apart. */
+.bl-scene-selector{position:relative;display:inline-flex;height:var(--bl-row);border-radius:var(--bl-radius);overflow:hidden;color:var(--bl-text)}
+.bl-scene-selector+.bl-scene-selector{margin-left:3px}
+.bl-scene-selector::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--bl-widget-line);pointer-events:none}
+.bl-scene-selector>.bl-icon{position:absolute;top:calc(var(--bl-row)*.1);left:calc(var(--bl-row)*.2);pointer-events:none}.bl-scene-selector>.bl-icon+.bl-icon{top:calc(var(--bl-row)*.3);left:calc(var(--bl-row)*1.05);width:calc(var(--bl-row)*.45);height:calc(var(--bl-row)*.45)}
+.bl-scene-selector select{appearance:none;box-sizing:border-box;width:calc(var(--bl-row)*6.6);height:100%;padding:0 4px 0 calc(var(--bl-row)*1.95);border:0;border-radius:0;color:var(--bl-text);font:var(--bl-font);text-overflow:ellipsis;
+  background:linear-gradient(to right,var(--bl-menu) calc(var(--bl-row)*1.55),var(--bl-widget-line) 0 calc(var(--bl-row)*1.6),var(--bl-field) 0)}
+.bl-scene-selector #view-layer{width:calc(var(--bl-row)*5.6)}
+.bl-scene-selector option{background:var(--bl-menu)}
+.bl-scene-selector>span{display:inline-flex}
+.bl-scene-selector button{justify-content:center;width:var(--bl-row);min-width:0;height:100%;padding:0;border:0;border-left:1px solid var(--bl-widget-line);border-radius:0;background:var(--bl-widget);color:var(--bl-text)}
+.bl-scene-selector button:disabled{opacity:.5}.bl-scene-selector button:disabled>.bl-icon{opacity:.25}
 #workspace{height:auto;flex:1;min-height:0}
 body{display:flex;flex-direction:column;height:100dvh}
 #output,#explorer,#code-pane,#preview-pane{background:var(--bl-region)}

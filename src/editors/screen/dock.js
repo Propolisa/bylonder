@@ -23,7 +23,7 @@ export function areaSizes([a,b],size,horizontal,top){
 
 // An item with `overlap` draws under its header, as an editor whose header overlaps its main region (region overlap);
 // one with `blenderHeader` has Blender's header, whose editor type menu chooses the area's editor (`editor-type`); its
-// `variants` ([{ label, icon, place }]) are the editor types it shows, each by its label in Blender's menu, or without a
+// `variants` ([{ label, icon, place, shown() }]) are the editor types it shows, each by its label in Blender's menu, or without a
 // `place` an editor that menu does not list; one with a `type` is made by that type's factory when it first shows.
 // `screens` are further screens ({ name: { tree, defaults, headerless, extras, places } }, Blender's workspaces'
 // screens, file-screen.js) over the same items; `tree` and `defaults` are the first screen's. A screen's `headerless`
@@ -234,7 +234,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   const chooseEditor=(slot,id)=>{const old=state.layout.order[slot];if(old===id)return;swapSections(state.layout,slot,id);if(state.layout.hidden.includes(id))state.layout.hidden=[...state.layout.hidden.filter(x=>x!==id),old];persist();};
   // The editors an area can show, a node tree type's by its own label.
   const tell=(id,at)=>elementOf(id).dispatchEvent(new CustomEvent('editor-place',{detail:at}));
-  const editorChoices=slot=>items.slice(0,baseCount).flatMap(item=>(item.variants??[{label:item.title,icon:item.icon}]).map(({place:at,...v})=>({...v,own:!at,run:()=>{chooseEditor(slot,item.id);if(at&&item.variants.length>1)tell(item.id,at);}})));
+  const editorChoices=slot=>items.slice(0,baseCount).flatMap(item=>(item.variants??[{label:item.title,icon:item.icon}]).filter(v=>v.shown?.()??true).map(({place:at,...v})=>({...v,own:!at,run:()=>{chooseEditor(slot,item.id);if(at&&item.variants.length>1)tell(item.id,at);}})));
   // Blender's editor type menu in an area's header (tree-menu.js), by its items' labels, which
   // come from the same list as the dock's (editor-types.js).
   const editorType=(detail,slot)=>{

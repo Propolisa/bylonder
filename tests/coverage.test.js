@@ -2,7 +2,7 @@
 // being Blender's, and Blender's menus and panels drawn in the module as module.json has them.
 import assert from 'node:assert/strict';
 import { coverage, operatorOf } from '../src/coverage/coverage.js';
-import { percent } from '../src/coverage/format.js';
+import { percent, plainCounts } from '../src/coverage/format.js';
 import { readLayers, rowDiff, statuses } from '../scripts/coverage-layers.mjs';
 import { moduleLayer } from '../scripts/coverage-module.mjs';
 import { hasOperator } from '../src/bmesh/bmesh-wasm.js';
@@ -27,7 +27,8 @@ const layers = {
   observed: { states: { edit_mesh: 'VIEW_3D:EDIT', info: 'INFO' }, operators: { 'mesh.bevel': { interactive: ['edit_mesh'] }, 'mesh.fill': { fails: { 'no edges': ['edit_mesh'] } }, 'mesh.split': { cancelled: ['edit_mesh'] }, 'mesh.knife_tool': { interactive: ['edit_mesh'], fails: { 'no cut': ['edit_mesh'] } }, 'mesh.merge': { finished: ['edit_mesh'] } } },
   policy: { 'ed.undo': { status: 'page', reason: 'The page undoes' }, 'graph.copy': { status: 'crash', reason: 'Stops', spaces: ['GRAPH_EDITOR'] } },
   web: { 'NDOF *': { status: 'not-on-web', reason: 'No NDOF' } },
-  seam: { 'operator|ed.undo|': { kind: 'override', reason: 'Undo is the page\'s' }, 'operator|graph.copy|GRAPH_EDITOR': { kind: 'override' }, 'operator|bylonder.run|': { kind: 'addition' } },
+  seam: { 'operator|ed.undo|': { kind: 'override', reason: 'Undo is the page\'s' }, 'operator|graph.copy|GRAPH_EDITOR': { kind: 'override' }, 'editor|SEQUENCE_EDITOR|': { kind: 'override', replaced: true },
+    'operator|bylonder.run|': { kind: 'addition' }, 'operator|bylonder.blender_only|': { kind: 'addition', stays: 'its switch' } },
   notes: 'Text before\n## IMAGE_EDITOR\nOf the editor.\n## VIEW3D_MT_mesh > mesh.split\nSee: VIEW3D_MT_mesh > mesh.bevel\nUse Bevel.\n',
 };
 assert.deepEqual(statuses(layers), {
@@ -51,7 +52,8 @@ assert.equal(menu.c[3].note.text, 'Use Bevel.');
 assert.equal(menu.c[3].note.target, menu.c[0]);
 assert.deepEqual([image.note.text, image.c[0].note], ['Of the editor.', undefined], 'an id is no label in other letters');
 assert.deepEqual([graph.c[1].own.kind, image.c[1].own, graph.c[0].own.reason], ['override', undefined, "Undo is the page's"], 'an override of a space applies in its editors');
-assert.deepEqual([bylonder.overrides.length, bylonder.additions.length], [2, 1]);
+assert.deepEqual([bylonder.overrides.length, bylonder.additions.length], [3, 2]);
+assert.equal(plainCounts(bylonder), '2 overrides, 0 additions but its switch', "Blender Only hides the additions and gives Blender's Sequencer its place back");
 const without = coverage({ ...layers, seam: {} });
 assert.deepEqual([without.blender.counts, without.bylonder.overrides.length], [blender.counts, 0], "taking Bylonder's overrides away changes only its own counts");
 assert.deepEqual(rowDiff({ a: 1, b: { c: 1 }, d: 1 }, { b: { c: 2 }, d: 1, e: 1 }), ['- a: 1', '- b: {"c":1}', '+ b: {"c":2}', '+ e: 1']);

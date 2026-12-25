@@ -1,0 +1,19 @@
+// What Blender's status bar tells on its right (STATUSBAR_HT_header's template_status_info, laid out by Blender): the
+// version, and what Preferences > Interface > Status Bar adds to it, for the app page's bar in Blender Only
+// (windowmanager/blender-only.js).
+import { AnimArea, RGN_TYPE_HEADER } from '../animation/anim-area.js';
+import { regionHeader } from '../interface/ui-tree.js';
+
+const SPACE_STATUSBAR = 22, HEADER_HEIGHT = 26;
+const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
+
+export function createStatusInfo(main) {
+  const area = new AnimArea(main, SPACE_STATUSBAR);
+  return () => {
+    area.layout(RGN_TYPE_HEADER, 0, 0, innerWidth, HEADER_HEIGHT);
+    const all = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).flatMap(buttons);
+    const told = all.slice(all.findLastIndex(({ type }) => type === 'SEPR_SPACER') + 1).filter(({ type }) => type === 'LABEL').map(({ text }) => text);
+    // The extensions' button, whose operator is no part of the module, draws as its name.
+    return told.join(' ').split(/\s*\|\s*/).filter((part) => part && !part.includes('_OT_')).join(' | ');
+  };
+}

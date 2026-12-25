@@ -85,7 +85,7 @@ const isSubclass = (cls, base) => cls === base || (cls?.__bases__ ?? []).some((b
 for (const [idname, cls] of Object.entries(registered)) {
   if (!REGISTERED_TYPES.test(idname) && !isSubclass(cls, PropertyGroup) && !isSubclass(cls, KeyingSetInfo)) continue;
   try {
-    registerClass(cls);
+    registerClass(cls, { addition: false });
   } catch (error) {
     console.error(`Python: register_class(${idname}):`, error.__args__?.[0] ?? error);
   }
@@ -95,7 +95,7 @@ defineAssignedProperties();
 // Blender's menus and buttons show them, polled and run by Bylonder.
 const ownTypes = new Set();
 export const isOwnType = (idname) => ownTypes.has(idname);
-onRegister((idname) => {
+onRegister((idname, { description }) => {
   if (ownTypes.has(idname) || blenderHasOperator(idname) || registered[idname] || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(idname)) return;
   ownTypes.add(idname);
   const [prefix, name] = idname.split('.');
@@ -103,6 +103,7 @@ onRegister((idname) => {
     registerClass(__class__(`${prefix.toUpperCase()}_OT_${name}`, [globalThis.__py_modules['_bpy.types'].Operator], {
       bl_idname: idname,
       bl_label: idname,
+      ...(description && { bl_description: description }),
       poll: () => pollOperator(idname, {}),
       execute: () => set([runOperator(idname, {}) ?? 'FINISHED']),
     }));
@@ -118,14 +119,14 @@ extendMenus((idname, side, draw) => {
   bindDraws(cls);
 });
 
-// A menu type of Bylonder's, as an add-on registers a Menu: `draw(layout, context)`.
-export function registerMenu(bl_idname, bl_label, draw) {
+// A menu type of Bylonder's, as an add-on registers a Menu: `draw(layout, context)`; `options` are registerClass's.
+export function registerMenu(bl_idname, bl_label, draw, options) {
   if (registered[bl_idname]) return;
   registered[bl_idname] = __class__(bl_idname, [globalThis.__py_modules['_bpy.types'].Menu], {
     bl_idname, bl_label,
     get draw() { return __get__(this, (self, context) => draw(self.layout, context)); },
   });
-  registerClass(registered[bl_idname]);
+  registerClass(registered[bl_idname], options);
 }
 
 // A node tree type of Bylonder's, as an add-on registers a NodeTree: the Node Editor's type, listed in Blender's editor

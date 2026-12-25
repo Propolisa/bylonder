@@ -26,9 +26,9 @@ whenPythonStarts(() => { waiting.forEach(unregisterOperator); menusChanged(); })
 for (const [menu, entries] of Object.entries(ADDON_MENUS)) {
   appendMenu(menu, ({ layout }) => {
     for (const [idname, text] of entries) if (unavailableReason(idname)) layout.operator(idname, kw({ text }));
-  });
+  }, { addition: false });
 }
 // Opening File starts Python once the menu shows, so the add-ons have usually registered by the time Import or Export
 // opens.
 const start = () => startPython().catch((error) => { state = `Python did not start: ${error.message}`; menusChanged(); });
-prependMenu('TOPBAR_MT_file', () => { setTimeout(start); });
+prependMenu('TOPBAR_MT_file', () => { setTimeout(start); }, { addition: false });

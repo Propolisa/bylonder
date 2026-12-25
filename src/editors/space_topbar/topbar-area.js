@@ -9,9 +9,13 @@ import { menuTree } from '../interface/ui-tree.js';
 import { treeMenu } from '../interface/tree-menu.js';
 import { invokeOperator, registerOperator, ownsOperator, inArea, appendMenu, prependMenu } from '../../windowmanager/wm-operators.js';
 import { blenderKeys } from '../../windowmanager/keyconfig.js';
+import { blenderOnly, onBlenderOnly } from '../../windowmanager/blender-only.js';
 import { bylonderIcon } from '../../python/bpy_icons.js';
 
 const SPACE_TOPBAR = 21;
+const TEMPLATES = '/blender/scripts/startup/bl_app_templates_system', paths = () => globalThis.__py_modules['os.path'];
+const mountTemplates = (names) => paths()._mount(TEMPLATES, names);
+const unmountTemplate = (name) => { const { _directories: listed } = paths(), path = `${TEMPLATES}/${name}`; if (listed.includes(path)) listed.remove(path); };
 // HEADERY: a header region's height in pixels at 1x scale.
 const HEADER_HEIGHT = 26;
 
@@ -36,12 +40,15 @@ export function createTopbarArea(main, sync) {
   const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
   return {
     ui,
-    // The app page's operators ({ idname: { run, poll, keys } }), draw functions ([idname, 'append' or 'prepend', draw]) and
-    // application templates (File > New's, bpy.utils.app_template_paths), by name.
-    host(operators, extensions, templates) {
+    // The app page's operators ({ idname: { run, poll, keys } }), draw functions ([idname, 'append' or 'prepend', draw, options]) and
+    // application templates (File > New's, bpy.utils.app_template_paths), by name: Blender's own and those added to them.
+    host(operators, extensions, templates, added = []) {
       for (const [idname, operator] of Object.entries(operators)) if (!ownsOperator(idname)) registerOperator(idname, operator);
-      for (const [idname, side, draw] of extensions) (side === 'prepend' ? prependMenu : appendMenu)(idname, draw);
-      globalThis.__py_modules['os.path']._mount('/blender/scripts/startup/bl_app_templates_system', templates);
+      for (const [idname, side, draw, options] of extensions) (side === 'prepend' ? prependMenu : appendMenu)(idname, draw, options);
+      mountTemplates(templates);
+      const showAdded = () => (blenderOnly() ? added.forEach(unmountTemplate) : mountTemplates(added));
+      showAdded();
+      onBlenderOnly(showAdded);
     },
     // Bylonder's icon for the app page's entries (icon_value=), from this window's icons.
     bylonderIcon,

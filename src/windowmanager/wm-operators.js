@@ -4,13 +4,14 @@
 // operator types (python/bpy_interface.js), and appendMenu adds them to Blender's menus, as add-ons extend Blender.
 import { operatorKeys, setProperties } from './input/keymap.js';
 import { blenderKeys } from './keyconfig.js';
+import { blenderOnly } from './blender-only.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import policy from './operator-policy.json' with { type: 'json' };
 
 const operators = new Map(), spaceOperators = new Map();
 // Who is told of each registration (bpy_interface.js, which makes Blender's types of Bylonder's operators).
 const registrations = new Set();
-export const onRegister = (fn) => { registrations.add(fn); for (const idname of new Set([...operators.keys(), ...[...spaceOperators.values()].flatMap((m) => [...m.keys()])])) fn(idname); };
+export const onRegister = (fn) => { registrations.add(fn); for (const [idname, operator] of [operators, ...spaceOperators.values()].flatMap((m) => [...m])) fn(idname, operator); };
 // Counts what changes who runs an operator (a registration, one withheld), for what is kept by it.
 let revision = 0;
 export const operatorsRevision = () => revision;
@@ -20,14 +21,14 @@ export const operatorsRevision = () => revision;
 // (src/makesrna/rna-operators.json), as [identifier, name, description, icon]. One with `unavailable` (the reason) never
 // polls: Blender's menus show it greyed out. One with
 // when() is Bylonder's only while that is true (a session of its own), Blender's otherwise. `reason` says why Bylonder has
-// its own where operator-policy.json does not (describeOperators); `blender: true` marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
+// its own where operator-policy.json does not (describeOperators), `description` is the tooltip of one Blender has not, and `stays` why Blender Only still shows it (appendMenu); `blender: true` marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
 // ('GRAPH_EDITOR') runs when the context area is of that space, as Blender's operators act on the context area's space
 // (transform in a Graph Editor moves keys); elsewhere the operator registered without one runs.
 export function registerOperator(idname, operator, space = null) {
   if (space) (spaceOperators.get(space) ?? spaceOperators.set(space, new Map()).get(space)).set(idname, operator);
   else operators.set(idname, operator);
   revision++;
-  registrations.forEach((fn) => fn(idname));
+  registrations.forEach((fn) => fn(idname, operator));
 }
 
 // `reason`: the one of those that give none.
@@ -120,12 +121,12 @@ export function runOperator(idname, props = {}, context) {
 export const pollOperator = (idname, props = {}) => !!operatorFor(idname, props);
 
 // Every operator as rows, for the Blender Coverage view: { id, space (null: every other space), by: 'blender' or
-// 'bylonder', kind, status, reason }. kind: 'default' (Blender's own runs), 'withheld' (it does not, with the status and
+// 'bylonder', kind, status, reason, stays (appendMenu's) }. kind: 'default' (Blender's own runs), 'withheld' (it does not, with the status and
 // reason), 'override' (Bylonder's runs in its place) or 'addition' (Blender has none).
 export function describeOperators() {
   const names = new Set(blender.names()), rows = [];
   const own = (id, space, operator) => rows.push(operator.unavailable ? { id, space, by: 'blender', kind: 'withheld', status: 'missing', reason: operator.unavailable }
-    : { id, space, by: operator.blender ? 'blender' : 'bylonder', kind: operator.blender ? 'default' : names.has(id) ? 'override' : 'addition', reason: operator.reason ?? policy[id]?.reason });
+    : { id, space, by: operator.blender ? 'blender' : 'bylonder', kind: operator.blender ? 'default' : names.has(id) ? 'override' : 'addition', reason: operator.reason ?? policy[id]?.reason, stays: operator.stays });
   for (const [id, operator] of operators) own(id, null, operator);
   for (const [space, table] of spaceOperators) for (const [id, operator] of table) own(id, space, operator);
   for (const id of names) {
@@ -171,15 +172,20 @@ export const contextArea = () => area;
 // Blender's Python has loaded (extendMenus, bpy_interface.js).
 let extend = null;
 const pending = [];
-// The menus Bylonder adds entries to, for the Blender Coverage view: { idname, side }.
+// The menus Bylonder adds entries to, for the Blender Coverage view: { idname, side, stays }.
 export const menuAdditions = [];
-const add = (idname, side, draw) => {
-  menuAdditions.push({ idname, side });
-  const safe = (self, context) => draw(new Proxy(self, { get: (target, key) => (key === 'layout' ? iconFallback(target.layout) : target[key]) }), context);
+// Blender Only (blender-only.js) leaves an addition's entries out, unless it `stays` (the reason). `addition: false`:
+// entries Blender's own menu would have there.
+const add = (idname, side, draw, { addition = true, stays } = {}) => {
+  if (addition) menuAdditions.push({ idname, side, stays });
+  const safe = (self, context) => {
+    if (addition && !stays && blenderOnly()) return;
+    draw(new Proxy(self, { get: (target, key) => (key === 'layout' ? iconFallback(target.layout) : target[key]) }), context);
+  };
   return extend ? extend(idname, side, safe) : pending.push([idname, side, safe]);
 };
-export const appendMenu = (idname, draw) => add(idname, 'append', draw);
-export const prependMenu = (idname, draw) => add(idname, 'prepend', draw);
+export const appendMenu = (idname, draw, options) => add(idname, 'append', draw, options);
+export const prependMenu = (idname, draw, options) => add(idname, 'prepend', draw, options);
 
 // A layout whose calls with an icon Blender does not know draw without it, so one entry never hides those after it;
 // development warns once per icon.

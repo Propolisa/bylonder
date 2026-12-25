@@ -92,6 +92,7 @@ import { touchKeyconfig } from "./windowmanager/input/wm-touch.js";
 import { mountTouch, showScale, followPixelRatio } from "./editors/interface/touch.js";
 import { applyTheme } from "./editors/interface/theme-tokens.js";
 import { registerBylonderPreferences, bylonderPreferences } from "./workspace/preferences.js";
+import { blenderOnly, followAddress, onBlenderOnly, showBlenderOnly } from "./windowmanager/blender-only.js";
 import { loadKeyconfig, setKeyconfigPreferences } from "./windowmanager/wm-window.js";
 import { registerUserprefOperators } from "./editors/space_userpref/userpref-operators.js";
 import "./runtimes/armature.js";
@@ -411,6 +412,7 @@ window.addEventListener("message", (e) => {
     return;
   if (e.data.type === "reset-layout") viewportDock.reset();
   if (e.data.type === "ui-scale") setUiScale(e.data.payload);
+  if (e.data.type === "address") followAddress();
   if (e.data.type === "invoke") runOperator(e.data.payload);
   // The app page's own errors, kept in the Info log; its tray shows them already.
   if (e.data.type === "error") report("ERROR", e.data.payload.message, { ...e.data.payload, tray: false });
@@ -445,7 +447,7 @@ window.addEventListener("message", (e) => {
   }
   // Another scene became active while this one stays loaded (Keep Scenes Loaded); it waits hidden.
   if (e.data.type === "suspend") animation.pause();
-  if (e.data.type === "resume") views.wake();
+  if (e.data.type === "resume") { showBlenderOnly(e.data.payload); views.wake(); }
   if (e.data.type === "scene-name") world.sceneSettings.renamed(e.data.payload);
   // The workspace's screen, and its object mode where it changed, one Bylonder has, for an active object that has the
   // mode (ED_workspace_change); a project text file changed in the Code workspace.
@@ -662,6 +664,15 @@ const switchBackend = (next) => {
     { x: innerWidth / 2, y: innerHeight / 2 }, `The scene reloads to draw with ${BACKEND_NAMES[next]}`);
 };
 onPreferencesChanged(() => { themed(); rememberBackend(bylonderPreferences().gpu_backend); switchBackend(bylonderPreferences().gpu_backend); rememberThreads(bylonderPreferences().threads); rememberLowLatency(bylonderPreferences().low_latency_views); send("preferences", { keep_scenes_loaded: bylonderPreferences().keep_scenes_loaded }); });
+// Blender Only, or not: every editor drawn again, and the app's page told.
+send("blender-only", blenderOnly());
+onBlenderOnly((on) => {
+  send("blender-only", on);
+  blenderAreas.redrawAreas();
+  viewports().forEach((view) => view.regions?.draw());
+  refreshNodes();
+  ui.refresh();
+});
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
 registerUserprefOperators({ showArea: () => viewportDock.show("preferences", true) });
 // The 3D View under the pointer as the context area, with its regions' `ui` for its menus and its view (space) for tools.

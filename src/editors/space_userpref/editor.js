@@ -11,7 +11,7 @@ import { focusUnlessInside } from '../../overrides/browser/region-focus.js';
 import { inArea, invokeOperator } from '../../windowmanager/wm-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
-import { preferences, preferencesChanged } from '../../windowmanager/wm-userdef.js';
+import { onPreferencesChanged, preferences, preferencesChanged } from '../../windowmanager/wm-userdef.js';
 import { startPython, pythonRunning } from '../../python/python.js';
 import { greyUnsupported } from './support.js';
 import { watchRedraws } from '../../windowmanager/wm-areas.js';
@@ -33,7 +33,8 @@ export function mountPreferences(host, { headerHost } = {}) {
     area.layout(RGN_TYPE_EXECUTE, 0, 0, size.nav, size.execute);
     area.layout(RGN_TYPE_WINDOW, size.nav, size.header, Math.max(1, size.width - size.nav), size.height);
   };
-  const refresh = () => { state.revision++; preferencesChanged(); };
+  const unfollow = onPreferencesChanged(() => { state.revision++; });
+  const refresh = preferencesChanged;
   const regionUI = (type) => markRaw({
     inContext: (fn) => area.inContext(type, fn),
     refresh,
@@ -88,6 +89,6 @@ export function mountPreferences(host, { headerHost } = {}) {
   const unwatch = watchRedraws((redraw) => { if (redraw.some(([tagged]) => tagged === area.pointer)) state.revision++; });
   return {
     refresh() { state.revision++; },
-    dispose() { unwatch(); observer.disconnect(); app.unmount(); area.dispose(); },
+    dispose() { unwatch(); unfollow(); observer.disconnect(); app.unmount(); area.dispose(); },
   };
 }

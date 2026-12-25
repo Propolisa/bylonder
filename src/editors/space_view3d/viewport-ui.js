@@ -8,6 +8,8 @@ import { createArmatureOverlay } from '../../draw/overlay-armature.js';
 import { createRelationsOverlay } from '../../draw/overlay-relations.js';
 import { paintWeightView } from '../../draw/overlay-paint-weight.js';
 import { hidden } from '../object/identity.js';
+import { createStatusInfo } from '../space_statusbar/status-info.js';
+import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { runningJobs } from '../../windowmanager/wm-jobs.js';
 
 // Overlays shared by every 3D Viewport (shown per view by view3d.js): the floor grid and axes, the 3D cursor, selected objects' origins
@@ -50,7 +52,7 @@ export function createViewportOverlays(scene, { extras, origins, outlines, armat
 
 // Status bar (sent to the workspace) and each view's "(frame) Collection | Object" detail line.
 export function createViewportStatus({ world, editor, views, send }) {
-  let last = '', lastStatus = 0;
+  let last = '', lastStatus = 0, statusInfo = null;
   const status = () => {
     const active = editor.selection.active;
     // The 3D View and the status bar name the active collection (view3d_draw.cc draw_selected_name: CTX_data_collection).
@@ -72,7 +74,7 @@ export function createViewportStatus({ world, editor, views, send }) {
       ? `Verts:${ratio(edit.verts)} | Edges:${ratio(edit.edges)} | Faces:${ratio(edit.faces)} | Tris:${count(edit.tris)}`
       : `Verts:${ratio(edit.verts)}`);
     // Outside an edit mesh or curve, Blender's own statistics: the evaluated scene with its instances (info_stats.cc).
-    const stats = edit && !armatureMode
+    const stats = blenderOnly() ? (statusInfo ??= createStatusInfo(world.mainSync.blender))() : edit && !armatureMode
       ? `${collection}${active ? ' | ' + active.name : ''} | ${editGeometry()} | Objects:${editor.selection.size}/${world.objects.filter(n => !hidden(n)).length} | ${fps}`
       : `${world.mainSync.blender.statistics()} | ${fps}`;
     const viewLayers = cols && { list: cols.viewLayers().map(({ id, name }) => [id, name]), active: cols.layer().id };
