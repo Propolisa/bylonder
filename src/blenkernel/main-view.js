@@ -135,8 +135,12 @@ export function createMainView(state) {
   const exact = (a, b) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
   function pullRelations(entry) {
     for (const [, relation] of state.relations(entry)) {
-      const value = relation.main(entry.ob);
-      if (relation.apply && !exact(value, relation.babylon(entry.node))) relation.apply(entry.node, value);
+      const ahead = relation.ahead?.(entry), value = relation.main(entry.ob), own = relation.babylon(entry.node);
+      if (!exact(value, own)) {
+        if (ahead) relation.set(entry.ob, own);
+        else relation.apply?.(entry.node, value);
+      }
+      relation.agreed?.(entry);
     }
   }
   const curveObject = (entry) => new CurveObject(entry.type, entry.node.name, entry.ob, blender);

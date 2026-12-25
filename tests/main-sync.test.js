@@ -320,6 +320,13 @@ history.undo();
 assert.deepEqual(sync.check(), []);
 selection.replace([cube]);
 
+// A material project code gives a mesh, which no hook marks, reaches Main by the next view instead of being undone by it.
+const given = new PBRMaterial('Given', scene);
+cube.material = given;
+sync.run(() => blender.run('transform.translate', { value: [1, 0, 0] }));
+assert.equal(cube.material, given);
+assert.equal(blender.materials(ob(cube))[0], sync.materialOf(given));
+
 // Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read.
 for (let i = 0; i < 300; i++) box('Many ' + i, [i, 0, 0]);
 sync.flush();

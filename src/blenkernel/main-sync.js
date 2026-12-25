@@ -173,7 +173,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   // An object's relations: its RNA pointer and collection properties, as IDs in Main. Each is written, read back and
   // checked by the same routines (pushRelations, pullRelations, check): `babylon` is the value Main should hold,
   // `main` what it holds, `set` writes it with Blender's function for that RNA setter, `apply` (when Blender's code
-  // may change it) gives Main's to Babylon. A new kind is one more entry.
+  // may change it) gives Main's to Babylon, unless `ahead`: Babylon's changed since they last agreed (`agreed`), where no
+  // hook marks it (project code giving a mesh another material), and goes to Main. A new kind is one more entry.
   const RELATIONS = {
     parent: {
       babylon: (node) => objects.get(node.parent)?.ob ?? 0,
@@ -188,6 +189,13 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       main: (ob) => blender.materials(ob),
       set: (ob, slots) => blender.setMaterials(ob, slots),
       apply: (node, slots) => setSlots(node, slots.map(materialFor)),
+      agreed: (entry) => { entry.slots = slotsOf(entry.node); },
+      ahead: (entry) => {
+        const ahead = !!entry.slots && slotsOf(entry.node).some((material, i) => material && material !== entry.slots[i]);
+        // Its new material goes into Main first.
+        if (ahead) pushMaterials();
+        return ahead;
+      },
     },
   };
   // A mesh, curve or text object draws its slots on its Babylon mesh.
@@ -209,8 +217,10 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   const relations = (entry) => Object.entries(RELATIONS).filter(([, relation]) => relation.applies?.(entry) ?? true);
   function pushRelations(entry) {
     for (const [, relation] of relations(entry)) {
+      relation.ahead?.(entry);
       const value = relation.babylon(entry.node);
       if (!exact(value, relation.main(entry.ob))) relation.set(entry.ob, value);
+      relation.agreed?.(entry);
     }
   }
 
