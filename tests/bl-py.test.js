@@ -34,6 +34,30 @@ assert.deepEqual([...module('bpy').ops.object.select_all({ action: 'TOGGLE', __k
 assert.deepEqual(ran, [{ action: 'TOGGLE' }], 'bpy.ops runs the operator Bylonder registered');
 assert.equal(module('bpy').path.display_name('2D_Animation'), '2D Animation', 'bpy.path.display_name, which File > New draws templates with');
 
+// Python's meaning in the tree's runtime where Transcrypt's differs: formats, sets, dict keys, tuples in order.
+const py = await import('../src/bl_py/org.transcrypt.__runtime__.js');
+assert.equal('{:>4s}|{:08.3f}|{:+d}|{:#x}|{!r}'.format('ab', 3.14159, 5, 255, 'q'), "  ab|0003.142|+5|0xff|'q'");
+assert.deepEqual([...py.__sub__(py.set([1, 2, 3]), py.set([2]))], [1, 3]);
+const keyed = py.dict([[py.tuple([1, 2]), 'a'], [scene, 'b']]);
+assert.deepEqual([keyed.__getitem__(py.tuple([1, 2])), keyed.py_keys()[1] === scene], ['a', true]);
+assert.throws(() => keyed.__getitem__('missing'), (error) => error.__class__ === py.KeyError);
+assert.deepEqual(py.sorted([['b', 1], ['a', 2], ['a', 1]].map(py.tuple)).map((t) => t.join('')), ['a1', 'a2', 'b1']);
+assert.equal(py.__pyexcept__(new TypeError("Cannot read properties of null (reading 'py_name')")).__args__[0], "'NoneType' object has no attribute 'name'");
+
+// Operators of Blender's scripts that calculate, group and count finish as in Blender, and what Python raises for None is
+// an AttributeError their except clauses take.
+const context = contextStruct(), run = (idname, props) => blender.run(idname, props), FINISHED = 4;
+const boxes = [[0, 0, 0], [4, 1, 0], [9, 5, 2]].map((location) => { run('mesh.primitive_cube_add', { size: 2, location }); return context.active_object; });
+boxes.forEach((box) => box.select_set(true));
+assert.equal(run('object.align', { align_axis: 'X', relative_to: 'OPT_1' }).status, FINISHED);
+assert.deepEqual(boxes.map((box) => [...box.location]), [[0, 0, 0], [0, 1, 0], [0, 5, 2]], 'Align Objects');
+for (const idname of ['object.randomize_transform', 'object.transforms_to_deltas', 'object.join_uvs', 'object.quick_explode', 'object.make_dupli_face', 'mesh.primitive_torus_add', 'uv.lightmap_pack', 'object.quick_fur'])
+  assert.equal(run(idname).status, FINISHED, idname);
+run('mesh.primitive_cube_add', {});
+assert.equal(run('wm.properties_add', { data_path: 'object' }).status, FINISHED);
+assert.deepEqual([context.object.keys(), context.object.__getitem__('prop').__class__?.__name__], [['prop'], 'float'], 'Custom Properties > New');
+assert.equal(run('wm.context_set_int', { data_path: 'object.data.shape_keys.eval_time', value: 1 }).status, 8, 'an attribute of None: the operator passes through');
+
 // Blender's Python operators' polls run in Blender's default context except those that read an editor's data.
 const { setContext } = await import('../src/python/bpy_interface.js');
 const operators = Object.entries(registered).filter(([idname, cls]) => idname.includes('.') && cls.poll);

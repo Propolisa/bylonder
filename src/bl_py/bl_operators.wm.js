@@ -2,7 +2,7 @@
 import * as __self__ from './bl_operators.wm.js';
 (globalThis.__py_modules ??= {})['bl_operators.wm'] = __self__;
 var bpy = {};
-import {__pyname__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, __pyname__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {contexts as i18n_contexts, pgettext_iface as iface_, pgettext_n as n_, pgettext_rpt as rpt_, pgettext_tip as tip_} from './_bpy.app.translations.js';
 import {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, StringProperty} from './_bpy.props.js';
 import {Menu, Operator} from './_bpy.types.js';
@@ -11,163 +11,8 @@ __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
 import {_open} from './io.js';
+import {_bound, _ellipsis, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.wm';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var _rna_path_prop_search_for_context_impl = function* (context, edit_text, unique_attrs) {
 	if (arguments.length) {
 		var __ilastarg0__ = arguments.length - 1;
@@ -280,7 +125,8 @@ export var rna_path_prop_search_for_context = function* (self, context, edit_tex
 					__withid0__.__exit__ ();
 				}
 				catch (__except0__) {
-					if (! (__withid0__.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+					if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 						throw __except0__;
 					}
 				}
@@ -331,6 +177,7 @@ export var context_path_validate = function (context, data_path) {
 		}) (), dict ({'context': context, 'data_path': data_path, 'value': value}), __call__ (_module, null, 'bl_operators.wm')) : _ellipsis);
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, AttributeError)) {
 			var ex = __except0__;
 			if (__call__ (_truth, null, (function () {
@@ -1119,6 +966,7 @@ export var WM_OT_context_toggle_enum =  __class__ ('WM_OT_context_toggle_enum', 
 			}) (), dict ({'self': self, 'context': context, 'data_path': data_path}), __call__ (_module, null, 'bl_operators.wm'));
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				return new set (['PASS_THROUGH']);
 			}
@@ -1584,6 +1432,7 @@ export var WM_OT_operator_pie_enum =  __class__ ('WM_OT_operator_pie_enum', [Ope
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, KeyError)) {
 				(function () {
 					var __accu0__ = self;
@@ -1717,6 +1566,7 @@ export var WM_OT_context_collection_boolean_set =  __class__ ('WM_OT_context_col
 				var value_orig = __call__ (_py_eval, null, __add__ ('item.', data_path_item), dict ({'self': self, 'context': context, 'data_path_item': data_path_item, 'data_path_iter': data_path_iter, 'exec_str': exec_str, 'is_set': is_set, 'item': item, 'items': py_items, 'items_ok': items_ok, 'value_orig': value_orig}), __call__ (_module, null, 'bl_operators.wm'));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					continue;
 				}
@@ -1804,6 +1654,7 @@ export var WM_OT_context_modal_mouse =  __class__ ('WM_OT_context_modal_mouse', 
 				var value_orig = __call__ (_py_eval, null, __add__ ('item.', data_path_item), dict ({'self': self, 'context': context, 'data_path_item': data_path_item, 'data_path_iter': data_path_iter, 'item': item, 'value_orig': value_orig, 'values': py_values}), __call__ (_module, null, 'bl_operators.wm'));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					continue;
 				}
@@ -1818,6 +1669,7 @@ export var WM_OT_context_modal_mouse =  __class__ ('WM_OT_context_modal_mouse', 
 				}) (), dict ({'self': self, 'context': context, 'data_path_item': data_path_item, 'data_path_iter': data_path_iter, 'item': item, 'value_orig': value_orig, 'values': py_values}), __call__ (_module, null, 'bl_operators.wm'));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					continue;
 				}
@@ -2390,6 +2242,7 @@ export var WM_OT_path_open =  __class__ ('WM_OT_path_open', [Operator], {
 				}) ();
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var traceback = __call__ (_module, null, 'traceback');
 					(function () {
@@ -3011,6 +2864,7 @@ export var WM_OT_properties_edit =  __class__ ('WM_OT_properties_edit', [Operato
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, py_TypeError)) {
 				var ui_data = null;
 			}
@@ -3535,6 +3389,7 @@ export var WM_OT_properties_edit =  __class__ ('WM_OT_properties_edit', [Operato
 				var new_value = __call__ (_py_eval, null, self.eval_string, dict ({'self': self, 'context': context, 'adt': adt, 'data_path': data_path, 'id_type_new': id_type_new, 'id_type_old': id_type_old, 'item': item, 'name': py_name, 'name_old': name_old, 'new_value': new_value, 'prop_type_new': prop_type_new, 'prop_type_old': prop_type_old}), __call__ (_module, null, 'bl_operators.wm'));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					(function () {
@@ -3554,6 +3409,7 @@ export var WM_OT_properties_edit =  __class__ ('WM_OT_properties_edit', [Operato
 				__setitem__ (item, py_name, new_value);
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					(function () {
@@ -3991,6 +3847,7 @@ export var WM_OT_properties_edit_value =  __class__ ('WM_OT_properties_edit_valu
 				var new_value = __call__ (_py_eval, null, self.eval_string, dict ({'self': self, 'context': context, 'new_value': new_value, 'rna_item': rna_item}), __call__ (_module, null, 'bl_operators.wm'));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					(function () {
@@ -4116,7 +3973,7 @@ export var WM_OT_properties_add =  __class__ ('WM_OT_properties_add', [Operator]
 		var item = __call__ (_py_eval, null, (function () {
 			var __accu0__ = 'context.{:s}';
 			return __call__ (__accu0__.format, __accu0__, data_path);
-		}) (), dict ({'self': self, 'context': context, 'data_path': data_path, 'i': i, 'item': item, 'prop': prop, 'prop_new': prop_new}), __call__ (_module, null, 'bl_operators.wm'));
+		}) (), dict ({'self': self, 'context': context, 'data_path': data_path, 'item': item, 'prop': prop}), __call__ (_module, null, 'bl_operators.wm'));
 		if (__call__ (_truth, null, item.id_data) && __call__ (_truth, null, item.id_data.override_library) && __call__ (_truth, null, item.id_data.override_library.reference)) {
 			(function () {
 				var __accu0__ = self;
@@ -4247,9 +4104,9 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 		else {
 		}
 		var write = __call__ (_member, null, '_bpy_internal.system_info.text_generate_runtime', 'write');
-		var _with_manager4_0 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+		var _with_manager6_0 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
 		var output = (function () {
-			var __accu0__ = _with_manager4_0;
+			var __accu0__ = _with_manager6_0;
 			return __call__ (__accu0__.__enter__, __accu0__);
 		}) ();
 		try {
@@ -4257,6 +4114,7 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 				__call__ (write, null, output);
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					(function () {
@@ -4279,7 +4137,7 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 		}
 		finally {
 			(function () {
-				var __accu0__ = _with_manager4_0;
+				var __accu0__ = _with_manager6_0;
 				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 			}) ();
 		}
@@ -4567,7 +4425,7 @@ export var WM_OT_tool_set_by_index =  __class__ ('WM_OT_tool_set_by_index', [Ope
 			return new set (['CANCELLED']);
 		}
 		var fn = (__call__ (_truth, null, self.expand) ? item_from_flat_index : item_from_index_active);
-		var item = __call__ (fn, null, context, space_type, self.index);
+		var item = __call__ (fn, null, context, space_type, __call__ (_bound, null, self, 'index'));
 		if (item === null) {
 			return new set (['CANCELLED']);
 		}
@@ -5943,6 +5801,7 @@ export var WM_OT_batch_rename =  __class__ ('WM_OT_batch_rename', [Operator], {
 						}) ();
 					}
 					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, Exception)) {
 							var ex = __except0__;
 							var re_error_src = __call__ (str, null, ex);
@@ -6000,6 +5859,7 @@ export var WM_OT_batch_rename =  __class__ ('WM_OT_batch_rename', [Operator], {
 								}) ();
 							}
 							catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 								if (isinstance (__except0__, Exception)) {
 									var ex = __except0__;
 									var re_error_dst = __call__ (str, null, ex);
@@ -6192,6 +6052,7 @@ export var WM_OT_batch_rename =  __class__ ('WM_OT_batch_rename', [Operator], {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, Exception)) {
 						var ex = __except0__;
 						(function () {
@@ -6215,6 +6076,7 @@ export var WM_OT_batch_rename =  __class__ ('WM_OT_batch_rename', [Operator], {
 						}) ();
 					}
 					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, Exception)) {
 							var ex = __except0__;
 							(function () {
@@ -7106,18 +6968,10 @@ WM_OT_drop_blend_file.__annotations__ = dict ({'filepath': __call__ (StringPrope
 export var classes = tuple ([WM_OT_context_collection_boolean_set, WM_OT_context_cycle_array, WM_OT_context_cycle_enum, WM_OT_context_cycle_int, WM_OT_context_menu_enum, WM_OT_context_modal_mouse, WM_OT_context_pie_enum, WM_OT_context_scale_float, WM_OT_context_scale_int, WM_OT_context_set_boolean, WM_OT_context_set_enum, WM_OT_context_set_float, WM_OT_context_set_id, WM_OT_context_set_int, WM_OT_context_set_string, WM_OT_context_set_value, WM_OT_context_toggle, WM_OT_context_toggle_enum, WM_OT_doc_view, WM_OT_doc_view_manual, WM_OT_drop_blend_file, WM_OT_operator_cheat_sheet, WM_OT_operator_pie_enum, WM_OT_path_open, WM_OT_properties_add, WM_OT_properties_context_change, WM_OT_properties_edit, WM_OT_properties_edit_value, WM_OT_properties_remove, WM_OT_sysinfo, WM_OT_owner_disable, WM_OT_owner_enable, WM_OT_url_open, WM_OT_url_open_preset, WM_OT_tool_set_by_id, WM_OT_tool_set_by_index, WM_OT_tool_set_by_brush_type, WM_OT_toolbar, WM_OT_toolbar_fallback_pie, WM_OT_toolbar_prompt, BatchRenameAction, WM_OT_batch_rename, WM_MT_splash_quick_setup, WM_MT_splash, WM_MT_splash_about, WM_MT_region_toggle_pie]);
 
 //# sourceMappingURL=bl_operators.wm.map
-export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, i18n_contexts, iface_, n_, rpt_, tip_};
+export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _bound, _ellipsis, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, i18n_contexts, iface_, n_, rpt_, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case '_rna_path_prop_search_for_context_impl': _rna_path_prop_search_for_context_impl = value; break;
 		case 'rna_path_prop_search_for_context': rna_path_prop_search_for_context = value; break;
 		case 'rna_path_prop': rna_path_prop = value; break;

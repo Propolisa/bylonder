@@ -115,4 +115,56 @@ view.inContext(RGN_TYPE_WINDOW, () => blender.run('test.call_ops'));
 assert.deepEqual(calls, [['FINISHED'], ['RUNNING_MODAL']], 'an exec finishes; an invoke of a modal operator keeps running');
 assert.equal(ob.select_get(), true, 'what the exec did is in Main, and the invoke moves what it selected');
 
-console.log('bpy over the module: properties, collections, functions, context and registration');
+// RNA's float arrays are mathutils values with Python's operators, written through (pyrna_math_object_from_array).
+const near = (actual, expected, message) => assert.ok(actual.length === expected.length && Array.from(actual).every((n, i) => Math.abs(n - expected[i]) < 1e-5), `${message}: ${Array.from(actual)}`);
+const { Vector, Matrix, Euler } = await import('../src/python/mathutils.js');
+ob.rotation_euler = [0, 0, Math.PI / 2];
+ob.scale = [2, 2, 2];
+context.view_layer.update();
+near(ob.matrix_world.__matmul__(Vector([1, 0, 0])), [ob.location.x, ob.location.y + 2, ob.location.z], 'Matrix @ Vector');
+near(ob.matrix_world.inverted().__matmul__(ob.matrix_world), Matrix.Identity(4), 'Matrix.inverted');
+const [location, rotation, size] = ob.matrix_world.decompose();
+near(Matrix.LocRotScale(location, rotation, size), ob.matrix_world, 'Matrix.decompose and LocRotScale');
+near(rotation.to_euler('XYZ'), [0, 0, Math.PI / 2], 'Quaternion.to_euler');
+near(ob.matrix_world.__getitem__(0), [0, -2, 0, ob.location.x], 'a matrix by rows');
+ob.location.__setitem__([0, 2, null], [8, 9]);
+near(ob.location, [8, 9, 7], 'a slice assigned');
+ob.rotation_euler.rotate(Euler([0, 0, -Math.PI / 2]));
+near(ob.rotation_euler, [0, 0, 0], 'Euler.rotate');
+assert.equal(ob.bound_box.__len__(), 8, 'a two-dimensional array by rows');
+assert.equal(ob.bound_box.__getitem__(-1).length, 3);
+
+// Custom properties: made, read, given limits, taken away; a float stays one whatever its value.
+ob.__setitem__('size', 3);
+ob.__setitem__('label', 'box');
+ob.__setitem__('offset', Vector([1, 2, 3]));
+assert.deepEqual([ob.__getitem__('size'), ob.__getitem__('label'), [...ob.__getitem__('offset')]], [3, 'box', [1, 2, 3]]);
+const ui = ob.id_properties_ui('size');
+ui.update(__kwargtrans__({ min: 1, max: 5, soft_max: 9, precision: 2, description: 'Size' }));
+const limits = ob.id_properties_ui('size').as_dict();
+assert.deepEqual([limits.min, limits.max, limits.soft_max, limits.precision, limits.description], [1, 5, 5, 2, 'Size']);
+assert.equal(ob.__getitem__('size').__class__.__name__, 'float', 'a precision makes it a float');
+assert.equal(ob.pop('label'), 'box');
+assert.ok(!ob.keys().includes('label') && ob.__contains__('size'));
+
+// Context.temp_override, bpy_struct.keyframe_insert and bpy.data.libraries.load.
+const other = data.objects.new('Other', null), override = context.temp_override(__kwargtrans__({ object: other, selected_objects: [other] }));
+override.__enter__();
+assert.equal(context.object, other);
+assert.deepEqual(context.selected_objects, [other]);
+override.__exit__();
+assert.equal(context.object, ob, 'the override ends');
+assert.equal(ob.keyframe_insert('location', __kwargtrans__({ index: 1, frame: 7 })), true);
+const [channelbag] = ob.animation_data.action.layers[0].strips[0].channelbags;
+assert.deepEqual([channelbag.fcurves[0].array_index, [...channelbag.fcurves[0].keyframe_points[0].co]], [1, [7, 9]]);
+const { datafiles } = await import('../src/bmesh/bmesh-wasm.js');
+await datafiles;
+const library = data.libraries.load('/blender/datafiles/assets/nodes/procedural_hair_node_assets.blend', __kwargtrans__({ link: true, pack: true }));
+const [held, wanted] = library.__enter__();
+assert.ok(held.node_groups.includes('Set Hair Curve Profile'));
+wanted.node_groups.push('Set Hair Curve Profile');
+library.__exit__();
+assert.equal(wanted.node_groups[0].name, 'Set Hair Curve Profile');
+assert.equal(wanted.node_groups[0].bl_idname, 'GeometryNodeTree');
+
+console.log('bpy over the module: properties, collections, functions, context, registration, mathutils, custom properties and libraries');

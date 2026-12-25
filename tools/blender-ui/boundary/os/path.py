@@ -1,6 +1,8 @@
-# Python's os.path for Blender's scripts: POSIX path strings, over a read-only file system holding Blender's scripts
-# where Blender has them (_files, written by tree.py).
+# Python's os.path for Blender's scripts: POSIX path strings, over Blender's scripts where Blender has them (_files,
+# written by tree.py, read-only) and the module's file system (port/wasm.js), whose /user the browser keeps.
 from _files import files
+
+__pragma__('js', '{}', '/* js-import {files as moduleFiles, fileTimes} from ../port/wasm.js */')
 
 _directories = set()
 for _file in files:
@@ -63,12 +65,51 @@ def isabs(name):
     return name.startswith('/')
 
 
-def isfile(name):
-    return normpath(name) in _files_set
+def _module_names():
+    return __pragma__('js', '{}', 'Array.from (moduleFiles.keys ())')
 
 
-def isdir(name):
-    return normpath(name) in _directories
+def isfile(path):
+    path = normpath(path)
+    return path in _files_set or __pragma__('js', '{}', 'moduleFiles.has (path)')
+
+
+def isdir(path):
+    path = normpath(path)
+    return path in _directories or path == '/' or __pragma__('js', '{}', "moduleFiles.keys ().some ((file) => file.startsWith (path + '/'))")
+
+
+def samefile(a, b):
+    return normpath(a) == normpath(b)
+
+
+def relpath(path, start='/'):
+    parts, base = normpath(path).split('/'), normpath(start).split('/')
+    same = 0
+    while same < min(len(parts), len(base)) and parts[same] == base[same]:
+        same += 1
+    return '/'.join(['..'] * (len(base) - same) + parts[same:]) or '.'
+
+
+def commonpath(paths):
+    parts = [normpath(path).split('/') for path in paths]
+    same = 0
+    while len(parts[0]) > same and all([len(p) > same and p[same] == parts[0][same] for p in parts]):
+        same += 1
+    return '/'.join(parts[0][:same]) or '/'
+
+
+def commonprefix(paths):
+    first, last = min(paths), max(paths)
+    same = 0
+    while same < len(first) and first[same] == last[same]:
+        same += 1
+    return first[:same]
+
+
+def getsize(path):
+    path = normpath(path)
+    return __pragma__('js', '{}', 'moduleFiles.get (path)?.length ?? 0')
 
 
 def exists(name):
@@ -79,9 +120,10 @@ def islink(name):
     return False
 
 
-def getmtime(name):
-    """The scripts never change once loaded (addon_utils keeps it to reload a changed add-on)."""
-    return 0.0
+def getmtime(path):
+    """Seconds since 1970; Blender's scripts, which never change once loaded, have none."""
+    path = normpath(path)
+    return __pragma__('js', '{}', '(fileTimes.get (path) ?? 0) / 1000')
 
 
 def _mount(directory, names):

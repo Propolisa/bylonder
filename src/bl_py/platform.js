@@ -42,6 +42,58 @@ export var python_version = function () {
 	}
 	return '3.11.0';
 };
+export var architecture = function () {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+			}
+		}
+	}
+	else {
+	}
+	return tuple (['32bit', '']);
+};
+export var platform = function () {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+			}
+		}
+	}
+	else {
+	}
+	return 'WASI-wasm32';
+};
+export var version = function () {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+			}
+		}
+	}
+	else {
+	}
+	return '';
+};
+export var processor = function () {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+			}
+		}
+	}
+	else {
+	}
+	return '';
+};
 
 //# sourceMappingURL=platform.map
 export function __py_setattr__ (key, value) {
@@ -49,6 +101,10 @@ export function __py_setattr__ (key, value) {
 		case 'system': system = value; break;
 		case 'machine': machine = value; break;
 		case 'python_version': python_version = value; break;
+		case 'architecture': architecture = value; break;
+		case 'platform': platform = value; break;
+		case 'version': version = value; break;
+		case 'processor': processor = value; break;
 		default: throw new Error (`module attribute ${key} cannot be set`);
 	}
 }

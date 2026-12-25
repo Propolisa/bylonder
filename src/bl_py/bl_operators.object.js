@@ -2,170 +2,15 @@
 import * as __self__ from './bl_operators.object.js';
 (globalThis.__py_modules ??= {})['bl_operators.object'] = __self__;
 var bpy = {};
-import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {contexts as i18n_contexts, pgettext_rpt as rpt_} from './_bpy.app.translations.js';
 import {BoolProperty, EnumProperty, IntProperty, StringProperty} from './_bpy.props.js';
 import {Operator} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
+import {_bound, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.object';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var SelectPattern =  __class__ ('SelectPattern', [Operator], {
 	__module__: __name__,
 	bl_idname: 'object.select_pattern',
@@ -224,7 +69,7 @@ export var SelectPattern =  __class__ ('SelectPattern', [Operator], {
 		var obj = context.object;
 		if (__call__ (_truth, null, obj) && __eq__ (obj.mode, 'POSE')) {
 			var py_items = obj.pose.bones;
-			if (!(__call__ (_truth, null, self.extend))) {
+			if (!(__call__ (_truth, null, __call__ (_bound, null, self, 'extend')))) {
 				(function () {
 					var __accu0__ = bpy.ops.pose;
 					return __call__ (__accu0__.select_all, __accu0__, __kwargtrans__ ({action: 'DESELECT'}));
@@ -234,7 +79,7 @@ export var SelectPattern =  __class__ ('SelectPattern', [Operator], {
 		}
 		else if (__call__ (_truth, null, obj) && __eq__ (obj.py_metatype, 'ARMATURE') && __eq__ (obj.mode, 'EDIT')) {
 			var py_items = obj.data.edit_bones;
-			if (!(__call__ (_truth, null, self.extend))) {
+			if (!(__call__ (_truth, null, __call__ (_bound, null, self, 'extend')))) {
 				(function () {
 					var __accu0__ = bpy.ops.armature;
 					return __call__ (__accu0__.select_all, __accu0__, __kwargtrans__ ({action: 'DESELECT'}));
@@ -244,7 +89,7 @@ export var SelectPattern =  __class__ ('SelectPattern', [Operator], {
 		}
 		else {
 			var py_items = context.visible_objects;
-			if (!(__call__ (_truth, null, self.extend))) {
+			if (!(__call__ (_truth, null, __call__ (_bound, null, self, 'extend')))) {
 				(function () {
 					var __accu0__ = bpy.ops.object;
 					return __call__ (__accu0__.select_all, __accu0__, __kwargtrans__ ({action: 'DESELECT'}));
@@ -397,7 +242,7 @@ export var SelectCamera =  __class__ ('SelectCamera', [Operator], {
 			}) ();
 		}
 		else {
-			if (!(__call__ (_truth, null, self.extend))) {
+			if (!(__call__ (_truth, null, __call__ (_bound, null, self, 'extend')))) {
 				(function () {
 					var __accu0__ = bpy.ops.object;
 					return __call__ (__accu0__.select_all, __accu0__, __kwargtrans__ ({action: 'DESELECT'}));
@@ -533,7 +378,7 @@ export var SelectHierarchy =  __class__ ('SelectHierarchy', [Operator], {
 			}
 		}
 		if (__call__ (_truth, null, select_new)) {
-			if (!(__call__ (_truth, null, self.extend))) {
+			if (!(__call__ (_truth, null, __call__ (_bound, null, self, 'extend')))) {
 				(function () {
 					var __accu0__ = bpy.ops.object;
 					return __call__ (__accu0__.select_all, __accu0__, __kwargtrans__ ({action: 'DESELECT'}));
@@ -748,6 +593,7 @@ export var SubdivisionSet =  __class__ ('SubdivisionSet', [Operator], {
 					}
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, Exception)) {
 						(function () {
 							var __accu0__ = self;
@@ -1011,13 +857,13 @@ export var ShapeTransfer =  __class__ ('ShapeTransfer', [Operator], {
 					var __left0__ = tuple ([__getitem__ (orig_coords, i1), __getitem__ (orig_coords, i2)]);
 					var v1 = __left0__ [0];
 					var v2 = __left0__ [1];
-					var edge_length = (__sub__ (v1, v2)).length;
+					var edge_length = (__sub__ (v1, v2)).py_length;
 					var n1loc = __add__ (v1, __mul__ (__getitem__ (orig_normals, i1), edge_length));
 					var n2loc = __add__ (v2, __mul__ (__getitem__ (orig_normals, i2), edge_length));
 					var __left0__ = tuple ([__getitem__ (target_coords, i1), __getitem__ (target_coords, i2)]);
 					var v1_to = __left0__ [0];
 					var v2_to = __left0__ [1];
-					var edlen_to = (__sub__ (v1_to, v2_to)).length;
+					var edlen_to = (__sub__ (v1_to, v2_to)).py_length;
 					var n1loc_to = __add__ (v1_to, __mul__ (__getitem__ (target_normals, i1), edlen_to));
 					var n2loc_to = __add__ (v2_to, __mul__ (__getitem__ (target_normals, i2), edlen_to));
 					var pt = __call__ (barycentric_transform, null, __getitem__ (orig_shape_coords, i1), v2, v1, n1loc, v2_to, v1_to, n1loc_to);
@@ -1043,9 +889,9 @@ export var ShapeTransfer =  __class__ ('ShapeTransfer', [Operator], {
 				if (__call__ (_truth, null, vert_cos)) {
 					var co = __truediv__ (__call__ (reduce, null, VectorAdd, vert_cos), __call__ (len, null, vert_cos));
 					if (__call__ (_truth, null, use_clamp)) {
-						var len_from = (__sub__ (__getitem__ (orig_shape_coords, i), __getitem__ (orig_coords, i))).length;
+						var len_from = (__sub__ (__getitem__ (orig_shape_coords, i), __getitem__ (orig_coords, i))).py_length;
 						var ofs = __sub__ (co, __getitem__ (target_coords, i));
-						ofs.length = len_from;
+						ofs.py_length = len_from;
 						var co = __add__ (__getitem__ (target_coords, i), ofs);
 					}
 					__setslice__ (__getitem__ (target_shape_coords, i), 0, null, null, co);
@@ -1885,6 +1731,7 @@ export var TransformsToDeltasAnim =  __class__ ('TransformsToDeltasAnim', [Opera
 					var delta_path = __getitem__ (STANDARD_TO_DELTA_PATHS, standard_path);
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, KeyError)) {
 						continue;
 					}
@@ -2129,18 +1976,10 @@ OBJECT_OT_assign_property_defaults.__annotations__ = dict ({'process_data': __ca
 export var classes = tuple ([ClearAllRestrictRender, DupliOffsetFromCursor, DupliOffsetToCursor, DupliOffsetFromObject, IsolateTypeRender, JoinUVs, MakeDupliFace, SelectCamera, SelectHierarchy, SelectPattern, ShapeTransfer, SubdivisionSet, TransformsToDeltas, TransformsToDeltasAnim, OBJECT_OT_assign_property_defaults]);
 
 //# sourceMappingURL=bl_operators.object.map
-export {BoolProperty, EnumProperty, IntProperty, Operator, StringProperty, _globals, _import, _lazy, _member, _module, i18n_contexts, rpt_};
+export {BoolProperty, EnumProperty, IntProperty, Operator, StringProperty, _bound, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case 'SelectPattern': SelectPattern = value; break;
 		case 'SelectCamera': SelectCamera = value; break;
 		case 'SelectHierarchy': SelectHierarchy = value; break;

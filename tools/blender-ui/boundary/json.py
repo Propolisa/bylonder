@@ -10,7 +10,7 @@ def dumps(value, indent=None, **kwargs):
 
 
 def loads(text, **kwargs):
-    __pragma__('js', '{}', 'return JSON.parse(text);')
+    __pragma__('js', '{}', 'return JSON.parse(text, (key, value) => (value && typeof value == "object" && !Array.isArray(value) ? dict(value) : value));')
 
 
 def dump(value, file, **kwargs):

@@ -17,42 +17,11 @@ TAG = json.load(open(os.path.join(REPO, 'tools', 'blender-port', 'manifest.json'
 
 
 # Where Transcrypt's Python differs from what Blender's scripts use: (generated file, text, replacement, reason).
-FORMAT = "str.format with a format spec ('{:s}', '{:.2f}', '{:03d}'), which Transcrypt leaves unformatted"
 PATCHES = [
     ('time.js', 'var __language = window.navigator.language;', 'var __language = Intl.getCanonicalLocales (window.navigator.language) [0];',
      "the browser's locale only when Intl accepts it (Chromium under LANG=C.UTF-8 reports en-US@posix), else the catch's en-US"),
-    ('org.transcrypt.__runtime__.js', "export function getattr (obj, name) {\n    return name in obj ? obj [name] : obj ['py_' + name];",
-     "export function getattr (obj, name, py_default) {\n"
-     "    if (arguments.length > 2 && (obj === null || obj === undefined || !(name in Object (obj) || 'py_' + name in Object (obj)))) {\n"
-     "        return py_default;\n"
-     "    }\n"
-     "    return name in obj ? obj [name] : obj ['py_' + name];",
-     "getattr's default, which Transcrypt's getattr ignores"),
-    ('org.transcrypt.__runtime__.js', "return self.replace (/\\{(\\w*)\\}/g, function (match, key) {",
-     "return self.replace (/\\{(\\w*)(?::([^}]*))?\\}/g, function (match, key, spec) {", FORMAT),
-    ('org.transcrypt.__runtime__.js', "return args [key] === undefined ? match : str (args [key]);",
-     "return args [key] === undefined ? match : __format_spec__ (args [key], spec);", FORMAT),
-    ('org.transcrypt.__runtime__.js', "return str (args [index][key]);", "return __format_spec__ (args [index][key], spec);", FORMAT),
-    ('org.transcrypt.__runtime__.js', "Array.prototype.py_update = function () {\n"
-     "    let updated = [] .concat.apply (this.slice (), arguments) .sort ();\n"
-     "    this.py_clear ();\n"
-     "    for (let i = 0; i < updated.length; i++) {\n"
-     "        if (updated [i] != updated [i - 1]) {\n"
-     "            this.push (updated [i]);\n"
-     "        }\n"
-     "    }\n"
-     "};",
-     "Array.prototype.py_update = function () {\n"
-     "    for (const iterable of arguments) for (const item of Array.from (py_typeof (iterable) == dict ? iterable.py_keys () : iterable)) this.add (item);\n"
-     "};",
-     "set.update from any iterable (a bpy_prop_collection, a dict), which Transcrypt's spreads only from arrays"),
-    ('org.transcrypt.__runtime__.js', "__setproperty__ (String.prototype, 'format', {",
-     "var __format_spec__ = function (value, spec) {\n"
-     "    var fixed = spec && /^\\.(\\d+)f$/.exec (spec), padded = spec && /^0(\\d+)d$/.exec (spec);\n"
-     "    if (padded) return (value < 0 ? '-' : '') + String (Math.abs (Math.trunc (value))).padStart (+padded [1] - (value < 0), '0');\n"
-     "    return fixed ? Number (value).toFixed (+fixed [1]) : str (value);\n"
-     "};\n"
-     "__setproperty__ (String.prototype, 'format', {", FORMAT),
+    ('org.transcrypt.__runtime__.js', "__setproperty__ (String.prototype, 'format', {", "void ({",
+     "str.format, runtime.js's: Transcrypt's knows no format specifications and cannot be redefined"),
     ('org.transcrypt.__runtime__.js', "    return py_typeof (any) == dict ? any.py_keys () : any;",
      "    if (py_typeof (any) == dict) return any.py_keys ();\n"
      "    return any == null || typeof any == 'string' || Array.isArray (any) || '__getitem__' in Object (any) ? any : Array.from (any);",
@@ -85,6 +54,8 @@ PATCHES = [
      "str.title, which Transcrypt's str lacks"),
     ('math.js', "export var expm1 = function (x) {", "export var fmod = function (x, y) {\n\treturn x % y;\n};\nexport var expm1 = function (x) {",
      "math.fmod, which Transcrypt's math lacks"),
+    ('random.js', "export var randint = function", "export var uniform = function (a, b) {\n\treturn a + (b - a) * random ();\n};\nexport var randint = function",
+     "random.uniform, which Transcrypt's random lacks"),
     ('org.transcrypt.__runtime__.js', "export function py_typeof (anObject) {\n    var aType = typeof anObject;\n    if (aType == 'object') {\n",
      "var __module_type__ = function (name) {\n"
      "    return new Proxy ({__name__: name}, {get: (module, key) => key in module || typeof key != 'string' || !('__getattr__' in module) ? module [key] : module.__getattr__ (key)});\n"
@@ -93,14 +64,6 @@ PATCHES = [
      "    if (aType == 'object' && Object.prototype.toString.call (anObject) == '[object Module]') {\n        return __module_type__;\n    }\n"
      "    if (aType == 'object') {\n",
      "type(module), types.ModuleType: a module's type, which makes an empty module of a name (addon_utils' fake modules, bpy.ops' submodules, whose __getattr__ it calls)"),
-    ('org.transcrypt.__runtime__.js', "function __update__ (aDict) {\n    for (var aKey in aDict) {\n",
-     "function __update__ (aDict) {\n"
-     "    if (Array.isArray (aDict) || (aDict && typeof aDict [Symbol.iterator] == 'function' && py_typeof (aDict) != dict)) {\n"
-     "        for (const [aKey, aValue] of Array.from (aDict)) this [aKey] = aValue;\n"
-     "        return;\n"
-     "    }\n"
-     "    for (var aKey in aDict) {\n",
-     "dict.update of an iterable of key, value pairs, which Transcrypt's takes as a dict"),
 ]
 
 
@@ -116,6 +79,10 @@ def finish(name, script):
         # Operator overloading's dunder lookups, for None too (typeof null is 'object').
         script = re.sub(r"typeof (\w+) == 'object' && '(__\w+__)' in \1\b", r"typeof \1 == 'object' && \1 !== null && '\2' in \1", script)
         script += open(os.path.join(HERE, 'runtime.js')).read()
+    # What a script catches as Python raises it (__pyexcept__), and a context manager gets its class.
+    if name != 'org.transcrypt.__runtime__.js':
+        script = re.sub(r'(\bcatch \((__except\d+__)\) \{)', r'\1\n\2 = __pyexcept__ (\2);', script)
+    script = re.sub(r'\.__exit__ \((__except\d+__)\.name, ', r'.__exit__ (\1.__class__, ', script)
     # Keyword arguments reach a parameter Transcrypt renames (type as py_metatype, others with a py_ prefix) under
     # its Python name too, as they do when they come from a dict (**kwargs).
     script = re.sub(r"case 'py_(metatype|\w+)': var py_\1", lambda m: f"case '{'type' if m[1] == 'metatype' else m[1]}': case 'py_{m[1]}': var py_{m[1]}", script)
@@ -123,8 +90,9 @@ def finish(name, script):
     script = re.sub(r'((?:arguments \[__ilastarg\d+__\])|\b\w+)\.hasOwnProperty \("__kwargtrans__"\)', r'globalThis.Object.hasOwn (\1, "__kwargtrans__")', script)
     # **kwargs collects keyword arguments under their Python names.
     script = re.sub(r"default: (\w+) \[(__attrib\d+__)\] = (__allkwargs\d+__) \[\2\]", r"default: \1 [__pyname__ (\2)] = \3 [\2]", script)
-    if '__pyname__ (' in script and name != 'org.transcrypt.__runtime__.js':
-        script = re.sub(r"^import \{(?=.*\} from './org\.transcrypt\.__runtime__\.js';$)", "import {__pyname__, ", script, count=1, flags=re.M)
+    for own in ('__pyname__', '__pyexcept__'):
+        if own + ' (' in script and name != 'org.transcrypt.__runtime__.js':
+            script = re.sub(r"^import \{(?=.*\} from './org\.transcrypt\.__runtime__\.js';$)", f"import {{{own}, ", script, count=1, flags=re.M)
     # Transcrypt dates its output; without the date a rerun gives the same files.
     return re.sub(r"^// Transcrypt'ed from Python, .*\n", '', script, flags=re.M)
 
@@ -222,8 +190,9 @@ def class_scopes(module):
     return ast.parse(ast.unparse(module))
 
 
-def uses_helpers(source):
-    return re.search(r'\b_(merged|joined|formatted|ellipsis|property|new_object|super_classmethod|truth)\b', source) is not None
+def helpers_used(source):
+    """The names of _helpers.py (HELPERS) a module's source calls."""
+    return sorted(set(re.findall(r'\b_(?:merged|joined|formatted|ellipsis|bound|property|new_object|super_classmethod|truth)\b', source)))
 
 
 class Walrus:
@@ -369,7 +338,7 @@ def first_load(body):
 
 
 class TranscryptFixes(ast.NodeTransformer):
-    """Python Transcrypt compiles wrong, rewritten to what it compiles right, with the helpers HELPERS defines."""
+    """Python Transcrypt compiles wrong, rewritten to what it compiles right, with the helpers of _helpers.py (HELPERS)."""
     # The functions each module of the tree defines, by module name (set by tree.py).
     module_functions = {}
 
@@ -418,7 +387,7 @@ class TranscryptFixes(ast.NodeTransformer):
     def visit_Call(self, node):
         """f(a=1, **b) as f(**_merged({'a': 1}, b)): Transcrypt compiles the mix wrong, and marks the dict it unpacks,
         which may be shared, as keyword arguments."""
-        if isinstance(node.func, ast.Name) and node.func.id == 'super':
+        if isinstance(node.func, ast.Attribute) or (isinstance(node.func, ast.Name) and node.func.id == 'super'):
             node.func._called = True
         self.generic_visit(node)
         if isinstance(node.func, ast.Name) and node.func.id == 'dict' and not node.args:
@@ -831,10 +800,20 @@ class TranscryptFixes(ast.NodeTransformer):
             return ast.Call(ast.Name('bytes', ast.Load()), [ast.List([ast.Constant(b) for b in node.value], ast.Load())], [])
         return node
 
+    # Methods of lists, sets, dicts and strings that scripts take as values.
+    BUILTIN_METHODS = {'append', 'extend', 'add', 'insert', 'remove', 'discard', 'pop', 'get', 'join', 'format', 'startswith', 'endswith', 'index'}
+
     def visit_Attribute(self, node):
+        """A builtin container's method taken as a value (append = items.append), which JS leaves without its owner,
+        bound to it."""
         if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'super':
             node.value._method = True
+        # An attribute named length (a Vector's), which JS's arrays have for their size.
+        node.attr = 'py_length' if node.attr == 'length' else node.attr
+        called = getattr(node, '_called', False)
         self.generic_visit(node)
+        if node.attr in self.BUILTIN_METHODS and isinstance(node.ctx, ast.Load) and not called:
+            return ast.copy_location(ast.Call(ast.Name('_bound', ast.Load()), [node.value, ast.Constant(node.attr)], []), node)
         return node
 
     def visit_GeneratorExp(self, node):
@@ -880,7 +859,11 @@ def _formatted(value, conversion, spec):
 
 
 def _truth(value):
-    return __pragma__('js', '{}', 'value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value')
+    return __pragma__('js', '{}', 'value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : value instanceof Number ? value != 0 : !!value')
+
+
+def _bound(owner, name):
+    return __pragma__('js', '{}', 'Array.isArray (owner) || typeof owner == "string" || owner?.__class__ == dict ? getattr (owner, py_name).bind (owner) : getattr (owner, py_name)')
 
 
 def _joined(*lists):

@@ -3,7 +3,7 @@ import * as __self__ from './bpy.utils.js';
 (globalThis.__py_modules ??= {})['bpy.utils'] = __self__;
 import * as __cycle0__ from './bpy.js';
 var _bpy_types = {};
-import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import * as __module__bpy_types__ from './_bpy_types.js';
 __nest__ (_bpy_types, '', __module__bpy_types__);
 import * as _addon_utils from './addon_utils.js';
@@ -12,164 +12,9 @@ import * as _os from './os.js';
 import {script_paths as _bpy_script_paths, user_resource as _user_resource, blend_paths, escape_identifier, flip_name, register_class, register_cli_command, resource_path, system_resource, unescape_identifier, unregister_class, unregister_cli_command} from './_bpy.js';
 import * as units from './_bpy._utils_units.js';
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-export {_sys, units, flip_name, _addon_utils, resource_path, _module, unregister_cli_command, unregister_class, _globals, register_cli_command, register_class, blend_paths, unescape_identifier, _lazy, _user_resource, _member, _import, _bpy_script_paths, system_resource, escape_identifier, _os};
+import {_bound, _truth} from './_helpers.js';
+export {_sys, units, flip_name, _addon_utils, resource_path, _module, unregister_cli_command, unregister_class, _globals, _truth, register_cli_command, register_class, blend_paths, unescape_identifier, _bound, _lazy, _user_resource, _member, _import, _bpy_script_paths, system_resource, escape_identifier, _os};
 var __name__ = 'bpy.utils';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var __all__ = tuple (['blend_paths', 'escape_identifier', 'flip_name', 'unescape_identifier', 'keyconfig_init', 'keyconfig_set', 'load_scripts', 'modules_from_path', 'preset_find', 'preset_paths', 'refresh_script_paths', 'app_template_paths', 'register_class', 'register_cli_command', 'time_from_frame', 'unregister_cli_command', 'register_manual_map', 'unregister_manual_map', 'register_preset_path', 'unregister_preset_path', 'register_classes_factory', 'register_submodule_factory', 'register_tool', 'make_rna_paths', 'manual_map', 'manual_language_code', 'previews', 'resource_path', 'script_path_user', 'extension_path_user', 'script_paths', 'smpte_from_frame', 'smpte_from_seconds', 'units', 'unregister_class', 'unregister_tool', 'user_resource', 'execfile', 'expose_bundled_modules']);
 export var _bpy = __cycle0__;
 export var _preferences = _bpy.context.preferences;
@@ -279,6 +124,7 @@ export var _test_import = function (module_name, loaded_modules) {
 		var mod = __call__ (_import, null, module_name);
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			var traceback = __call__ (_module, null, 'traceback');
 			(function () {
@@ -413,6 +259,7 @@ export var _register_module_call = function (mod) {
 			__call__ (register, null);
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var traceback = __call__ (_module, null, 'traceback');
 				(function () {
@@ -452,6 +299,7 @@ export var _unregister_module_call = function (mod) {
 			__call__ (unregister, null);
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var traceback = __call__ (_module, null, 'traceback');
 				(function () {
@@ -550,6 +398,7 @@ export var load_scripts = function () {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var traceback = __call__ (_module, null, 'traceback');
 				(function () {
@@ -594,7 +443,7 @@ export var load_scripts = function () {
 	if (__call__ (_truth, null, reload_scripts)) {
 		var registered_modules = (function () {
 			var __accu0__ = [];
-			var __iterable0__ = __call__ (list, null, __call__ (map, null, _sys.modules.py_get, __call__ (py_reversed, null, _registered_module_names)));
+			var __iterable0__ = __call__ (list, null, __call__ (map, null, __call__ (_bound, null, _sys.modules, 'get'), __call__ (py_reversed, null, _registered_module_names)));
 			__iterable0__ = __i__ (__iterable0__);
 			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 				var mod = __getitem__ (__iterable0__, __index0__);
@@ -681,7 +530,8 @@ export var load_scripts = function () {
 		__withid0__.__exit__ ();
 	}
 	catch (__except0__) {
-		if (! (__withid0__.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 			throw __except0__;
 		}
 	}
@@ -780,7 +630,8 @@ export var _on_exit = function () {
 		__withid0__.__exit__ ();
 	}
 	catch (__except0__) {
-		if (! (__withid0__.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 			throw __except0__;
 		}
 	}
@@ -1044,6 +895,7 @@ export var refresh_script_paths = function () {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, ValueError)) {
 				// pass;
 			}
@@ -1313,6 +1165,7 @@ export var _is_path_parent_of = function (parent_path, path) {
 		}
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, FileNotFoundError)) {
 			// pass;
 		}
@@ -1616,6 +1469,7 @@ export var keyconfig_set = function (filepath) {
 		__call__ (execfile, null, filepath);
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			var traceback = __call__ (_module, null, 'traceback');
 			var error_msg = (function () {
@@ -1690,6 +1544,7 @@ export var user_resource = function (resource_type) {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, Exception)) {
 						var traceback = __call__ (_module, null, 'traceback');
 						(function () {
@@ -1765,6 +1620,7 @@ export var extension_path_user = function (package_) {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, Exception)) {
 						var traceback = __call__ (_module, null, 'traceback');
 						(function () {
@@ -2176,6 +2032,7 @@ export var unregister_tool = function (tool_cls) {
 		}) ();
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, ValueError)) {
 			var i = __neg__ (1);
 		}
@@ -2244,6 +2101,7 @@ export var unregister_tool = function (tool_cls) {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, ValueError)) {
 						var j = __neg__ (1);
 					}
@@ -2392,6 +2250,7 @@ export var manual_map = function* () {
 			var url_manual_mapping = __left0__ [1];
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				__call__ (print, null, (function () {
 					var __accu0__ = 'Error calling {!r}';
@@ -2541,14 +2400,6 @@ export var expose_bundled_modules = function () {
 //# sourceMappingURL=bpy.utils.map
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case '__all__': __all__ = value; break;
 		case '_bpy': _bpy = value; break;
 		case '_preferences': _preferences = value; break;

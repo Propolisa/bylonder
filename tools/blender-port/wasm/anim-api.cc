@@ -58,6 +58,8 @@
 
 #include "interface_intern.hh"
 
+#include <cmath>
+#include <sstream>
 #include <string>
 
 using namespace blender;
@@ -194,23 +196,45 @@ static RNAPath rna_path_of(const char *path, int index)
 {
   return {path, std::nullopt, index < 0 ? std::nullopt : std::optional<int>(index)};
 }
-EXPORT(anim_path_keyframe_insert) int anim_path_keyframe_insert(bContext *C, ID *id, const char *path, int index, const char *group)
+static int path_keyframe_insert(bContext *C, ID *id, const char *path, const int index, const char *group, const float frame,
+                                const eBezTriple_KeyframeType type, const eInsertKeyFlags flags)
 {
-  Scene *scene = CTX_data_scene(C);
   PointerRNA id_ptr = RNA_id_pointer_create(id), ptr;
   PropertyRNA *prop;
   if (!RNA_path_resolve_property(&id_ptr, path, &ptr, &prop)) {
     return 0;
   }
-  const AnimationEvalContext context = BKE_animsys_eval_context_construct(CTX_data_depsgraph_pointer(C), BKE_scene_frame_get(scene));
+  const AnimationEvalContext context = BKE_animsys_eval_context_construct(CTX_data_depsgraph_pointer(C), frame);
   const std::optional<StringRefNull> channel_group = group[0] ? std::optional<StringRefNull>(group)
                                                               : animrig::default_channel_group_for_path(&ptr, RNA_property_identifier(prop));
   const animrig::CombinedKeyingResult result = animrig::insert_keyframes(
-      CTX_data_main(C), &id_ptr, channel_group, {rna_path_of(path, index)}, std::nullopt, context,
-      eBezTriple_KeyframeType(scene->toolsettings->keyframe_type), animrig::get_keyframing_flags(scene));
+      CTX_data_main(C), &id_ptr, channel_group, {rna_path_of(path, index)}, std::nullopt, context, type, flags);
   const int inserted = result.get_count(animrig::SingleKeyingResult::SUCCESS);
   animation_changed(ID_RECALC_ANIMATION_NO_FLUSH, true);
   return inserted;
+}
+EXPORT(anim_path_keyframe_insert) int anim_path_keyframe_insert(bContext *C, ID *id, const char *path, int index, const char *group)
+{
+  Scene *scene = CTX_data_scene(C);
+  return path_keyframe_insert(C, id, path, index, group, BKE_scene_frame_get(scene), eBezTriple_KeyframeType(scene->toolsettings->keyframe_type),
+                              animrig::get_keyframing_flags(scene));
+}
+/* bpy_struct.keyframe_insert: at a frame (NaN: the scene's), with the keying flags `options` names (one a line) and a
+ * keyframe type. */
+EXPORT(bpy_keyframe_insert)
+int bpy_keyframe_insert(bContext *C, ID *id, const char *path, int index, float frame, const char *group, const char *options, const char *keytype)
+{
+  int flags = 0, type = BEZT_KEYTYPE_KEYFRAME;
+  std::istringstream lines(options);
+  for (std::string line; std::getline(lines, line);) {
+    int flag = 0;
+    if (RNA_enum_value_from_id(rna_enum_keying_flag_api_items, line.c_str(), &flag)) {
+      flags |= flag;
+    }
+  }
+  RNA_enum_value_from_id(rna_enum_beztriple_keyframe_type_items, keytype, &type);
+  return path_keyframe_insert(C, id, path, index, group, std::isnan(frame) ? BKE_scene_frame_get(CTX_data_scene(C)) : frame,
+                              eBezTriple_KeyframeType(type), eInsertKeyFlags(flags));
 }
 EXPORT(anim_path_keyframe_delete) int anim_path_keyframe_delete(bContext *C, ID *id, const char *path, int index)
 {

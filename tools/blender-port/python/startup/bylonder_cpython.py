@@ -1,8 +1,8 @@
 """CPython's startup script in Bylonder (Blender's scripts/startup, registered by bpy.utils.load_scripts). The interface
 is the transpiled tree's (src/bl_py): Blender's own startup packages (bl_ui, bl_operators) are importable modules here,
 not registered. What runs Python itself registers here, replacing the tree's classes of the same names: the console's
-operators, the operators that manage add-ons, and Preferences' add-on and extension panels, which list add-ons through
-addon_utils.
+operators, the operators that manage add-ons, Preferences' add-on and extension panels, which list add-ons through
+addon_utils, and the operators that use bmesh (src/python/cpython-operators.js).
 
 A UI type the tree registered (VIEW3D_MT_add) is drawn by the tree; functions an add-on adds to it here
 (VIEW3D_MT_add.append(fn)) are drawn before or after it, into the same layout (draw_added, python.cc python_draw_added)."""
@@ -53,9 +53,10 @@ def _import_packages(names):
 
 def _register_classes():
     global classes
-    from bl_operators import console, userpref
+    from bl_operators import console, mesh, userpref, uvcalc_follow_active, uvcalc_transform, world
     from bl_ui import space_userpref
-    classes = (*console.classes, *userpref.classes, *filter(add_on_ui, space_userpref.classes))
+    classes = (*console.classes, *userpref.classes, *filter(add_on_ui, space_userpref.classes),
+               *mesh.classes, *uvcalc_follow_active.classes, *uvcalc_transform.classes, *world.classes)
     for cls in classes:
         bpy.utils.register_class(cls)
 

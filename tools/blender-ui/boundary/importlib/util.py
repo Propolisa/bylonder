@@ -1,6 +1,7 @@
 # importlib.util for the scripts Blender loads by file (bpy.utils.execfile): a module the tree compiled from that file,
-# which loaded with the tree, so executing it again does nothing; or a preset's source, which runs each time it executes.
-from _files import modules as _modules_by_path, scripts as _scripts
+# which loaded with the tree, so executing it again does nothing; or a preset's source (Blender's or the user's), which
+# runs each time it executes.
+from _files import modules as _modules_by_path
 from _modules import _module
 
 
@@ -13,10 +14,10 @@ class _Loader:
         self.origin = origin
 
     def exec_module(self, module):
-        if self.origin not in _scripts:
+        if self.origin in _modules_by_path:
             return
         names = {}
-        for line in _scripts[self.origin].splitlines():
+        for line in _open(self.origin).readlines():
             line = line.strip()
             if line.startswith('import '):
                 names[line[7:]] = _module(line[7:])
@@ -34,7 +35,7 @@ def spec_from_file_location(name, location=None, loader=None, submodule_search_l
 
 
 def module_from_spec(spec):
-    return _Script() if spec.origin in _scripts else _module(_modules_by_path[spec.origin])
+    return _module(_modules_by_path[spec.origin]) if spec.origin in _modules_by_path else _Script()
 
 
 def find_spec(name, package=None):

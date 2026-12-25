@@ -2,7 +2,7 @@
 import * as __self__ from './bl_ui.js';
 (globalThis.__py_modules ??= {})['bl_ui'] = __self__;
 var bpy = {};
-import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import * as properties_workspace from './bl_ui.properties_workspace.js';
 import * as space_view3d_toolbar from './bl_ui.space_view3d_toolbar.js';
 import * as space_view3d_sidebar from './bl_ui.space_view3d_sidebar.js';
@@ -82,164 +82,9 @@ import * as anim from './bl_ui.anim.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-export {properties_material_gpencil, asset_shelf, space_dopesheet, properties_view_layer, _globals, properties_paint_common, properties_particle, properties_constraint, space_properties, properties_physics_softbody, properties_physics_fluid, properties_workspace, properties_object, properties_physics_common, properties_data_lattice, properties_mask_common, node_add_menu_compositor, node_add_menu_geometry, space_image, properties_data_curves, space_filebrowser, space_toolsystem_toolbar, properties_data_mesh, properties_data_empty, properties_data_shaderfx, properties_material, space_toolsystem_common, properties_scene, _module, generic_ui_list, space_spreadsheet, properties_data_light, properties_strip, properties_world, properties_strip_modifier, space_topbar, space_console, node_add_menu_shader, _lazy, space_sequencer, properties_physics_geometry_nodes, space_outliner, properties_data_bone, properties_data_curve, properties_physics_rigidbody, space_info, properties_data_metaball, properties_animviz, space_nla, node_add_menu_texture, properties_physics_cloth, space_node, space_time, space_clip, properties_grease_pencil_common, properties_data_grease_pencil, space_graph, _member, properties_texture, properties_data_modifier, space_text, space_view3d_sidebar, properties_data_speaker, properties_physics_field, space_userpref, properties_output, properties_collection, space_statusbar, space_view3d, properties_data_volume, properties_physics_dynamicpaint, anim, node_add_menu, properties_render, properties_data_armature, properties_data_camera, properties_physics_rigidbody_constraint, _import, properties_data_pointcloud, properties_data_lightprobe, space_view3d_toolbar};
+import {_truth} from './_helpers.js';
+export {properties_material_gpencil, asset_shelf, space_dopesheet, properties_view_layer, _globals, properties_paint_common, properties_particle, properties_constraint, space_properties, properties_physics_softbody, properties_physics_fluid, properties_workspace, properties_object, properties_physics_common, properties_data_lattice, properties_mask_common, node_add_menu_compositor, node_add_menu_geometry, space_image, properties_data_curves, space_filebrowser, space_toolsystem_toolbar, properties_data_mesh, properties_data_empty, properties_data_shaderfx, properties_material, space_toolsystem_common, properties_scene, _module, generic_ui_list, space_spreadsheet, properties_data_light, _truth, properties_strip, properties_world, properties_strip_modifier, space_topbar, space_console, node_add_menu_shader, _lazy, space_sequencer, properties_physics_geometry_nodes, space_outliner, properties_data_bone, properties_data_curve, properties_physics_rigidbody, space_info, properties_data_metaball, properties_animviz, space_nla, node_add_menu_texture, properties_physics_cloth, space_node, space_time, space_clip, properties_grease_pencil_common, properties_data_grease_pencil, space_graph, _member, properties_texture, properties_data_modifier, space_text, space_view3d_sidebar, properties_data_speaker, properties_physics_field, space_userpref, properties_output, properties_collection, space_statusbar, space_view3d, properties_data_volume, properties_physics_dynamicpaint, anim, node_add_menu, properties_render, properties_data_armature, properties_data_camera, properties_physics_rigidbody_constraint, _import, properties_data_pointcloud, properties_data_lightprobe, space_view3d_toolbar};
 var __name__ = 'bl_ui';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var _modules = ['anim', 'asset_shelf', 'node_add_menu', 'node_add_menu_compositor', 'node_add_menu_geometry', 'node_add_menu_shader', 'node_add_menu_texture', 'properties_animviz', 'properties_constraint', 'properties_data_armature', 'properties_data_bone', 'properties_data_camera', 'properties_data_curve', 'properties_data_curves', 'properties_data_empty', 'properties_data_grease_pencil', 'properties_data_light', 'properties_data_lattice', 'properties_data_mesh', 'properties_data_metaball', 'properties_data_modifier', 'properties_data_pointcloud', 'properties_data_shaderfx', 'properties_data_lightprobe', 'properties_data_speaker', 'properties_data_volume', 'properties_mask_common', 'properties_material', 'properties_material_gpencil', 'properties_object', 'properties_paint_common', 'properties_grease_pencil_common', 'properties_particle', 'properties_physics_cloth', 'properties_physics_common', 'properties_physics_dynamicpaint', 'properties_physics_field', 'properties_physics_geometry_nodes', 'properties_physics_rigidbody', 'properties_physics_rigidbody_constraint', 'properties_physics_fluid', 'properties_physics_softbody', 'properties_render', 'properties_output', 'properties_view_layer', 'properties_scene', 'properties_texture', 'properties_world', 'properties_collection', 'properties_strip', 'properties_strip_modifier', 'generic_ui_list', 'space_toolsystem_common', 'space_toolsystem_toolbar', 'space_clip', 'space_console', 'space_dopesheet', 'space_filebrowser', 'space_graph', 'space_image', 'space_info', 'space_nla', 'space_node', 'space_outliner', 'space_properties', 'space_sequencer', 'space_spreadsheet', 'space_statusbar', 'space_text', 'space_time', 'space_topbar', 'space_userpref', 'space_view3d', 'space_view3d_sidebar', 'space_view3d_toolbar', 'properties_workspace'];
 if (__call__ (_truth, null, bpy.app.build_options.freestyle)) {
 	(function () {
@@ -432,6 +277,7 @@ export var unregister = function () {
 		}) ();
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, ValueError)) {
 			// pass;
 		}
@@ -650,14 +496,6 @@ export var classes = tuple ([UI_UL_list, UI_MT_list_item_context_menu, UI_MT_but
 //# sourceMappingURL=bl_ui.map
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case '_modules': _modules = value; break;
 		case '_namespace': _namespace = value; break;
 		case '_modules_loaded': _modules_loaded = value; break;

@@ -8,6 +8,7 @@ export var path = [];
 export var modules = dict ({});
 export var argv = [];
 export var version_info = tuple ([3, 13, 0]);
+export var version = '3.13.0';
 
 //# sourceMappingURL=sys.map
 export function __py_setattr__ (key, value) {
@@ -17,6 +18,7 @@ export function __py_setattr__ (key, value) {
 		case 'modules': modules = value; break;
 		case 'argv': argv = value; break;
 		case 'version_info': version_info = value; break;
+		case 'version': version = value; break;
 		default: throw new Error (`module attribute ${key} cannot be set`);
 	}
 }

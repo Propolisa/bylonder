@@ -81,6 +81,9 @@ export var seed = function (x) {
 	}
 	_index = 0;
 };
+export var uniform = function (a, b) {
+	return a + (b - a) * random ();
+};
 export var randint = function (a, b) {
 	if (arguments.length) {
 		var __ilastarg0__ = arguments.length - 1;
@@ -161,6 +164,7 @@ export function __py_setattr__ (key, value) {
 		case '_fill_array': _fill_array = value; break;
 		case '_random_integer': _random_integer = value; break;
 		case 'seed': seed = value; break;
+		case 'uniform': uniform = value; break;
 		case 'randint': randint = value; break;
 		case 'choice': choice = value; break;
 		case 'random': random = value; break;

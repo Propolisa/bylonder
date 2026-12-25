@@ -6,12 +6,14 @@
 // calls back here (bpy_class_call), on an instance of the class over the struct Blender passes.
 import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { provided } from '../port/wasm.js';
-import { set, tuple, bool, AttributeError, py_TypeError, ValueError, KeyError, IndexError, Exception, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
+import { set, tuple, bool, float, dict, AttributeError, py_TypeError, ValueError, KeyError, IndexError, __get__, __pyexcept__ } from '../bl_py/org.transcrypt.__runtime__.js';
+import { Matrix, fromRNA, isEulerOrder, isMath, isMatrix, own } from './mathutils.js';
 
 const { exports: x } = blenderModule;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 // PropertyType, FunctionFlag, ParameterFlag and bpy_property_info's flags (RNA_types.hh, rna-bridge.cc).
+const MATRIX = 25;
 const BOOLEAN = 0, INT = 1, FLOAT = 2, STRING = 3, ENUM = 4, POINTER = 5, COLLECTION = 6;
 const FUNC_NO_SELF = 1, FUNC_REGISTER_OPTIONAL = 32 | 64;
 const PARM_REQUIRED = 1, PARM_OUTPUT = 2;
@@ -130,13 +132,15 @@ function findFunction(type, name) {
   if (!byName.has(name)) byName.set(name, withText([name], (p) => x.bpy_function(type, p) >>> 0));
   return byName.get(name);
 }
+// One a registered type may define has no code of its own, and is no attribute (NodeTree.valid_socket_type).
+const hasFunction = (type, name) => { const func = findFunction(type, name); return !!func && functionInfo(func).defined; };
 const functionInfo = (func) => functionInfos.get(func) ?? functionInfos.set(func, JSON.parse(cString(x.bpy_function_info(func)))).get(func);
 
 // A property's type with its subtype, array length, flags and the struct it holds.
 function propertyInfo([type, id, data], prop) {
   const kind = x.bpy_property_info(type, id, data, prop);
-  const [subtype, length, flags, struct] = out();
-  return { kind, subtype, length, flags, struct };
+  const [subtype, length, flags, struct, width] = out();
+  return { kind, subtype, length, flags, struct, width };
 }
 
 // ---- Structs (pyrna_struct_CreatePyObject): one object per struct while it is in use, so identity holds.
@@ -225,6 +229,51 @@ export function setCustomProperty(struct, key, value) {
   writeProperty(owner, prop, kind, flags, value, -1);
 }
 const idpropKeys = (ptr) => JSON.parse(cString(x.bpy_idprop_keys(...ptr)));
+// A custom property from Python's value, in the JSON Blender keeps ID properties in (idprop_serialize.cc). `float` says a
+// whole number is one, which JS cannot tell.
+const isFloat = (value) => value?.__class__ === float || (typeof value === 'number' && (!Number.isInteger(value) || Math.abs(value) > 0x7fffffff));
+// As JSON numbers that read as floats (`3.0`, `1.0e+21`); the module's parser stops at what is no number.
+const floatText = (value) => {
+  const number = Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, Number.isNaN(+value) ? 0 : +value)), text = String(number);
+  return /[.e]/.test(text) ? text.replace(/^(-?\d+)e/, '$1.0e') : `${text}.0`;
+};
+function idpropJSON(name, value) {
+  const entry = (type, text, subtype) => `{"name":${JSON.stringify(name)},"type":"IDP_${type}"${subtype ? `,"subtype":"IDP_${subtype}"` : ''},"value":${text}}`;
+  if (typeof value === 'string') return entry('STRING', JSON.stringify(value));
+  if (typeof value === 'boolean') return entry('BOOL', value);
+  if (isFloat(value)) return entry('DOUBLE', floatText(value));
+  if (typeof value === 'number') return entry('INT', value);
+  if (value?.__class__ === dict) return entry('GROUP', `[${value.py_items().map(([key, item]) => idpropJSON(String(key), item)).join()}]`);
+  const list = typeof value?.[Symbol.iterator] === 'function' ? Array.from(value) : null;
+  if (list?.every((item) => typeof item === 'number' || typeof item === 'boolean' || isFloat(item))) {
+    const floats = isMath(value) || list.some(isFloat);
+    return entry('ARRAY', `[${list.map(floats ? floatText : Number).join()}]`, floats ? 'DOUBLE' : 'INT');
+  }
+  throw py_TypeError(`invalid id-property type ${value?.__class__?.__name__ ?? typeof value} not supported`);
+}
+function idpropSet(ptr, key, value) {
+  const id = pointerOf(value);
+  if (!withText([key, id ? '' : `[${idpropJSON(key, value)}]`], (name, json) => x.bpy_idprop_set(...ptr, name, json, id ? id[1] : 0))) throw py_TypeError(`${structIdentifier(ptr[0])}["${key}"] cannot be set`);
+}
+// IDPropertyUIManager (idprop_py_ui_api.cc): a custom property's limits, default and description.
+function idpropUI(ptr, key) {
+  const read = () => cString(withText([key], (name) => x.bpy_idprop_ui_get(...ptr, name)));
+  if (read() === null) throw py_TypeError(`IDProperty "${key}" does not support UI data`);
+  const write = (json) => withText([key, json ?? ''], (name, text) => x.bpy_idprop_ui_update(...ptr, name, json == null ? 0 : text));
+  return {
+    as_dict: () => dict(JSON.parse(read())),
+    py_clear: () => write(null),
+    py_update(...args) {
+      const { keywords } = pythonArguments(args), values = Object.fromEntries(Object.entries(keywords).map(([name, value]) => [name.replace(/^py_/, ''), value]));
+      // Only a float has a precision: a whole number given for one became an int, which Python's float would not.
+      if (values.precision != null && customPropertyType(struct(...ptr), key) === 'INT') idpropSet(ptr, key, asFloats(customValue(ptr, quoted(key))));
+      write(JSON.stringify(values, (name, value) => (value === null || value === undefined ? undefined : value instanceof Number ? value.valueOf() : value)));
+    },
+    update_from: (other) => write(JSON.stringify(other.as_dict())),
+  };
+}
+const pyFloat = (value) => Object.assign(new Number(value), { __class__: float });
+const asFloats = (value) => (typeof value === 'number' ? pyFloat(value) : Array.from(value, pyFloat));
 const quoted = (key) => `["${String(key).replace(/["\\]/g, '\\$&')}"]`;
 
 // bpy_struct's own methods (bpy_rna.cc's pyrna_struct_methods), under the class's: custom properties by key, paths and
@@ -241,13 +290,73 @@ const STRUCT_METHODS = {
   values: (ptr) => () => idpropKeys(ptr).map((key) => customValue(ptr, quoted(key))),
   items: (ptr) => () => idpropKeys(ptr).map((key) => tuple([key, customValue(ptr, quoted(key))])),
   get: (ptr) => (key, fallback = null) => (idpropKeys(ptr).includes(key) ? customValue(ptr, quoted(key)) : fallback),
-  __getitem__: (ptr) => (key) => { if (!idpropKeys(ptr).includes(key)) throw KeyError(`bpy_struct[key]: key "${key}" not found`); return customValue(ptr, quoted(key)); },
+  __getitem__: (ptr) => (key) => { if (!idpropKeys(ptr).includes(key)) throw KeyError(`bpy_struct[key]: key "${key}" not found`); const value = customValue(ptr, quoted(key)); return typeof value === 'number' && Number.isInteger(value) && customPropertyType(struct(...ptr), key) === 'FLOAT' ? pyFloat(value) : value; },
+  __setitem__: (ptr) => (key, value) => idpropSet(ptr, key, value),
+  pop: (ptr) => (key, ...fallback) => {
+    if (!idpropKeys(ptr).includes(key)) { if (fallback.length) return fallback[0]; throw KeyError(`key "${key}" not found`); }
+    const value = customValue(ptr, quoted(key));
+    withText([key], (name) => x.bpy_idprop_remove(...ptr, name));
+    return value;
+  },
+  is_property_overridable_library: (ptr) => (name) => !!withText([name], (p) => x.bpy_property_overridable(...ptr, p)),
+  property_overridable_library_set: (ptr) => (name, value) => !!withText([name], (p) => x.bpy_property_overridable_set(...ptr, p, !!value)),
+  // bpy_struct.keyframe_insert (bpy_rna_anim.cc), its path from the struct's ID.
+  keyframe_insert: (ptr) => (...args) => {
+    const { positional, keywords } = pythonArguments(args), { data_path, index = -1, frame = NaN, group, options, keytype } = keywords;
+    const within = ptr[1] === ptr[2] ? '' : cString(x.bpy_path_from_id(...ptr, 0)), path = positional[0] ?? data_path;
+    if (!ptr[1] || within === null) throw py_TypeError('bpy_struct.keyframe_insert(): this struct has no path to a data-block');
+    return withText([within ? `${within}${path.startsWith('[') ? '' : '.'}${path}` : path, group ?? '', Array.from(options ?? []).join('\n'), keytype ?? 'KEYFRAME'],
+      (full, name, flags, type) => x.bpy_keyframe_insert(C, ptr[1], full, positional[1] ?? index, positional[2] ?? frame, name, flags, type)) > 0;
+  },
+  id_properties_ui: (ptr) => (key) => idpropUI(ptr, key),
   __contains__: (ptr) => (key) => idpropKeys(ptr).includes(key),
   __eq__: (ptr) => (other) => { const o = pointerOf(other); return !!o && o[0] === ptr[0] && o[2] === ptr[2]; },
   __ne__: (ptr) => (other) => { const o = pointerOf(other); return !o || o[0] !== ptr[0] || o[2] !== ptr[2]; },
   __hash__: (ptr) => () => ptr[2],
 };
 
+// Context.temp_override(window=..., object=..., ...), a context manager (bpy_rna_context.cc, context-override.cc).
+function tempOverride(CPointer, args) {
+  const members = Object.entries(pythonArguments(args).keywords).filter(([name]) => name !== '__kwargtrans__');
+  const add = (name, value, collection) => withText([rnaName(name)], (p) => x.bpy_context_override_add(CPointer, p, ...(pointerOf(value) ?? [0, 0, 0]), collection));
+  return {
+    __enter__() {
+      x.bpy_context_override_push(CPointer);
+      const order = ['window', 'screen', 'area', 'region'];
+      for (const [name, value] of members.sort(([a], [b]) => (order.indexOf(a) + 5) % 5 - (order.indexOf(b) + 5) % 5)) {
+        if (!Array.isArray(value)) add(name, value, false);
+        else if (value.length) value.forEach((item) => add(name, item, true));
+        else add(name, null, true);
+      }
+    },
+    __exit__() { x.bpy_context_override_pop(CPointer); return false; },
+  };
+}
+// bpy.data.libraries.load(filepath, link=..., ...), a context manager (library-load-api.cc): what the file holds by
+// collection, and lists of the names to load, which become their data-blocks when it ends.
+const LOAD_OPTIONS = ['link', 'pack', 'relative', 'set_fake', 'recursive', 'reuse_local_id', 'clear_asset_data'];
+function libraryLoad(args) {
+  const { positional, keywords } = pythonArguments(args), filepath = String(positional[0] ?? keywords.filepath);
+  const options = LOAD_OPTIONS.reduce((bits, name, i) => bits | (keywords[name] ? 1 << i : 0), 0);
+  let wanted;
+  return {
+    __enter__() {
+      const names = cString(withText([filepath], (path) => x.bpy_library_names(path, !!keywords.assets_only)));
+      if (names === null) throw globalThis.OSError(`load: ${filepath} failed to open blend file`);
+      const held = JSON.parse(names);
+      wanted = Object.fromEntries(Object.keys(held).map((collection) => [collection, []]));
+      return tuple([held, wanted]);
+    },
+    __exit__(raised) {
+      if (raised) return false;
+      const asked = Object.entries(wanted).flatMap(([collection, names]) => Array.from(names, (name) => `${collection}\t${name}`));
+      const loaded = asked.length ? withText([filepath, asked.join('\n')], (path, names) => x.bpy_library_load(C, path, names, options)) : 0;
+      const ids = Array.from(new Uint32Array(x.memory.buffer, loaded >>> 0, asked.length)), all = ids.map((id) => id && idStruct(id));
+      for (const [collection, names] of Object.entries(wanted)) wanted[collection] = Array.from(names, () => all.shift() || null);
+      return false;
+    },
+  };
+}
 const isContext = (ptr) => structIdentifier(ptr[0]) === 'Context';
 // An operator's own properties read and written on the operator, as _bpy_types.Operator's __getattribute__ and
 // __setattr__ give them (Transcrypt has neither hook).
@@ -279,10 +388,12 @@ const structHandler = {
       const func = findFunction(ptr[0], name);
       if (func && functionInfo(func).defined) return (...args) => callFunction(ptr, func, args);
       if (isContext(ptr)) {
+        if (name === 'temp_override') return (...args) => tempOverride(ptr[2], args);
         const member = contextMember(ptr[2], name);
         if (member !== undefined) return member;
       }
       if (name === 'bl_rna') return structRna(ptr[0]);
+      if (name === 'load' && structIdentifier(ptr[0]) === 'BlendDataLibraries') return (...args) => libraryLoad(args);
     }
     if (key in target || !(name in STRUCT_METHODS)) return Reflect.get(target, key, receiver);
     return STRUCT_METHODS[name](ptr);
@@ -300,9 +411,9 @@ const structHandler = {
     return true;
   },
   has(target, key) {
-    if (typeof key !== 'string' || key.startsWith('_') || key in target) return key in target;
+    if (typeof key !== 'string' || key.startsWith('_') || key in target) return key in target || key in STRUCT_METHODS;
     const ptr = target[POINTER_RNA], name = rnaName(key);
-    return !!findProperty(ptr, name) || !!operatorProperty(ptr, name) || !!findFunction(ptr[0], name) || name in STRUCT_METHODS
+    return !!findProperty(ptr, name) || !!operatorProperty(ptr, name) || hasFunction(ptr[0], name) || name in STRUCT_METHODS
       || (isContext(ptr) && contextMember(ptr[2], name) !== undefined);
   },
 };
@@ -337,9 +448,11 @@ function propertyGet(ptr, prop) {
   return null;
 }
 
-// A number, or a sequence of them (a mathutils value keeps its own in `values`); None is false.
+// A number, or a sequence of them, nested or not; None is false.
 const numberList = (value) => (value == null || typeof value === 'number' || typeof value === 'boolean' ? [Number(value ?? 0)]
-  : Array.from(Array.isArray(value?.values) ? value.values : value, Number));
+  : Array.from(value).flat(Infinity).map(Number));
+// Python's rows for a matrix, which RNA keeps column by column.
+const rnaRows = (value, subtype) => ((subtype & 0xffff) === MATRIX && Array.isArray(value) && !isMatrix(value) && Array.isArray(value[0]) ? Matrix(value) : value);
 const enumText = (value) => (typeof value === 'string' ? value : Array.from(value).join(','));
 
 function propertySet(ptr, prop, value, name) {
@@ -354,7 +467,7 @@ function writeProperty([type, id, data], prop, kind, flags, value, index) {
   const updates = drawing && isOperatorProperties(type) ? 0 : C;
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
-      const list = numberList(value);
+      const list = numberList(rnaRows(value, propertyInfo([type, id, data], prop).subtype));
       ensureNumbers(list.length);
       numbers().set(list);
       x.bpy_numbers_set(updates, type, id, data, prop, index, numbersPointer, list.length);
@@ -383,9 +496,25 @@ function writeProperty([type, id, data], prop, kind, flags, value, index) {
 // Array properties (bpy_prop_array): the values when read, an element's set written through; vectors and colors
 // also by letter, as mathutils gives them.
 const LETTERS = ['xyzw', 'rgba'];
+const eulerOrder = (ptr) => { const prop = findProperty(ptr, 'rotation_mode'), order = prop && propertyGet(ptr, prop); return isEulerOrder(order) ? order : 'XYZ'; };
+// A mathutils value of the property (a Vector, Matrix, Euler, Quaternion or Color), written through when it changes; its
+// numbers set by index from JS too.
+function mathValue(ptr, prop, value) {
+  own(value, (now, index = -1) => writeProperty(ptr, prop, FLOAT, 0, index < 0 ? now : now[index], index));
+  return new Proxy(value, {
+    get: (target, key) => { const member = Reflect.get(target, key, target); return typeof member === 'function' && key !== '__class__' && key !== 'constructor' ? member.bind(target) : member; },
+    set(target, key, number) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) target.put(+key, number);
+      else Reflect.set(target, key, number, target);
+      return true;
+    },
+  });
+}
 function propArray(ptr, prop) {
-  const { kind, subtype } = propertyInfo(ptr, prop);
-  const { length } = propertyInfo(ptr, prop), values = length ? readNumbers(ptr, prop, length).map((v) => (kind === BOOLEAN ? !!v : v)) : [];
+  const { kind, subtype, length, width } = propertyInfo(ptr, prop);
+  const math = kind === FLOAT && length && fromRNA(readNumbers(ptr, prop, length), subtype, () => eulerOrder(ptr));
+  if (math) return mathValue(ptr, prop, math);
+  const values = length ? readNumbers(ptr, prop, length).map((v) => (kind === BOOLEAN ? !!v : v)) : [];
   const setIndex = (i, value) => {
     writeProperty(ptr, prop, kind, 0, value, i);
     values[i] = kind === BOOLEAN ? !!value : value;
@@ -396,9 +525,11 @@ function propArray(ptr, prop) {
     if (index < 0 || index >= values.length) throw IndexError('bpy_prop_array[index]: index out of range');
     return values[index];
   };
+  // A two-dimensional array (Object.bound_box) by its rows in Python.
+  const rows = width && Array.from({ length: length / width }, (_, i) => values.slice(i * width, (i + 1) * width));
   const methods = {
-    __len__: () => values.length,
-    __getitem__: (key) => (Array.isArray(key) ? values.slice(key[0] ?? 0, key[1] ?? values.length) : item(key)),
+    __len__: () => (rows || values).length,
+    __getitem__: (key) => (Array.isArray(key) ? (rows || values).slice(key[0] ?? 0, key[1] ?? undefined) : rows ? rows.at(key) : item(key)),
     __setitem__: (key, value) => {
       if (Array.isArray(key)) numberList(value).forEach((v, i) => setIndex((key[0] ?? 0) + i, v));
       else setIndex(key < 0 ? values.length + key : key, value);
@@ -407,6 +538,7 @@ function propArray(ptr, prop) {
     copy: () => [...values],
   };
   return new Proxy(values, {
+    has: (target, key) => key in methods || key in target,
     get(target, key) {
       if (key in methods) return methods[key];
       if (typeof key === 'string' && key.length === 1 && letters.includes(key)) return target[letters.indexOf(key)];
@@ -421,7 +553,7 @@ function propArray(ptr, prop) {
   });
 }
 
-const OWNED_FIRST = new Set(['add', 'remove', 'clear', 'move']);
+const OWNED_FIRST = new Set(['add', 'remove', 'clear', 'move', 'find']);
 const PROP_COLLECTION = Symbol('bpy_prop_collection');
 export const isCollection = (value) => !!value?.[PROP_COLLECTION];
 // A struct's name (RNA_struct_name_get_alloc: its name property), '' without one.
@@ -433,7 +565,11 @@ function propCollection(ptr, prop) {
   const [type, id, data] = ptr;
   const length = () => x.bpy_collection_length(type, id, data, prop);
   const at = (i) => (x.bpy_collection_index(type, id, data, prop, i) ? fromOut() : null);
-  const byName = (key) => withText([key], (p) => x.bpy_collection_key(type, id, data, prop, p)) ? fromOut() : null;
+  const named = (key) => withText([key], (p) => x.bpy_collection_key(type, id, data, prop, p)) ? fromOut() : null;
+  // By name, or by a name and the library it is from (its path, or None for this file's).
+  const isKey = (key) => typeof key === 'string' || typeof key?.[0] === 'string';
+  const byName = (key) => (typeof key === 'string' ? named(key)
+    : all().find((item) => nameOf(item) === key[0] && (key[1] == null ? !item.library : item.library === key[1] || item.library?.filepath === key[1])) ?? null);
   const all = () => Array.from({ length: length() }, (_, i) => at(i));
   const nameOf = structName;
   let functionsStruct;
@@ -442,8 +578,8 @@ function propCollection(ptr, prop) {
     __len__: length,
     __bool__: () => length() > 0,
     __getitem__(key) {
-      if (Array.isArray(key)) return all().slice(key[0] ?? 0, key[1] ?? undefined);
-      if (typeof key === 'string') {
+      if (Array.isArray(key) && !isKey(key)) return all().slice(key[0] ?? 0, key[1] ?? undefined);
+      if (isKey(key)) {
         const item = byName(key);
         if (!item) throw KeyError(`bpy_prop_collection[key]: key "${key}" not found`);
         return item;
@@ -452,7 +588,7 @@ function propCollection(ptr, prop) {
       if (!item) throw IndexError(`bpy_prop_collection[index]: index ${key} out of range, size ${n}`);
       return item;
     },
-    __contains__: (key) => (typeof key === 'string' ? !!byName(key) : all().some((item) => item === key)),
+    __contains__: (key) => (isKey(key) ? !!byName(key) : all().some((item) => item === key)),
     __iter__: () => all()[Symbol.iterator](),
     [Symbol.iterator]: () => all()[Symbol.iterator](),
     get: (key, fallback = null) => byName(key) ?? fallback,
@@ -463,8 +599,15 @@ function propCollection(ptr, prop) {
     add() { x.bpy_collection_add(type, id, data, prop); return fromOut(); },
     remove: (index) => x.bpy_collection_remove(type, id, data, prop, index),
     clear: () => x.bpy_collection_clear(type, id, data, prop),
-    foreach_get(attr, sequence) { all().forEach((item, i) => { sequence[i] = item[attr]; }); },
-    foreach_set(attr, sequence) { all().forEach((item, i) => { item[attr] = sequence[i]; }); },
+    foreach_get(attr, sequence) { let i = 0; for (const item of all()) for (const value of Array.isArray(item[attr]) ? item[attr] : [item[attr]]) sequence[i++] = value; },
+    foreach_set(attr, sequence) {
+      let i = 0;
+      for (const item of all()) {
+        const { length } = Array.isArray(item[attr]) ? item[attr] : {};
+        item[attr] = length ? sequence.slice(i, i + length) : sequence[i];
+        i += length ?? 1;
+      }
+    },
   };
   return new Proxy(methods, {
     get(target, key) {
@@ -493,13 +636,14 @@ function pythonArguments(args) {
   const last = args.at(-1), keywords = last && typeof last === 'object' && Object.hasOwn(last, '__kwargtrans__') ? last : null;
   return { positional: keywords ? args.slice(0, -1) : args, keywords: keywords ?? {} };
 }
-const keyword = (keywords, name) => keywords[name] ?? keywords['py_' + name] ?? (name === 'type' ? keywords.py_metatype : undefined);
+// None is a value given (objects.new(name, object_data=None)), a keyword left out undefined.
+const keyword = (keywords, name) => keywords[[name, 'py_' + name, name === 'type' && 'py_metatype'].find((key) => key && Object.hasOwn(keywords, key))];
 
-function setParameter(parms, index, [, kind, , , length], value) {
+function setParameter(parms, index, [, kind, , , length, , subtype], value) {
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       // A boolean is Python's truth of the value (poll returning the object it found).
-      const list = kind === BOOLEAN && !length ? [Number(bool(value))] : numberList(value);
+      const list = kind === BOOLEAN && !length ? [Number(bool(value))] : numberList(rnaRows(value, subtype));
       ensureNumbers(list.length);
       numbers().set(list);
       x.bpy_param_numbers_set(parms, index, numbersPointer, list.length);
@@ -507,8 +651,6 @@ function setParameter(parms, index, [, kind, , , length], value) {
     }
     case STRING: withText([value ?? ''], (p) => x.bpy_param_string_set(parms, index, p)); return;
     case ENUM:
-      // A custom enum is set by its item value too, as Python's subscript sets its IDProperty.
-      if (typeof value === 'number') value = enumItemsOf([type, id, data], prop).find((item) => item[4] === value)?.[0] ?? String(value);
       if (!withText([enumText(value)], (p) => x.bpy_param_enum_set(C, parms, index, p))) throw py_TypeError(`enum "${value}" not found`);
       return;
     case POINTER: {
@@ -521,7 +663,7 @@ function setParameter(parms, index, [, kind, , , length], value) {
       for (const item of value ?? []) x.bpy_param_collection_append(parms, index, ...pointerOf(item));
   }
 }
-function getParameter(parms, index, [, kind, flags, , length]) {
+function getParameter(parms, index, [, kind, flags, , length, , subtype]) {
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       ensureNumbers(256);
@@ -529,7 +671,7 @@ function getParameter(parms, index, [, kind, flags, , length]) {
       // A dynamic array longer than the buffer (a mesh's normals) is read again whole.
       if (n > numbersCapacity) { ensureNumbers(n); n = x.bpy_param_numbers_get(parms, index, numbersPointer, numbersCapacity); }
       const values = Array.from(numbers().subarray(0, n), kind === BOOLEAN ? Boolean : Number);
-      return length || flags & INFO_DYNAMIC ? values : values[0];
+      return (kind === FLOAT && length && fromRNA(values, subtype)) || (length || flags & INFO_DYNAMIC ? values : values[0]);
     }
     case STRING: return cString(x.bpy_param_string_get(parms, index));
     case ENUM: {
@@ -561,7 +703,7 @@ function callFunction(ptr, func, args) {
       setParameter(parms, index, parameter, value);
     });
     const error = cString(x.bpy_call(C, ...ptr, func, parms));
-    if (error) throw Exception(error);
+    if (error) throw globalThis.RuntimeError(error);
     const results = outputs.map((index) => getParameter(parms, index, parameters[index]));
     return results.length === 0 ? null : results.length === 1 ? results[0] : tuple(results);
   } finally {
@@ -570,7 +712,7 @@ function callFunction(ptr, func, args) {
 }
 
 // A Python exception as Python prints it, its class and message, with the JS stack it was raised at.
-const pythonError = (error) => (error?.__args__ ? `${error.__class__?.__name__}: ${error.__args__[0]}\n${error.stack ?? ''}` : error);
+const pythonError = (raised, error = __pyexcept__(raised)) => (error?.__args__ ? `${error.__class__?.__name__}: ${error.__args__[0]}\n${error.stack ?? ''}` : error);
 
 // ---- Registration (pyrna_register_class and its callbacks, bpy_class_validate and bpy_class_call).
 const registrable = new Map();
@@ -627,10 +769,12 @@ export const inClassCall = () => classCalls > 0;
 const OPERATOR_RUNS = ['execute', 'invoke', 'modal'];
 let operatorError = () => {};
 export const onOperatorError = (fn) => { operatorError = fn; };
-function operatorThrew(cls, ptr, error, cancel) {
+function operatorThrew(cls, ptr, thrown, cancel) {
+  const error = __pyexcept__(thrown);
   cancel(set(['CANCELLED']));
-  struct(...ptr).report(set(['ERROR']), String(error?.__args__?.[0] ?? error?.message ?? error));
-  operatorError(cls.bl_idname, error);
+  const message = String(error?.__args__?.[0] ?? error?.message ?? error);
+  struct(...ptr).report(set(['ERROR']), message);
+  operatorError(cls.bl_idname, error instanceof Error ? error : Error(message));
 }
 provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPythonContext(CPointer || C, () => {
   classCalls++;

@@ -77,13 +77,14 @@ def unregister_cli_command(handle):
 
 
 # Blender's installation as the file system has it (os, _files): its scripts in /blender/scripts and its data files in
-# /blender/datafiles, as BKE_appdir lays out a release; the user's folders under /blender/user.
+# /blender/datafiles, as BKE_appdir lays out a release; the user's folders in /user/5.2, which
+# the browser keeps (ghost-paths.cc).
 def resource_path(resource_type, major=5, minor=2):
-    return '/blender/user' if resource_type == 'USER' else '/blender'
+    return '/user/5.2' if resource_type == 'USER' else '/blender'
 
 
 def user_resource(resource_type, path='', create=False):
-    return '/blender/user/' + resource_type.lower() + ('/' + path if path else '')
+    return '/user/5.2/' + resource_type.lower() + ('/' + path if path else '')
 
 
 def system_resource(resource_type, path=''):
@@ -91,8 +92,8 @@ def system_resource(resource_type, path=''):
 
 
 def script_paths():
-    """(system, user): Blender's scripts; the browser has no user scripts folder."""
-    return ('/blender/scripts', '')
+    """(system, user): Blender's scripts and the user's."""
+    return ('/blender/scripts', '/user/5.2/scripts')
 
 
 def blend_paths(absolute=False, packed=False, local=False):

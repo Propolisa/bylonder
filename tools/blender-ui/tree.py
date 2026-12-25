@@ -161,6 +161,18 @@ def bpy_types(build):
         "# Blender's _bpy_types.py, merged into _bpy.types by tree.py.\n" + f"from _bpy.types import {', '.join(defined)}\n")
 
 
+def assigned_names(function):
+    """The names a function's own scope assigns, not those of functions, classes and comprehensions in it."""
+    names, nodes = set(), list(function.body)
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            nodes += list(ast.iter_child_nodes(node))
+    return names
+
+
 class Imports(ast.NodeTransformer):
     """Imports of bpy's C modules as _bpy's, relative imports as absolute ones, imports in functions as registry
     lookups, __file__ as the module's path in Blender's layout and __package__ as its package."""
@@ -197,7 +209,8 @@ class Imports(ast.NodeTransformer):
         if isinstance(node.func, ast.Name) and node.func.id in ('eval', 'exec') and node.args:
             names = node.args[-1] if len(node.args) > 1 else ast.Dict([ast.Constant(n) for n in self.locals], [ast.Name(n, ast.Load()) for n in self.locals])
             module = ast.Call(ast.Name('_module', ast.Load()), [ast.Constant(self.name)], [])
-            return ast.copy_location(ast.Call(ast.Name('_py_' + node.func.id, ast.Load()), [node.args[0], names, module], []), node)
+            outer = node.args[1:2] if len(node.args) > 2 else []
+            return ast.copy_location(ast.Call(ast.Name('_py_' + node.func.id, ast.Load()), [node.args[0], names, module, *outer], []), node)
         if isinstance(node.func, ast.Name) and node.func.id == '__import__':
             node.func.id = '_import'
         elif isinstance(node.func, ast.Name) and node.func.id == 'open' and 'open' not in self.locals:
@@ -212,7 +225,7 @@ class Imports(ast.NodeTransformer):
         # The function's own names, for eval and exec of snippets that use them.
         outer = self.locals
         arguments = node.args.posonlyargs + node.args.args + node.args.kwonlyargs + [a for a in (node.args.vararg, node.args.kwarg) if a]
-        self.locals = [a.arg for a in arguments] + sorted({n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)})
+        self.locals = [a.arg for a in arguments] + sorted(assigned_names(node))
         self.generic_visit(node)
         self.locals = outer
         self.depth -= 1
@@ -384,8 +397,8 @@ def prepare(build):
     sources = [os.path.join(root, file) for root, _, names in os.walk(build) for file in names if file.endswith('.py')]
     transpile.TranscryptFixes.module_functions = {
         module_name(build, path): {n.name for n in ast.parse(open(path).read()).body if isinstance(n, ast.FunctionDef)} for path in sources}
-    for root, _, names in os.walk(build):
-        for file in names:
+    for root, _, names in sorted(os.walk(build)):
+        for file in sorted(names):
             if file.endswith('.py'):
                 path = os.path.join(root, file)
                 name = module_name(build, path)
@@ -416,10 +429,12 @@ def prepare(build):
             source = 'from _py_eval import _py_eval, _py_exec\n' + source
         if name != 'io' and re.search(r'\b_open\(', source):
             source = 'from io import _open\n' + source
-        source = (transpile.HELPERS if transpile.uses_helpers(source) else '') + source
+        helpers = transpile.helpers_used(source)
+        source = (f'from _helpers import {", ".join(helpers)}\n' if helpers else '') + source
         # Operator overloading for the tree's modules (a + b of lists), not for Transcrypt's, which assume JS operators;
         # with it, loops index their iterable, so iterators become lists (iconv, __i__).
         open(module_path(build, name), 'w').write("__pragma__('opov')\n__pragma__('iconv')\n" + source)
+    open(module_path(build, '_helpers'), 'w').write("__pragma__('opov')\n__pragma__('iconv')\n" + transpile.HELPERS)
     # Aliased: Transcrypt names an imported module by its name without underscores, so _bpy_types and bpy_types collide.
     # Reversed: Transcrypt emits a module's imports last first.
     open(os.path.join(build, '__main__.py'), 'w').write(''.join(f'import {n} as _m{i}\n' for i, n in reversed(list(enumerate(entry))))
@@ -467,7 +482,7 @@ def reexport(script):
     exported |= {n.split(' as ')[-1].strip() for group in re.findall(r'^export \{([^}]*)\};', script, flags=re.M) for n in group.split(',')}
     imported = [n.split(' as ')[-1].strip() for group in re.findall(r"^import \{([^}]*)\} from '\./(?!org\.transcrypt)[^']*';", script, flags=re.M)
                 for n in group.split(',')]
-    missing = sorted(set(imported) - exported)
+    missing = sorted(set(imported) - exported - {''})
     return script + (f"\nexport {{{', '.join(missing)}}};\n" if missing else '')
 
 
@@ -504,6 +519,10 @@ def write(target, modules):
                    + ''.join(f'\t\tcase {v!r}: {v} = value; break;\n' for v in variables) + cases
                    + "\t\tdefault: throw new Error (`module attribute ${key} cannot be set`);\n\t}\n}\n")
         name = file[:-3]
+        path = FILES.get(name.replace('.', '/') + '/__init__.py', '')
+        if '/addons_core/' in path:
+            # An add-on's file, whose time addon_utils keeps to reload it.
+            script += f"export var __file__ = '{path}';\n"
         if name in modules:
             # Registered first: a module imported in a cycle is used before it has run to its end, as in Python.
             script = f"import * as __self__ from './{file}';\n(globalThis.__py_modules ??= {{}})[{name!r}] = __self__;\n" + script

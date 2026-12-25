@@ -24,7 +24,7 @@ export var format_exc = function (limit, chain) {
 	}
 	else {
 	}
-	return '';
+	return (({ __class__, __args__, stack } = {}) => `${__class__?.__name__ ?? "Error"}: ${__args__?.[0] ?? ""}\n${stack ?? ""}\n`) (globalThis.__py_caught__)
 };
 export var print_exc = function (limit, file, chain) {
 	if (typeof limit == 'undefined' || (limit != null && globalThis.Object.hasOwn (limit, "__kwargtrans__"))) {;
@@ -51,7 +51,10 @@ export var print_exc = function (limit, file, chain) {
 	}
 	else {
 	}
-	// pass;
+	if (!(__call__ (isinstance, null, globalThis.__py_caught__
+	, ImportError))) {
+		console.error (`Python: ${format_exc ()}`);
+	}
 };
 
 //# sourceMappingURL=traceback.map

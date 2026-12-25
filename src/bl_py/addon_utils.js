@@ -2,166 +2,11 @@
 import * as __self__ from './addon_utils.js';
 (globalThis.__py_modules ??= {})['addon_utils'] = __self__;
 import * as __cycle0__ from './bpy.js';
-import {__pyname__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, __pyname__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_open} from './io.js';
+import {_ellipsis, _joined, _merged, _truth} from './_helpers.js';
 var __name__ = 'addon_utils';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var __all__ = tuple (['paths', 'modules', 'check', 'check_extension', 'enable', 'disable', 'disable_all', 'reset_all', 'module_bl_info', 'extensions_refresh', 'stale_pending_remove_paths', 'stale_pending_stage_paths']);
 export var _bpy = __cycle0__;
 export var _preferences = _bpy.context.preferences;
@@ -336,6 +181,7 @@ export var _fake_module = function (mod_name, mod_path, speedy) {
 		var file_mod = __call__ (_open, null, mod_path, 'r', __kwargtrans__ ({encoding: 'UTF-8'}));
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, OSError)) {
 			var ex = __except0__;
 			__call__ (print, null, 'Error opening file:', mod_path, ex);
@@ -366,6 +212,7 @@ export var _fake_module = function (mod_name, mod_path, speedy) {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, UnicodeDecodeError)) {
 						var ex = __except0__;
 						if (!(__call__ (_truth, null, error_encoding))) {
@@ -397,6 +244,7 @@ export var _fake_module = function (mod_name, mod_path, speedy) {
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, UnicodeDecodeError)) {
 						var ex = __except0__;
 						if (!(__call__ (_truth, null, error_encoding))) {
@@ -436,6 +284,7 @@ export var _fake_module = function (mod_name, mod_path, speedy) {
 		}) ();
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			__call__ (print, null, "Syntax error 'ast.parse' cannot read:", __call__ (repr, null, mod_path));
 			var traceback = __call__ (_module, null, 'traceback');
@@ -479,6 +328,7 @@ export var _fake_module = function (mod_name, mod_path, speedy) {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				__call__ (print, null, 'AST error parsing bl_info for:', __call__ (repr, null, mod_path));
 				var traceback = __call__ (_module, null, 'traceback');
@@ -868,6 +718,7 @@ export var enable = function (module_name) {
 					throw __except0__;
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, RuntimeError)) {
 						var ex = __except0__;
 						__call__ (handle_error, null, ex);
@@ -905,6 +756,7 @@ export var enable = function (module_name) {
 				}) ();
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					__call__ (print, null, 'Exception in module unregister():', mod_file || module_name);
@@ -934,6 +786,7 @@ export var enable = function (module_name) {
 				}) ();
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
 					__call__ (handle_error, null, ex);
@@ -983,6 +836,7 @@ export var enable = function (module_name) {
 			mod.__addon_enabled__ = false;
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				if (__call__ (isinstance, null, ex, ImportError)) {
@@ -1074,6 +928,7 @@ export var enable = function (module_name) {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				__call__ (print, null, 'Exception in module register():', mod_file || module_name);
@@ -1168,6 +1023,7 @@ export var disable = function (module_name) {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				var mod_path = __call__ (getattr, null, mod, '__file__', module_name);
@@ -1488,12 +1344,14 @@ export var _stale_pending_stage = function (debug) {
 			_.__exit__ ();
 		}
 		catch (__except0__) {
-			if (! (_.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+			if (! (_.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 				throw __except0__;
 			}
 		}
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			var ex = __except0__;
 			__call__ (print, null, 'Unable to set stale files pending:', __call__ (str, null, ex));
@@ -1609,6 +1467,7 @@ export var _stale_pending_check_and_remove_once = function () {
 			}
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				__call__ (print, null, 'Unexpected error clearing stale data, this is a bug!', __call__ (str, null, ex));
@@ -1626,6 +1485,7 @@ export var _stale_pending_check_and_remove_once = function () {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				if (__call__ (_truth, null, debug)) {
@@ -1717,7 +1577,8 @@ export var _pickle_zlib_file_read = function (filepath) {
 		fh.__exit__ ();
 	}
 	catch (__except0__) {
-		if (! (fh.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+		if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 			throw __except0__;
 		}
 	}
@@ -1753,7 +1614,8 @@ export var _pickle_zlib_file_write = function (filepath, data) {
 		fh.__exit__ ();
 	}
 	catch (__except0__) {
-		if (! (fh.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+		if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 			throw __except0__;
 		}
 	}
@@ -1859,6 +1721,7 @@ export var _extension_compat_cache_update_needed = function (cache_data, blender
 				var statinfo = __call__ (stat, null, pkg_manifest_filepath);
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var statinfo = null;
 				}
@@ -1953,6 +1816,7 @@ export var _extension_compat_cache_create = function (blender_id, extensions_ena
 				}) ();
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var statinfo = null;
 					if (print_debug !== null) {
@@ -1987,6 +1851,7 @@ export var _extension_compat_cache_create = function (blender_id, extensions_ena
 						}) ();
 					}
 					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, Exception)) {
 							var ex = __except0__;
 							if (print_debug !== null) {
@@ -2055,6 +1920,7 @@ export var _initialize_extensions_compat_ensure_up_to_date = function (extension
 			var cache_data = __call__ (_pickle_zlib_file_read, null, filepath_compat);
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				var cache_data = null;
@@ -2081,6 +1947,7 @@ export var _initialize_extensions_compat_ensure_up_to_date = function (extension
 			}
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				__call__ (print, null, 'Extension: unexpected error reading cache, this is a bug! (regenerating)');
 				var traceback = __call__ (_module, null, 'traceback');
@@ -2111,6 +1978,7 @@ export var _initialize_extensions_compat_ensure_up_to_date = function (extension
 			}
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var ex = __except0__;
 				__call__ (print, null, (function () {
@@ -2241,6 +2109,7 @@ export var _initialize_extensions_compat_data = function (extensions_directory) 
 		var wheel_list = __left0__ [1];
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			__call__ (print, null, 'Extension: unexpected error detecting cache, this is a bug!');
 			var traceback = __call__ (_module, null, 'traceback');
@@ -2278,6 +2147,7 @@ export var _initialize_extensions_compat_data = function (extensions_directory) 
 				__call__ (_initialize_extensions_compat_ensure_up_to_date_wheels, null, extensions_directory, wheel_list, debug, __kwargtrans__ ({error_fn: error_fn}));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					__call__ (print, null, 'Extension: unexpected error updating wheels, this is a bug!');
 					var traceback = __call__ (_module, null, 'traceback');
@@ -2364,12 +2234,14 @@ export var _bl_info_from_extension = function (mod_name, mod_path) {
 			fh.__exit__ ();
 		}
 		catch (__except0__) {
-			if (! (fh.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+			if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 				throw __except0__;
 			}
 		}
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, FileNotFoundError)) {
 			__call__ (print, null, 'Warning: add-on missing manifest, this can cause poor performance!:', __call__ (repr, null, filepath_toml));
 			return tuple ([null, filepath_toml]);
@@ -2429,6 +2301,7 @@ export var _bl_info_from_extension = function (mod_name, mod_path) {
 		}) ());
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			var ex = __except0__;
 			__call__ (print, null, 'Error: "version" is not a semantic version (X.Y.Z) in ', filepath_toml, __call__ (str, null, ex));
@@ -2470,6 +2343,7 @@ export var _bl_info_from_extension = function (mod_name, mod_path) {
 		}) ());
 	}
 	catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 		if (isinstance (__except0__, Exception)) {
 			var ex = __except0__;
 			__call__ (print, null, 'Error:', __call__ (str, null, ex), 'in "blender_version_min"', filepath_toml);
@@ -2756,6 +2630,7 @@ export var _extension_dirpath_from_handle = function () {
 			var dirpath = __getitem__ (module.__path__, 0);
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
 				var dirpath = '';
 			}
@@ -2812,6 +2687,7 @@ export var _initialize_extension_repos_post_addons_prepare = function (module_ha
 			__setitem__ (__getitem__ (addon_userdef_info, module_id), submodule_id, addon);
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, KeyError)) {
 				__setitem__ (addon_userdef_info, module_id, dict ([[submodule_id, addon]]));
 			}
@@ -3440,6 +3316,7 @@ export var _initialize_extensions_site_packages = function () {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, ValueError)) {
 				// pass;
 			}
@@ -3695,6 +3572,7 @@ export var _extensions_warnings_get = function () {
 					var warning_list = __getitem__ (_extensions_warnings, module_name);
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, KeyError)) {
 						var __left0__ = [];
 						var warning_list = __left0__;
@@ -3758,6 +3636,7 @@ export var _extensions_warnings_get = function () {
 					var warning_list = __getitem__ (_extensions_warnings, module_name);
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, KeyError)) {
 						var __left0__ = [];
 						var warning_list = __left0__;
@@ -3804,18 +3683,10 @@ export var _is_first_reset = function () {
 };
 
 //# sourceMappingURL=addon_utils.map
-export {_globals, _import, _lazy, _member, _module, _open};
+export {_ellipsis, _globals, _import, _joined, _lazy, _member, _merged, _module, _open, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case '__all__': __all__ = value; break;
 		case '_bpy': _bpy = value; break;
 		case '_preferences': _preferences = value; break;

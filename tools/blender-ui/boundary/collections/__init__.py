@@ -40,8 +40,8 @@ OrderedDict = dict
 
 def defaultdict(default_factory=None, *args):
     """A dict that adds default_factory() for a missing key it is indexed with."""
-    values = dict(*args)
-    __pragma__('js', '{}', '''return new Proxy(values, {get: (target, key) => key in target || typeof key !== 'string' || !default_factory ? target[key] : (target[key] = default_factory())});''')
+    held = dict(*args)
+    __pragma__('js', '{}', '''return Object.defineProperty(held, '__getitem__', { value: (key) => { if (!held.__contains__(key)) held.__setitem__(key, default_factory()); return held.py_get(key); } });''')
 
 
 def Counter(iterable=()):

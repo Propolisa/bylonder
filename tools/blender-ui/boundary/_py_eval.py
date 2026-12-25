@@ -222,14 +222,16 @@ def _compare(op, a, b):
 
 
 class _Names:
-    """The caller's names, then its module's globals, then Python's builtins the snippets call."""
+    """The caller's names, then the globals it gives, its module's, and Python's builtins the snippets call."""
 
-    def __init__(self, local, module):
-        self.local, self.module = local, module
+    def __init__(self, local, module, given=None):
+        self.local, self.module, self.given = local, module, given or {}
 
     def __getitem__(self, name):
         if name in self.local:
             return self.local[name]
+        if name in self.given:
+            return self.given[name]
         found = getattr(self.module, name, None) if self.module is not None else None
         if found is not None:
             return found
@@ -240,11 +242,11 @@ class _Names:
         self.local[name] = value
 
 
-def _py_eval(source, local, module=None):
-    parser = _Parser(source, local if isinstance(local, _Names) else _Names(local, module))
+def _py_eval(source, local, module=None, given=None):
+    parser = _Parser(source, local if isinstance(local, _Names) else _Names(local, module, given))
     return parser.expression()[0]()
 
 
-def _py_exec(source, local, module=None):
-    parser = _Parser(source, _Names(local, module))
+def _py_exec(source, local, module=None, given=None):
+    parser = _Parser(source, _Names(local, module, given))
     parser.statement()

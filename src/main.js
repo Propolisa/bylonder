@@ -134,6 +134,7 @@ import { unkeptLibraries } from "./blenkernel/libraries.js";
 import { missingFiles } from "./blenkernel/bpath.js";
 import "./editors/io/io-ops.js";
 import { whenPythonStarts } from "./python/python.js";
+import "./python/cpython-operators.js";
 import { createPreviewRenderer } from "./editors/render/render-preview.js";
 import { setPreviewRenderer } from "./editors/interface/preview-image.js";
 import { bootStep } from "./boot-progress.js";

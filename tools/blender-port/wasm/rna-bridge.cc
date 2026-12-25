@@ -200,8 +200,8 @@ EXPORT(bpy_property) PropertyRNA *bpy_property(StructRNA *type, ID *id, void *da
 
 enum { INFO_ENUM_FLAG = 1, INFO_EDITABLE = 2, INFO_IDPROP = 4, INFO_DYNAMIC = 8, INFO_NEVER_NULL = 16 };
 /* INFO_EDITABLE is the flag pyrna_struct_setattro checks, so a panel's draw_header sets its bl_label as in Blender. */
-/* A property's type (PropertyType), returning its subtype with its unit, array length, flags (INFO_*) and the struct
- * a pointer or collection holds in `out`. */
+/* A property's type (PropertyType), returning its subtype with its unit, array length, flags (INFO_*), the struct
+ * a pointer or collection holds and the length of a two-dimensional array's rows in `out`. */
 EXPORT(bpy_property_info) int bpy_property_info(StructRNA *type, ID *id, void *data, PropertyRNA *prop)
 {
   PointerRNA ptr = pointer(type, id, data);
@@ -214,6 +214,8 @@ EXPORT(bpy_property_info) int bpy_property_info(StructRNA *type, ID *id, void *d
                      (RNA_property_is_idprop(prop) ? INFO_IDPROP : 0) | (flag & PROP_DYNAMIC ? INFO_DYNAMIC : 0) |
                      (flag & PROP_NEVER_NULL ? INFO_NEVER_NULL : 0));
   out[3] = uintptr_t(ELEM(kind, PROP_POINTER, PROP_COLLECTION) ? RNA_property_pointer_type(&ptr, prop) : nullptr);
+  int dimensions[3] = {};
+  out[4] = out[1] && RNA_property_array_dimension(&ptr, prop, dimensions) > 1 ? dimensions[1] : 0;
   return kind;
 }
 EXPORT(bpy_property_identifier) const char *bpy_property_identifier(PropertyRNA *prop) { return RNA_property_identifier(prop); }
@@ -508,7 +510,7 @@ EXPORT(bpy_collection_clear) void bpy_collection_clear(StructRNA *type, ID *id, 
 EXPORT(bpy_function) FunctionRNA *bpy_function(StructRNA *type, const char *name) { return RNA_struct_find_function(type, name); }
 
 /* A function as JSON: its flags (FUNC_*), whether it has a C implementation (a registrable type's callbacks have none)
- * and its parameters, [identifier, type, flags (INFO_*), parameter flags (PARM_*), array length, struct] each. */
+ * and its parameters, [identifier, type, flags (INFO_*), parameter flags (PARM_*), array length, struct, subtype] each. */
 EXPORT(bpy_function_info) const char *bpy_function_info(FunctionRNA *func)
 {
   PointerRNA funcptr = RNA_pointer_create_discrete(nullptr, RNA_Function, func);
@@ -524,7 +526,7 @@ EXPORT(bpy_function_info) const char *bpy_function_info(FunctionRNA *func)
                            (flag & PROP_DYNAMIC ? INFO_DYNAMIC : 0) | (flag & PROP_NEVER_NULL ? INFO_NEVER_NULL : 0)) +
             "," + std::to_string(RNA_parameter_flag(&parm)) + "," +
             std::to_string(RNA_property_array_check(&parm) ? RNA_property_array_length(&funcptr, &parm) : 0) + "," +
-            json_string(ptype ? RNA_struct_identifier(ptype) : "") + "]";
+            json_string(ptype ? RNA_struct_identifier(ptype) : "") + "," + std::to_string(RNA_property_subtype(&parm)) + "]";
     first = false;
   }
   return text(json + "]}");

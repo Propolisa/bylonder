@@ -2,7 +2,7 @@
 import * as __self__ from './bl_operators.node.js';
 (globalThis.__py_modules ??= {})['bl_operators.node'] = __self__;
 var bpy = {};
-import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
+import {__pyexcept__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {pgettext_data as data_, pgettext_n as n_, pgettext_rpt as rpt_, pgettext_tip as tip_} from './_bpy.app.translations.js';
 import {Vector} from './mathutils.js';
 import {BoolProperty, CollectionProperty, EnumProperty, FloatVectorProperty, IntProperty, StringProperty} from './_bpy.props.js';
@@ -11,163 +11,8 @@ import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
+import {_bound, _ellipsis, _joined, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.node';
-export var _merged = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var dicts = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var dicts = tuple ();
-	}
-	var result = dict ({});
-	var __iterable0__ = dicts;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var d = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.py_update, __accu0__, d);
-		}) ();
-	}
-	return result;
-};
-export var _ellipsis = Symbol.for ("Ellipsis")
-export var _new_object = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-	}
-	else {
-	}
-	return {}
-};
-export var _property = function (fget, fset, fdel, doc) {
-	if (typeof fget == 'undefined' || (fget != null && globalThis.Object.hasOwn (fget, "__kwargtrans__"))) {;
-		var fget = null;
-	};
-	if (typeof fset == 'undefined' || (fset != null && globalThis.Object.hasOwn (fset, "__kwargtrans__"))) {;
-		var fset = null;
-	};
-	if (typeof fdel == 'undefined' || (fdel != null && globalThis.Object.hasOwn (fdel, "__kwargtrans__"))) {;
-		var fdel = null;
-	};
-	if (typeof doc == 'undefined' || (doc != null && globalThis.Object.hasOwn (doc, "__kwargtrans__"))) {;
-		var doc = null;
-	};
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'fget': var fget = __allkwargs0__ [__attrib0__]; break;
-					case 'fset': var fset = __allkwargs0__ [__attrib0__]; break;
-					case 'fdel': var fdel = __allkwargs0__ [__attrib0__]; break;
-					case 'doc': var doc = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return property(fget, fset)
-};
-export var _formatted = function (value, conversion, spec) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-					case 'conversion': var conversion = __allkwargs0__ [__attrib0__]; break;
-					case 'spec': var spec = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	if (__eq__ (conversion, 'r')) {
-		var value = __call__ (repr, null, value);
-	}
-	else if (__eq__ (conversion, 's')) {
-		var value = __call__ (str, null, value);
-	}
-	return (spec ? (function () {
-		var __accu0__ = __add__ (__add__ ('{:', spec), '}');
-		return __call__ (__accu0__.format, __accu0__, value);
-	}) () : __call__ (str, null, value));
-};
-export var _truth = function (value) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : !!value
-};
-export var _joined = function () {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-			}
-		}
-		var lists = tuple ([].slice.apply (arguments).slice (0, __ilastarg0__ + 1));
-	}
-	else {
-		var lists = tuple ();
-	}
-	var result = [];
-	var __iterable0__ = lists;
-	__iterable0__ = __i__ (__iterable0__);
-	for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-		var py_items = __getitem__ (__iterable0__, __index0__);
-		(function () {
-			var __accu0__ = result;
-			return __call__ (__accu0__.extend, __accu0__, __call__ (list, null, py_items));
-		}) ();
-	}
-	return result;
-};
-export var _super_classmethod = function (owner, cls, method) {
-	if (arguments.length) {
-		var __ilastarg0__ = arguments.length - 1;
-		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
-			var __allkwargs0__ = arguments [__ilastarg0__--];
-			for (var __attrib0__ in __allkwargs0__) {
-				switch (__attrib0__) {
-					case 'owner': var owner = __allkwargs0__ [__attrib0__]; break;
-					case 'cls': var cls = __allkwargs0__ [__attrib0__]; break;
-					case 'method': var method = __allkwargs0__ [__attrib0__]; break;
-				}
-			}
-		}
-	}
-	else {
-	}
-	return (() => { const order = [], visit = (c) => { if (!order.includes(c)) { order.push(c); (c.__bases__ ?? []).forEach(visit); } }; visit(cls); for (const c of order.slice(order.indexOf(owner) + 1)) { const d = globalThis.Object.getOwnPropertyDescriptor(c, method); if (d) return d.get ? d.get.call(cls) : d.value; } })()
-};
 export var math_nodes = new set (['ShaderNodeMath', 'ShaderNodeVectorMath', 'FunctionNodeIntegerMath', 'FunctionNodeBooleanMath', 'FunctionNodeBitMath']);
 export var switch_nodes = new set (['GeometryNodeSwitch', 'GeometryNodeMenuSwitch', 'GeometryNodeIndexSwitch']);
 export var has_child_sockets = new set (['NodeCombineBundle', 'NodeSeparateBundle']);
@@ -480,6 +325,7 @@ export var NodeOperator =  __class__ ('NodeOperator', [object], {
 			}) ();
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, RuntimeError)) {
 				var ex = __except0__;
 				(function () {
@@ -535,6 +381,7 @@ export var NodeOperator =  __class__ ('NodeOperator', [object], {
 				__call__ (setattr, null, node_data, node_attr_name, value);
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, AttributeError)) {
 					var ex = __except0__;
 					(function () {
@@ -707,6 +554,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 					__call__ (setattr, null, new_node, attr, __call__ (getattr, null, old_node, attr));
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, tuple ([py_TypeError, ValueError]))) {
 						// pass;
 					}
@@ -771,6 +619,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 				}
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, tuple ([py_TypeError, ValueError]))) {
 					continue;
 				}
@@ -810,6 +659,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 				__call__ (setattr, null, new_image_user, attr, __call__ (getattr, null, old_image_user, attr));
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, tuple ([AttributeError, KeyError, py_TypeError]))) {
 					// pass;
 				}
@@ -872,6 +722,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 					}
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, tuple ([AttributeError, KeyError, py_TypeError]))) {
 						// pass;
 					}
@@ -935,6 +786,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 							}
 						}
 						catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 							if (isinstance (__except0__, IndexError)) {
 								// pass;
 							}
@@ -1012,6 +864,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 							new_link.is_muted = is_muted;
 						}
 						catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 							if (isinstance (__except0__, KeyError)) {
 								// pass;
 							}
@@ -1047,6 +900,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 						new_link.is_muted = is_muted;
 					}
 					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, IndexError)) {
 							// pass;
 						}
@@ -1122,6 +976,7 @@ export var NodeSwapOperator =  __class__ ('NodeSwapOperator', [NodeOperator], {
 						}
 					}
 					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, KeyError)) {
 							// pass;
 						}
@@ -1411,6 +1266,7 @@ export var NODE_OT_swap_node =  __class__ ('NODE_OT_swap_node', [NodeSwapOperato
 				}
 			}
 			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, RuntimeError)) {
 					// pass;
 				}
@@ -2113,6 +1969,7 @@ export var NODE_OT_swap_zone =  __class__ ('NODE_OT_swap_zone', [ZoneOperator, N
 					}) ();
 				}
 				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 					if (isinstance (__except0__, RuntimeError)) {
 						// pass;
 					}
@@ -2714,6 +2571,7 @@ export var NODE_OT_interface_item_new_panel_toggle =  __class__ ('NODE_OT_interf
 			return true;
 		}
 		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, AttributeError)) {
 				return false;
 			}
@@ -2876,7 +2734,7 @@ export var NODE_OT_interface_item_remove =  __class__ ('NODE_OT_interface_item_r
 		interface_.active_index = __call__ (min, null, interface_.active_index, __sub__ (__call__ (len, null, interface_.items_tree), 1));
 		var new_active = interface_.active;
 		if (__call__ (isinstance, null, new_active, bpy.types.NodeTreeInterfaceSocket) && __call__ (_truth, null, new_active.is_panel_toggle)) {
-			interface_.active_index = new_active.parent.index;
+			interface_.active_index = __call__ (_bound, null, new_active.parent, 'index');
 		}
 		return new set (['FINISHED']);
 	});}
@@ -3159,7 +3017,8 @@ export var NODE_OT_viewer_shortcut_set =  __class__ ('NODE_OT_viewer_shortcut_se
 			__withid0__.__exit__ ();
 		}
 		catch (__except0__) {
-			if (! (__withid0__.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 				throw __except0__;
 			}
 		}
@@ -3247,7 +3106,8 @@ export var NODE_OT_viewer_shortcut_get =  __class__ ('NODE_OT_viewer_shortcut_ge
 			__withid0__.__exit__ ();
 		}
 		catch (__except0__) {
-			if (! (__withid0__.__exit__ (__except0__.name, __except0__, __except0__.stack))) {
+__except0__ = __pyexcept__ (__except0__);
+			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
 				throw __except0__;
 			}
 		}
@@ -3285,18 +3145,10 @@ export var NODE_FH_image_node =  __class__ ('NODE_FH_image_node', [FileHandler],
 export var classes = tuple ([NodeSetting, NODE_FH_image_node, NODE_OT_add_node, NODE_OT_swap_node, NODE_OT_add_empty_group, NODE_OT_swap_empty_group, NODE_OT_add_zone, NODE_OT_swap_zone, NODE_OT_add_simulation_zone, NODE_OT_add_repeat_zone, NODE_OT_add_foreach_geometry_element_zone, NODE_OT_add_closure_zone, NODE_OT_add_typed_bundle, NODE_OT_swap_typed_bundle, NODE_OT_collapse_hide_unused_toggle, NODE_OT_interface_item_new, NODE_OT_interface_item_new_panel_toggle, NODE_OT_interface_item_duplicate, NODE_OT_interface_item_remove, NODE_OT_interface_item_make_panel_toggle, NODE_OT_interface_item_unlink_panel_toggle, NODE_OT_tree_path_parent, NODE_OT_viewer_shortcut_get, NODE_OT_viewer_shortcut_set]);
 
 //# sourceMappingURL=bl_operators.node.map
-export {BoolProperty, CollectionProperty, EnumProperty, FileHandler, FloatVectorProperty, IntProperty, Operator, PropertyGroup, StringProperty, Vector, _globals, _import, _lazy, _member, _module, _py_eval, _py_exec, data_, n_, rpt_, tip_};
+export {BoolProperty, CollectionProperty, EnumProperty, FileHandler, FloatVectorProperty, IntProperty, Operator, PropertyGroup, StringProperty, Vector, _bound, _ellipsis, _globals, _import, _joined, _lazy, _member, _module, _py_eval, _py_exec, _super_classmethod, _truth, data_, n_, rpt_, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {
-		case '_merged': _merged = value; break;
-		case '_ellipsis': _ellipsis = value; break;
-		case '_new_object': _new_object = value; break;
-		case '_property': _property = value; break;
-		case '_formatted': _formatted = value; break;
-		case '_truth': _truth = value; break;
-		case '_joined': _joined = value; break;
-		case '_super_classmethod': _super_classmethod = value; break;
 		case 'math_nodes': math_nodes = value; break;
 		case 'switch_nodes': switch_nodes = value; break;
 		case 'has_child_sockets': has_child_sockets = value; break;

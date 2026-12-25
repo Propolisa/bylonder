@@ -10,3 +10,19 @@ def machine():
 
 def python_version():
     return "3.11.0"
+
+
+def architecture():
+    return ("32bit", "")
+
+
+def platform():
+    return "WASI-wasm32"
+
+
+def version():
+    return ""
+
+
+def processor():
+    return ""

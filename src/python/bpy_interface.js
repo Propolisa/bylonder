@@ -46,13 +46,13 @@ globalThis.__bylonder_operators__ = {
   },
   call(idname, props, context) {
     if (inRegistry(idname)) {
-      if (!pollOperator(idname, props)) throw Error(`${idname}.poll() failed, context is incorrect`);
+      if (!pollOperator(idname, props)) throw globalThis.RuntimeError(`${idname}.poll() failed, context is incorrect`);
       const at = CALL_CONTEXTS.indexOf(context);
       const result = context.startsWith('INVOKE') ? invokeOperator(idname, props, null, at) : runOperator(idname, props, at);
       return typeof result === 'number' && !ownsOperator(idname) ? statusSet(result) : set([typeof result === 'string' ? result : 'FINISHED']);
     }
     const unavailable = unavailableReason(idname);
-    if (unavailable) throw Error(`Operator bpy.ops.${idname} does not run here: ${unavailable}`);
+    if (unavailable) throw globalThis.RuntimeError(`Operator bpy.ops.${idname} does not run here: ${unavailable}`);
     const op = newOperator(idname, props);
     let status;
     try {
@@ -60,9 +60,9 @@ globalThis.__bylonder_operators__ = {
     } finally {
       x.operator_free(op);
     }
-    if (status < 0) throw Error(`Operator bpy.ops.${idname}.poll() failed, context is incorrect`);
+    if (status < 0) throw globalThis.RuntimeError(`Operator bpy.ops.${idname}.poll() failed, context is incorrect`);
     const error = cString(x.bpy_operator_call_error());
-    if (error) throw Error(error);
+    if (error) throw globalThis.RuntimeError(error);
     return statusSet(status);
   },
 };
