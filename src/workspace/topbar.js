@@ -149,9 +149,12 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   // Whether a menu opened while the scene loads: it shows that, and its entries once the scene runs.
   let waiting = false;
   const connect = () => {
-    if (entering && scene()) { sendScreen(entering); entering = null; }
-    if (menus.childElementCount || !scene()) return;
-    for (const { label, menu } of scene().bar()) {
+    // Also where the bar has its menus: each scene window (another file's) runs the bar's operators from its keys.
+    const area = scene();
+    if (!area) return;
+    if (entering) { sendScreen(entering); entering = null; }
+    if (menus.childElementCount) return;
+    for (const { label, menu } of area.bar()) {
       const items = () => {
         refreshRecent();
         waiting = !scene();
