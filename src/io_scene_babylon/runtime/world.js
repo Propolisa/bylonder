@@ -6,6 +6,7 @@
 // scene.
 import { BaseTexture, Color4, Constants, CreateBox, CubeMapToSphericalPolynomialTools, HDRFiltering, RenderTargetTexture, Texture } from '@babylonjs/core';
 import { cubeHarmonics } from '../../overrides/babylon/cube-harmonics.js';
+import '../../overrides/babylon/filter-sample-directions.js';
 import { uprightProbe } from '../../overrides/babylon/world-probe.js';
 import { WORLD_CUBE_TYPE } from '../../overrides/webgpu/float-world-cube.js';
 

@@ -3,6 +3,7 @@
 // preference keeps in the browser's storage. A `gpu` URL parameter on the app overrides it (the browser tests'
 // E2E_ENGINE). WebGPU falls back to WebGL 2 where the browser has no adapter.
 import { Engine, Tools, WebGPUEngine } from '@babylonjs/core';
+import '../overrides/babylon/filter-sample-directions.js';
 import '../overrides/babylon/geometry-gamma-albedo.js';
 import '../overrides/babylon/prefilter-over-frames.js';
 import { asyncPipelines } from '../overrides/webgpu/async-pipelines.js';

@@ -2,8 +2,13 @@
 // studio light Rotation, fixed in the world with World Space Lighting, else turning with the view. Scene World
 // and Scene Lights off put the studio light in place of the world and leave the scene's lights out, each on its own.
 import assert from 'node:assert/strict';
-import { FreeCamera, Matrix, NullEngine, PointLight, Scene, Vector3 } from '@babylonjs/core';
+import { FreeCamera, Matrix, NullEngine, PointLight, Scene, ShaderStore, Vector3 } from '@babylonjs/core';
+import '../src/overrides/babylon/filter-sample-directions.js';
+import '@babylonjs/core/Shaders/hdrFiltering.fragment.js';
 import { createWorldRenderer } from '../src/blenkernel/scene/world-babylon.js';
+
+// What blurs it samples in as many directions where a shader's integers have 16 bits (filter-sample-directions.js).
+assert.match(ShaderStore.IncludesShadersStore.hdrFilteringFunctions, /radicalInverse_VdC\(highp uint bits\)[^]*hammersley\(highp uint i,highp uint N\)/);
 
 // The studio light's file never loads here: its orientation is what is tested.
 globalThis.XMLHttpRequest ??= class { open() {} send() {} abort() {} addEventListener() {} removeEventListener() {} setRequestHeader() {} };

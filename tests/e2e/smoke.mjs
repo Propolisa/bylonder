@@ -1605,8 +1605,9 @@ const checks = {
   // the bake and 0.150 after it at the example's resolution, 0.187 at the check's; the walls and ceiling, just outside the
   // volume, keep the world's light there too.
   "a baked Irradiance Volume shades the corner the sky does not reach": { open: { link: "light-probes", node: "Room Volume" }, async run() {
-    await app.bylonder((b) => b.views.input.setShading("rendered"));
+    // The pointer over the view first: a software GPU (CI) holds the page while it compiles Rendered's shaders.
     await app.hover();
+    await app.bylonder((b) => b.views.input.setShading("rendered"));
     await app.page.keyboard.press("Numpad0");
     await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 90000);
     const pot = async () => {
@@ -2394,9 +2395,10 @@ const checks = {
     await app.page.evaluate(() => document.getElementById("export").click());
     const zipFile = `${tmpdir()}/smoke-vse.zip`;
     await (await zip).saveAs(zipFile);
+    // Its scene runs in a window of its own: not the one still open while the ZIP is read.
+    await app.bylonder((b) => { b.beforeImport = true; });
     await app.page.setInputFiles("#import-input", zipFile);
-    await app.page.waitForTimeout(2000);
-    await ready();
+    await app.page.waitForFunction(() => { const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder; return b?.editor && !b.beforeImport; }, null, { timeout: 120000 });
     await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
 
     const blend = app.page.waitForEvent("download", { timeout: 60000 });
