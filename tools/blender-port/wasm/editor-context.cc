@@ -357,9 +357,9 @@ bool operator_run_by_page = false;
 }
 template<typename Call> static int page_run(Call call)
 {
-  operator_run_by_page = true;
+  const bool outer = std::exchange(operator_run_by_page, true);
   const wmOperatorStatus status = call();
-  operator_run_by_page = false;
+  operator_run_by_page = outer;
   return int(status);
 }
 

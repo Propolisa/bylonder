@@ -12,7 +12,7 @@ import { OPERATOR_FINISHED } from '../../bmesh/bmesh-wasm.js';
 // a macro (object.duplicate_move) runs on with the following events, written back as it goes. A popup its invoke opened
 // runs it again by exec with what it chose, or, for a properties dialog, runs the operator it kept.
 export function runBlenderOperator(sync, idname, props, options) {
-  const { event, keying, notify, commit, wm, pointer } = options;
+  const { event, keying, notify, commit, wm, pointer, guard = (run) => run() } = options;
   // An Add menu's operator runs in the 3D View (object.camera_add sets a scene without a camera's camera through it).
   const view = event?.view ?? options.view();
   if (!event) {
@@ -25,7 +25,7 @@ export function runBlenderOperator(sync, idname, props, options) {
   const keyed = (run) => { let result; keying(() => { result = run(); }); return result; };
   const target = {
     invoke: (...args) => (invoked = keyed(() => sync.blender.invoke(...args))),
-    modal: (...args) => keyed(() => sync.blender.modal(...args)),
+    modal: (...args) => guard(() => keyed(() => sync.blender.modal(...args))),
     modalItem: (...args) => sync.blender.modalItem(...args),
     get status() { return sync.blender.status; },
   };
@@ -43,7 +43,7 @@ export function runBlenderOperator(sync, idname, props, options) {
       const finish = invoked.dialog
         ? (chosen) => (chosen ? inMain(sync, options, () => sync.blender.finishPopup(invoked.dialog, true)) : sync.blender.finishPopup(invoked.dialog, false))
         : (chosen) => chosen && runBlenderOperator(sync, idname, { ...invoked.values, ...chosen }, { ...options, event: null });
-      if (invoked.popup) openModulePopup(sync, invoked.popup, event, { idname, finish });
+      if (invoked.popup) openModulePopup(sync, invoked.popup, event, { idname, finish: (chosen) => guard(() => finish(chosen)) });
     },
   }).status;
 }

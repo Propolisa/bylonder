@@ -7,7 +7,7 @@ import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { files } from '../src/port/wasm.js';
 import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { Window, RGN_TYPE_WINDOW, SPACE_IMAGE } from '../src/windowmanager/wm-window.js';
-import '../src/windowmanager/wm-clipboard.js';
+import { clipboardText, setClipboardText } from '../src/windowmanager/wm-clipboard.js';
 
 
 const dir = new URL('./fixtures/images/', import.meta.url);
@@ -61,7 +61,8 @@ const space = pointerStruct(structFind('Area'), 0, editor.pointer).spaces.active
 copied.pixels = Array.from({ length: 16 * 8 * 4 }, (_, i) => (i < 16 * 4 || i % 4 === 3 ? 1 : 0));
 space.image = copied;
 const inEditor = (idname) => editor.inContext(RGN_TYPE_WINDOW, () => main.run(idname).status);
-assert.deepEqual([inEditor('image.clipboard_copy'), inEditor('image.clipboard_paste')], [4, 4]);
+setClipboardText('a text');
+assert.deepEqual([inEditor('image.clipboard_copy'), clipboardText(), inEditor('image.clipboard_paste')], [4, '', 4], 'the image takes the place of the text');
 assert.deepEqual([space.image.name, [...space.image.size], [...space.image.pixels]], ['Clipboard', [16, 8], [...copied.pixels]], 'the pasted image is the copied one');
 editor.free();
 console.log(`images: ${Object.keys(expected).join(', ')} open with Blender's readers and give Blender's pixels; ${Object.keys(WRITTEN).join(', ')} written and read back`);

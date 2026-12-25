@@ -875,6 +875,8 @@ static std::string popup_idname, popup_values;
 EXPORT(operator_popup) int operator_popup() { return std::exchange(popup_opened, POPUP_NONE); }
 EXPORT(operator_popup_title) const char *operator_popup_title() { return popup_title.c_str(); }
 EXPORT(operator_popup_text) const char *operator_popup_text() { return popup_text.c_str(); }
+EXPORT(operator_popup_idname) const char *operator_popup_idname() { return popup_idname.c_str(); }
+EXPORT(operator_popup_values) const char *operator_popup_values() { return popup_values.c_str(); }
 
 static std::string json_string(const std::string &text)
 {

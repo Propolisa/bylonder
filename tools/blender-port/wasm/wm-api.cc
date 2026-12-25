@@ -549,7 +549,7 @@ static Map<wmOperatorType *, OperatorCalls> &operator_calls()
   static Map<wmOperatorType *, OperatorCalls> calls;
   return calls;
 }
-/* The operators the window finished that are not registered for redo but are undo steps, Blender's mark of an edit of
+/* The operators the window finished that Blender does not register but are undo steps (grouped ones), its mark of an edit of
  * the data (console.execute, an add-on's): the page learns of them as of the registered ones (event_result). Steps
  * that edit no data (console.insert, a typed character) are left out. */
 static Vector<std::pair<std::string, bool>> &finished_unregistered()
@@ -574,9 +574,11 @@ template<typename Call> static wmOperatorStatus allowed_call(const wmOperator *o
   const wmOperatorStatus status = call();
   /* As they were, as an operator that a script of this one ran may have trapped, which the script then caught. */
   running_operators().resize(outer);
-  wm->op_undo_depth = undo_depth;
-  if (running_operators().is_empty() && (status & OPERATOR_FINISHED) && !(ot->flag & OPTYPE_REGISTER) &&
-      (ot->flag & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)))
+  if (G_MAIN->wm.first == wm) {
+    wm->op_undo_depth = undo_depth;
+  }
+  if (running_operators().is_empty() && (status & OPERATOR_FINISHED) && !(ot->flag & (OPTYPE_REGISTER | OPTYPE_UNDO)) &&
+      (ot->flag & OPTYPE_UNDO_GROUPED))
   {
     finished_unregistered().append({ot->idname, true});
   }
@@ -665,6 +667,16 @@ EXPORT(wm_event_press_handled) void wm_event_press_handled(bContext *C)
   win->event_queue_check_drag = false;
 }
 
+static bool modal_running(const wmWindow *win)
+{
+  for (const wmEventHandler &handler : win->runtime->modalhandlers) {
+    if (handler.type == WM_HANDLER_TYPE_OP) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* What an event left to the page as JSON: the regions Blender tagged for redrawing ([area, regiontype] pairs, their
  * tags cleared as drawing clears them), whether an operator runs modally (the page then keeps the pointer), the
  * operators that finished (idname and whether a run is an undo step), the popup or menu an
@@ -683,11 +695,7 @@ static const char *event_result(wmWindow *win, const Set<wmOperator *> &register
       }
     }
   }
-  bool modal = false;
-  for (wmEventHandler &handler : win->runtime->modalhandlers) {
-    modal |= handler.type == WM_HANDLER_TYPE_OP;
-  }
-  json += "],\"modal\":" + std::string(modal ? "true" : "false") + ",\"finished\":[";
+  json += "],\"modal\":" + std::string(modal_running(win) ? "true" : "false") + ",\"finished\":[";
   wmWindowManager *wm = static_cast<wmWindowManager *>(G_MAIN->wm.first);
   const auto finished = [&](const char *idname, bool undo) {
     json += std::string(json.back() == '[' ? "" : ",") + "{\"idname\":\"" + idname + "\",\"undo\":" + (undo ? "true" : "false") + "}";
@@ -754,26 +762,59 @@ bContext *wm_handling_context() { return handling_context; }
 
 /* Whether the window's events are handled now, each at the head of its queue. */
 static bool in_handlers = false;
-/* After a trap in the window's work or in an operator the page ran, which unwinds no C++: what it left behind is put back as before the event, which is
- * dropped, with the operator it ran, that operator's modal handler and the gestures. What a dropped one had allocated
- * stays, as it may be half made. Returns that operator's Python idname, or ''. */
-EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C)
+/* The window's modal handlers as its last event left them. */
+static Set<const wmEventHandler *> &settled_handlers()
 {
-  const char *idname = wm_event_operator();
-  const Vector<const wmOperator *> running = std::exchange(running_operators(), {});
-  wmWindowManager *wm = CTX_wm_manager(C);
-  wmWindow *win = static_cast<wmWindow *>(wm->windows.first);
-  handling_context = nullptr;
-  operator_run_by_page = false;
-  operator_calls_unwrap();
-  finished_unregistered().clear();
-  wm->op_undo_depth = 0;
-  CTX_wm_window_set(C, win);
+  static Set<const wmEventHandler *> settled;
+  return settled;
+}
+/* The modal handlers of the operators that ran in a dropped event, or that it added, and what a modal operator shows and
+ * waits for, where none goes on. */
+static void modal_drop(wmWindowManager *wm, wmWindow *win, const Vector<const wmOperator *> &running)
+{
   for (wmEventHandler &handler : win->runtime->modalhandlers.items_mutable()) {
-    if (handler.type == WM_HANDLER_TYPE_OP && running.contains(reinterpret_cast<wmEventHandler_Op *>(&handler)->op)) {
+    if (handler.type != WM_HANDLER_TYPE_OP) {
+      continue;
+    }
+    const wmEventHandler_Op &modal = reinterpret_cast<const wmEventHandler_Op &>(handler);
+    if (running.contains(modal.op) || !(modal.is_fileselect || settled_handlers().contains(&handler))) {
       BLI_remlink(&win->runtime->modalhandlers, &handler);
     }
   }
+  if (modal_running(win)) {
+    return;
+  }
+  for (wmTimer &timer : wm->runtime->timers.items_mutable()) {
+    if (timer.event_type == TIMER) {
+      WM_event_timer_remove(wm, win, &timer);
+    }
+  }
+  ED_screen_areas_iter (win, WM_window_get_active_screen(win), area) {
+    ED_area_status_text(area, nullptr);
+  }
+  G.moving = 0;
+}
+/* After a trap in the window's work, or in an operator the page ran, which unwinds no C++: what it left behind is put
+ * back as before the event, which is dropped, with the operator it ran, that operator's modal handler, timers and
+ * header text, its popup and the gestures. What a dropped one had allocated stays, as it may be half made. Returns that
+ * operator's Python idname, or ''. In an operator the page ran for an event the window still handles, only that one is
+ * dropped. */
+EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C, bool of_page)
+{
+  operator_run_by_page = false;
+  if (of_page && handling_context) {
+    return "";
+  }
+  const char *idname = wm_event_operator();
+  wmWindowManager *wm = CTX_wm_manager(C);
+  wmWindow *win = static_cast<wmWindow *>(wm->windows.first);
+  handling_context = nullptr;
+  operator_calls_unwrap();
+  finished_unregistered().clear();
+  operator_popup_json();
+  wm->op_undo_depth = 0;
+  CTX_wm_window_set(C, win);
+  modal_drop(wm, win, std::exchange(running_operators(), {}));
   WM_gestures_remove(win);
   WM_cursor_grab_disable(win, nullptr);
   if (std::exchange(in_handlers, false)) {
@@ -794,8 +835,17 @@ static const char *wm_window_handle(bContext *C, FunctionRef<void(wmWindowManage
   serve_files();
   wmWindowManager *wm = CTX_wm_manager(C);
   wmWindow *win = static_cast<wmWindow *>(wm->windows.first);
+  if (handling_context) {
+    /* Asked by what an event runs, whose handling goes on with what this adds. */
+    static std::string json;
+    add_events(wm, win);
+    json = std::string("{\"redraw\":[],\"modal\":") + (modal_running(win) ? "true" : "false") +
+           ",\"finished\":[],\"popup\":null,\"unhandled\":[]}";
+    return json.c_str();
+  }
   bContext *outer = std::exchange(handling_context, C);
   BLI_SCOPED_DEFER([&]() { handling_context = outer; });
+  const bool run_by_page = std::exchange(operator_run_by_page, false);
   Set<wmOperator *> registered;
   for (wmOperator &op : wm->runtime->operators) {
     registered.add(&op);
@@ -812,7 +862,12 @@ static const char *wm_window_handle(bContext *C, FunctionRef<void(wmWindowManage
   in_handlers = false;
   wm_event_do_notifiers(C);
   operator_calls_unwrap();
+  operator_run_by_page = run_by_page;
   CTX_wm_window_set(C, win);
+  settled_handlers().clear();
+  for (const wmEventHandler &handler : win->runtime->modalhandlers) {
+    settled_handlers().add(&handler);
+  }
   return event_result(win, registered);
 }
 
@@ -832,14 +887,16 @@ const char *wm_event(bContext *C, int kind, const int *data, const char *code, c
 EXPORT(wm_area_operator_invoke) const char *wm_area_operator_invoke(bContext *C, ScrArea *area, wmOperator *op)
 {
   return wm_window_handle(C, [&](wmWindowManager * /*wm*/, wmWindow *win) {
+    ScrArea *area_prev = CTX_wm_area(C);
+    ARegion *region_prev = CTX_wm_region(C);
     CTX_wm_area_set(C, area);
     CTX_wm_region_set(C, BKE_area_find_region_type(area, RGN_TYPE_WINDOW));
     wmEvent event = *win->runtime->eventstate;
     event.type = LEFTMOUSE;
     event.val = KM_PRESS;
     WM_operator_name_call_ptr(C, op->type, wm::OpCallContext::InvokeRegionWin, op->ptr, &event);
-    CTX_wm_area_set(C, nullptr);
-    CTX_wm_region_set(C, nullptr);
+    CTX_wm_area_set(C, area_prev);
+    CTX_wm_region_set(C, region_prev);
   });
 }
 

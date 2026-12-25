@@ -41,11 +41,14 @@ function guard(idname, run) {
     return run();
   } catch (error) {
     x.__stack_pointer.value = stack;
-    if (error instanceof WebAssembly.RuntimeError) x.wm_event_drop(blenderMain().C);
+    if (error instanceof WebAssembly.RuntimeError) x.wm_event_drop(blenderMain().C, true);
     operatorFailed(idname, error);
     throw error;
   }
 }
+
+// An operator run in the 3D View; its later calls of the module (its modal steps, its dialog's OK) are guarded too.
+const runInView = (idname, props, event) => guard(idname, () => runBlenderOperator(scene.sync, idname, props, { ...scene.options, event, guard: (run) => guard(idname, run) }));
 
 const polls = (C, idname, context) => !!withString(idname, (p) => x.bpy_operator_poll(C, p, context));
 
@@ -79,7 +82,11 @@ function call(idname, props, event, context) {
   const { status, undo, error } = result, popup = takeOperatorPopup(), menu = cString(x.operator_menu_called());
   if (status & OPERATOR_FINISHED && (undo || sync?.blender.undoStep !== step)) options?.commit();
   if (error) options?.notify(error);
-  if (popup || menu) openPopup(menu ? { menu } : popup, idname, props, contextArea(), event);
+  if (menu) openPopup({ menu }, idname, props, contextArea(), event);
+  else if (popup) {
+    const { idname: opener, values, ...shown } = popup, nested = opener && opener !== idname;
+    openPopup(shown, nested ? opener : idname, nested ? values : props, contextArea(), event);
+  }
   if (status & OPERATOR_RUNNING_MODAL) tick();
   return { status, error };
 }
@@ -94,11 +101,11 @@ function openPopup({ menu, ...popup }, idname, values = {}, area = null, event =
   if (popup.type !== 'PROPS') {
     return inArea(area, () => openModulePopup(sync, popup, event, { idname, ui: popup.type === 'LAYOUT' ? contextArea()?.ui : undefined, finish: (chosen) => chosen && inArea(area, () => defaultOperator(idname)?.run({ ...props, ...chosen })) }));
   }
-  if (scene && spaceOf(area) === 'VIEW_3D') return inArea(area, () => runBlenderOperator(sync, idname, props, { ...scene.options, event: { ...event, type: 'NONE', value: 'NOTHING' } }));
+  if (scene && spaceOf(area) === 'VIEW_3D') return inArea(area, () => runInView(idname, props, { ...event, type: 'NONE', value: 'NOTHING' }));
   const run = (fn) => inArea(area, () => inContext(null, fn));
   const { popup: dialog, dialog: op } = run(() => sync.blender.invoke(idname, props, {}));
   const finish = (confirmed) => {
-    const end = () => run(() => sync.blender.finishPopup(op, !!confirmed));
+    const end = () => guard(idname, () => run(() => sync.blender.finishPopup(op, !!confirmed)));
     if (!confirmed || !scene) return end();
     scene.options.transaction(() => sync.run(end, { meshes: sync.selected() }));
   };
@@ -139,7 +146,7 @@ function blenderOperator(idname) {
     run: (props, event, context) => {
       if (context === undefined && in3DView(idname, event)) {
         if (event && TIMED.test(idname)) return void scene.options.inWindow(idname, props, event);
-        const result = guard(idname, () => runBlenderOperator(scene.sync, idname, props, { ...scene.options, event }));
+        const result = runInView(idname, props, event);
         return result.status ?? result;
       }
       const { status, error } = guard(idname, () => call(idname, props, event, callContext(event, context)));

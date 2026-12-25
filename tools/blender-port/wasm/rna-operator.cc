@@ -54,7 +54,9 @@ EXPORT(bpy_operator_call) int bpy_operator_call(bContext *C, wmOperator *op, int
   const short undo_depth = wm->op_undo_depth;
   const wmOperatorStatus status = WM_operator_call_py(C, op->type, wm::OpCallContext(context), op->ptr, reports, true);
   /* As it was, as an operator that a script of this one ran may have trapped, which the script then caught. */
-  wm->op_undo_depth = undo_depth;
+  if (CTX_wm_manager(C) == wm) {
+    wm->op_undo_depth = undo_depth;
+  }
   if (const Report *report = BKE_reports_last_displayable(reports); report && report->type >= RPT_ERROR) {
     call_error = report->message;
   }

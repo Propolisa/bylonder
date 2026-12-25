@@ -112,21 +112,28 @@ const held = (modifier, run) => {
   }
 };
 move(700, 500);
+// The window asked to run by what an event runs leaves its handling to that event.
+const classCall = provided.bpy_class_call, snapping = () => contextStruct(main.C).scene.tool_settings.use_snap, snapped = snapping();
+held('Shift', () => scripts((...args) => { window.tick(); return classCall(...args); }, () => key('Tab', 'Tab')));
+assert.equal(snapping(), !snapped, 'Shift Tab turns Snap on');
+assert.equal(key('KeyG', 'g').modal, true, 'and the next key runs');
+key('Escape', 'Escape');
 held('Shift', () => scripts(undefined, () => key('Tab', 'Tab')));
 assert.deepEqual(operatorFailures.map(({ id, space, kind }) => `${id} ${space} ${kind}`), ['wm.context_toggle VIEW_3D gap'], 'the gap names its operator');
 assert.equal(windowRuns('wm.context_toggle', 'VIEW_3D'), false, 'which is withheld');
 
-// Code that stops, as an operator starts and as it runs modally, ends its event only: the operator is named, its handler
-// and gestures are gone, and the next key runs as ever.
+// Code that stops, as an operator starts (after it asked for the next events, too) and as it runs modally, ends its event
+// only: the operator is named, its handler, header text and gestures are gone, and the next key runs as ever.
 const stops = () => { throw new WebAssembly.RuntimeError('unreachable'); };
-const valueDrag = () => window.invoke(view, 'wm.context_modal_mouse', { data_path_iter: 'selected_editable_objects', data_path_item: 'empty_display_size' });
+const valueDrag = () => window.invoke(view, 'wm.context_modal_mouse', { data_path_iter: 'selected_editable_objects', data_path_item: 'empty_display_size', header_text: 'Size: %.3f' });
 for (const [idname, run] of [
   ['wm.batch_rename', () => held('Control', () => scripts(stops, () => key('F2', 'F2')))],
-  ['wm.context_modal_mouse', () => { assert.equal(valueDrag().modal, true); scripts(stops, () => move(600, 500)); }],
+  ['wm.context_modal_mouse', () => scripts((...args) => { classCall(...args); stops(); }, valueDrag)],
+  ['wm.context_modal_mouse', () => { assert.equal(valueDrag().modal, true); move(610, 500); assert.match(view.status, /Size/); scripts(stops, () => move(600, 500)); }],
 ]) {
   assert.throws(run, /unreachable/, `${idname}: the page is told`);
   assert.deepEqual([operatorFailures.at(-1).id, operatorFailures.at(-1).kind], [idname, 'trap'], 'the trap names its operator');
-  assert.deepEqual([window.modalOperator, window.gestures], [null, []], 'which is over');
+  assert.deepEqual([window.modalOperator, window.gestures, view.status], [null, [], ''], 'which is over');
   window.event('keyup', [0], { code: 'F2', key: 'F2' });
   assert.equal(key('KeyG', 'g').modal, true, 'the window goes on');
   key('Escape', 'Escape');

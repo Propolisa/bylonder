@@ -32,7 +32,9 @@ const refresh = async (event) => {
 
 provided.clipboard_text_length = () => bytes.length;
 provided.clipboard_text_read = (pointer) => new Uint8Array(x.memory.buffer, pointer >>> 0, bytes.length).set(bytes);
+// A clipboard holds the last copied: a text or an image.
 provided.clipboard_text_write = (pointer, length) => {
+  image = null;
   setClipboardText(decoder.decode(new Uint8Array(x.memory.buffer, pointer >>> 0, length).slice()));
   globalThis.navigator?.clipboard?.writeText?.(clipboardText()).catch(() => {});
 };
@@ -40,6 +42,7 @@ provided.clipboard_image_width = () => image?.width ?? 0;
 provided.clipboard_image_height = () => image?.height ?? 0;
 provided.clipboard_image_read = (pointer) => new Uint8Array(x.memory.buffer, pointer >>> 0, image.data.length).set(image.data);
 provided.clipboard_image_write = (pointer, width, height) => {
+  setClipboardText('');
   image = { data: new Uint8ClampedArray(x.memory.buffer, pointer >>> 0, width * height * 4).slice(), width, height };
   if (!globalThis.navigator?.clipboard?.write) return;
   const ctx = canvasOf(width, height);

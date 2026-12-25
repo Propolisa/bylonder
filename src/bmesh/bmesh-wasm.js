@@ -76,10 +76,11 @@ function runOperator(C, idname, props) {
     x.operator_free(op);
   }
 }
-// The popup the last operator a button called opened (operator_popup): { type, title, text }, or null.
+// The popup the last operator a button called opened (operator_popup): { type, title, text } and the operator that opened
+// it, which that one may have invoked, with its values ({ idname, values }, '' and {} for none), or null.
 export const takeOperatorPopup = () => {
   const type = POPUPS[x.operator_popup()];
-  return type ? { type, title: cString(x.operator_popup_title()), text: cString(x.operator_popup_text()) } : null;
+  return type ? { type, title: cString(x.operator_popup_title()), text: cString(x.operator_popup_text()), idname: cString(x.operator_popup_idname()), values: JSON.parse(cString(x.operator_popup_values())) } : null;
 };
 export const pollOperator = (C, idname) => !!x.operator_poll(C, operatorTypes.get(idname));
 export const operatorNames = () => [...operatorTypes.keys()];

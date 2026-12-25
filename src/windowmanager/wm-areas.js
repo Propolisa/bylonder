@@ -73,6 +73,8 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
     else result = run(w);
   } catch (error) {
     modal = null;
+    drawGestures([]);
+    page.notify('');
     // What the scene shows after a trap may fail as well: the first error tells.
     try { page.end({}); } catch {}
     throw error;
@@ -118,16 +120,20 @@ export const takes = (native) => !!hostOf(native);
 // Whether an event is over an area in a window of its own (the File Browser's), whose events the page never gets.
 export const keeps = (native) => !!hostOf(native)?.window;
 
-// The color the page shows at a pixel, for Blender's eyedropper: a canvas's there, else the first background.
+// The color the page shows at a pixel, for Blender's eyedropper: what is there drawn from the bottom up, a canvas's pixel,
+// a drawn region's shape or an element's background. An icon is a mask, which colors only part of its element.
 provided.wm_page_color = (px, py, out) => {
-  const ctx = new OffscreenCanvas(1, 1).getContext('2d'), shown = document.elementsFromPoint(px, py);
-  const canvas = shown.find((element) => element instanceof HTMLCanvasElement);
-  if (canvas) {
-    const { left, top, width, height } = canvas.getBoundingClientRect(), scale = [canvas.width / width, canvas.height / height];
-    ctx.drawImage(canvas, (px - left) * scale[0], (py - top) * scale[1], 1, 1, 0, 0, 1, 1);
-  } else {
-    ctx.fillStyle = shown.map((element) => getComputedStyle(element).backgroundColor).find((color) => !/, 0\)$/.test(color)) ?? 'black';
-    ctx.fillRect(0, 0, 1, 1);
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+  for (const element of document.elementsFromPoint(px, py).reverse()) {
+    const { fill, backgroundColor, maskImage } = getComputedStyle(element);
+    if (element instanceof HTMLCanvasElement) {
+      const { left, top, width, height } = element.getBoundingClientRect(), scale = [element.width / width, element.height / height];
+      ctx.drawImage(element, (px - left) * scale[0], (py - top) * scale[1], 1, 1, 0, 0, 1, 1);
+    } else if (maskImage === 'none') {
+      ctx.fillStyle = 'transparent';
+      ctx.fillStyle = element instanceof SVGGeometryElement ? fill : backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+    }
   }
   new Float32Array(blenderModule.exports.memory.buffer, out >>> 0, 3).set([...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((value) => value / 255));
 };

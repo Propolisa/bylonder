@@ -114,9 +114,9 @@ export function areaRegionHide(area, type) {
 // The area made last for a space type and sub-type, or 0.
 export const areaOf = (spacetype, subtype) => [...areas].findLast(([, made]) => made.spacetype === spacetype && Math.max(made.subtype, 0) === subtype)?.[0] ?? 0;
 // fn() with the context's area and region given back after it, and the module's stack where it throws: a trap unwinds
-// nothing, and what it left of a drawing or a layout goes with the next one.
+// nothing, and what it left of a drawing or a layout goes with the next one. An area closed meanwhile is given back no more.
 function contained(C, fn) {
-  const area = x.wm_context_area(C), region = x.wm_context_region(C), stack = x.__stack_pointer.value;
+  const area = x.wm_context_area(C) >>> 0, region = x.wm_context_region(C), stack = x.__stack_pointer.value, open = areas.has(area);
   try {
     return fn();
   } catch (error) {
@@ -124,7 +124,8 @@ function contained(C, fn) {
     if (error instanceof WebAssembly.RuntimeError) error.recovered ??= '';
     throw error;
   } finally {
-    x.wm_context_restore(C, area, region);
+    if (open && !areas.has(area)) x.wm_context_restore(C, 0, 0);
+    else x.wm_context_restore(C, area, region);
   }
 }
 export class Area {
@@ -216,7 +217,7 @@ export class Window {
       return { ...result, modal: !!result.modal && !!this.modalOperator };
     } catch (error) {
       x.__stack_pointer.value = stack;
-      operatorFailed(cString(x.wm_event_drop(this.C)) || idname, error, eventSpace);
+      operatorFailed(cString(x.wm_event_drop(this.C, false)) || idname, error, eventSpace);
       throw error;
     }
   }
