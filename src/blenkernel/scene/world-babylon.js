@@ -102,14 +102,14 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
   // The scene's lights are left out by a layer no mesh is on, which leaves their settings as they are.
   let preview = null, lookdev = studioLight, lookdevSky = null;
   // blender-port: eevee_lookdev.cc LookdevModule::rotate_world: the studio light (its probe and sun) turned by the
-  // view's Rotation (studiolight_rotate_z), fixed in the world unless it turns with the view
-  // (use_studiolight_view_rotation: viewinv * basis * rotation), per view.
+  // view's Rotation (studiolight_rotate_z), fixed in the world with World Space Lighting (use_studiolight_view_rotation,
+  // whose name says the opposite), else turning with the view (viewinv * basis * rotation), per view.
   const studioRotation = new Matrix(), studioYaw = new Matrix();
-  let studio = { viewRotation: false, rotateZ: 0, light: studioLight, intensity: 1, opacity: 0, blur: 0.5 };
+  let studio = { worldSpace: true, rotateZ: 0, light: studioLight, intensity: 1, opacity: 0, blur: 0.5 };
   const orientStudio = (camera) => {
     studioYawToRef(studio.rotateZ, studioYaw);
-    if (studio.viewRotation) camera.getViewMatrix().getRotationMatrixToRef(studioRotation).multiplyToRef(studioYaw, studioRotation);
-    else studioRotation.copyFrom(studioYaw);
+    if (studio.worldSpace) studioRotation.copyFrom(studioYaw);
+    else camera.getViewMatrix().getRotationMatrixToRef(studioRotation).multiplyToRef(studioYaw, studioRotation);
     texture(lookdev).setReflectionTextureMatrix(studioRotation);
     lookdevSky?.material.reflectionTexture.setReflectionTextureMatrix(studioRotation);
     // Its sun from the cube's direction, through the inverse of the turn.
@@ -185,7 +185,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
   };
   return {
     hasAuthoredTexture: !!authoredTexture,
-    // Material Preview's studio light for the view about to render ({ viewRotation, rotateZ, light: its image's URL,
+    // Material Preview's studio light for the view about to render ({ worldSpace, rotateZ, light: its image's URL,
     // intensity, opacity, blur, preview: whether the view shows the studio light }). Cheap unless the light or its
     // Strength changes; per view.
     setStudio(value) {

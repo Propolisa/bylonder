@@ -56,7 +56,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   if (from) { editorCamera.upVector = from.upVector.clone(); editorCamera.setTarget(from.target.clone()); editorCamera.setPosition(from.position.clone()); editorCamera.mode = from.mode; }
   // The view's own state, and its regions' as SpaceView3D's show_region_* (Blender's startup: no sidebar), and the
   // overlay's Bones and Weight Paint settings (View3DOverlay's defaults).
-  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: false, studiolight_rotate_z: 0, studiolight_intensity: 1, studiolight_background_alpha: 0, studiolight_background_blur: 0.5, use_scene_lights: false, use_scene_world: false, use_scene_lights_render: true, use_scene_world_render: true, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
+  const state = { shading: 'solid', color_type: 'MATERIAL', use_compositor: 'DISABLED', use_world_space_lighting: false, use_studiolight_view_rotation: true, studiolight_rotate_z: 0, studiolight_intensity: 1, studiolight_background_alpha: 0, studiolight_background_blur: 0.5, use_scene_lights: false, use_scene_world: false, use_scene_lights_render: true, use_scene_world_render: true, overlays: true, show_bones: true, show_gizmo: true, cameraView: false, show_region_header: true, show_region_tool_header: true, show_region_toolbar: true,
     show_region_ui: false, weight_paint_mode_opacity: 1, show_wpaint_contours: false };
   const view = {
     id: headerId, section, canvas, editorCamera, state, active: true, wantsCompositor: false,
@@ -332,7 +332,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       cameraBorder.classList.toggle('passepartout', frame.passepartout > 0);
       cameraBorder.classList.toggle('guides', !!state.overlays);
     }
-    const studio = { viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
+    const studio = { worldSpace: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
       intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: studioWorld };
     // The view's samples start again with its studio light's settings, as EEVEE's do.
     if (JSON.stringify(studio) !== studioDrawn) { studioDrawn = JSON.stringify(studio); film?.reset(); }

@@ -178,7 +178,7 @@ export async function createWorld({ input, engine, canvas, hooks = {}, audioCont
   world.shadows = createLightShadows(scene, { warn: (message) => report('WARNING', message) });
   // A Material Preview view or one showing the studio light (preview) draws in scene linear through its film too, over
   // its own background (a display color) where nothing is drawn, as EEVEE's film with the world's opacity 0.
-  world.beforeViewRender = ({ rendered, sceneWorld = rendered, preview = false, background = null, compositor, frame = null, studio = { viewRotation: false, rotateZ: 0 } }) => {
+  world.beforeViewRender = ({ rendered, sceneWorld = rendered, preview = false, background = null, compositor, frame = null, studio = { worldSpace: true, rotateZ: 0 } }) => {
     world.shadows.setActive(rendered || preview, world.renderSettings.state.eevee.shadowRayCount);
     setCameraRays(rendered || preview);
     world.compositor?.setViewportActive(compositor, frame);
