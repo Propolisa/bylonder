@@ -1,9 +1,9 @@
 import { binaryFile, textFile } from "./project-model.js";
 
-// Each example is a project folder under examples/, shipped as text, and its binary files (.blend files, sounds) as
+// Each example is a project folder under examples/, shipped as text, and its binary files (.blend files, sounds, footage) as
 // assets fetched when it opens.
-const sources = import.meta.glob(["../../examples/**/*", "!**/*.{blend,blend1,wav,ogg}", "!**/downloads/**"], { query: "?raw", import: "default", eager: true });
-const blends = import.meta.glob(["../../examples/**/*.{blend,wav,ogg}", "!**/downloads/**"], { query: "?url", import: "default", eager: true });
+const sources = import.meta.glob(["../../examples/**/*", "!**/*.{blend,blend1,wav,ogg,jpg}", "!**/downloads/**"], { query: "?raw", import: "default", eager: true });
+const blends = import.meta.glob(["../../examples/**/*.{blend,wav,ogg,jpg}", "!**/downloads/**"], { query: "?url", import: "default", eager: true });
 const json = (value) => textFile(JSON.stringify(value, null, 2));
 const inExample = (id, all) => Object.entries(all).filter(([path]) => path.startsWith(`../../examples/${id}/`)).map(([path, value]) => [path.slice(`../../examples/${id}/`.length), value]);
 const files = async (id) => ({
@@ -57,6 +57,7 @@ export const examples = [
   { id: "shape-keys", title: "Shape Keys" },
   { id: "geometry-nodes", title: "Geometry Nodes Planet" },
   { id: "import-export", title: "Import and Export" },
+  { id: "motion-tracking", title: "Motion Tracking" },
   { id: "grease-pencil", title: "Dusk Lake" },
   { id: "texture-paint", title: "Texture Paint" },
   { id: "lava", title: "Lava Sphere" },

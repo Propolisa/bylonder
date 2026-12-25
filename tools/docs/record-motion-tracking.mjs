@@ -1,5 +1,6 @@
-// Records docs/features/motion-tracking.md's media: the example's tracks and solved shot in the Movie Clip Editor and its
-// monkey through the solved camera, then on the Default Cube the footage opened, its features detected and tracked.
+// Records docs/features/motion-tracking.md's media: the example's tracks and solved shot in the Movie Clip Editor, then
+// on the Default Cube the footage opened, its features detected and tracked, and the example's monkey through the solved
+// camera.
 //   usage: node tools/docs/record-motion-tracking.mjs
 import { fileURLToPath } from "node:url";
 import { readdirSync } from "node:fs";
@@ -30,19 +31,24 @@ async function clipEditor(r) {
   return { area, pane, press, over, jobs };
 }
 
-await record("motion-tracking", { example: "motion-tracking", node: null }, async (r) => {
+await record("motion-tracking", { example: "motion-tracking", node: null, fullResolution: false }, async (r) => {
   await r.pause(3000);
-  await r.render("scene");
-  const { pane, press, over } = await clipEditor(r);
-  await press("Solve");
+  // The largest Movie Clip Editor of the file's Motion Tracking workspace, maximized (Ctrl Space).
+  const heights = await r.app.locator(AREA).evaluateAll((areas) => areas.map((area) => area.getBoundingClientRect().height));
+  const area = r.app.locator(AREA).nth(heights.indexOf(Math.max(...heights)));
+  const over = async () => { const b = await area.boundingBox(); await r.app.page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.9); };
+  await over();
+  await r.app.page.keyboard.press("Control+Space");
+  await r.pause(1000);
+  await area.getByText("Solve", { exact: true }).first().click();
   await over();
   await r.keys("Home");
-  await r.pause(1500);
-  await r.shot("solved", pane);
-  await r.shot("thumbnail", pane, { part: [0.2, 0.2, 0.8, 0.8] });
+  await r.pause(2000);
+  await r.shot("solved", r.app.locator(".dock-leaf", { has: area }).first());
+  await r.shot("thumbnail", area, { part: [0.25, 0.1, 0.75, 0.95] });
 });
 
-await record("motion-tracking", { node: "Cube" }, async (r) => {
+await record("motion-tracking", { node: "Cube", fullResolution: false }, async (r) => {
   const { app } = r, { area, pane, press, over, jobs } = await clipEditor(r);
   await pane.locator('[data-blender="CLIP_MT_clip"]').first().click();
   await app.locator(".bl-menu").getByText("Open...").first().click();
@@ -60,4 +66,9 @@ await record("motion-tracking", { node: "Cube" }, async (r) => {
   await over();
   await r.shot("detected", pane);
   await r.gif("tracked", area, async () => { await over(); await r.keys("Ctrl T", "Control+t"); await jobs(); });
+});
+
+await record("motion-tracking", { example: "motion-tracking", node: null }, async (r) => {
+  await r.pause(3000);
+  await r.render("scene");
 });

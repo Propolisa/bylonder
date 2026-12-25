@@ -74,6 +74,12 @@ const sequencerScene = (area) => area.inContext(0, (C) => inPythonContext(C, () 
   const { workspace, scene } = contextStruct();
   workspace.sequencer_scene ??= scene;
 }));
+// A Movie Clip Editor starts on the scene's active clip, which a file's own editors show: a page's screen keeps none.
+const activeClip = (area) => area.inContext(0, (C) => inPythonContext(C, () => {
+  const { space_data: space, scene } = contextStruct();
+  if (scene.active_clip) space.clip ??= scene.active_clip;
+}));
+const SPACE_OPTIONS = { CLIP_EDITOR: { init: activeClip } };
 
 export const EDITOR_ADDITIONS = {
   sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
@@ -108,7 +114,7 @@ export function mountEditors(dock, app) {
     mounted[item] = mount(dock.elementOf(item), item, app, dock.place(item));
     dock.setFactory(item, (host, id, place) => mount(host, id, app, place));
   }
-  const own = editorTypes().filter(({ uiType }) => !EDITOR_OVERRIDES[uiType]).map(({ uiType }) => ({ item: blenderItem(uiType), mount: mountBlender(uiType) }));
+  const own = editorTypes().filter(({ uiType }) => !EDITOR_OVERRIDES[uiType]).map(({ uiType }) => ({ item: blenderItem(uiType), mount: mountBlender(uiType, SPACE_OPTIONS[uiType]) }));
   for (const { item, mount } of [...own, ...Object.values(EDITOR_ADDITIONS)]) if (mount) dock.setFactory(item, (host, id, place) => mount(host, id, app, place));
   // An editor Blender opens in a window of its own (wm-api.cc WM_window_open_temp) shows in the screen: returns its area.
   provided.wm_page_editor = (spacetype) => {

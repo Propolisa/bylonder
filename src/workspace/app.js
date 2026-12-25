@@ -1261,7 +1261,14 @@ async function findMissingFiles(missing, { ask = false } = {}) {
   });
   if (added) run();
 }
-const createExample = async (example) => repo.create(example.title, await example.files(), example.workspaces && { settings: { workspaces: example.workspaces } });
+// Footage is mounted where the example's .blend names it, beside itself (`external`, as Find Missing Files leaves it).
+const createExample = async (example) => {
+  const files = await example.files(), footage = Object.keys(files).filter((path) => path.startsWith("footage/"));
+  return repo.create(example.title, files, { settings: {
+    ...(example.workspaces && { workspaces: example.workspaces }),
+    ...(footage.length && { external: Object.fromEntries(footage.map((path) => [`/${path}`, path])) }),
+  } });
+};
 const openExample = action(async (example) => {
   if (!keepChanges()) return;
   dirty = false;
