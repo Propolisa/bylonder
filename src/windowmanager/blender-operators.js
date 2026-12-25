@@ -2,7 +2,7 @@
 // equal to the scene, modally from an event (object-operators.js runBlenderOperator); in Blender's other areas as
 // Blender's buttons, menus and bpy.ops call them (WM_operator_call_py), in the area's context.
 import { blenderMain, blenderModule, hasExec, hasOperator, newOperator, POPUPS, takeOperatorPopup, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } from '../bmesh/bmesh-wasm.js';
-import { moduleOperators, registered } from '../python/bpy_interface.js';
+import { isOwnType, moduleOperators, registered } from '../python/bpy_interface.js';
 import { onOperatorError } from '../python/bpy_rna.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { openModulePopup, runBlenderOperator } from '../editors/object/object-operators.js';
@@ -87,7 +87,7 @@ function call(idname, props, event, context) {
 // The popup an operator opened (operator_popup), or the menu it called, in its area, at an event's pointer: a properties
 // dialog is the operator invoked again and kept for it; a confirmation's or an enum's runs it with what it was invoked
 // with and what was chosen.
-function openPopup({ menu, ...popup }, idname, values = {}, area = null, event = scene?.options.pointer()) {
+function openPopup({ menu, ...popup }, idname, values = {}, area = null, event = spaceOf(area) === 'VIEW_3D' ? scene?.options.pointer() : null) {
   if (menu) return inArea(area, () => invokeOperator('wm.call_menu', { name: menu }, event));
   const sync = scene?.sync ?? { blender: blenderMain() };
   const props = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
@@ -109,8 +109,10 @@ const TEMPLATE_BUTTON = /\.(new|open|new_\w+)$/;
 // The 3D View's operators that run by the window's timers, so in it alone.
 const TIMED = /^view3d\.(fly|walk|navigate)$/;
 const in3DView = (idname, event) => scene && spaceOf(contextArea()) === 'VIEW_3D' && !(event?.button && TEMPLATE_BUTTON.test(idname));
-// Whether the module has a type of its name: an add-on's in its CPython is known to the module alone.
+// Whether the module has a type of its name that is not Bylonder's own, whose poll asks the page: an add-on's in its
+// CPython is known to the module alone.
 function found(idname) {
+  if (isOwnType(idname)) return false;
   if (hasOperator(idname) || idname in registered) return true;
   const op = withString(idname, (p) => x.operator_new_named(p));
   if (op) x.operator_free(op);

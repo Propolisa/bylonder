@@ -38,7 +38,7 @@ provided.region_icon_svg = (name, out, capacity) => {
 // until the next region draws.
 export function parseRecording(text) {
   const recording = JSON.parse(text);
-  for (const op of recording.draw) if (op.op === 'image') op.pixels = new Uint8Array(x.memory.buffer, op.pixels, op.size[0] * op.size[1] * 4).slice();
+  for (const op of recording.draw) if (op.op === 'image') op.pixels = new Uint8Array(x.memory.buffer, op.pixels >>> 0, op.size[0] * op.size[1] * 4).slice();
   return recording;
 }
 

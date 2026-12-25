@@ -25,8 +25,8 @@ function loadedImage([icon, big, version]) {
   const key = `${icon} ${big}`, last = loaded.get(key);
   if (last?.version === version) return last.url;
   const url = withArrays([new Int32Array(2)], ([p]) => {
-    const pixels = x.icon_pixels(icon, big, p) >>> 0, size = new Int32Array(x.memory.buffer, p, 2).slice();
-    return pixels ? putPixels(document.createElement('canvas'), new Uint8Array(x.memory.buffer, pixels, size[0] * size[1] * 4).slice(), size).toDataURL() : null;
+    const pixels = x.icon_pixels(icon, big, p), size = new Int32Array(x.memory.buffer, p >>> 0, 2).slice();
+    return pixels ? putPixels(document.createElement('canvas'), new Uint8Array(x.memory.buffer, pixels >>> 0, size[0] * size[1] * 4).slice(), size).toDataURL() : null;
   });
   loaded.set(key, { version, url });
   return url;

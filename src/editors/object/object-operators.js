@@ -1,6 +1,7 @@
 // Blender's operators run in the 3D View, on Main kept equal to the scene (main-sync.js), and the `bylonder.*` operators
 // Bylonder adds to Blender's Object menu.
 import { registerOperator, appendMenu, kw, invokeOperator, contextArea, spaceOf, moves } from '../../windowmanager/wm-operators.js';
+import { pointerPosition } from '../interface/menu.js';
 import { runModal } from '../space_view3d/view3d-modal.js';
 import { regionView3D } from '../space_view3d/view3d-project.js';
 import { OPERATOR_FINISHED } from '../../bmesh/bmesh-wasm.js';
@@ -55,10 +56,10 @@ function inMain(sync, { transaction, notify, keying }, run) {
 }
 
 // Opens a popup the module's operators or menus made (wm-popups.js) at an event's pointer; its menu items are invoked
-// as Blender's menus call them, with that event. `ui`: the region its buttons apply in (block-view.js's contract). A
+// as Blender's menus call them, with that event (none: at the pointer). `ui`: the region its buttons apply in (block-view.js's contract). A
 // panel opens as wm.call_panel opens it.
 export function openModulePopup(sync, popup, event, { idname, ui, finish = () => {} } = {}) {
-  const at = { x: event?.clientX ?? event?.x ?? innerWidth / 2, y: event?.clientY ?? event?.y ?? innerHeight / 2 };
+  const pointer = pointerPosition(), at = { x: event?.clientX ?? event?.x ?? pointer.x, y: event?.clientY ?? event?.y ?? pointer.y };
   if (popup.type === 'PANEL') return invokeOperator('wm.call_panel', { name: popup.title, keep_open: !!popup.text }, { type: 'NONE', value: 'NOTHING', clientX: at.x, clientY: at.y });
   import('../../windowmanager/wm-popups.js').then(({ openPopup }) => openPopup(popup, {
     idname, at, finish, ui,

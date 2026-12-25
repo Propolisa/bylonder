@@ -554,11 +554,12 @@ int ED_screen_area_active(const bContext *C)
 /* port-override: the 3D View the operator needs is the editor's own, whose picking runs in JS. */
 bool ED_operator_editmesh_region_view3d(bContext *C) { return ED_operator_editmesh(C); }
 
-/* port-override: Bylonder draws the tools' gizmos (Spin, Bisect), so their gizmo group types are not kept. */
-wmGizmoGroupType *blender::WM_gizmogrouptype_append(void (* /*wtfunc*/)(wmGizmoGroupType *))
+/* port-override: a region's gizmo map shows no groups of its own (lights' and cameras' handles, the navigation gizmo),
+ * which the page would neither draw nor see picked: their types are kept without joining it. */
+wmGizmoGroupTypeRef *WM_gizmogrouptype_append_and_link(wmGizmoMapType * /*gzmap_type*/, void (*wtfunc)(wmGizmoGroupType *))
 {
-  static wmGizmoGroupType type = {};
-  return &type;
+  WM_gizmogrouptype_append(wtfunc);
+  return nullptr;
 }
 
 /* Marks the properties after it as advanced in Blender's UI. */

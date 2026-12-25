@@ -5,7 +5,7 @@ import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { tuple, object, ValueError, IndexError, py_TypeError } from '../bl_py/org.transcrypt.__runtime__.js';
 
 const { exports: x } = blenderModule;
-const block = () => new Float32Array(x.memory.buffer, x.mathutils_values(), 32);
+const block = () => new Float32Array(x.memory.buffer, x.mathutils_values() >>> 0, 32);
 // A function of the module on numbers: `count` of what it leaves, or null when it finds nothing.
 function calculate(name, numbers, count, ...args) {
   block().set(numbers);
@@ -298,7 +298,7 @@ export function intersect_point_line(point, from, to) {
 /** Places boxes, [x, y, width, height] and what else each holds, in themselves; the width and height they fill. */
 export function box_pack_2d(boxes) {
   const pointer = x.malloc(16 * boxes.length);
-  const floats = () => new Float32Array(x.memory.buffer, pointer, 4 * boxes.length);
+  const floats = () => new Float32Array(x.memory.buffer, pointer >>> 0, 4 * boxes.length);
   boxes.forEach((box, i) => floats().set(box.slice(0, 4), 4 * i));
   x.mathutils_box_pack_2d(pointer, boxes.length);
   boxes.forEach((box, i) => { [box[0], box[1]] = floats().subarray(4 * i); });

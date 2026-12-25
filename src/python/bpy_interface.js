@@ -94,6 +94,7 @@ defineAssignedProperties();
 // Bylonder's operators Blender has no type for become Blender's operator types, as an add-on's Python operators do:
 // Blender's menus and buttons show them, polled and run by Bylonder.
 const ownTypes = new Set();
+export const isOwnType = (idname) => ownTypes.has(idname);
 onRegister((idname) => {
   if (ownTypes.has(idname) || blenderHasOperator(idname) || registered[idname] || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(idname)) return;
   ownTypes.add(idname);

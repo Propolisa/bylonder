@@ -702,7 +702,9 @@ export class BlenderMain {
   pickGizmo(group, x0, y0) { return withString(group, (p) => x.view3d_gizmos_pick(this.#C, p, x0, y0)); }
   gizmoOperator(group, gizmo, event) {
     const text = withString(group, (p) => cString(x.view3d_gizmos_operator(this.#C, p, gizmo, wmEvent(this.#C, event))));
-    return text ? JSON.parse(text) : null;
+    if (!text) return null;
+    const { operator, properties } = JSON.parse(text);
+    return { operator, properties: Object.fromEntries(Object.entries(properties).filter(([, value]) => value !== null)) };
   }
   // Whether an operator left the view looking through the scene camera.
   get cameraView() { return x.main_view_persp(this.#context) === RV3D_CAMOB; }
