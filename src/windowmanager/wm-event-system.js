@@ -123,7 +123,10 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
       if (handled && event.value === 'PRESS') blender.pressHandled();
       if (handled) native.preventDefault?.();
     }
-    if (result.finished.length || result.modal) native.preventDefault?.();
+    // A key Blender used is not the browser's too (Ctrl A selects the text, not the page), but Ctrl V, which brings the
+    // clipboard (wm-clipboard.js).
+    const used = kind === 'keydown' && !result.unhandled.length && strings.code !== 'KeyV';
+    if (used || result.finished.length || result.modal) native.preventDefault?.();
     return true;
   }
   // Ctrl and Cmd type no text, as GHOST gives none with them, but AltGr, which some layouts give as Ctrl Alt, does.

@@ -6,6 +6,7 @@ import { blenderModule, newOperator, setOperatorProperties } from '../../bmesh/b
 import { dnaStruct } from '../../makesrna/dna-struct.js';
 import '../interface/region-draw.js';
 import { areaNew } from '../../windowmanager/wm-window.js';
+import { guard } from '../../windowmanager/wm-guard.js';
 
 const { exports: x, withString, cString } = blenderModule;
 
@@ -79,32 +80,32 @@ export class OutlinerArea {
     this.cancel();
     const op = newOperator(idname, props);
     const undo = !!(x.operator_type_flag(op) & OPTYPE_UNDO);
-    const status = this.inContext((C) => (event ? x.operator_invoke(C, op, this.#event(C, event)) : x.operator_exec(C, op)), RGN_TYPE_WINDOW, undo);
+    const status = guard(idname, () => this.inContext((C) => (event ? x.operator_invoke(C, op, this.#event(C, event)) : x.operator_exec(C, op)), RGN_TYPE_WINDOW, undo));
     const modal = x.operator_modal_added(this.main.C) >>> 0, gesture = GESTURES[x.operator_gesture()];
-    if (status & OPERATOR_RUNNING_MODAL && modal && gesture) this.gesture = { type: gesture, op, undo };
-    else if (status & OPERATOR_RUNNING_MODAL && modal) this.modal = { op, undo };
+    if (status & OPERATOR_RUNNING_MODAL && modal && gesture) this.gesture = { type: gesture, idname, op, undo };
+    else if (status & OPERATOR_RUNNING_MODAL && modal) this.modal = { idname, op, undo };
     else x.operator_free(op);
     return { status, undo };
   }
   // Gives the running modal operator an event; returns its status, and frees it once it ends.
   handle(event) {
-    const { op, undo } = this.modal;
-    const status = this.inContext((C) => x.operator_modal(C, op, this.#event(C, event)), RGN_TYPE_WINDOW, undo);
-    if (!(status & OPERATOR_RUNNING_MODAL)) {
-      this.modal = null;
-      x.operator_free(op);
-    }
+    const { modal, modal: { idname, op, undo } } = this;
+    // One whose code stops is over.
+    this.modal = null;
+    const status = guard(idname, () => this.inContext((C) => x.operator_modal(C, op, this.#event(C, event)), RGN_TYPE_WINDOW, undo));
+    if (status & OPERATOR_RUNNING_MODAL) this.modal = modal;
+    else x.operator_free(op);
     return { status, undo };
   }
   // Ends the box gesture an operator waits for: its exec run with the gesture's properties, or cancelled (null).
   finishGesture(props) {
     if (!this.gesture) return { status: OPERATOR_CANCELLED, undo: false };
-    const { op, undo } = this.gesture;
+    const { idname, op, undo } = this.gesture;
     this.gesture = null;
     try {
       if (!props) return { status: OPERATOR_CANCELLED, undo };
       setOperatorProperties(op, props);
-      return { status: this.inContext((C) => x.operator_exec(C, op), RGN_TYPE_WINDOW, undo), undo };
+      return { status: guard(idname, () => this.inContext((C) => x.operator_exec(C, op), RGN_TYPE_WINDOW, undo)), undo };
     } finally {
       x.operator_free(op);
     }

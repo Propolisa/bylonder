@@ -1,7 +1,7 @@
 // Edit Mode as Blender's mode on Main's object: Blender's operators enter it (the Mesh's BMEditMesh), edit it and leave
 // it; the view draws the edit mesh and its overlay; undo and redo load Blender's edit-mode steps.
 import assert from 'node:assert/strict';
-import { MeshBuilder, NullEngine, Scene } from '@babylonjs/core';
+import { ArcRotateCamera, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { createCollections } from '../src/blenkernel/scene/collections.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
@@ -17,7 +17,8 @@ import { createRNA } from '../src/makesrna/rna-bylonder.js';
 import { createMainModes } from '../src/editors/object/main-modes.js';
 import { createMainEditOverlay } from '../src/draw/overlay-main-edit.js';
 import { setOperatorScene } from '../src/windowmanager/blender-operators.js';
-import { registerOperator } from '../src/windowmanager/wm-operators.js';
+import { defaultOperator, operatorFailures, registerOperator } from '../src/windowmanager/wm-operators.js';
+import { provided } from '../src/port/wasm.js';
 import { blenderWindow, runWindow } from '../src/windowmanager/wm-areas.js';
 import { SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../src/windowmanager/wm-window.js';
 import { createEventSystem } from '../src/windowmanager/wm-event-system.js';
@@ -248,4 +249,26 @@ for (const [x, expected] of [[601, 'CLICK'], [640, 'CLICK_DRAG']]) {
   dom('pointerup', { button: 0, buttons: 0, clientX: x, clientY: 500, target: view });
   assert.deepEqual(page.filter((e) => !e.endsWith('RELEASE')), ['leftmouse PRESS', `leftmouse ${expected}`]);
 }
+
+// An operator a menu runs in the view gets the page's events: where its code stops as it runs, it is over and named, and
+// the next one runs.
+const camera = new ArcRotateCamera('view', 0, 1, 10, Vector3.Zero(), scene), rectOf = { left: 0, top: 0, width: 1000, height: 1000 };
+const menuView = { camera, canvas: { width: 1000, height: 1000, clientWidth: 1000, clientHeight: 1000, getBoundingClientRect: () => rectOf } };
+setOperatorScene({ sync, ...host, notify() {}, wm: () => wm, pointer: () => ({ x: 500, y: 500 }), view: () => menuView });
+const valueDrag = () => defaultOperator('wm.context_modal_mouse')?.run({ data_path_iter: 'selected_editable_objects', data_path_item: 'empty_display_size' }, { type: 'LEFTMOUSE', value: 'PRESS', x: 500, y: 500, view: menuView });
+valueDrag();
+assert.ok(wm.modal && !wm.modal.blender, 'the page runs it modally');
+const classCall = provided.bpy_class_call, thrown = [], own = globalThis.queueMicrotask;
+globalThis.queueMicrotask = (fn) => thrown.push(fn);
+provided.bpy_class_call = () => { throw new WebAssembly.RuntimeError('unreachable'); };
+dom('pointermove', { clientX: 520, clientY: 500, target: menuView });
+provided.bpy_class_call = classCall;
+globalThis.queueMicrotask = own;
+assert.throws(() => thrown.forEach((fn) => fn()), /unreachable/, 'the page is told');
+assert.equal(wm.modal, null, 'the mouse is free again');
+assert.deepEqual([operatorFailures.at(-1).id, operatorFailures.at(-1).kind, valueDrag()], ['wm.context_modal_mouse', 'trap', undefined], 'it is named and withheld');
+dom('pointermove', { clientX: 500, clientY: 500, target: view });
+press('KeyG', 'g');
+assert.ok(wm.modal?.blender, 'the next one runs');
+press('Escape', 'Escape');
 console.log("Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo; lattices, metaballs, surfaces and Curves have theirs; the browser's input runs through Blender's window");

@@ -613,12 +613,8 @@ static wmOperatorStatus page_modal(bContext *C, wmOperator *op, const wmEvent *e
 {
   return allowed_call(op, [&]() { return operator_calls().lookup(op->type).modal(C, op, event); });
 }
-static bool handling = false;
-/* Whether the page's window is handling an event (anim-api.cc's gestures are Blender's then). */
-bool wm_window_handling() { return handling; }
 static void operator_calls_wrap()
 {
-  handling = true;
   for (wmOperatorType *ot : WM_operatortypes_registered_get()) {
     operator_calls().add_new(ot, {ot->invoke, ot->exec, ot->modal});
     if (ot->invoke) {
@@ -634,7 +630,6 @@ static void operator_calls_wrap()
 }
 static void operator_calls_unwrap()
 {
-  handling = false;
   for (auto [ot, calls] : operator_calls().items()) {
     ot->invoke = calls.invoke;
     ot->exec = calls.exec;
@@ -759,6 +754,8 @@ static void wm_window_timers_process(wmWindowManager *wm)
 static bContext *handling_context = nullptr;
 /* The context of the event the window handles, for the module's gizmo map (editor-context.cc), or null. */
 bContext *wm_handling_context() { return handling_context; }
+/* Whether the page's window is run (anim-api.cc's gestures are Blender's then). */
+bool wm_window_handling() { return handling_context != nullptr; }
 
 /* Whether the window's events are handled now, each at the head of its queue. */
 static bool in_handlers = false;
@@ -769,7 +766,7 @@ static Set<const wmEventHandler *> &settled_handlers()
   return settled;
 }
 /* The modal handlers of the operators that ran in a dropped event, or that it added, and what a modal operator shows and
- * waits for, where none goes on. */
+ * waits for, where none goes on (another's gesture is still its own). */
 static void modal_drop(wmWindowManager *wm, wmWindow *win, const Vector<const wmOperator *> &running)
 {
   for (wmEventHandler &handler : win->runtime->modalhandlers.items_mutable()) {
@@ -792,6 +789,8 @@ static void modal_drop(wmWindowManager *wm, wmWindow *win, const Vector<const wm
   ED_screen_areas_iter (win, WM_window_get_active_screen(win), area) {
     ED_area_status_text(area, nullptr);
   }
+  WM_gestures_remove(win);
+  WM_cursor_grab_disable(win, nullptr);
   G.moving = 0;
 }
 /* After a trap in the window's work, or in an operator the page ran, which unwinds no C++: what it left behind is put
@@ -815,8 +814,6 @@ EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C, bool of_page)
   wm->op_undo_depth = 0;
   CTX_wm_window_set(C, win);
   modal_drop(wm, win, std::exchange(running_operators(), {}));
-  WM_gestures_remove(win);
-  WM_cursor_grab_disable(win, nullptr);
   if (std::exchange(in_handlers, false)) {
     BLI_pophead(&win->runtime->event_queue);
   }

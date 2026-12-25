@@ -459,9 +459,12 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the
   window does not have. A missing function returns 0 during an event and is recorded with the operator that reached it
   (`wm_event_operator`). A trap unwinds none of Blender's C++, so `wm_event_drop` puts the window back as before the
-  event: the event, the operator it ran, that operator's modal handler and the gestures are dropped, the operator types
-  are their own again, and its name is returned. The operator is withheld and later events go on; the error tray offers
-  a reload, as what the operator had half changed stays.
+  event: the event, the operator it ran, that operator's modal handler, timers and header text and the gestures are
+  dropped, the operator types are their own again, and its name is returned. The operator is withheld and later events go
+  on; what it had half changed stays. An operator the page runs itself (from a menu in the 3D View) is dropped the same
+  way, its modal steps and its dialog's OK included. The error tray names it, and offers a reload only for a trap outside
+  the window's events, operators and regions. A run of the window that an event asks for (a script's operator) only adds
+  to the queue that event's run handles.
 - **Every editor runs the window alike** (`windowmanager/wm-areas.js` `runWindow`): the scene flushed into Main before an
   operator may start and viewed after, one undo step when a finished operator makes one, and the popup it opened. An
   operator waiting for its File Browser is not one running modally.

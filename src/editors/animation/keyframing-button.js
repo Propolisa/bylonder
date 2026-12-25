@@ -7,6 +7,7 @@ import { editSource, registerOperators } from '../../windowmanager/wm-operators.
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
 import { blenderModule, newOperator } from '../../bmesh/bmesh-wasm.js';
+import { guard } from '../../windowmanager/wm-guard.js';
 import { OPERATOR_FINISHED } from './anim-area.js';
 
 const { exports: x, cString } = blenderModule;
@@ -47,7 +48,7 @@ export function blenderButton(area, regionType, b, done) {
     try { op = newOperator(idname, props); } catch { return false; }
     activate(b.id);
     try {
-      return !!(area.run(op, regionType) & OPERATOR_FINISHED);
+      return !!(guard(idname, () => area.run(op, regionType)) & OPERATOR_FINISHED);
     } finally {
       activate(0);
       done();
