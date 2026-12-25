@@ -138,7 +138,8 @@ looks (Themes) shape the work. The steps below change Preferences over it.
 7. **Show Blender's interface alone.** Blender Only, in System > Bylonder and in the application menu (the icon left of
    File), hides everything Bylonder adds: its panels, menu entries, editors, workspaces, node types and runtime choices,
    and the file title and run state around them. The Video Sequencer entry then opens Blender's own Sequencer instead of
-   KubeezCut. What is left is laid out as Blender lays it out. The application menu's icon turns into Blender's, and its
+   KubeezCut. What is left is laid out as Blender lays it out, and File > New > General opens Blender's own startup
+   file, as does the app's first start this way. The application menu's icon turns into Blender's, and its
    last entry, Show Bylonder's Features, brings everything back. Areas arranged in one way of showing stay as they were
    when the other is shown.
 

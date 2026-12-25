@@ -5,24 +5,15 @@ import { provided } from '../../port/wasm.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { iconSvg } from './icon.js';
 import { svgSize } from './svg-context.js';
+import { fontFamily, textMetrics, textWidth } from './text-width.js';
 
 const { exports: x, cString } = blenderModule;
 const decoder = new TextDecoder();
 
-const fontFamily = () => (globalThis.document && getComputedStyle(document.documentElement).getPropertyValue('--bl-font-family').trim()) || 'sans-serif';
 const monoFamily = () => (globalThis.document && getComputedStyle(document.documentElement).getPropertyValue('--bl-font-mono').trim()) || 'monospace';
 const fontOf = (size, mono = false) => `${size}px ${mono ? monoFamily() : fontFamily()}`;
-let measurer;
-const measure = () => (measurer ??= globalThis.OffscreenCanvas ? new OffscreenCanvas(1, 1).getContext('2d') : null);
-// Without a canvas (Node), text measures as a fixed share of its size per character.
-const metrics = (text, size, mono = false) => {
-  const ctx = measure();
-  if (!ctx) return { width: text.length * size * (mono ? 0.6 : 0.55), ascent: size * 0.73, descent: size * 0.21 };
-  ctx.font = fontOf(size, mono);
-  const m = ctx.measureText(text);
-  return { width: m.width, ascent: m.fontBoundingBoxAscent ?? size * 0.73, descent: m.fontBoundingBoxDescent ?? size * 0.21 };
-};
-provided.region_text_width = (pointer, length, size) => metrics(decoder.decode(new Uint8Array(x.memory.buffer, pointer >>> 0, length).slice()), size).width;
+const metrics = (text, size, mono = false) => textMetrics(text, size, fontOf(size, mono), mono ? 0.6 : 0.55);
+provided.region_text_width = (pointer, length, size) => textWidth(decoder.decode(new Uint8Array(x.memory.buffer, pointer >>> 0, length).slice()), size);
 provided.region_font_ascender = (size) => metrics('', size).ascent;
 // BLF_fixed_width: a monospace cell, whole pixels as Blender truncates it.
 provided.region_mono_width = (size) => Math.floor(metrics('0', size, true).width);

@@ -3,7 +3,7 @@
 // keeps equal to the scene: flushed before Blender's code runs, viewed after, with the selected meshes'
 // geometry given to it while an operator runs, an undo step when one finishes, and the popups it opens drawn by the
 // page. What Blender leaves unhandled goes to the page's keymaps (wm-event-system.js).
-import { configureWindow, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
+import { configureWindow, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_HUD, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
 import { regionView3D } from './view3d-project.js';
 import { RV3D_CAMOB } from './navigation.js';
 import { screenSettings, withContextArea } from '../screen/area-settings.js';
@@ -11,7 +11,7 @@ import { tagRedraw } from '../../draw/overlay-tool.js';
 import { blenderWindow, layoutAreas, runWindow, watchLayout, watchRedraws, windowModal } from '../../windowmanager/wm-areas.js';
 
 // The regions Blender draws in the page (view3d-regions.js), drawn again when its listeners tag them.
-const REGIONS = [RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
+const REGIONS = [RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_HUD, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 const pageRect = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 
 //   views(): the 3D Views; context: the 3D View as the context area (wm-operators.js inArea); wake(): the views draw

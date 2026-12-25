@@ -66,7 +66,9 @@ export function createViewportStatus({ world, editor, views, send }) {
     // In a mode other than Object Mode it names the object and its data instead (draw_selected_name).
     const mode = active?.metadata?.wbMode, dataName = mode && mode !== 'OBJECT' ? world.mainSync?.dataName(active) : null;
     const detail = `(${Math.round(world.animation.time.frame)}) ${dataName ? `${active.name} | ${dataName}` : `${collection}${active ? ' | ' + active.name : ''}`}`;
-    for (const view of views.all) view.setDetail?.(detail);
+    const keyed = !!active && !!world.mainSync?.hasKeyframe(active, world.animation.time.frame);
+    const overlay = views.all.some((view) => view.state?.show_stats) && world.mainSync.blender.statisticsOverlay();
+    for (const view of views.all) view.setDetail?.(detail, keyed, view.state?.show_stats ? overlay : null);
     const hints = world.wm?.modal
       ? [[['mouse_lmb'], 'Confirm'], [['mouse_rmb'], 'Cancel'], [['X', 'Y', 'Z'], 'Axis'], [['Shift'], 'Precision'], [['Ctrl'], 'Snap']]
       : [[['mouse_lmb'], 'Select'], [['mouse_mmb'], 'Rotate View'], [['mouse_rmb'], 'Object Context Menu']];
@@ -79,12 +81,12 @@ export function createViewportStatus({ world, editor, views, send }) {
       ? `Verts:${ratio(edit.verts)} | Edges:${ratio(edit.edges)} | Faces:${ratio(edit.faces)} | Tris:${count(edit.tris)}`
       : `Verts:${ratio(edit.verts)}`);
     // Outside an edit mesh or curve, Blender's own statistics: the evaluated scene with its instances (info_stats.cc).
-    const stats = blenderOnly() ? (statusInfo ??= createStatusInfo(world.mainSync.blender))() : edit && !armatureMode
+    const { stats, offline } = blenderOnly() ? (statusInfo ??= createStatusInfo(world.mainSync.blender))() : { stats: edit && !armatureMode
       ? `${collection}${active ? ' | ' + active.name : ''} | ${editGeometry()} | Objects:${editor.selection.size}/${world.objects.filter(n => !hidden(n)).length} | ${fps}`
-      : `${world.mainSync.blender.statistics()} | ${fps}`;
+      : `${world.mainSync.blender.statistics()} | ${fps}` };
     const viewLayers = cols && { list: cols.viewLayers().map(({ id, name }) => [id, name]), active: cols.layer().id };
-    const jobs = runningJobs(), next = JSON.stringify([hints, stats, viewLayers, jobs]);
-    if (next !== last) { last = next; send('status', { hints, stats, viewLayers, jobs }); }
+    const jobs = runningJobs(), next = JSON.stringify([hints, stats, offline, viewLayers, jobs]);
+    if (next !== last) { last = next; send('status', { hints, stats, offline, viewLayers, jobs }); }
   };
   return {
     tick() {

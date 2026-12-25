@@ -66,13 +66,15 @@ void operators_register();
 void ui_init();
 void movie_init();
 
-/* The Preferences' add-ons and extension repositories as Blender has them without a userpref.blend
- * (BKE_blendfile_userdef_from_defaults, which WM_init reads), for addon_utils to enable as the scripts load. */
-static void addons_init()
+/* What the Preferences hold beyond the compiled in defaults without a userpref.blend
+ * (BKE_blendfile_userdef_from_defaults, which WM_init reads): the add-ons, for addon_utils to enable as the scripts load,
+ * the extension repositories and the catalogs each asset shelf shows. */
+static void userdef_lists_init()
 {
   UserDef *defaults = BKE_blendfile_userdef_from_defaults();
   BLI_movelisttolist(&U.addons, &defaults->addons);
   BLI_movelisttolist(&U.extension_repos, &defaults->extension_repos);
+  BLI_movelisttolist(&U.asset_shelves_settings, &defaults->asset_shelves_settings);
   BKE_blender_userdef_data_free(defaults, false);
   MEM_delete(defaults);
 }
@@ -107,7 +109,7 @@ static void blender_init()
   fonts_init();
   BKE_materials_init();
   ui_init();
-  addons_init();
+  userdef_lists_init();
   operators_register();
 }
 

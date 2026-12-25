@@ -80,7 +80,9 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const detail = Object.assign(document.createElement('span'), { className: 'view-detail' });
   // The render engine's info (EEVEE's info_append: shaders left to compile).
   const info = Object.assign(document.createElement('span'), { className: 'view-info', hidden: true });
-  label.append(name, detail, info);
+  // Its Statistics overlay (ED_info_draw_stats).
+  const stats = Object.assign(document.createElement('div'), { className: 'view-stats', hidden: true });
+  label.append(name, detail, info, stats);
   const gizmo = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   gizmo.setAttribute('viewBox', '-48 -48 96 96');
   gizmo.classList.add('nav-gizmo');
@@ -152,7 +154,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const regions = createRegions({
     view, area: (layout) => world.view3dArea(view, layout), scene: world.mainSync, changed: () => sync(), undoPush: (name) => ctx.rna.host.undoPush?.(name), ui: headerUI });
   header.replaceChildren(regions.header);
-  section.append(regions.toolHeader, regions.sidebar, regions.shelf);
+  section.append(...regions.over);
   view.regions = regions;
   // The navigation gizmo and buttons (VIEW3D_GGT_navigate), drawn from this view's camera: a left press invokes
   // Blender's operator as the gizmo does, a drag running it modally (view3d.zoom, move, rotate) and a click on an axis
@@ -165,7 +167,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     operate(idname, {}, e);
   });
   const projection = iconButton('view_perspective', 'Switch the current view from perspective/orthographic projection (Numpad 5)', () => operate('view3d.view_persportho'));
-  const zoom = iconButton('viewzoom', 'Zoom in/out in the view (drag)', () => {});
+  const zoom = iconButton('view_zoom', 'Zoom in/out in the view (drag)', () => {});
   const pan = iconButton('view_pan', 'Move the view (drag)', () => {});
   // Lock Camera to View stands in for the projection while the view looks through the camera.
   const lock = iconButton('view_unlocked', 'Lock Camera to View', () => { state.lock_camera = !state.lock_camera; sync(); });
@@ -275,7 +277,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     nameView();
     section.classList.toggle('overlays-off', !state.overlays);
     section.classList.toggle('gizmos-off', !navigates());
-    label.hidden = state.show_text === false;
+    name.hidden = detail.hidden = state.show_text === false;
     section.classList.toggle('camera-view', state.cameraView);
     projection.hidden = state.cameraView;
     lock.hidden = !state.cameraView;
@@ -352,7 +354,16 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     if (queued || (solidFilm && !solidFilm.converged && view.cssSize()[0])) views.wake();
     if (info.textContent !== text) Object.assign(info, { textContent: text, hidden: !text });
   };
-  view.setDetail = text => { if (detail.textContent !== text) detail.textContent = text; };
+  // `keyed`: whether the object it names has a key on this frame.
+  // `counts`: the statistics to show (BlenderMain.statisticsOverlay), or null.
+  view.setDetail = (text, keyed, counts) => {
+    if (detail.textContent !== text) detail.textContent = text;
+    detail.classList.toggle('is-keyed', keyed);
+    stats.hidden = !counts;
+    if (!counts) return;
+    stats.style.gridTemplateColumns = `${counts.column}px auto`;
+    stats.replaceChildren(...counts.rows.flat().map((cell) => Object.assign(document.createElement('span'), { textContent: cell })));
+  };
   view.sync = sync;
   view.dispose = () => {
     views.remove(view);

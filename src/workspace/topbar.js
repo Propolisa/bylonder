@@ -1,6 +1,7 @@
 import { menuButton, openMenu, reopenBarMenu } from '../editors/interface/menu.js';
 import { registerOperators, kw } from '../windowmanager/wm-operators.js';
 import { iconEl, iconButton, iconStyle } from '../editors/interface/icon.js';
+import { fitText } from '../editors/interface/text-width.js';
 import { fullDate, timeAgo } from './relative-time.js';
 import { listedDemoFiles, openDemoFile, openFromUrl } from './demo-files.js';
 import { GENERAL } from './examples.js';
@@ -8,7 +9,7 @@ import { OWN_SCREENS, fileScreenName, workspaceId } from '../editors/screen/file
 import { blenderOnly, onBlenderOnly } from '../windowmanager/blender-only.js';
 import templates from '../editors/screen/screens.json' with { type: 'json' };
 
-export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow, workspacesChanged }) {
+export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, newProject, recentProjects, openProject, openBlend, openFile, saveAs, findMissingFiles, recoverLastSession, recoverAutoSave, sceneWindow, workspacesChanged, workspaceShown }) {
   const $ = id => document.getElementById(id);
   const click = id => () => $(id).click();
   const bar = $('appbar');
@@ -30,11 +31,12 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const sendScreen = (mode) => send('screen', { screen: screen(), workspace: workspace(), mode });
   // As ED_workspace_change: the workspace's object mode where it differs from the last one's.
   const setWorkspace = id => {
-    const mode = (w) => workspaces.find((x) => x.id === w).mode, changed = mode(id) !== mode(selected);
+    const mode = (w) => workspaces.find((x) => x.id === w).mode, previous = selected, changed = mode(id) !== mode(previous);
     selected = id;
     if (dock.maximized !== 'scene') dock.maximize('scene');
     sendScreen(changed ? mode(id) : null);
     sync();
+    workspaceShown(id, previous);
   };
   const recent = [];
   // Bylonder's projects, by name.
@@ -188,7 +190,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     listed = list;
     workspaces = workspacesOf(list);
     tabs.replaceChildren(...workspaces.map(({ id, name }) => {
-      const tab = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => setWorkspace(id) });
+      const tab = Object.assign(document.createElement('button'), { type: 'button', onclick: () => setWorkspace(id) });
+      tab.append(fitText(Object.assign(document.createElement('span'), { textContent: name })));
       tab.dataset.workspace = id;
       tab.toggleAttribute('data-bylonder', isOwn(id));
       return tab;
@@ -287,7 +290,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     workspace,
     splash,
     connect: connected,
-    status({ hints: list = [], stats: text = '', viewLayers, jobs: running = [] }) {
+    status({ hints: list = [], stats: text = '', offline = false, viewLayers, jobs: running = [] }) {
       jobs.replaceChildren(...running.map(job));
       if (viewLayers) {
         viewLayer.replaceChildren(...viewLayers.list.map(([value, textContent]) => Object.assign(document.createElement('option'), { value, textContent })));
@@ -301,7 +304,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
         span.append(label);
         return span;
       }));
-      stats.textContent = text;
+      stats.replaceChildren(...(offline ? [Object.assign(document.createElement('span'), { className: 'bl-offline', title: 'Online access is off: Preferences > System > Network' })] : []), text);
+      stats.firstElementChild?.append(iconEl('internet_offline'));
     },
   };
 }

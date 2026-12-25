@@ -422,6 +422,28 @@ EXPORT(wm_area_regions_shown) const char *wm_area_regions_shown(bContext *C, Scr
   return json.c_str();
 }
 
+/* blender-port: area.cc region_azones_add and region_azone_edge_poll, whose zones follow Blender's own layout of the
+ * regions, which the page replaces: the hidden regions a tab at the area's edge shows again, as JSON [[regiontype, its
+ * edge (RGN_ALIGN_*)]]. */
+EXPORT(wm_area_hidden_regions) const char *wm_area_hidden_regions(const ScrArea *area)
+{
+  static std::string json;
+  json = "[";
+  const auto hidden = [](const ARegion *region) { return region && (region->flag & (RGN_FLAG_HIDDEN | RGN_FLAG_TOO_SMALL)); };
+  for (const ARegion &region : area->regionbase) {
+    const int edge = RGN_ALIGN_ENUM_FROM_MASK(region.alignment);
+    if (!hidden(&region) || (region.flag & RGN_FLAG_POLL_FAILED) || region.regiontype == RGN_TYPE_TOOL_HEADER ||
+        !ELEM(edge, RGN_ALIGN_TOP, RGN_ALIGN_BOTTOM, RGN_ALIGN_LEFT, RGN_ALIGN_RIGHT) || area->winy < int(ED_area_headersize() * 1.5f) ||
+        ((region.alignment & (RGN_SPLIT_PREV | RGN_ALIGN_HIDE_WITH_PREV)) && hidden(region.prev)))
+    {
+      continue;
+    }
+    json += (json.size() > 1 ? ",[" : "[") + std::to_string(region.regiontype) + "," + std::to_string(edge) + "]";
+  }
+  json += "]";
+  return json.c_str();
+}
+
 /* A 3D View's view as the page's camera has it (port-override: Bylonder navigates the view, ED_view3d_update_viewmat
  * with Babylon's camera as its matrices): view and window matrices (Blender's axes, column-major) and whether it is a
  * perspective view, for its window region. */
@@ -974,6 +996,31 @@ EXPORT(wm_area_operator_invoke) const char *wm_area_operator_invoke(bContext *C,
     CTX_wm_region_set(C, region_prev);
   });
 }
+
+/* The last operator run again with its properties as the redo panel set them, in the region it ran in, once the page has
+ * undone it (ED_undo_operator_repeat_cb_evt, undo-api.cc). Returns event_result's JSON. */
+EXPORT(wm_operator_repeat) const char *wm_operator_repeat(bContext *C, ScrArea *area)
+{
+  return wm_window_handle(C, [&](wmWindowManager * /*wm*/, wmWindow * /*win*/) {
+    ScrArea *area_prev = CTX_wm_area(C);
+    ARegion *region_prev = CTX_wm_region(C);
+    ARegion *hud = BKE_area_find_region_type(area, RGN_TYPE_HUD);
+    ARegion *region = hud ? ui::ED_area_type_hud_redo_region_find(area, hud) : nullptr;
+    CTX_wm_area_set(C, area);
+    CTX_wm_region_set(C, region ? region : BKE_area_find_region_active_win(area));
+    wmOperator *op = WM_operator_last_redo(C);
+    if (op && WM_operator_repeat_check(C, op) && WM_operator_poll(C, op->type)) {
+      if (op->type->check) {
+        op->type->check(C, op);
+      }
+      WM_operator_repeat(C, op);
+    }
+    CTX_wm_area_set(C, area_prev);
+    CTX_wm_region_set(C, region_prev);
+  });
+}
+/* The redo panels put away, as they go when the page undoes the operator they show. */
+EXPORT(wm_operator_redo_clear) void wm_operator_redo_clear(bContext *C) { ui::ED_area_type_hud_clear(CTX_wm_manager(C), nullptr); }
 
 /* The window handled with no input, for its timers and notifiers (each animation frame while it has some, wm_pending). */
 EXPORT(wm_tick) const char *wm_tick(bContext *C)

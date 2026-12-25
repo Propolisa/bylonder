@@ -2,7 +2,7 @@
 // a theme color takes that color from the Preferences' active theme, so a theme preset or an edited color restyles the
 // app. Theme colors no token stands for are greyed in the Themes section (THEMED).
 const WIDGET = (wcol, part) => ['user_interface', wcol, part];
-// Token: the theme color's path from Theme.
+// Token: the theme color's path from Theme, or a share's (a blend, a saturation).
 export const TOKENS = {
   '--bl-topbar': ['topbar', 'space', 'header'],
   '--bl-header': ['properties', 'space', 'header'],
@@ -30,6 +30,12 @@ export const TOKENS = {
   '--bl-toolbar-item': WIDGET('wcol_toolbar_item', 'inner'), '--bl-toolbar-item-sel': WIDGET('wcol_toolbar_item', 'inner_sel'),
   '--bl-toolbar-item-text': WIDGET('wcol_toolbar_item', 'text'),
   '--bl-tooltip': WIDGET('wcol_tooltip', 'inner'),
+  '--bl-editor-outline': ['user_interface', 'editor_outline'], '--bl-editor-outline-active': ['user_interface', 'editor_outline_active'],
+  '--bl-outliner-header': ['outliner', 'space', 'header'],
+  '--bl-icon-saturation': ['user_interface', 'icon_saturation'],
+  '--bl-state-blend': WIDGET('wcol_state', 'blend'),
+  ...Object.fromEntries(Object.entries({ changed: 'changed', keyed: 'key', animated: 'anim', driven: 'driven', overridden: 'overridden' })
+    .map(([state, name]) => [`--bl-state-${state}`, WIDGET('wcol_state', `inner_${name}_sel`)])),
 };
 // The theme structs' properties a token stands for, by struct: { ThemeWidgetColors: Set('inner', ...) }.
 export const THEMED = {};
@@ -43,8 +49,8 @@ const resolve = (theme, path) => path.reduce((struct, name) => struct?.[name], t
 export function applyTheme(theme, documents) {
   for (const [token, path] of Object.entries(TOKENS)) {
     const owner = resolve(theme, path.slice(0, -1)), value = owner?.[path.at(-1)];
-    if (!value) continue;
+    if (value === undefined) continue;
     (THEMED[owner.bl_rna.identifier] ??= new Set()).add(path.at(-1));
-    for (const doc of documents) doc.documentElement.style.setProperty(token, hex(value, path.at(-1) === 'header'));
+    for (const doc of documents) doc.documentElement.style.setProperty(token, typeof value === 'number' ? `${value * 100}%` : hex(value, path.at(-1) === 'header'));
   }
 }

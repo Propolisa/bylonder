@@ -84,6 +84,5 @@
   "PreferencesView.use_translate_reports": {"status":"not-yet","reason":"Bylonder has no translations"},
   "PreferencesView.use_translate_tooltips": {"status":"not-yet","reason":"Bylonder has no translations"},
   "StudioLight.*": {"status":"not-yet","reason":"Not honored by Bylonder yet"},
-  "USERPREF_PT_ndof_settings": {"status":"not-on-web","reason":"Bylonder is built without NDOF device input"},
-  "View3DOverlay.show_stats": {"status":"not-yet","reason":"The 3D View does not draw scene statistics yet: they show in the Status Bar."}
+  "USERPREF_PT_ndof_settings": {"status":"not-on-web","reason":"Bylonder is built without NDOF device input"}
 }

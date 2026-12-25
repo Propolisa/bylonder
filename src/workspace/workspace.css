@@ -8,9 +8,10 @@ body{height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-
 #appbar .bl-logo{display:inline-flex;align-items:center;padding:0 6px 0 3px;color:var(--bl-text)}#appbar .bl-logo .bl-icon{width:17px;height:17px}
 #topbar-menus{display:flex;gap:0;height:auto;padding:0;background:none;border:0}
 /* template_ID_tabs: each tab its name and a unit wide, after the menus' separator. */
-#workspace-tabs{position:relative;display:flex;align-items:flex-end;align-self:stretch;gap:0;height:auto;margin:2px 0 0 17px;padding:0 1px;background:var(--bl-tabs);border:0}
+#workspace-tabs{position:relative;display:flex;align-items:flex-end;align-self:stretch;gap:0;height:auto;margin:2px 0 0 13px;padding:0 1px;background:var(--bl-tabs);border:0}
 #workspace-tabs::before{content:"";position:absolute;left:-8px;top:-1px;width:1px;height:var(--bl-row);background:var(--bl-header)}
 #workspace-tabs button{height:var(--bl-row);margin-bottom:1px;padding:0 calc(var(--bl-row)*.5);border:0;border-radius:var(--bl-radius);background:transparent;color:var(--bl-text-dim);font:var(--bl-font)}
+#workspace-tabs>.bl-icon-button{width:calc(var(--bl-row)*1.05);padding:0}
 #workspace-tabs button:hover{color:var(--bl-text);background:#ffffff0a}#workspace-tabs button.active{background:var(--bl-header);color:var(--bl-text)}
 /* The Scene and View Layer selectors as template_ID lays them out, in UI units: the type's icon and arrow, which open the
    list with the name (a select over both), then the name, New and Unlink, each a line apart. */
@@ -24,6 +25,7 @@ body{height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-
 .bl-scene-selector option{background:var(--bl-menu)}
 .bl-scene-selector>span{display:inline-flex}
 .bl-scene-selector button{justify-content:center;width:var(--bl-row);min-width:0;height:100%;padding:0;border:0;border-left:1px solid var(--bl-widget-line);border-radius:0;background:var(--bl-widget);color:var(--bl-text)}
+#scene-pin{margin-left:calc(var(--bl-row)*-1);border:0;background:none}#scene-pin[aria-pressed=false]{opacity:.5}
 .bl-scene-selector button:disabled{opacity:.5}.bl-scene-selector button:disabled>.bl-icon{opacity:.25}
 #workspace{height:auto;flex:1;min-height:0}
 body{display:flex;flex-direction:column;height:100dvh}

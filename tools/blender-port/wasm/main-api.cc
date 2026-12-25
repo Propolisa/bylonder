@@ -622,6 +622,18 @@ EXPORT(main_statistics) const char *main_statistics(BlenderMain *ctx)
   ED_info_stats_clear(ctx->wm, ctx->view_layer);
   return ED_info_statusbar_string_ex(ctx->bmain, ctx->scene, ctx->view_layer, STATUSBAR_SHOW_STATS);
 }
+/* The same as the 3D View's Statistics overlay draws them (ED_info_draw_stats), recorded with rows of `line` pixels down
+ * from `line * 100`. */
+extern "C" void region_draw_begin(int winx, int winy);
+extern "C" const char *region_draw_end();
+EXPORT(main_statistics_overlay) const char *main_statistics_overlay(BlenderMain *ctx, int line)
+{
+  int y = line * 100;
+  region_draw_begin(y, y);
+  ED_info_stats_clear(ctx->wm, ctx->view_layer);
+  ED_info_draw_stats(ctx->bmain, ctx->scene, ctx->view_layer, nullptr, 0, &y, line);
+  return region_draw_end();
+}
 
 /* The IDs the depsgraph updated since the last call, taken: their count, then each one (main_update) and its flags. */
 EXPORT(main_updates) int main_updates()
@@ -2111,9 +2123,6 @@ FileReader *BLI_filereader_new_gzip(FileReader * /*base*/) { return nullptr; }
 
 /* port-override: the module has no GPU materials, so a material's list of them is empty. */
 void GPU_material_free(ListBaseT<LinkData> * /*gpumaterial*/) {}
-
-/* As area.cc defines it for the regions Bylonder's areas have, none of which overlap. */
-bool ED_region_is_overlap(int /*spacetype*/, int /*regiontype*/) { return false; }
 
 /* As wm_window.cc defines them, for the one window. */
 Scene *WM_window_get_active_scene(const wmWindow *win) { return win->scene; }

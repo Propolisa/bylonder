@@ -2,6 +2,7 @@
 // interface_region_menu_popup.cc, interface_handlers.cc). Sizes are multiples of the UI unit (--bl-row).
 import { keysLabel } from '../../windowmanager/input/keymap.js';
 import { iconEl } from './icon.js';
+import { fitText } from './text-width.js';
 import { onBack } from '../../windowmanager/wm-back.js';
 
 // Blender's timings in ms (sub-menu auto-open, auto-scroll, towards-submenu grace) and its fixed screen margin in px.
@@ -363,7 +364,7 @@ export function menuButton(label, items, { icon, className = '', title, blender 
   button.className = 'bl-pulldown ' + className;
   if (title) button.title = title;
   if (icon) button.append(iconEl(icon));
-  if (label) button.append(Object.assign(document.createElement('span'), { textContent: label }));
+  if (label) button.append(fitText(Object.assign(document.createElement('span'), { textContent: label })));
   const open = () => {
     openMenu(items, button);
     bar = { button, open };

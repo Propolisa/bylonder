@@ -1,42 +1,62 @@
-// The Image Editor's main region as Blender's draw engines draw it (image engine and overlay_edit_uv.cc), drawn by
-// Babylon in a scene of its own on the app's engine: the image through the region's View2D, over the transparency
-// checkerboard, and the UV editor's view of the edit mesh (image-api.cc view_edit_uv_extract): faces, edges and
-// vertices colored by their UV selection in the theme's Image Editor colors.
-import { Color4, Constants, Effect, FreeCamera, Mesh, MeshBuilder, Scene, ShaderMaterial, Vector3, VertexBuffer, VertexData } from '@babylonjs/core';
+// The Image Editor's main region as Blender's draw engines draw it, by Babylon in a scene of its own on the app's
+// engine: the image through the region's View2D, over the transparency checkerboard (image_engine_color_frag), and what
+// the overlay engine draws over it (draw/overlay-image.js): the grid, and the UVs being edited, colored by their UV
+// selection (image-api.cc view_edit_uv_extract), or the active object's. It draws in linear light, shown as sRGB last.
+import { Color4, Constants, Effect, FreeCamera, Mesh, MeshBuilder, PostProcess, Scene, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { contextStruct, pointerOf } from '../../python/bpy_rna.js';
 import { imageTexture, imagePremultiplied } from '../../imbuf/image-textures.js';
-import { overlayMaterial } from '../../draw/overlay-edit-mesh.js';
-import { pointSprites, setPoints } from '../../draw/point-sprites.js';
+import { createImageOverlays, toLinear } from '../../draw/overlay-image.js';
+import { cursorCircle, cursorLines } from '../../draw/overlay-cursor.js';
 
-const { exports: x, withArrays } = blenderModule;
+const { exports: x } = blenderModule;
 // overlay_shader_shared.hh's flags, as view_edit_uv_extract gives them per corner.
-const VERT_UV_SELECT = 1 << 3, EDGE_UV_SELECT = 1 << 5, FACE_UV_SELECT = 1 << 7;
-// SCE_SELECT_* and UV_SELECT_* of ToolSettings.
-const UV_SELECT_VERT = 1;
+const VERT_UV_SELECT = 1 << 3, VERT_UV_PINNED = 1 << 4, EDGE_UV_SELECT = 1 << 5, FACE_UV_ACTIVE = 1 << 6, FACE_UV_SELECT = 1 << 7;
+const PINNED = [1, 0, 0, 1];
 
-// The image, its alpha over Blender's transparency checkerboard (image_engine_color_frag), shown in the Standard view
-// transform's sRGB until the display transform is OpenColorIO's.
+// The image, its alpha over Blender's transparency checkerboard, in the linear light it is kept in.
 Effect.ShadersStore.blImageVertexShader = `precision highp float;
 attribute vec3 position; attribute vec2 uv; uniform mat4 worldViewProjection; varying vec2 vUV;
 void main() { vUV = uv; gl_Position = worldViewProjection * vec4(position, 1.0); }`;
 Effect.ShadersStore.blImageFragmentShader = `precision highp float;
 varying vec2 vUV; uniform sampler2D image; uniform bool imagePremultiplied; uniform float checkerSize; uniform vec3 checkerA; uniform vec3 checkerB;
-vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
   vec4 color = texture(image, vUV);
   if (imagePremultiplied && !(color.a == 0.0 || color.a == 1.0)) color.rgb /= color.a;
   vec2 cell = floor(gl_FragCoord.xy / checkerSize);
   vec3 checker = mod(cell.x + cell.y, 2.0) < 1.0 ? checkerA : checkerB;
-  gl_FragColor = vec4(mix(checker, srgb(max(color.rgb, 0.0)), clamp(color.a, 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(mix(checker, max(color.rgb, 0.0), clamp(color.a, 0.0, 1.0)), 1.0);
+}`;
+// The Standard view transform, until the display transform is OpenColorIO's.
+Effect.ShadersStore.blImageDisplayFragmentShader = `precision highp float;
+varying vec2 vUV; uniform sampler2D textureSampler;
+void main() {
+  vec3 c = max(texture2D(textureSampler, vUV).rgb, 0.0);
+  gl_FragColor = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
 }`;
 
-const rgba = (c, alpha = 1) => [c[0], c[1], c[2], c[3] ?? alpha];
+// The 2D cursor (overlay_cursor.hh), as the 3D View's in the plane of the region, a unit to each side.
+function cursorElement() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '-1.05 -1.05 2.1 2.1');
+  svg.setAttribute('class', 'bl-image-cursor');
+  for (const { positions, colors } of [cursorCircle(), cursorLines()]) {
+    for (let i = 0; i < positions.length / 3; i += 2) {
+      const [x1, y1, , x2, y2] = positions.slice(i * 3), [r, g, b] = colors.slice(i * 4).map((v) => Math.round(v * 255));
+      if (x1 === x2 && y1 === y2) continue;
+      const line = document.createElementNS(svg.namespaceURI, 'line');
+      for (const [name, value] of Object.entries({ x1, y1: -y1, x2, y2: -y2, stroke: `rgb(${r} ${g} ${b})` })) line.setAttribute(name, value);
+      svg.append(line);
+    }
+  }
+  return svg;
+}
 
 export function createImageView(main, engine, views) {
   const canvas = Object.assign(document.createElement('canvas'), { className: 'bl-image-view' });
   Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
-  main.prepend(canvas);
+  const cursor = cursorElement();
+  main.prepend(canvas, cursor);
   const scene = new Scene(engine);
   scene.skipPointerMovePicking = true;
   const camera = new FreeCamera('Image Editor', new Vector3(0, 0, -1), scene);
@@ -50,60 +70,68 @@ export function createImageView(main, engine, views) {
   const material = new ShaderMaterial('Image', scene, 'blImage', { attributes: ['position', 'uv'], uniforms: ['worldViewProjection', 'imagePremultiplied', 'checkerSize', 'checkerA', 'checkerB'], samplers: ['image'] });
   material.backFaceCulling = false;
   material.setFloat('checkerSize', 8);
-  material.setColor3('checkerA', { r: 0.15, g: 0.15, b: 0.15 });
-  material.setColor3('checkerB', { r: 0.2, g: 0.2, b: 0.2 });
+  for (const [name, value] of [['checkerA', 0.15], ['checkerB', 0.2]]) { const [r, g, b] = toLinear([value, value, value]); material.setColor3(name, { r, g, b }); }
   quad.material = material;
   const view = views.add({ canvas, camera, active: true, input: false });
-  // The UV overlay: faces, edges and vertices, each a mesh of its own with the overlay's material (overlay-edit-mesh.js).
-  const part = (name, options) => Object.assign(new Mesh(name, scene), { isPickable: false, alwaysSelectAsActiveMesh: true, material: overlayMaterial(scene, name, options) });
-  const faces = part('UV Faces', { fillMode: Constants.MATERIAL_TriangleFillMode, alpha: true });
-  const edges = part('UV Edges', { fillMode: Constants.MATERIAL_LineListDrawMode });
-  const verts = pointSprites(part('UV Vertices', { fillMode: Constants.MATERIAL_PointFillMode, round: 1 }));
+  new PostProcess('Image Display', 'blImageDisplay', { camera, engine, size: 1, samplingMode: Texture.NEAREST_SAMPLINGMODE, textureType: Constants.TEXTURETYPE_HALF_FLOAT });
+  const overlays = createImageOverlays(scene, engine);
   let shown = null;
 
-  function setGeometry(mesh, positions, colors, indices) {
-    if (!positions.length) { mesh.setEnabled(false); return; }
-    const data = Object.assign(new VertexData(), { positions, indices });
-    data.applyToMesh(mesh, true);
-    mesh.setVerticesData(VertexBuffer.ColorKind, colors, true, 4);
-    mesh.setEnabled(true);
-  }
-  // The edit mesh of the object in Edit Mode, as the UV editor shows it (uvedit_face_visible_test and the flags).
-  function drawUVs(edit, theme, selectMode) {
-    const scenePointer = pointerOf(contextStruct().scene)[2];
-    const header = edit ? x.view_edit_uv_extract(scenePointer, edit.ob) >>> 0 : 0;
-    if (!header) { [faces, edges, verts].forEach((m) => m.setEnabled(false)); return; }
-    const [corners, faceCount, uvPointer, flagPointer, visiblePointer] = new Uint32Array(x.memory.buffer, header >>> 0, 5);
+  // The edit mesh of the object in Edit Mode as the UV Editor shows it (uvedit_face_visible_test and the flags), what is
+  // selected drawn last, as Blender's depths put it on top.
+  function editedUVs(edit, theme, { vertices, edgeSelect }, { edge_display_type: style, show_faces: showFaces, uv_opacity: opacity }) {
+    const header = x.view_edit_uv_extract(pointerOf(contextStruct().scene)[2], edit.ob) >>> 0;
+    if (!header) return null;
+    const [corners, faceCount, uvPointer, flagPointer, visiblePointer] = new Uint32Array(x.memory.buffer, header, 5);
     const uvs = new Float32Array(x.memory.buffer, uvPointer >>> 0, corners * 2).slice();
     const flags = new Uint8Array(x.memory.buffer, flagPointer >>> 0, corners).slice(), visible = new Uint8Array(x.memory.buffer, visiblePointer >>> 0, faceCount).slice();
     const offs = edit.mesh.face_offsets, triangles = edit.mesh.corner_tris(), owners = edit.mesh.corner_tri_faces();
-    const at = (c) => [uvs[c * 2], uvs[c * 2 + 1], 0];
-    const facePositions = [], faceColors = [], faceIndices = [];
-    for (let t = 0; t < owners.length; t++) {
-      const f = owners[t];
-      if (!visible[f]) continue;
-      const color = flags[triangles[t * 3]] & FACE_UV_SELECT ? rgba(theme.face_select) : rgba(theme.face);
-      for (let k = 0; k < 3; k++) { facePositions.push(...at(triangles[t * 3 + k])); faceColors.push(...color); faceIndices.push(faceIndices.length); }
+    const [face, faceSelect, active, wire, edgeColor, vertex, vertexSelect] = [theme.face, theme.face_select, theme.editmesh_active, theme.wire_edit, theme.edge_select, theme.vertex, theme.vertex_select].map(toLinear);
+    const plain = { BLACK: [0, 0, 0, 1], WHITE: [1, 1, 1, 1], DASH: [0.35, 0.35, 0.35, 1] }[style], unselected = plain ?? (edgeSelect ? wire.map((c, i) => (i < 3 ? c * 0.5 : c)) : wire);
+    for (const color of [face, faceSelect, active]) color[3] *= opacity;
+    if (vertices) edgeColor[3] = unselected[3] = opacity;
+    const faces = { positions: [], colors: [] }, edges = [[], []], points = [{ positions: [], colors: [] }, { positions: [], colors: [] }];
+    for (let t = 0; showFaces && t < owners.length; t++) {
+      if (!visible[owners[t]]) continue;
+      const flag = flags[triangles[t * 3]], color = flag & FACE_UV_ACTIVE ? active : flag & FACE_UV_SELECT ? faceSelect : face;
+      for (let k = 0; k < 3; k++) { const c = triangles[t * 3 + k]; faces.positions.push(uvs[c * 2], uvs[c * 2 + 1], 0); faces.colors.push(...color); }
     }
-    setGeometry(faces, facePositions, faceColors, faceIndices);
-    const edgePositions = [], edgeColors = [], edgeIndices = [], vertPositions = [], vertColors = [], vertIndices = [];
     for (let f = 0; f < faceCount; f++) {
       if (!visible[f]) continue;
       for (let c = offs[f]; c < offs[f + 1]; c++) {
-        const next = c + 1 < offs[f + 1] ? c + 1 : offs[f];
-        const color = flags[c] & EDGE_UV_SELECT ? rgba(theme.edge_select) : rgba(theme.wire_edit);
-        for (const corner of [c, next]) { edgePositions.push(...at(corner)); edgeColors.push(...color); edgeIndices.push(edgeIndices.length); }
-        if (selectMode === UV_SELECT_VERT) {
-          vertPositions.push(...at(c));
-          vertColors.push(...(flags[c] & VERT_UV_SELECT ? rgba(theme.vertex_select) : rgba(theme.vertex)));
-          vertIndices.push(vertIndices.length);
-        }
+        const next = c + 1 < offs[f + 1] ? c + 1 : offs[f], select = edgeSelect ? EDGE_UV_SELECT : VERT_UV_SELECT;
+        const from = !!(flags[c] & select), to = edgeSelect ? from : !!(flags[next] & select);
+        edges[from && to ? 1 : 0].push([uvs[c * 2], uvs[c * 2 + 1], uvs[next * 2], uvs[next * 2 + 1], from ? edgeColor : unselected, to ? edgeColor : unselected]);
+        if (!vertices) continue;
+        const selected = !!(flags[c] & (VERT_UV_SELECT | FACE_UV_SELECT)), list = points[selected ? 1 : 0];
+        list.positions.push(uvs[c * 2], uvs[c * 2 + 1], 0);
+        list.colors.push(...(selected ? vertexSelect : flags[c] & VERT_UV_PINNED ? PINNED : vertex));
       }
     }
-    setGeometry(edges, edgePositions, edgeColors, edgeIndices);
-    setPoints(verts, { point: [vertPositions, 3], color: [vertColors, 4] }, vertIndices.length);
-    verts.setEnabled(true);
-    verts.material.setFloat('pointSize', theme.vertex_size * devicePixelRatio);
+    return { faces, edges: edges.flat(), points: { positions: points.flatMap((p) => p.positions), colors: points.flatMap((p) => p.colors) } };
+  }
+  // The active object's UVs as a guide (show_wireframe_uv_guide), in the theme's UV shadow color.
+  function guideUVs(object, theme, opacity) {
+    const header = object ? x.view_mesh_uv(pointerOf(object)[2]) >>> 0 : 0;
+    if (!header) return null;
+    const [corners, faceCount, uvPointer, offsetPointer] = new Uint32Array(x.memory.buffer, header, 4);
+    const uvs = new Float32Array(x.memory.buffer, uvPointer >>> 0, corners * 2), offs = new Int32Array(x.memory.buffer, offsetPointer >>> 0, faceCount + 1);
+    const color = toLinear(theme.uv_shadow), edges = [];
+    color[3] *= opacity;
+    for (let f = 0; f < faceCount; f++) {
+      const first = offs[f], end = offs[f + 1];
+      for (let c = first; c < end; c++) {
+        const next = c + 1 < end ? c + 1 : first;
+        edges.push([uvs[c * 2], uvs[c * 2 + 1], uvs[next * 2], uvs[next * 2 + 1], color, color]);
+      }
+    }
+    return { faces: { positions: [], colors: [] }, edges, points: { positions: [], colors: [] } };
+  }
+  // Which elements show and what an edge's color says (MeshUVs::begin_sync).
+  function elements({ tool_settings: settings }) {
+    if (!settings.use_uv_select_sync) return { vertices: settings.uv_select_mode !== 'EDGE', edgeSelect: settings.uv_select_mode === 'EDGE' };
+    const [vertex] = settings.mesh_select_mode;
+    return { vertices: settings.uv_sticky_select_mode === 'SHARED_VERTEX' || vertex, edgeSelect: !vertex };
   }
 
   return {
@@ -112,9 +140,8 @@ export function createImageView(main, engine, views) {
     draw({ space, view2d, edit }) {
       const [xmin, xmax, ymin, ymax] = view2d;
       Object.assign(camera, { orthoLeft: xmin, orthoRight: xmax, orthoBottom: ymin, orthoTop: ymax });
-      const { preferences, tool_settings: settings } = contextStruct();
-      const theme = preferences.themes[0].image_editor;
-      scene.clearColor = new Color4(...theme.space.back, 1);
+      const context = contextStruct(), theme = context.preferences.themes[0].image_editor;
+      scene.clearColor = new Color4(...toLinear(theme.space.back).slice(0, 3), 1);
       const image = space.image, key = image ? image.session_uid : null;
       const texture = key !== shown && image ? imageTexture(image, scene, { extension: 'EXTEND' }) : null;
       if (texture) {
@@ -123,9 +150,17 @@ export function createImageView(main, engine, views) {
         shown = key;
       }
       quad.setEnabled(!!image && shown === key);
-      drawUVs(space.mode === 'UV' || space.show_uvedit ? edit : null, theme, settings.uv_select_mode === 'VERTEX' ? UV_SELECT_VERT : 0);
+      const { overlay, uv_editor: uv, mode } = space, overlaid = overlay.show_overlays;
+      const over = !image || uv.show_grid_over_image, pixelSize = (xmax - xmin) / Math.max(1, view2d[5] - view2d[4]);
+      overlays.grid(overlaid && overlay.show_grid_background && over ? uv : null, image ? [...image.size].map((n) => n || 256) : [256, 256], pixelSize, theme);
+      const edited = overlaid && mode === 'UV' && edit ? editedUVs(edit, theme, elements(context), uv) : null;
+      const guide = !edited && overlaid && uv.show_uv && ['UV', 'PAINT'].includes(mode) && context.mode !== 'EDIT_MESH' ? guideUVs(context.active_object, theme, uv.uv_edge_opacity) : null;
+      overlays.uvs(edited ?? guide, { edgeWidth: theme.edge_width, vertexSize: theme.vertex_size, outlined: !!edited && uv.edge_display_type === 'OUTLINE' });
+      const [cx, cy] = space.cursor_location;
+      cursor.toggleAttribute('hidden', !overlaid || !['UV', 'MASK'].includes(mode));
+      Object.assign(cursor.style, { left: `${(100 * (cx - xmin)) / (xmax - xmin)}%`, bottom: `${(100 * (cy - ymin)) / (ymax - ymin)}%` });
       views.wake();
     },
-    dispose() { views.remove(view); scene.dispose(); canvas.remove(); },
+    dispose() { views.remove(view); scene.dispose(); canvas.remove(); cursor.remove(); },
   };
 }

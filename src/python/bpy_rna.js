@@ -19,7 +19,7 @@ const BOOLEAN = 0, INT = 1, FLOAT = 2, STRING = 3, ENUM = 4, POINTER = 5, COLLEC
 const FUNC_NO_SELF = 1, FUNC_REGISTER_OPTIONAL = 32 | 64;
 const PARM_REQUIRED = 1, PARM_OUTPUT = 2;
 const PROP_REGISTER_OPTIONAL = 16 | 32;
-const INFO_ENUM_FLAG = 1, INFO_EDITABLE = 2, INFO_DYNAMIC = 8;
+const INFO_ENUM_FLAG = 1, INFO_EDITABLE = 2, INFO_DYNAMIC = 8, INFO_NEVER_NULL = 16;
 
 // ---- The module's memory: strings in a block reused by nested calls in turn, numbers in a scratch array, structs
 // from bpy_out.
@@ -239,6 +239,8 @@ export function setCustomProperty(struct, key, value) {
   writeProperty(owner, prop, kind, flags, value, -1);
 }
 const idpropKeys = (ptr) => JSON.parse(cString(x.bpy_idprop_keys(...ptr)));
+// Those a listing shows: not what links Bylonder's objects to Main's (main-view.js PROPERTIES).
+const listedKeys = (ptr) => idpropKeys(ptr).filter((key) => !key.startsWith('bylonder_'));
 // A custom property from Python's value, in the JSON Blender keeps ID properties in (idprop_serialize.cc). `float` says a
 // whole number is one, which JS cannot tell.
 const isFloat = (value) => value?.__class__ === float || (typeof value === 'number' && (!Number.isInteger(value) || Math.abs(value) > 0x7fffffff));
@@ -298,9 +300,9 @@ const STRUCT_METHODS = {
   path_from_id: (ptr) => (name) => cString(x.bpy_path_from_id(...ptr, name ? findProperty(ptr, name) : 0)),
   as_pointer: (ptr) => () => ptr[2],
   id_data: (ptr) => (ptr[1] ? idStruct(ptr[1]) : null),
-  keys: (ptr) => () => idpropKeys(ptr),
-  values: (ptr) => () => idpropKeys(ptr).map((key) => customValue(ptr, quoted(key))),
-  items: (ptr) => () => idpropKeys(ptr).map((key) => tuple([key, customValue(ptr, quoted(key))])),
+  keys: (ptr) => () => listedKeys(ptr),
+  values: (ptr) => () => listedKeys(ptr).map((key) => customValue(ptr, quoted(key))),
+  items: (ptr) => () => listedKeys(ptr).map((key) => tuple([key, customValue(ptr, quoted(key))])),
   get: (ptr) => (key, fallback = null) => (idpropKeys(ptr).includes(key) ? customValue(ptr, quoted(key)) : fallback),
   __getitem__: (ptr) => (key) => { if (!idpropKeys(ptr).includes(key)) throw KeyError(`bpy_struct[key]: key "${key}" not found`); const value = customValue(ptr, quoted(key)); return typeof value === 'number' && Number.isInteger(value) && customPropertyType(struct(...ptr), key) === 'FLOAT' ? pyFloat(value) : value; },
   __setitem__: (ptr) => (key, value) => idpropSet(ptr, key, value),
@@ -653,7 +655,7 @@ function pythonArguments(args) {
 // None is a value given (objects.new(name, object_data=None)), a keyword left out undefined.
 const keyword = (keywords, name) => keywords[[name, 'py_' + name, name === 'type' && 'py_metatype'].find((key) => key && Object.hasOwn(keywords, key))];
 
-function setParameter(parms, index, [, kind, , , length, holds, subtype], value) {
+function setParameter(parms, index, [, kind, flags, , length, holds, subtype], value) {
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       // A boolean is Python's truth of the value (poll returning the object it found).
@@ -663,7 +665,10 @@ function setParameter(parms, index, [, kind, , , length, holds, subtype], value)
       x.bpy_param_numbers_set(parms, index, numbersPointer, list.length);
       return;
     }
-    case STRING: withText([value ?? ''], (p) => x.bpy_param_string_set(parms, index, p)); return;
+    case STRING:
+      // None is no string (layout.prop's text: the property's own name), as a parameter starts.
+      if (value !== null || flags & INFO_NEVER_NULL) withText([value ?? ''], (p) => x.bpy_param_string_set(parms, index, p));
+      return;
     case ENUM:
       if (!withText([enumText(value)], (p) => x.bpy_param_enum_set(C, parms, index, p))) throw py_TypeError(`enum "${value}" not found`);
       return;

@@ -18,7 +18,7 @@ provided.wm_page_operator = (idname) => pageTakes(cString(idname), eventSpace);
 
 // Blender's space and region types (eSpace_Type, eRegion_Type).
 export const SPACE_VIEW3D = 1, SPACE_IMAGE = 6, SPACE_INFO = 7, SPACE_SEQ = 8, SPACE_ACTION = 12, SPACE_NODE = 16, SPACE_CLIP = 20;
-export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_CHANNELS = 2, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_PROPS = 6, RGN_TYPE_PREVIEW = 7, RGN_TYPE_EXECUTE = 10, RGN_TYPE_FOOTER = 11, RGN_TYPE_TOOL_HEADER = 12;
+export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_CHANNELS = 2, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_PROPS = 6, RGN_TYPE_PREVIEW = 7, RGN_TYPE_HUD = 8, RGN_TYPE_EXECUTE = 10, RGN_TYPE_FOOTER = 11, RGN_TYPE_TOOL_HEADER = 12;
 export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15, RGN_TYPE_SCRUBBING = 16;
 // The browser's input as wm_event takes it (BrowserEvent in wm-api.cc).
 const KINDS = { pointermove: 0, buttondown: 1, buttonup: 2, wheel: 3, trackpad: 4, keydown: 5, keyup: 6 };
@@ -144,6 +144,8 @@ export class Area {
   regionsShown(types) {
     return withArrays([Int32Array.from(types)], ([p]) => JSON.parse(cString(x.wm_area_regions_shown(this.window.C, this.pointer, p, types.length))));
   }
+  // The hidden regions a tab at the area's edge shows again: [[regiontype, RGN_ALIGN_*]].
+  hiddenRegions() { return JSON.parse(cString(x.wm_area_hidden_regions(this.pointer))); }
   // A 3D View's view, as regionView3D (editors/space_view3d/view3d-project.js) gives it.
   set view3d({ viewmat, winmat, persp, ofs = [0, 0, 0], dist = 0, cameraView = false }) {
     withArrays([Float32Array.from(viewmat), Float32Array.from(winmat), Float32Array.from(ofs)],
@@ -248,6 +250,10 @@ export class Window {
       x.operator_free(op);
     }
   }
+  // The last operator run again in an area with the properties its redo panel set, once the page has undone it, and the
+  // panels put away.
+  repeat(area) { return this.handle(() => x.wm_operator_repeat(this.C, area)); }
+  clearRedo() { x.wm_operator_redo_clear(this.C); }
   // One input event: `kind` a key of KINDS; `data` its numbers (the pointer's page x and y, or a button's number and 0,
   // then a pen's mode, pressure and tilts (wm-event-system.js pen); the
   // wheel's axis and steps; a trackpad's subtype, x, y, deltas and inversion; a key's repeat); a key's DOM `code`,

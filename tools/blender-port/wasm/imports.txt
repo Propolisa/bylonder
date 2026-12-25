@@ -99,6 +99,7 @@ grease_pencil_render
 hardware_threads
 memory
 mknod
+page_operator_repeat
 python_requested
 region_font_ascender
 region_font_descender

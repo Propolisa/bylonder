@@ -6,6 +6,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js';
 import { Material } from '@babylonjs/core/Materials/material.js';
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { view_3d as theme } from '../editors/interface/userdef-default-theme.js';
+import { asDisplayed, SOLID } from './overlay-blend.js';
 import { SCE_SELECT_VERTEX } from '../bmesh/intern/bmesh-marking.js';
 import { POINT_SPRITE_FRAGMENT, POINT_SPRITE_OPTIONS, POINT_SPRITE_VERTEX, pointSprites, setPoints } from './point-sprites.js';
 
@@ -77,7 +78,7 @@ const ACTIVE = [1, 1, 1, 1], HIDDEN = [0, 0, 0, 0];
 // changed (lo to hi) is what goes to the GPU, as a click changes a few elements of a dense mesh.
 const word = (c) => new Uint32Array(Uint8Array.from(c, (v) => v * 255 + 0.5).buffer)[0];
 const WORDS = Object.fromEntries(Object.entries({ ACTIVE, HIDDEN, vertex: theme.vertex, vertex_select: theme.vertex_select, edge_select: theme.edge_select,
-  wire_edit: theme.wire_edit, face_select: theme.face_select, editmesh_active: theme.editmesh_active }).map(([name, c]) => [name, word(c)]));
+  wire_edit: theme.wire_edit, face_select: asDisplayed(theme.face_select, SOLID), face_active: asDisplayed(theme.editmesh_active, SOLID) }).map(([name, c]) => [name, word(c)]));
 function paint(b, value, vertex) {
   if (b.words[vertex] === value) return;
   b.words[vertex] = value;
@@ -98,9 +99,9 @@ export function createEditMeshOverlay(owner) {
     mesh.material = overlayMaterial(scene, owner.name + ' ' + name, options);
     return mesh;
   };
-  const faces = part('edit faces', { fillMode: Material.TriangleFillMode, alpha: true });
+  const faces = part('edit faces', { fillMode: Material.TriangleFillMode, alpha: true, ndcOffset: 0.5 });
   const edges = part('edit edges', { fillMode: Material.LineListDrawMode, ndcOffset: 1 });
-  const verts = part('edit verts', { fillMode: Material.PointListDrawMode, pointSize: theme.vertex_size * 2, ndcOffset: 1.5, round: 1 });
+  const verts = part('edit verts', { fillMode: Material.PointListDrawMode, pointSize: Math.max(2, theme.vertex_size * Math.SQRT2), ndcOffset: 1.5, round: 1 });
   pointSprites(verts);
   // Positions, colors and drawn indices per part, kept while the topology stays, as Blender keeps its edit mode
   // buffers and refills the ones out of date.
@@ -199,7 +200,7 @@ export function createEditMeshOverlay(owner) {
     for (let t = 0; t < triFace.length; t++) {
       const f = triFace[t];
       if (hideFace[f]) continue;
-      const tint = isActive('face', f) ? WORDS.editmesh_active : selFace[f] ? WORDS.face_select : 0;
+      const tint = isActive('face', f) ? WORDS.face_active : selFace[f] ? WORDS.face_select : 0;
       if (!tint) continue;
       for (let k = t * 3; k < t * 3 + 3; k++) { paint(fb, tint, k); fb.indices[n++] = k; }
     }

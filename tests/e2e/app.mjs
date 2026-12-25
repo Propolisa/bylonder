@@ -63,6 +63,8 @@ export async function startServer({ build = true } = {}) {
 // software renderer (CI) draws them many times faster, the UI around them unchanged.
 export async function openApp(browser, url, { example = "Default Cube", node = "Cube", link, size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", ui = E2E_UI, fullResolution = false } = {}) {
   const options = { viewport: size, deviceScaleFactor: scale, acceptDownloads: true, ...(touch && { hasTouch: true, isMobile: true }), ...(video && { recordVideo: { dir: video, size } }) };
+  // Blender Only starts with startup.blend's scene.
+  if (example === null && node === BOOT.node && ui === "blender") node = "Cube";
   const context = await (persistent ? persistentContext(options) : browser.newContext(options));
   if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("bylonder:render-resolution:v1") ?? localStorage.setItem("bylonder:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
   if (place) await context.addInitScript(() => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", "assume"); } catch {} });
@@ -80,8 +82,8 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   if (link) await page.waitForURL((url) => !url.hash.includes("example="));
   else if (example) {
     // The example's button where the splash shows it, else behind Examples…, once the splash shows either.
-    const button = splash.getByRole("button", { name: example, exact: true }), more = splash.getByRole("button", { name: "Examples…" });
-    const state = ui === "blender" ? "attached" : "visible", press = (entry) => (ui === "blender" ? entry.evaluate((element) => element.click()) : entry.click());
+    const includeHidden = ui === "blender", button = splash.getByRole("button", { name: example, exact: true, includeHidden }), more = splash.getByRole("button", { name: "Examples…", includeHidden });
+    const state = includeHidden ? "attached" : "visible", press = (entry) => (includeHidden ? entry.evaluate((element) => element.click()) : entry.click());
     await button.or(more).first().waitFor({ state, timeout: 60000 }).catch(() => { throw Error(`the splash showed neither ${example} nor Examples… within 60 s`); });
     if (!(await button.count())) await press(more);
     await press(button);

@@ -5,12 +5,13 @@
 // keymaps; the page only gives the regions their rectangles, from the editor's elements.
 import { createApp, h, reactive, markRaw, Teleport } from 'vue';
 import { RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_CHANNELS, RGN_TYPE_UI, RGN_TYPE_TOOLS, RGN_TYPE_PREVIEW, RGN_TYPE_SCRUBBING, RGN_TYPE_FOOTER, RGN_TYPE_TOOL_HEADER,
-  RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
-import { blenderWindow, edited, registerArea, tick, ticking, windowModal } from '../../windowmanager/wm-areas.js';
+  RGN_TYPE_HUD, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
+import { blenderWindow, edited, registerArea, runWindow, tick, ticking, windowModal } from '../../windowmanager/wm-areas.js';
 import { inArea, invokeOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { report as windowReport } from '../../windowmanager/wm-reports.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { regionHeader, regionLayout, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
+import { icon } from '../interface/layout-view.js';
 import { BlockView, keepDrawn, PanelsView, sidebarView } from '../interface/block-view.js';
 import { createToolbar } from '../space_view3d/view3d-toolbar.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
@@ -19,6 +20,10 @@ import { operatorIdname } from '../../makesrna/rna.js';
 import { areaRegions, editorType, spaceKeymaps, spaceName, toolbarPanel } from './editor-types.js';
 import { screenSettings, setAreaSettings, withContextArea } from './area-settings.js';
 import '../space_view3d/view3d-regions.css';
+import { regionTabs } from './region-tabs.js';
+import { redoPanel, redoPlace } from '../interface/hud.js';
+import { headerRect } from '../interface/text-width.js';
+import { buttonSections, unitsAcross } from '../interface/button-sections.js';
 import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
 import { colorManagementFiles } from '../../imbuf/colormanagement.js';
 import { SvgContext } from '../interface/svg-context.js';
@@ -34,6 +39,9 @@ const REGION_KEYMAPS = {
   SEQUENCE_EDITOR: (space, preview) => [preview ? 'Preview' : 'Sequencer'],
 };
 const ONE_REGION = new Set(['Clip Editor', 'Clip Graph Editor', 'Clip Dopesheet Editor', 'Sequencer', 'Preview']);
+
+// The spaces with zoom and pan buttons over their main region (VIEW2D_GGT_navigate_impl), by their operators' prefix.
+const NAVIGATE = { IMAGE_EDITOR: 'image', CLIP_EDITOR: 'clip' };
 
 const { exports: x, withString } = blenderModule;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -87,7 +95,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
 
   // The regions Blender shows, by their polls and flags (N, View > Sidebar), with their heights.
   let heights = {};
-  const shown = (type) => type in heights && !!regionOf(Number(type));
+  const shown = (type) => type in heights && (Number(type) === RGN_TYPE_HUD || !!regionOf(Number(type)));
 
   // Lays the regions out from their elements, once the area shows: a region keeps its view's zoom as it grows, so one
   // laid out with no size first would show the whole of its space's range. The first time, the space makes what its
@@ -97,7 +105,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const layout = () => {
     if (freed || !elements[RGN_TYPE_WINDOW] || (!made && !showing())) return;
     const rects = {};
-    if (showing()) for (const [type, element] of Object.entries(elements)) if (element?.isConnected && !element.hidden && (Number(type) === RGN_TYPE_HEADER || shown(type))) rects[type] = pageRect(element);
+    if (showing()) for (const [type, element] of Object.entries(elements)) if (element?.isConnected && !element.hidden && (Number(type) === RGN_TYPE_HEADER || shown(type))) rects[type] = Number(type) === RGN_TYPE_HEADER || element.closest('.bl-area-bar') ? headerRect(element) : pageRect(element);
     area.layout(pageRect(section), rects);
     if (made) return;
     made = true;
@@ -241,14 +249,17 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     tagRedraw();
   };
 
+  const showRegion = (setting) => { python(({ space_data: data }) => { data[setting] = true; }); refresh(); };
+
   // Blender lays a region out once it has its rectangle (from its element, after the first render).
   // One ref callback per region, so a render does not detach and attach its element again.
   const refs = {};
   const regionRef = (type) => (refs[type] ??= (el) => { if (el && !elements[type]) queueMicrotask(() => state.revision++); elements[type] = el; });
   const region = (type, className, content, style) => h('div', { key: type, class: className, style, ref: regionRef(type) }, elements[type] && made ? content() : []);
   const drawnHeaders = {};
-  const headerTrees = (type) => keepDrawn(drawnHeaders[type] ??= {}, shownTrees(area.inContext(type, (C) => regionHeader(C)) ?? [], type),
-    (trees) => trees.map((tree) => h(BlockView, { tree, ui: regionUI(type), header: true })));
+  // `edge`: a header over the main region, and where it belongs (button-sections.js).
+  const headerTrees = (type, edge) => keepDrawn(drawnHeaders[type] ??= {}, shownTrees(area.inContext(type, (C) => regionHeader(C)) ?? [], type),
+    (trees) => [edge && buttonSections(trees, unitsAcross(elements[type]), edge), ...trees.map((tree) => h(BlockView, { tree, ui: regionUI(type), header: true }))]);
   const bar = (type) => region(type, 'bl-ui bl-area-header flex min-w-0 flex-1 items-center', () => headerTrees(type));
   // A region its type draws of blocks it lays out itself (the Spreadsheet's row count): its background, and the blocks
   // over it by the shared renderer.
@@ -296,12 +307,23 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   // The asset shelf (RGN_TYPE_ASSET_SHELF and its header), at Blender's heights; its layout may start reading an asset
   // library, a job of the window's.
   const shelf = () => shown(RGN_TYPE_ASSET_SHELF) && h('div', { class: 'bl-ui bl-asset-shelf', 'aria-label': 'Asset Shelf' }, [
-    region(RGN_TYPE_ASSET_SHELF_HEADER, 'bl-asset-shelf-header', () => headerTrees(RGN_TYPE_ASSET_SHELF_HEADER), { height: `${heights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0}px` }),
+    region(RGN_TYPE_ASSET_SHELF_HEADER, 'bl-asset-shelf-header', () => headerTrees(RGN_TYPE_ASSET_SHELF_HEADER, 'bottom'), { height: `${heights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0}px` }),
     region(RGN_TYPE_ASSET_SHELF, 'bl-asset-shelf-main', () => {
       const trees = area.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)) ?? [];
       ticking();
       return trees.map((tree) => h(BlockView, { tree, ui: regionUI(RGN_TYPE_ASSET_SHELF) }));
     }, { height: `${heights[RGN_TYPE_ASSET_SHELF]}px` }),
+  ]);
+  // A press invokes the button's operator as its gizmo does, which runs in Blender's window until the release.
+  const navigate = (idname) => ({ 'data-blender': idname, type: 'button', class: 'bl-icon-button', onPointerdown: (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    section.setPointerCapture(e.pointerId);
+    runWindow((w) => { w.event('pointermove', [e.clientX, e.clientY]); return w.invoke(area, idname, { use_cursor_init: false }); }, { area: context, status: () => area.status });
+  } });
+  const navigation = () => made && NAVIGATE[name] && shown(RGN_TYPE_WINDOW) && python(({ space_data: data }) => data.show_gizmo && data.show_gizmo_navigate) && h('div', { class: 'bl-ui bl-area-layout nav-buttons is-2d' }, [
+    h('button', { ...navigate(`${NAVIGATE[name]}.view_zoom`), title: 'Zoom in/out in the view (drag)' }, icon('VIEW_ZOOM')),
+    h('button', { ...navigate(`${NAVIGATE[name]}.view_pan`), title: 'Move the view (drag)' }, icon('VIEW_PAN')),
   ]);
   const over = (type) => shown(type) && regionOf(type).overlap;
   // Some views of a space show its preview region in place of the main one (the Movie Clip Editor's graph).
@@ -310,13 +332,13 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const app = createApp({
     render() {
       void state.revision;
-      heights = area.regionsShown(regions.map(({ type }) => type).filter((type) => type !== RGN_TYPE_HEADER));
+      heights = area.regionsShown([...regions.map(({ type }) => type).filter((type) => type !== RGN_TYPE_HEADER), RGN_TYPE_HUD]);
       if (toolbar) toolbar.el.hidden = !shown(RGN_TYPE_TOOLS);
       layout();
       const headerView = headerHost === false ? [] : [bar(RGN_TYPE_HEADER), headerEnd()];
       return h('div', { class: 'bl-ui flex h-full min-h-0 flex-col', 'data-blender': name, 'data-editor': uiType }, [
         ...(headerHost ? [h(Teleport, { to: headerHost }, headerView)] : headerView),
-        h('div', { class: 'flex min-h-0 flex-1' }, [
+        h('div', { class: 'relative flex min-h-0 flex-1' }, [
           ...along('left'),
           h('div', { class: 'flex min-w-0 flex-1 flex-col' }, [
             ...along('top'),
@@ -324,13 +346,16 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
               ref: (el) => { if (toolbar && regionOf(RGN_TYPE_TOOLS).overlap && el && toolbar.el.parentElement !== el) el.append(toolbar.el); } }, [
               canvas(RGN_TYPE_WINDOW, ['bl-area-main absolute inset-0', !shown(RGN_TYPE_WINDOW) && 'invisible']),
               preview() ? canvas(RGN_TYPE_PREVIEW, 'bl-area-main absolute inset-0') : null,
-              over(RGN_TYPE_TOOL_HEADER) ? region(RGN_TYPE_TOOL_HEADER, 'bl-ui bl-tool-header', () => headerTrees(RGN_TYPE_TOOL_HEADER)) : null,
+              over(RGN_TYPE_TOOL_HEADER) ? region(RGN_TYPE_TOOL_HEADER, 'bl-ui bl-tool-header', () => headerTrees(RGN_TYPE_TOOL_HEADER, 'top')) : null,
               over(RGN_TYPE_UI) ? region(RGN_TYPE_UI, 'bl-ui bl-sidebar', () => sidebarView(regionUI(RGN_TYPE_UI))) : null,
+              navigation() || null,
               shelf() || null,
+              shown(RGN_TYPE_HUD) ? region(RGN_TYPE_HUD, 'bl-area-layout bl-hud', () => [redoPanel(regionUI(RGN_TYPE_HUD))], redoPlace({ toolbar: regionOf(RGN_TYPE_TOOLS)?.overlap && toolbar?.el, shelf: elements[RGN_TYPE_ASSET_SHELF]?.parentElement })) : null,
             ]),
             ...along('bottom'),
           ]),
           ...along('right'),
+          made ? h('div', { class: ['bl-area-layout contents', over(RGN_TYPE_TOOL_HEADER) && 'tool-header-shown'] }, regionTabs(area.hiddenRegions().filter(([type]) => regionOf(type)), showRegion)) : null,
         ]),
         shown(RGN_TYPE_FOOTER) ? footer() : null,
       ]);

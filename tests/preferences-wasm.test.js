@@ -19,11 +19,13 @@ import { loadKeyconfig, keyconfigUpdated } from '../src/windowmanager/wm-window.
 import { keyconfig, blenderKeys } from '../src/windowmanager/keyconfig.js';
 import { restorePreferences, readPreferences, preferences, inputPreferences, preferencesChanged } from '../src/windowmanager/wm-userdef.js';
 import { registerBylonderPreferences, bylonderPreferences } from '../src/workspace/preferences.js';
+import { registerCyclesPreferences } from '../src/render/cycles-panels.js';
 
 const blender = blenderMain();
 setContextPointer(blender.C);
 readPreferences();
 registerBylonderPreferences(0);
+registerCyclesPreferences();
 loadKeyconfig(blender.C);
 const prefs = preferences();
 
@@ -76,6 +78,9 @@ bylonderPreferences().gpu_backend = 'WEBGPU';
     help: labels('TOPBAR_MT_help').includes('Later'), templates: labels('TOPBAR_MT_file_new').filter((label) => label !== 'General'),
     editors: enumItems(areaStruct(area.pointer), 'ui_type').some(([id]) => id === 'LaterNodeTree'), switch: labels('TOPBAR_MT_blender').at(-1),
   });
+  const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
+  const devices = area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C)).panels.find(({ id }) => id === 'USERPREF_PT_system_cycles_devices');
+  assert.deepEqual(devices.parts.flatMap(({ layout }) => buttons(layout)).map((b) => b.text).filter(Boolean), ['None'], 'Cycles has no device to choose in a browser');
   const all = { panels: ['USERPREF_PT_bylonder', 'USERPREF_PT_later', 'USERPREF_PT_blenders'], help: true, templates: ['2D Animation', 'Chess Endgame'], editors: true, switch: 'Blender Only' };
   const plain = { panels: ['USERPREF_PT_blenders'], help: false, templates: ['2D Animation'], editors: false, switch: "Show Bylonder's Features" };
   assert.deepEqual(shown(), all);
@@ -100,9 +105,9 @@ bylonderPreferences().gpu_backend = 'WEBGPU';
 
   // The status bar's right side then is Blender's: its version, and what Interface > Status Bar adds.
   const statusInfo = createStatusInfo(blender);
-  assert.equal(statusInfo(), '5.2.3');
+  assert.deepEqual(statusInfo(), { stats: '5.2.3', offline: true }, 'online access is off at first');
   prefs.view.show_statusbar_stats = true;
-  assert.equal(statusInfo(), 'Scene Collection | Verts:0 | Faces:0 | Tris:0 | 5.2.3');
+  assert.equal(statusInfo().stats, 'Scene Collection | Verts:0 | Faces:0 | Tris:0 | 5.2.3');
   prefs.view.show_statusbar_stats = false;
 }
 

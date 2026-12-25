@@ -8,7 +8,7 @@ import { mountWorkspaceLayout } from "./layout.js";
 import { RUNTIME_LAYOUT_KEY } from "../editors/screen/model.js";
 import "./workspace.css";
 import { mountTopbar } from "./topbar.js";
-import { examples } from "./examples.js";
+import { examples, startupFiles } from "./examples.js";
 import { openOPFS } from "./opfs";
 import { createRepository } from "./repository";
 import { createFolderRepository } from "./folder-repository.js";
@@ -32,9 +32,9 @@ import {
   removePath,
 } from "./project-model";
 import { publishRun, removeRun, APP_BASE } from "./module-host";
-import { sceneList, activeSceneId, setSceneData, switchScene, addScene, renameScene, removeScene, storedScenes } from "./scenes.js";
+import { sceneList, activeSceneId, setSceneData, switchScene, addScene, renameScene, removeScene, storedScenes, pinScene, scenePinned, workspaceScene } from "./scenes.js";
 import { menuButton } from "../editors/interface/menu.js";
-import { iconButton } from "../editors/interface/icon.js";
+import { iconButton, iconEl } from "../editors/interface/icon.js";
 import { mountTouch, showScale } from "../editors/interface/touch.js";
 import { installBack } from "../windowmanager/wm-back.js";
 import { blenderOnly, followAddress, onBlenderOnly, showBlenderOnly, splitHash } from "../windowmanager/blender-only.js";
@@ -59,7 +59,7 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), workspacesChanged: (list, name) => { Object.assign(project.settings, { workspaces: list, workspace: name }); markDirty(false); }, send: (type, payload) => (type === "screen" ? toScene(type, payload) : command(type, payload)), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ workspaceShown: (id, previous) => { activateScene(workspaceScene(project, id, previous)).catch(failure); renderScenes(); }, dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), workspacesChanged: (list, name) => { Object.assign(project.settings, { workspaces: list, workspace: name }); markDirty(false); }, send: (type, payload) => (type === "screen" ? toScene(type, payload) : command(type, payload)), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
 // The error tray (windowmanager/wm-errors.js): the scene window's errors come as messages; this page's go to its Info log too.
 const toScene = (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin);
 const showError = mountErrorTray({ showLog: () => toScene("invoke", "screen.info_log_show"), reload: () => location.reload(), reset: topbar.confirmReset });
@@ -730,6 +730,9 @@ function renderScenes() {
   select.replaceChildren(...sceneList(project).map((scene) => Object.assign(document.createElement("option"), { value: scene.id, textContent: scene.name })));
   select.value = activeSceneId(project);
   $("scene-delete").disabled = sceneList(project).length < 2;
+  const pinned = scenePinned(project, topbar.workspace().id);
+  $("scene-pin").replaceChildren(iconEl(pinned ? "pinned" : "unpinned"));
+  $("scene-pin").setAttribute("aria-pressed", String(pinned));
 }
 function postToScene(sceneId, type, payload) {
   const entry = sceneId === activeSceneId(project) ? (frame && { frame, channel }) : parked.get(sceneId);
@@ -748,6 +751,7 @@ async function activateScene(sceneId) {
   // The scene left keeps its edits, unsaved, in the project.
   await takeScene().catch(failure);
   switchScene(project, sceneId);
+  if (scenePinned(project, topbar.workspace().id)) pinScene(project, topbar.workspace().id, true);
   if (frame && runData && frame.contentWindow.__bylonder?.bylonderPreferences()?.keep_scenes_loaded !== false) {
     frame.hidden = true;
     frame.contentWindow.postMessage({ channel, type: "suspend" }, location.origin);
@@ -774,6 +778,11 @@ const newSceneTypes = [
   ["EMPTY", "Copy Settings", "Add a new, empty scene, and copy settings from the current scene"],
   ["FULL_COPY", "Full Copy", "Make a full copy of the current scene"],
 ];
+$("scene-actions").before(Object.assign(iconButton("unpinned", "Pin Scene to Workspace: remember the last used scene for the current workspace and switch to it whenever this workspace is activated again", () => {
+  pinScene(project, topbar.workspace().id);
+  renderScenes();
+  markDirty(false);
+}), { id: "scene-pin" }));
 $("scene-actions").append(
   menuButton("", () => newSceneTypes.map(([type, label, title]) => ({ label, title, run: action(async () => {
     const id = addScene(project, type);
@@ -1184,10 +1193,10 @@ const sharing = setupSharing({
 $("share-project").onclick = () => sharing.open();
 $("project").onchange = action((e) => load(e.target.value));
 $("new-project").onclick = action(async () => {
-  const name = await askText("New Project", "Name", "Untitled");
+  const name = blenderOnly() ? "Untitled" : await askText("New Project", "Name", "Untitled");
   if (!name || !keepChanges()) return;
   dirty = false;
-  const created = await repo.create(name, defaultFiles());
+  const created = await createNew(name);
   await load(created.id);
 });
 // File > Open of a .blend: a new project holding the file, whose code opens it (openBlend in @workbench/sdk), so
@@ -1279,6 +1288,8 @@ const createExample = async (example) => {
     ...(footage.length && { external: Object.fromEntries(footage.map((path) => [`/${path}`, path])) }),
   } });
 };
+// A new file's project: Blender's startup file where the interface is Blender's alone, else Babylon's default scene.
+const createNew = async (name = "Untitled") => (blenderOnly() ? repo.create(name, await startupFiles("General")) : repo.create(name, defaultFiles()));
 const openExample = action(async (example) => {
   if (!keepChanges()) return;
   dirty = false;
@@ -1440,7 +1451,7 @@ document.addEventListener("visibilitychange", () => {
     if (last && !projects.some((p) => p.id === id)) id = projects[0]?.id;
     const example = startExample;
     if (example) id = (await createExample(example)).id;
-    else if (!id) id = (await repo.create("Untitled", defaultFiles())).id;
+    else if (!id) id = (await createNew()).id;
     const shared = splitHash(location.hash).rest.startsWith("#project=");
     if (last?.startsWith("folder:") && !example && !shared) {
       await load(id, false);

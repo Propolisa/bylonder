@@ -29,6 +29,12 @@ using namespace blender;
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
+/* port-override: ED_undo_operator_repeat_cb_evt, a redo panel's button changed the last operator, which Blender undoes and runs again
+ * (ED_undo_operator_repeat): the page, whose history has the undo steps, does both once the button's functions have
+ * returned (wm_operator_repeat). */
+extern "C" __attribute__((import_module("env"), import_name("page_operator_repeat"))) void page_operator_repeat();
+extern "C" void __wrap__ZN7blender30ED_undo_operator_repeat_cb_evtEPNS_8bContextEPvi(bContext * /*C*/, void * /*op*/, int /*retval*/) { page_operator_repeat(); }
+
 static UndoStack *stack_of(bContext *C) { return CTX_wm_manager(C)->runtime->undo_stack; }
 
 /* A new undo stack from Main as it is, as reading a file starts one (wm_file_read_post). */

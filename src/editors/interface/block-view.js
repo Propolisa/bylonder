@@ -60,12 +60,21 @@ function buttonTip(b) {
     .filter(Boolean).join('\n') || undefined;
 }
 
-// The corners a button squares where it is aligned with its neighbours (ui_block_align_calc).
-function corners(aligned = '') {
-  const square = (a, b) => (aligned.includes(a) || aligned.includes(b) ? '0' : null);
-  const radius = [square('T', 'L'), square('T', 'R'), square('B', 'R'), square('B', 'L')];
-  return radius.some((r) => r === '0') ? { borderRadius: radius.map((r) => r ?? 'var(--bl-radius, 4px)').join(' ') } : {};
+// A button aligned with its neighbours (ui_block_align_calc): the corners it squares, its outline, which the button
+// before it already drew where they meet, and its emboss, which only the lowest has (draw_emboss).
+function alignedShape(aligned) {
+  if (!aligned) return {};
+  const square = (a, b) => (aligned.includes(a) || aligned.includes(b) ? '0' : 'var(--bl-radius, 4px)');
+  const lines = [['L', '1px 0'], ['T', '0 1px'], ['R', '-1px 0'], ['B', '0 -1px']].filter(([side]) => !['L', 'T'].includes(side) || !aligned.includes(side));
+  const outline = lines.length === 4 ? ['inset 0 0 0 1px'] : lines.map(([, line]) => `inset ${line}`);
+  return { borderRadius: [square('T', 'L'), square('T', 'R'), square('B', 'R'), square('B', 'L')].join(' '),
+    boxShadow: [...outline.map((line) => `${line} var(--bl-wcol-outline)`), !aligned.includes('B') && '0 1px var(--bl-wcol-emboss)'].filter(Boolean).join(',') };
 }
+// The state of the property a button shows, in Blender's order (widget_color_blend_from_flags), whose theme color its
+// own is blended with.
+const STATES = ['changed', 'keyed', 'animated', 'driven', 'overridden'];
+const stateOf = (b) => (b.emboss === 'NONE' ? undefined : STATES.find((state) => b[state]));
+const withState = (vnode, b) => { const state = vnode && stateOf(b); return state ? cloneVNode(vnode, { class: 'bl-state', style: { '--bl-state': `var(--bl-state-${state})` } }) : vnode; };
 
 // A property button's value and its setting through RNA, then the button's functions (ui_apply_but_funcs_after).
 function rnaValue(b) {
@@ -199,7 +208,7 @@ function number(b, env) {
   const value = b.rna ? Number(rnaValue(b)) : b.value ?? 0;
   const set = (v, finish) => (b.rna ? setRna(b, v, ui, finish) : (ui.inContext((C) => buttonValueSet(C, b, v)), ui.refresh()));
   return h(NumberField, {
-    modelValue: value, label: b.text ?? '', item: b.rna?.index >= 0 ? itemChar(m, b.rna.index) : '', meta: m, disabled: b.disabled, inactive: b.inactive, class: W, style: corners(b.aligned),
+    modelValue: value, label: (b.text ?? '').replace(/:\s*$/, ''), item: b.rna?.index >= 0 ? itemChar(m, b.rna.index) : '', meta: m, disabled: b.disabled, inactive: b.inactive, class: W, style: alignedShape(b.aligned),
     slider: b.type === 'NUMSLIDER', display: (v) => displayValue(m, v), editText: (v) => (unitOf(m) ? unitText(v, unitOf(m)) : String(Number(v.toFixed(6)))),
     parse: (text) => parseUnit(String(text).replace(/\s*(mm|W|kg|s|K|nm|Hz|px|%)\s*$/, ''), unitOf(m)),
     'onUpdate:modelValue': (v) => set(v, false), onCommit: () => ui.undoPush(b.tip || b.rna?.prop || 'Value', b),
@@ -255,7 +264,7 @@ function dataWidget(b, { ui }, disabled) {
 // A property button is the region's active button while the pointer is over it, and its right click opens Blender's
 // context menu of it.
 function buttonNode(b, env) {
-  let vnode = widgetNode(b, env);
+  let vnode = withState(widgetNode(b, env), b);
   // A rendered icon (template_icon_view's) as large as a button taller than a row.
   if (vnode && b.h > 1.5 && isRendered(iconSource(b))) vnode = cloneVNode(vnode, { class: 'bl-icon-view' });
   if (!vnode || !b.rna || !env.ui.button) return vnode;
@@ -268,7 +277,7 @@ function buttonNode(b, env) {
 function widgetNode(b, env) {
   const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
   // A scaled layout's buttons (scale_y), those that draw data and a tree view's spacer labels keep the height Blender gave them.
-  const style = { ...corners(b.aligned), ...((b.h > 1 || DATA_BUTTONS.has(b.type) || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
+  const style = { ...(b.type !== 'GRIP' && alignedShape(b.aligned)), ...((b.h > 1 || (b.type === 'TOGGLE' && b.h < 0.9) || DATA_BUTTONS.has(b.type) || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
   const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active || !!unavailableOf(b), title: buttonTip(b) };
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };
@@ -281,17 +290,17 @@ function widgetNode(b, env) {
     case 'CHECKBOX': case 'CHECKBOX_N':
       return checkbox({ checked: !!b.selected, text: shown, ...common, onChange: () => press(b, ui) });
     case 'TEXT': case 'TEXTBOX':
-      return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, ...common, flat, editing: !!b.renaming || (ui.popup && !!b.activate_init),
+      return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, placeholder: b.placeholder, ...common, flat, editing: !!b.renaming || (ui.popup && !!b.activate_init),
         onChange: (v) => (b.rna ? setRna(b, v, ui) : (ui.inContext((C) => buttonTextSet(C, b, v)), ui.refresh())) }));
     case 'COLOR':
       return withStyle(colorSwatch({ value: buttonState(b), gamma: b.rna?.subtype === 'COLOR_GAMMA', ...common, onChange: (v, finish) => setArray(b, v, ui, finish) }));
     case 'MENU': case 'POPOVER': case 'BLOCK':
-      return withStyle(menuButton({ text: shown, iconName, ...common, iconOnly: !shown && !!iconName, socket: b.node_link, onClick: (e) => open(b, ui, e) }));
+      return withStyle(menuButton({ text: shown, iconName, ...common, arrow: !(flat && iconName) && menuArrow(b, shown, iconName), flat, socket: b.node_link, onClick: (e) => open(b, ui, e) }));
     case 'PULLDOWN':
       return env.header ? pulldown({ text: shown, iconName, disabled: common.disabled, menu: b.menu, items: () => treeMenu(ui.inContext((C) => buttonMenu(C, b)) ?? { children: [] }, ui) })
         : withStyle(menuButton({ text: shown, iconName, ...common, onClick: (e) => open(b, ui, e) }));
     case 'SEARCH_MENU': {
-      if (!b.search) return withStyle(textField({ value: shown, iconName, ...common, onChange: (v) => { ui.inContext((C) => buttonTextSet(C, b, v)); ui.refresh(); } }));
+      if (!b.search) return withStyle(textField({ value: shown, iconName, placeholder: b.placeholder, ...common, onChange: (v) => { ui.inContext((C) => buttonTextSet(C, b, v)); ui.refresh(); } }));
       return withStyle(menuButton({ text: shown, iconName, ...common, items: () => propSearchItems(b, ui) }));
     }
     case 'HOTKEY_EVENT': case 'KEYEVENT':
@@ -308,8 +317,8 @@ function widgetNode(b, env) {
     case 'PREVIEW_TILE': return previewTile(b, iconName, shown || (iconName === 'NONE' ? env.tileLabel : ''), style);
     case 'TAB': {
       const item = enumItem(b), name = shown || item?.name || b.tip;
-      return h('button', { type: 'button', class: 'bl-tab', role: 'tab', 'aria-selected': String(!!b.selected), 'aria-label': name, title: buttonTip(b) || name,
-        'data-value': item?.identifier, 'data-blender': b.rna?.prop, disabled: common.disabled, onClick: () => press(b, ui) }, icon(iconName));
+      return h('button', { type: 'button', class: ['bl-tab', !iconName && 'bl-text-tab'], role: 'tab', 'aria-selected': String(!!b.selected), 'aria-label': name, title: buttonTip(b) || name,
+        'data-value': item?.identifier, 'data-blender': b.rna?.prop, disabled: common.disabled, onClick: () => press(b, ui) }, iconName ? icon(iconName) : name);
     }
     case 'ROW': case 'LISTROW': case 'VIEW_ITEM': {
       const item = b.type === 'ROW' ? enumItem(b) : undefined;
@@ -320,7 +329,7 @@ function widgetNode(b, env) {
       return vnode;
     }
     case 'TOGGLE': case 'TOGGLE_N': case 'ICON_TOGGLE': case 'ICON_TOGGLE_N': case 'BUT_TOGGLE':
-      return withStyle(button({ text: shown, iconName, kind: 'toggle', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: !flat, textLeft: b.text_left, onClick: () => press(b, ui) }));
+      return withStyle(button({ text: shown, iconName, kind: 'toggle', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: !flat, textLeft: b.text_left, className: b.type.startsWith('TOGGLE') ? '' : 'bl-icon-toggle', onClick: () => press(b, ui) }));
     case 'BUT': case 'BUTMENU':
       return withStyle(button({ text: shown, iconName, kind: 'tool', ...common, iconOnly: !shown && !!iconName, emboss: !flat, pressed: !!b.selected, className: 'flex-1', textLeft: b.text_left,
         onClick: (event) => (b.operator ? runOperator(b, ui, event) : b.opens ? open(b, ui, event) : press(b, ui)) }));
@@ -333,6 +342,10 @@ function widgetNode(b, env) {
       return null;
   }
 }
+
+// Whether a menu's or popover's button draws its arrow: a popover showing its icon alone has no room for one
+// (popover_widget_type), and a button that shows nothing else centers it.
+const menuArrow = (b, shown, iconName) => (b.type === 'POPOVER' && !shown && iconName && b.w < b.h + 0.1 ? false : !shown && !iconName && b.w <= b.h * 1.1 ? 'narrow' : true);
 
 const unitSize = (b) => ({ width: `calc(var(--bl-row) * ${b.w})`, height: `calc(var(--bl-row) * ${b.h})` });
 
@@ -364,20 +377,21 @@ const previewTile = (b, preview, shown, style) => h('div', { class: 'bl-preview-
 ]);
 
 const LAYOUT_CLASS = {
-  row: 'bl-row flex min-w-0 items-center', split: 'bl-split flex min-w-0', box: 'bl-box flex flex-col rounded-md p-1.5',
+  row: 'bl-row flex min-w-0 items-center', split: 'bl-split flex min-w-0', box: 'bl-box flex flex-col rounded-md',
   column_flow: 'bl-grid grid min-w-0', grid_flow: 'bl-grid grid min-w-0', row_flow: 'bl-row flex min-w-0 flex-wrap', header: 'bl-row flex min-w-0 items-center',
   menu: 'bl-col flex min-w-0 flex-col', overlap: 'bl-overlap grid min-w-0', radial: 'bl-col flex min-w-0 flex-col', absolute: 'relative min-w-0',
 };
 const HORIZONTAL = new Set(['row', 'split', 'header', 'row_flow']);
 
 // A child's size in its layout: in a row, its share of the row as Blender divided it, or its own width where Blender
-// keeps it (a header, an aligned row, an icon).
+// keeps it (a header, an aligned row, an icon, a grid view's tile).
 function childStyle(child, node, env) {
   const w = child.w ?? 0;
   // An overlap's items lie over each other from its left, each as wide as Blender laid it out.
   if (node.kind === 'overlap') return w && node.w ? { width: `${(100 * w) / node.w}%` } : {};
   if (!HORIZONTAL.has(node.kind) || !w) return {};
-  const fixed = env.header || (node.alignment && node.alignment !== 'EXPAND') || (child.kind === 'button' && !child.text && !child.display && w <= 1.01);
+  const tile = child.kind === 'overlap' && child.children[0]?.type === 'VIEW_ITEM';
+  const fixed = env.header || tile || (node.alignment && node.alignment !== 'EXPAND') || (child.kind === 'button' && !child.text && !child.display && w <= 1.01);
   return fixed ? { flex: `0 0 calc(var(--bl-row) * ${w})`, width: `calc(var(--bl-row) * ${w})` } : { flex: `${w} ${w} 0`, minWidth: 0 };
 }
 
@@ -388,7 +402,8 @@ function spacing(child, before, node, horizontal) {
   if (child.x === undefined || node.x === undefined || !STACKED.has(node.kind)) return null;
   const units = (n) => (n > 0.01 ? `calc(var(--bl-row) * ${n})` : undefined);
   const along = horizontal ? child.x - (before ? before.x + before.w : node.x) : child.y - (before ? before.y + before.h : node.y);
-  return { [horizontal ? 'marginLeft' : 'marginTop']: units(along), ...(!horizontal && { marginLeft: units(child.x - node.x) }) };
+  if (horizontal) return { marginLeft: units(along), ...(child.h < node.h - 0.01 && { alignSelf: 'flex-start', marginTop: units(child.y - node.y) }) };
+  return { marginTop: units(along), marginLeft: units(child.x - node.x), ...(node.kind === 'box' && { marginRight: units(node.x + node.w - child.x - child.w) }) };
 }
 
 function layoutNode(node, env) {
@@ -398,7 +413,7 @@ function layoutNode(node, env) {
   delete inner.root;
   if (node.kind === 'overlap' && node.children[0]?.type === 'VIEW_ITEM') inner.tileLabel = node.children[0].label;
   if (node.kind === 'header' && env.layoutPanels) return layoutPanelHeader(node, inner);
-  if (node.kind === 'placed') return placedNode(node, inner);
+  if (node.kind === 'placed' || (node.kind === 'absolute' && node.children.every(({ x }) => x !== undefined))) return placedNode(node, inner);
   const horizontal = HORIZONTAL.has(node.kind);
   let before = null, placed = false;
   const children = node.children.map((child) => {
@@ -412,10 +427,12 @@ function layoutNode(node, env) {
   const gap = placed ? '' : node.kind === 'split' ? 'gap-[var(--bl-column-space)]' : horizontal ? 'gap-[var(--bl-row-gap)]' : 'gap-[var(--bl-button-gap)]';
   const align = node.align && node.kind !== 'split' ? (horizontal ? 'bl-align-row' : 'bl-align-col') : gap;
   const justify = { LEFT: 'justify-start', RIGHT: 'justify-end', CENTER: 'justify-center' }[node.alignment] ?? '';
+  const under = node.kind === 'box' && placed && node.y + node.h - before.y - before.h;
   return h('div', {
     class: [LAYOUT_CLASS[node.kind] ?? 'bl-col flex min-w-0 flex-col', align, justify, node.alert && 'bl-alert', !inner.active && 'bl-inactive',
       (node.emboss === 'NONE' || node.emboss === 'NONE_OR_STATUS') && 'bl-emboss-none'],
-    style: node.kind.endsWith('_flow') && node.kind !== 'row_flow' ? { gridTemplateColumns: flowColumns(node) } : {},
+    style: { ...(node.kind.endsWith('_flow') && node.kind !== 'row_flow' && { gridTemplateColumns: flowColumns(node) }),
+      ...(node.kind === 'box' && { padding: placed ? `0 0 calc(var(--bl-row) * ${under})` : 'calc(var(--bl-row) * .3)' }) },
   }, children);
 }
 

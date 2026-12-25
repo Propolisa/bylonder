@@ -525,7 +525,13 @@ const commands = createObjectCommands(world, editor, history, () =>
   refreshUI(),
 );
 // The HUD region's Adjust Last Operation panel, for Add and Edit Mode operators.
-world.hud = createHud(document.querySelector("#redo-panel"));
+world.hud = createHud(document.querySelector("#redo-panel"), (hud) => {
+  const { section, regions } = activeView();
+  blenderAreas.clearRedo();
+  regions.draw();
+  section.append(hud);
+  regions.placeRedo(hud);
+});
 creator = createAddMesh(
   world,
   editor,
@@ -625,7 +631,7 @@ history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
   pointer: () => editor.pointer, view: () => activeView(), inWindow: (idname, props, event) => view3dWindow.invoke(event?.view ?? contextView(), idname, props) };
-setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, before: () => creator.finish() });
+setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, undo: () => stepHistory(false), before: () => creator.finish() });
 registerObjectOperators({ editor, commands, creator });
 registerLightProbeOperators(world, () => commit());
 registerPlaceOperators((path) => world.mainSync.writeBlend(path));
@@ -968,10 +974,15 @@ for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, (
 for (const event of ["pointermove", "wheel", "pointerout"]) window.addEventListener(event, (e) => { if (overView(e)) views.wake(); }, { passive: true, capture: true });
 for (const source of [documentState, world.particles, world.modifiers, animation]) source.subscribe?.(() => views.wake());
 world.modifiers.onDrawn(() => views.wake());
-function undoRedo(redo) {
+function stepHistory(redo) {
   creator.finish();
   redo ? history.redo() : history.undo();
   editor.reconcile();
+}
+function undoRedo(redo) {
+  stepHistory(redo);
+  blenderAreas.clearRedo();
+  for (const view of views.all) view.regions?.draw();
   blenderAreas.redrawAreas();
 }
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands

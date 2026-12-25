@@ -2,10 +2,9 @@
 // its Area.ui_type and its space's settings) as the dock's area tree. Blender's areas tile the screen, so each split
 // is an edge that every area of it lies on one side of; sizes are the vertex distances, as the dock shares them.
 const share = (a, b) => [100 * a / (a + b), 100 * b / (a + b)];
-// The least height stacked areas get, the Timeline's in Blender's Layout: a lower one (Compositing's Timeline, a header
-// and a row on Blender's screen) would fold away in a smaller window (dock.js).
-const LEAST = 77;
-const stacked = (a, b) => (a + b < 2 * LEAST ? share(a, b) : a < LEAST ? share(LEAST, a + b - LEAST) : b < LEAST ? share(a + b - LEAST, LEAST) : share(a, b));
+// An area lower than the Timeline of Blender's Layout is so by its screen's design (Compositing's Timeline, a header and
+// a row): it does not fold before only its header fits (dock.js).
+const LOW = 77;
 
 // The cut of rectangles along an axis (0: x, 1: y): an edge no rectangle crosses, else the one fewest cross.
 function cutOf(rects, axis) {
@@ -40,7 +39,7 @@ export function areaTree(areas) {
     const id = 'file:' + Object.keys(sizes).length;
     // Side by side left first; stacked top first, where Blender's y grows upwards.
     horizontal[id] = cut.axis === 1;
-    sizes[id] = cut.axis === 0 ? share(cut.at - cut.low, cut.high - cut.at) : stacked(cut.high - cut.at, cut.at - cut.low);
+    sizes[id] = cut.axis === 0 ? share(cut.at - cut.low, cut.high - cut.at) : share(cut.high - cut.at, cut.at - cut.low);
     const children = cut.axis === 0 ? [low, high] : [high, low];
     return { id, children: children.map(build) };
   };
@@ -66,6 +65,7 @@ export function dockScreen(name, areas, items, editorOf) {
     tree,
     extras: order.map((id, slot) => [id, types[slot]]).filter(([id, type]) => id !== type),
     places: Object.fromEntries(order.map((id, slot) => [id, { ui_type: areas[slot].ui_type, space: settingsOf(areas[slot]) }])),
+    low: order.filter((_, slot) => areas[slot].rect[3] - areas[slot].rect[1] < LOW),
     headerless: order.filter((_, slot) => settingsOf(areas[slot])['regions.HEADER.shown'] === false),
     defaults: () => ({ order: [...order, ...hidden], hidden: [...hidden], sizes: structuredClone(sizes), horizontal: { ...horizontal } }),
   };

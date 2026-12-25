@@ -35,7 +35,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   const header=id=>{if(!headers.has(id))headers.set(id,Object.assign(document.createElement('div'),{className:'dock-header-content'}));return headers.get(id);};
   const baseCount=items.length,factories=new Map(),instances=new Map(),lazy=new Set();
   const ids=items.map(item=>item.id), panels=new Map(), slots=new Map();
-  let saved={}, menuElement, hovered=null, frameId, disposed=false;
+  let saved={}, menuElement, hovered=null, pointer=null, frameId, disposed=false;
   // The header's context menu (screen.region_context_menu), which the app gives (onHeaderMenu); an area edge's
   // (screen.area_options, onEdgeMenu); an area dropped on another by its header (screen.area_swap, onSwap).
   let headerMenu=()=>{},edgeMenu=()=>{},swapAreas=(a,b)=>swap(a,b);
@@ -132,12 +132,26 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     saved={remember:state.remember};state.layout=initialLayout();state.tree=structuredClone(tree());state.focus=defaultFocus;
     persist();closeMenu();host.dispatchEvent(new CustomEvent('dock-reset',{bubbles:true}));
   };
+  // The area the pointer is in, or was in last: the active one (bScreen.active_region), whose outline is brighter (dock.css).
+  const enter=slot=>{
+    hovered=slot;
+    for(const leaf of root.querySelectorAll('.dock-leaf'))leaf.toggleAttribute('data-active',leaf.dataset.section===state.layout.order[slot]);
+  };
+  // Areas that changed under a pointer that did not move: it enters what is there now, as Blender's window handles a move
+  // after a change of its screen (WM_event_add_mousemove).
+  const reenter=()=>{
+    const under=pointer&&doc.elementFromPoint(pointer.x,pointer.y);
+    if(!under||!host.contains(under))return;
+    under.dispatchEvent(new PointerEvent('pointerover',{clientX:pointer.x,clientY:pointer.y,bubbles:true}));
+    for(let element=under;element!==host;element=element.parentElement)element.dispatchEvent(new PointerEvent('pointerenter',{clientX:pointer.x,clientY:pointer.y}));
+  };
+  const typeOf=id=>items.find(item=>item.id===id)?.type??id;
   const button=(label,fn,title,attrs={})=>h('button',{type:'button',onClick:fn,title,...attrs},label);
   const select=(value,change,options,label)=>h('select',{value,'aria-label':label,onChange:e=>change(e.target.value)},options.map(([id,title])=>h('option',{value:id},title)));
   function renderNode(node,extent=state.content){
     if(typeof node==='number'){
       const id=state.layout.order[node];
-      return h('div',{'data-section':id,class:['dock-leaf',{bare:items.find(item=>item.id===id)?.bare,overlap:items.find(item=>item.id===id)?.overlap,'no-header':screenOf().headerless?.includes(id)||(state.focusMode&&focus()===id)}],onPointerenter:()=>hovered=node,onEditorType:e=>editorType(e.detail,node)},[
+      return h('div',{'data-section':id,class:['dock-leaf',{bare:items.find(item=>item.id===id)?.bare,overlap:items.find(item=>item.id===id)?.overlap,'no-header':screenOf().headerless?.includes(id)||(state.focusMode&&focus()===id)}],'data-editor':typeOf(id),onPointerenter:()=>enter(node),onEditorType:e=>editorType(e.detail,node)},[
         h('div',{class:'dock-heading','data-touch-hold-drag':'',onContextmenu:e=>{e.preventDefault();e.stopPropagation();headerMenu(id,e);},
           'onBl-hold-drag':e=>carry(id,e.detail),onTouchmove:e=>{if(carried)e.preventDefault();}},[
           // An editor whose header is not Blender's yet has the screen's editor type button in place of Blender's.
@@ -164,10 +178,11 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   // Folding (docs/mobile.md Layout): a split's area smaller than Blender's minimum for it, which scales with Resolution
   // Scale, shows as a strip on the split's edge, and opens from there as a drawer over its neighbour. An area's minimum
   // width is the width Blender gives panels (UI_SIDEBAR_PANEL_WIDTH, 11 widget units), its height its header and one
-  // more; a split's adds or takes the most of its areas'.
+  // more, or its header alone where its screen makes it low (file-screen.js); a split's adds or takes the most of its
+  // areas'.
   const token=name=>parseFloat(getComputedStyle(host).getPropertyValue(name));
   const minimum=(node,horizontal)=>{
-    if(typeof node==='number')return horizontal?2*token('--bl-header-h'):11*token('--bl-row');
+    if(typeof node==='number')return horizontal?(screenOf().low?.includes(state.layout.order[node])?1:2)*token('--bl-header-h'):11*token('--bl-row');
     const shown=node.children.filter(hasVisible).map(child=>minimum(child,horizontal));
     return state.layout.horizontal[node.id]===horizontal?shown.reduce((a,b)=>a+b,0):Math.max(0,...shown);
   };
@@ -273,7 +288,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   const closeArea=slot=>{if(typeof state.tree==='number')return;const next=removeArea(state.tree,slot);if(next===null)return;state.tree=next;const id=state.layout.order[slot];if(!state.layout.hidden.includes(id))state.layout.hidden.push(id);state.focus=null;persist();};
   const labels={root:'Main split',main:'Output split',editors:'Editor split'},splitLabel=(key,i)=>labels[key]||'Split '+(i+1);
   const app=createApp({setup(){
-    watch(()=>JSON.stringify([state.layout,state.focus]),()=>nextTick(position),{flush:'post'});
+    watch(()=>JSON.stringify([state.layout,state.focus]),()=>nextTick(()=>{position();reenter();}),{flush:'post'});
     return ()=>h('div',{class:['dock-shell',{'focus-mode':state.focusMode}]},[
       state.focusMode&&h(FullscreenExit,{onExit:()=>maximize(state.focus)}),
       state.drop&&h('div',{class:'dock-drop',style:state.drop},icon('area_swap')),
@@ -306,7 +321,9 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   doc.addEventListener('fullscreenchange',leftFullscreen);
   const keyboard=event=>{if((event.ctrlKey||event.metaKey)&&event.code==='Space'&&hovered!==null){event.preventDefault();event.stopPropagation();maximize(state.layout.order[hovered],{hidePanels:event.altKey});}};
   host.addEventListener('keydown',keyboard,true);
-  host.addEventListener('pointerover',event=>{const panel=event.target.closest('.dock-content');if(panel)hovered=state.layout.order.indexOf(panel.dataset.section);});
+  host.addEventListener('pointermove',({clientX:x,clientY:y})=>{pointer={x,y};},{capture:true,passive:true});
+  host.addEventListener('pointerleave',()=>{pointer=null;});
+  host.addEventListener('pointerover',event=>{const panel=event.target.closest('.dock-content');if(panel)enter(state.layout.order.indexOf(panel.dataset.section));});
   const unlock=()=>host.classList.remove('dock-resizing');
   root.addEventListener('pointerdown',event=>{if(event.target.closest('.splitpanes__splitter'))host.classList.add('dock-resizing');});
   window.addEventListener('pointerup',unlock);window.addEventListener('pointercancel',unlock);window.addEventListener('blur',unlock);

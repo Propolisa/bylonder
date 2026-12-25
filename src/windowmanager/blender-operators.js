@@ -24,6 +24,7 @@ let scene = null;
 export function setOperatorScene({ sync, before = () => {}, ...options }) {
   scene = { sync, options };
   setWindowHost({
+    undo: options.undo,
     begin: () => { before(); sync.begin({ meshes: sync.selected() }); },
     view: (how) => sync.view(how),
     end: (how) => sync.end(how),

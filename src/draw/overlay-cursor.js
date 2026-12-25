@@ -33,7 +33,7 @@ const FRAGMENT = `precision highp float;
 flat varying vec4 vColor;
 void main() { gl_FragColor = vColor; }`;
 
-function cursorCircle() {
+export function cursorCircle() {
   const segments = 12, positions = [], colors = [];
   for (let i = 0; i < segments; i++) {
     for (const j of [i, i + 1]) {
@@ -47,7 +47,7 @@ function cursorCircle() {
   return { positions, colors };
 }
 
-function cursorLines() {
+export function cursorLines() {
   const positions = [], colors = [], overlay = theme.view_overlay;
   const axisColors = [user_interface.axis_x, user_interface.axis_y, user_interface.axis_z];
   const segment = (axis, sign, from, to, c) => {

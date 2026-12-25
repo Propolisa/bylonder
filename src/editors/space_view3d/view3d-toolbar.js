@@ -67,7 +67,7 @@ export function createToolbar({ panel, python, run, keys, width = TOOLBAR_SNAP[0
 
   const button = (node, ctx) => {
     const { name } = node.props, item = panel._tool_get_by_id(ctx, name)[0];
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'bl-tool' });
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'bl-toolbar-item' });
     b.dataset.tool = name;
     b.dataset.blender = 'wm.tool_set_by_id:' + name;
     b.setAttribute('aria-pressed', String(node.depress));

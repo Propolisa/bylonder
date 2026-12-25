@@ -298,6 +298,13 @@ export class BlenderMain {
   evaluate() { x.main_evaluate(this.#context); }
   // The scene's statistics as Blender's status bar shows them (main-api.cc main_statistics).
   statistics() { return cString(x.main_statistics(this.#context)); }
+  // The rows of a 3D View's Statistics overlay, { column: where the numbers start, in pixels, rows: [[label, number]] }.
+  statisticsOverlay() {
+    const texts = JSON.parse(cString(x.main_statistics_overlay(this.#context, 18))).draw.filter(({ op }) => op === 'text');
+    return { column: texts[1]?.at[0] ?? 0, rows: texts.flatMap(({ text }, i) => (i % 2 ? [[texts[i - 1].text, text]] : [])) };
+  }
+  // Whether an ID has a key on a frame.
+  hasKeyframe(id, frame) { return !!x.anim_id_has_keyframe(id, Math.round(frame)); }
   // The scene at a frame, evaluated by its depsgraph (animation, drivers and what depends on them).
   set frame(frame) { x.view_frame_set(this.#C, frame); }
   // The curves Main's objects draw (main-api.cc main_curves): their evaluated curves (system -1) and particle hair,

@@ -19,8 +19,9 @@ export const blenderPlan = (workspaces) => workspaces.map(({ steps, ...workspace
 // The app with the workspace's startup file open by its link (src/workspace/examples.js), the Default Cube for Blender's
 // own, and the workspace shown.
 async function openWorkspace(browser, url, { id, template }, options) {
-  const link = !template ? "cube" : template === "2D_Animation" ? "2d-animation" : `template-${template.toLowerCase().replace("_", "-")}`;
-  const app = await openApp(browser, url, { ...options, link, node: null });
+  const link = template ? (template === "2D_Animation" ? "2d-animation" : `template-${template.toLowerCase().replace("_", "-")}`) : options.ui !== "blender" && "cube";
+  // Blender Only starts with Blender's startup file itself.
+  const app = await openApp(browser, url, { ...options, ...(link ? { link, node: null } : { example: null }) });
   try {
     app.page.setDefaultTimeout(60000);
     await app.page.locator(`[data-workspace="${id}"]`).click();

@@ -151,6 +151,9 @@ EXPORT(anim_fcurves) int anim_fcurves(ID *id, FCurve **r_fcurves)
 /* An FCurve's channel group name, or an empty string. */
 EXPORT(anim_fcurve_group) const char *anim_fcurve_group(FCurve *fcu) { return fcu->grp ? fcu->grp->name : ""; }
 
+/* Whether an ID has a keyframe at a frame, which colors its name in the 3D View (draw_selected_name). */
+EXPORT(anim_id_has_keyframe) bool anim_id_has_keyframe(ID *id, const float frame) { return animrig::id_frame_has_keyframe(id, frame); }
+
 EXPORT(anim_fcurve_remove) void anim_fcurve_remove(ID *id, FCurve *fcu)
 {
   animrig::Channelbag *bag = channelbag(id);
@@ -1195,19 +1198,6 @@ wmPaintCursor *WM_paint_cursor_activate(short /*space_type*/, short /*region_typ
   return reinterpret_cast<wmPaintCursor *>(&cursor);
 }
 bool WM_paint_cursor_end(wmPaintCursor * /*handle*/) { return true; }
-
-/* port-override: the editors' redo panel (the HUD region) is Bylonder's. */
-ARegionType *ui::ED_area_type_hud(int /*space_type*/)
-{
-  ARegionType *art = MEM_new_zeroed<ARegionType>(__func__);
-  art->regionid = RGN_TYPE_HUD;
-  art->free = [](ARegion *region) {
-    if (region->regiondata) {
-      MEM_delete_void(std::exchange(region->regiondata, nullptr));
-    }
-  };
-  return art;
-}
 
 }  // namespace blender
 

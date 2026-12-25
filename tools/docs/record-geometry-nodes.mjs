@@ -15,6 +15,7 @@ await record("geometry-nodes", {}, async (r) => {
     await r.keys("Delete");
     await r.menu(app.locator('[data-blender="VIEW3D_MT_add"]'), "Mesh", "Ico Sphere");
     const hud = app.locator("#redo-panel");
+    await hud.locator(".bl-panel-header").click();
     await hud.getByText("Subdivisions", { exact: true }).waitFor();
     await hud.locator("[role=spinbutton]").first().dblclick();
     await page.keyboard.press("Control+A");

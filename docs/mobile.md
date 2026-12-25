@@ -181,7 +181,8 @@ profiles (desktop, landscape, portrait) and the touch only tab bar of sections a
 ### Folding
 
 An area folds when it would be smaller than Blender's minimum for it: narrower than the width Blender gives panels
-(`UI_SIDEBAR_PANEL_WIDTH`, 11 widget units) or lower than its header and one more header. Both are in widget units,
+(`UI_SIDEBAR_PANEL_WIDTH`, 11 widget units) or lower than its header and one more header (than its header alone where
+the screen itself makes it that low, as Compositing its Timeline). Both are in widget units,
 so they scale with Resolution Scale, and pinching the UI smaller unfolds areas. A split's minimum adds its areas'
 along the split and takes the largest across it. Of a split's two sides, the one under its minimum folds (the smaller
 if both are).

@@ -16,6 +16,7 @@ import { Viewport } from '@babylonjs/core/Maths/math.viewport.js';
 import { view_3d as theme } from '../editors/interface/userdef-default-theme.js';
 import { SHAPES, VCLASS } from './overlay-shape.js';
 import { drawView, DRAW_VIEW_GLSL } from './draw-view.js';
+import { asDisplayed, BACKGROUND } from './overlay-blend.js';
 import { evaluatedViewMatrix, objectMatrix, outputFrame } from '../runtime/object-transform.js';
 import { lightRecord } from '../blenkernel/light/light-home.js';
 import { restingPosition } from '../io_scene_babylon/runtime/shadow-maps.js';
@@ -114,6 +115,7 @@ void main() {
   gl_Position = drw_point_world_to_homogenous(world_pos);
 }`;
 
+const GROUND_LINE = asDisplayed(theme.light, BACKGROUND);
 const GROUND_VERTEX = `precision highp float;
 attribute vec3 position;
 attribute float vclass;
@@ -353,7 +355,7 @@ export function createExtrasOverlay(scene, { objects, instances = () => [], colo
       }
       const spot = type === 'SPOT' ? 10 : 1;
       setMatrix(m, right, up, forward, position, spot, spot, spot);
-      if (shape === 'ground_line') { color.set(theme.light); return; }
+      if (shape === 'ground_line') { color.set(GROUND_LINE); return; }
       const la = lightRecord(light) ?? LIGHT_DEFAULTS;
       m[11] = la.shadow_buffer_clip_start;
       m[15] = la.cutoff_distance;

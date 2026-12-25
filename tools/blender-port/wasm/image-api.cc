@@ -6,8 +6,10 @@
 #include "BKE_image.hh"
 #include "BKE_image_partial_update.hh"
 #include "BKE_main.hh"
+#include "BKE_mesh.hh"
 #include "BLI_vector.hh"
 #include "DNA_image_types.h"
+#include "DNA_mesh_types.h"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
@@ -201,6 +203,30 @@ EXPORT(view_edit_uv_extract) const EditUV *view_edit_uv_extract(const Scene *sce
     }
   }
   result = {bm->totloop, bm->totface, reinterpret_cast<const float(*)[2]>(uvs.data()), flags.data(), visible.data()};
+  return &result;
+}
+
+/* An object's mesh's active UV map, as the Image and UV Editor show it outside Edit Mode (overlay_mesh.hh's UV
+ * wireframe): per corner, with each face's first corner; valid until the next call, or null without one. */
+struct MeshUV {
+  int corners_num, faces_num;
+  const float (*uvs)[2];
+  const int *face_offsets;
+};
+EXPORT(view_mesh_uv) const MeshUV *view_mesh_uv(const Object *ob)
+{
+  static MeshUV result;
+  static VArraySpan<float2> uvs;
+  if (!ob || ob->type != OB_MESH) {
+    return nullptr;
+  }
+  const Mesh *mesh = id_cast<const Mesh *>(ob->data);
+  const VArray<float2> map = *mesh->attributes().lookup<float2>(mesh->active_or_default_uv_map_name(), bke::AttrDomain::Corner);
+  if (!map) {
+    return nullptr;
+  }
+  uvs = map;
+  result = {mesh->corners_num, mesh->faces_num, reinterpret_cast<const float(*)[2]>(uvs.data()), mesh->face_offsets().data()};
   return &result;
 }
 

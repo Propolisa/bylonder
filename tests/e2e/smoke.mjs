@@ -835,7 +835,7 @@ const checks = {
     await app.frame().getByRole("menuitem", { name: "Mesh" }).first().click();
     await app.frame().getByRole("menuitem", { name: "Cylinder" }).first().click();
     const hud = app.locator("#redo-panel");
-    await hud.getByText("Add Cylinder").waitFor();
+    await hud.getByText("Add Cylinder").click();
     for (const name of ["Vertices", "Radius", "Align", "Location X", "Rotation X"]) await hud.getByText(name, { exact: true }).first().waitFor();
     const vertices = () => app.bylonder((b) => b.editor.selection.nodes[0].getTotalVertices());
     const before = await vertices();
@@ -1984,15 +1984,19 @@ const checks = {
   // The UV Editor shows its toolbar and tool settings, not its Sidebar, as Blender's UV Editing does, and N shows and
   // hides the Sidebar (wm.context_toggle and Blender's region animation, screen.region_blend).
   async "UV Editor: N shows and hides the Sidebar"() {
-    await app.page.click('[data-workspace="uv-editing"]');
-    await app.settled();
+    await app.page.click('[data-workspace="modeling"]');
+    await app.hover(0.2, 0.5);
+    // Ctrl Page Down to the UV Editing workspace, whose UV Editor the resting pointer is over then.
+    for (const workspace of ["sculpting", "uv-editing"]) {
+      await app.page.keyboard.press("Control+PageDown");
+      await app.page.locator(`[data-workspace="${workspace}"].active`).waitFor();
+      await app.settled();
+    }
     const regions = () => app.bylonder(() => {
       const editor = document.querySelector('[data-blender="IMAGE_EDITOR"]');
       return { sidebar: !!editor.querySelector(".bl-sidebar"), toolHeader: !!editor.querySelector(".bl-tool-header") };
     });
     assert.deepEqual(await regions(), { sidebar: false, toolHeader: true });
-    const box = await app.frame().locator("#image-section").boundingBox();
-    await app.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (const sidebar of [true, false]) {
       await app.page.keyboard.press("n");
       await app.until((b, shown) => !!document.querySelector('[data-blender="IMAGE_EDITOR"] .bl-sidebar') === shown, sidebar);

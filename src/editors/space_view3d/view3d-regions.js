@@ -7,18 +7,24 @@ import { BlockView, keepDrawn, sidebarView } from '../interface/block-view.js';
 import { regionHeader, regionLayout, panelClosedSet, viewItemDrag } from '../interface/ui-tree.js';
 import { isinstance, py_TypeError } from '../../bl_py/org.transcrypt.__runtime__.js';
 import { contextStruct } from '../../python/bpy_rna.js';
+import { buttonSections, unitsAcross } from '../interface/button-sections.js';
+import { headerRect } from '../interface/text-width.js';
 import { ticking } from '../../windowmanager/wm-areas.js';
+import { redoPanel, redoPlace } from '../interface/hud.js';
+import { regionTabs } from '../screen/region-tabs.js';
 import './view3d-regions.css';
 
-const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_HEADER = 12, RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15;
+const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_HUD = 8, RGN_TYPE_TOOL_HEADER = 12, RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15;
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
+// The regions Blender shows itself.
+const POLLED = [...SHELF, RGN_TYPE_HUD];
 // The view's state Bylonder draws with (view3d.js) as the area's SpaceView3D has it, by RNA path.
 const SHADING = { wire: 'WIREFRAME', solid: 'SOLID', material: 'MATERIAL', rendered: 'RENDERED' };
 const SPACE_STATE = [
   ['show_gizmo', ['show_gizmo']],
   ['overlays', ['overlay', 'show_overlays']],
   ...['show_bones', 'show_floor', 'show_ortho_grid', 'show_axis_x', 'show_axis_y', 'show_axis_z', 'show_cursor', 'show_text', 'show_extras',
-    'show_object_origins', 'show_object_origins_all', 'show_relationship_lines', 'show_outline_selected'].map((name) => [name, ['overlay', name]]),
+    'show_object_origins', 'show_object_origins_all', 'show_relationship_lines', 'show_outline_selected', 'show_stats'].map((name) => [name, ['overlay', name]]),
   ...['show_gizmo_navigate', 'lock_camera'].map((name) => [name, [name]]),
   ['xray', ['shading', 'show_xray'], (value) => !!value],
   ['color_type', ['shading', 'color_type']],
@@ -57,6 +63,10 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   const shelfMain = Object.assign(document.createElement('div'), { className: 'bl-asset-shelf-main' });
   shelf.setAttribute('aria-label', 'Asset Shelf');
   shelf.append(shelfHeader, shelfMain);
+  const hud = Object.assign(document.createElement('div'), { className: 'bl-hud', hidden: true });
+  const tabs = document.createElement('div');
+  tabs.className = 'bl-ui';
+  tabs.style.display = 'contents';
   // Shown as the view's state says from the first draw (draw() keeps them so).
   toolHeader.hidden = !view.state.show_region_tool_header;
   sidebar.hidden = !view.state.show_region_ui;
@@ -119,7 +129,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     keys: (idname, props) => ui.keys(idname, props),
     panelClosed: (id, closed) => area().inContext(type, (C) => panelClosedSet(C, id, closed)),
   });
-  const blenderUIs = Object.fromEntries([RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, ...SHELF].map((type) => [type, blenderUI(type)]));
+  const blenderUIs = Object.fromEntries([RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, ...POLLED].map((type) => [type, blenderUI(type)]));
   // An asset's drag invokes the shelf's drag operator (Blend Pose Asset) from where it leaves the press, as a press does.
   blenderUIs[RGN_TYPE_ASSET_SHELF].dragged = (b, e) => {
     const call = blenderUIs[RGN_TYPE_ASSET_SHELF].inContext((C) => viewItemDrag(C, b));
@@ -127,28 +137,33 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     if (call) ui.run(call.operator, properties, { type: 'leftmouse', value: 'PRESS', x: e.clientX, y: e.clientY, clientX: e.clientX, clientY: e.clientY, view, invoke: true });
   };
   const drawnHeaders = {};
-  const blenderHeader = (type) => keepDrawn(drawnHeaders[type] ??= {}, blenderUIs[type].inContext((C) => regionHeader(C)) ?? [],
-    (trees) => trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: true })));
+  // `el`, `edge`: a header over the view, its element and where it belongs (button-sections.js).
+  const blenderHeader = (type, el, edge) => keepDrawn(drawnHeaders[type] ??= {}, blenderUIs[type].inContext((C) => regionHeader(C)) ?? [],
+    (trees) => [el && buttonSections(trees, unitsAcross(el), edge), ...trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: true }))]);
 
   // The asset shelf shows as Blender shows it (its shelf types' polls, the pose library's in Pose Mode, and View > Asset
-  // Shelf), at Blender's heights, once per redraw.
-  let shelfRevision = -1, shelfHeights = {};
-  const shelfShown = (type) => {
-    if (shelfRevision !== state.revision) {
-      shelfRevision = state.revision;
-      shelfHeights = !view.canvas.clientWidth ? {} : area(false).regionsShown(SHELF);
-      shelf.hidden = !(RGN_TYPE_ASSET_SHELF in shelfHeights);
-      shelfHeader.style.height = `${shelfHeights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0}px`;
-      shelfMain.style.height = `${shelfHeights[RGN_TYPE_ASSET_SHELF] ?? 0}px`;
+  // Shelf), at Blender's heights, and the redo panel after an operator, once per redraw.
+  const placeRedo = (el) => Object.assign(el.style, redoPlace({ toolbar: view.toolbar?.el, shelf }));
+  let polledRevision = -1, heights = {};
+  const polledShown = (type) => {
+    if (polledRevision !== state.revision) {
+      polledRevision = state.revision;
+      heights = !view.canvas.clientWidth ? {} : area(false).regionsShown(POLLED);
+      shelf.hidden = !(RGN_TYPE_ASSET_SHELF in heights);
+      shelfHeader.style.height = `${heights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0}px`;
+      shelfMain.style.height = `${heights[RGN_TYPE_ASSET_SHELF] ?? 0}px`;
+      hud.hidden = !(RGN_TYPE_HUD in heights);
+      placeRedo(hud);
     }
-    return type in shelfHeights;
+    return type in heights;
   };
   // Its layout may start reading an asset library, a job of the window's.
   const shelfRegion = (type, layout) => {
-    if (!shelfShown(type)) return null;
+    if (!polledShown(type)) return null;
     const trees = blenderUIs[type].inContext(layout) ?? [];
     ticking();
-    return trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header: type === RGN_TYPE_ASSET_SHELF_HEADER }));
+    const header = type === RGN_TYPE_ASSET_SHELF_HEADER;
+    return [header && buttonSections(trees, unitsAcross(shelfHeader), 'bottom'), ...trees.map((tree) => h(BlockView, { tree, ui: blenderUIs[type], header }))];
   };
 
   const mount = (el, type, render) => {
@@ -159,30 +174,38 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
 
   // Blender lays the tool settings out in the tool header region once the view's area has it (a split's new view has
   // none on its first draw).
-  const toolSettings = () => (view.canvas.clientWidth && toolHeader.isConnected && !toolHeader.hidden ? blenderHeader(RGN_TYPE_TOOL_HEADER) : []);
+  const toolSettings = () => (view.canvas.clientWidth && toolHeader.isConnected && !toolHeader.hidden ? blenderHeader(RGN_TYPE_TOOL_HEADER, toolHeader, 'top') : []);
+  const showRegion = (setting) => { space(false)[setting] = true; after(); };
   const apps = [
+    mount(tabs, null, () => {
+      if (!view.canvas.clientWidth) return [];
+      toSpace();
+      return regionTabs(area(false).hiddenRegions(), showRegion);
+    }),
     mount(headerRegion, RGN_TYPE_HEADER, () => blenderHeader(RGN_TYPE_HEADER)),
     // The tool settings are the workspace's tools' (WorkSpace.tools) in every mode.
     mount(toolHeader, RGN_TYPE_TOOL_HEADER, toolSettings),
     mount(sidebar, RGN_TYPE_UI, () => (sidebar.hidden ? null : sidebarView(blenderUIs[RGN_TYPE_UI]))),
     mount(shelfHeader, RGN_TYPE_ASSET_SHELF_HEADER, () => shelfRegion(RGN_TYPE_ASSET_SHELF_HEADER, (C) => regionHeader(C))),
+    mount(hud, RGN_TYPE_HUD, () => (polledShown(RGN_TYPE_HUD) ? redoPanel(blenderUIs[RGN_TYPE_HUD]) : null)),
     mount(shelfMain, RGN_TYPE_ASSET_SHELF, () => shelfRegion(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C))),
   ];
 
-  // Draws every region again, or those of `tagged` (region types Blender's listeners tagged) that are not the shelf's,
-  // whose heights follow every redraw.
+  // Draws every region again, or those of `tagged` (region types Blender's listeners tagged) unless one of them is one
+  // Blender shows itself, which follow every redraw.
   function draw(tagged = null) {
     const { state: regions } = view;
     toolHeader.hidden = !regions.show_region_tool_header;
     sidebar.hidden = !regions.show_region_ui;
-    if (!tagged || tagged.some((type) => SHELF.includes(type))) state.revision++;
+    if (!tagged || tagged.some((type) => POLLED.includes(type))) state.revision++;
     else for (const type of tagged) state.tagged[type]++;
   }
   // The regions' rectangles in the page, for the view's area (the regions not shown are hidden there).
-  const rects = () => Object.fromEntries([[RGN_TYPE_HEADER, headerRegion], [RGN_TYPE_TOOL_HEADER, toolHeader], [RGN_TYPE_UI, sidebar], [RGN_TYPE_TOOLS, view.toolbar?.el],
+  const shownHeader = () => headerRegion.isConnected && headerRegion.clientWidth > 0 && { [RGN_TYPE_HEADER]: headerRect(headerRegion) };
+  const rects = () => Object.assign(Object.fromEntries([[RGN_TYPE_TOOL_HEADER, toolHeader], [RGN_TYPE_UI, sidebar], [RGN_TYPE_TOOLS, view.toolbar?.el], [RGN_TYPE_HUD, hud],
     [RGN_TYPE_ASSET_SHELF, shelfMain], [RGN_TYPE_ASSET_SHELF_HEADER, shelfHeader]]
     .filter(([, el]) => el)
     .filter(([, el]) => !el.hidden && !el.parentElement?.hidden && el.isConnected).map(([type, el]) => [type, el.getBoundingClientRect()])
-    .filter(([, r]) => r.width && r.height).map(([type, r]) => [type, { x: r.left, y: r.top, width: r.width, height: r.height }]));
-  return { header: headerRegion, toolHeader, sidebar, shelf, draw, rects, place, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf].forEach((el) => el.remove()); } };
+    .filter(([, r]) => r.width && r.height).map(([type, r]) => [type, { x: r.left, y: r.top, width: r.width, height: r.height }])), shownHeader());
+  return { header: headerRegion, over: [toolHeader, sidebar, shelf, hud, tabs], placeRedo, draw, rects, place, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf, hud, tabs].forEach((el) => el.remove()); } };
 }

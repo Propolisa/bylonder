@@ -1,6 +1,6 @@
 // What Blender's status bar tells on its right (STATUSBAR_HT_header's template_status_info, laid out by Blender): the
 // version, and what Preferences > Interface > Status Bar adds to it, for the app page's bar in Blender Only
-// (windowmanager/blender-only.js).
+// (windowmanager/blender-only.js): { stats, offline: whether online access is off, which Blender shows as an icon }.
 import { AnimArea, RGN_TYPE_HEADER } from '../animation/anim-area.js';
 import { regionHeader } from '../interface/ui-tree.js';
 
@@ -14,6 +14,6 @@ export function createStatusInfo(main) {
     const all = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).flatMap(buttons);
     const told = all.slice(all.findLastIndex(({ type }) => type === 'SEPR_SPACER') + 1).filter(({ type }) => type === 'LABEL').map(({ text }) => text);
     // The extensions' button, whose operator is no part of the module, draws as its name.
-    return told.join(' ').split(/\s*\|\s*/).filter((part) => part && !part.includes('_OT_')).join(' | ');
+    return { stats: told.join(' ').split(/\s*\|\s*/).filter((part) => part && !part.includes('_OT_')).join(' | '), offline: told.some((text) => text.includes('_OT_userpref_show_online')) };
   };
 }

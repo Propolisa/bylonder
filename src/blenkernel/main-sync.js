@@ -1010,6 +1010,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // The selected objects, whose geometry operators on the selection are given.
     selected: () => selection.nodes.filter((node) => objects.has(node)),
     objectOf: (node) => objects.get(node)?.ob ?? null,
+    hasKeyframe: (node, frame) => objects.has(node) && blender.hasKeyframe(objects.get(node).ob, frame),
     // The name of an object's data (its Mesh's, Curve's...), or null.
     dataName: (node) => { const data = objects.has(node) && blender.data(objects.get(node).ob); return data ? blender.name(data) : null; },
     // A Blender camera's field of view as Blender frames an image of the size with it (its sensor fit, lens and sensor in

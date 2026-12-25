@@ -76,4 +76,4 @@ dialog::backdrop {
 [hidden] {
   display: none !important;
 }
-#viewport-section{position:relative;overflow:hidden}#panel{display:flex;flex-direction:column;overflow:auto}#properties-section{overflow:auto;background:#292929}.runtime-dock .dock-content{background:#292929}.runtime-dock .dock-tabs{justify-content:flex-start}.runtime-dock .dock-tabs button{font-size:11px}
+#panel{display:flex;flex-direction:column;overflow:auto}#properties-section{overflow:auto;background:#292929}.runtime-dock .dock-content{background:#292929}.runtime-dock .dock-tabs{justify-content:flex-start}.runtime-dock .dock-tabs button{font-size:11px}

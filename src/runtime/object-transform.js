@@ -118,4 +118,4 @@ export const objectMatrix = (node) => evaluatedMatrices.get(node) ?? node.comput
 // view looks through it (main-sync.js viewCamera).
 const outputFrames = new WeakMap();
 export const setOutputFrame = (camera, frame) => outputFrames.set(camera, frame);
-export const outputFrame = (camera) => outputFrames.get(camera) ?? { fov: camera.fov, vertical: camera.fovMode === 1 };
+export const outputFrame = (camera) => outputFrames.get(camera) ?? { fov: camera.fov, vertical: camera.fovMode === 0 /* FOVMODE_VERTICAL_FIXED */ };

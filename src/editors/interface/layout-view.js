@@ -17,7 +17,7 @@ import { formatLength, formatAngle, parse as parseUnit, editText as unitText } f
 import themes from './icon-themes.json' with { type: 'json' };
 import { toDisplay, toScene } from './components/color.js';
 
-// An icon in its theme color, as Blender draws its monochrome icons.
+// An icon in the text's color, or in its theme color where Blender colors icons (layout-view.css).
 // A tool's icon in a layout Blender made (ui_icon_name's `tools/NAME`) is its colored image.
 // Bylonder's icon (BYLONDER) is a custom icon in Blender's icon system (python/bpy_icons.js), drawn as Blender's own.
 // A rendered icon (an ID's preview, a studio light's, preview-image.js) is its image.
@@ -55,24 +55,25 @@ export function itemChar(meta, i) {
 
 // ---- Widgets. A widget's class carries its Blender widget type; aligned layouts square the corners where widgets meet.
 const W = 'bl-widget';
-export const label = (text, { iconName, iconValue, className = '', align = 'left' } = {}) => h('div', {
-  class: ['bl-label flex h-unit min-w-0 items-center gap-1 text-xs', align === 'right' ? 'justify-end text-right' : '', !text && iconName && 'bl-icon-only', className],
-}, [icon(toolIconName(iconValue)), icon(iconName), text ? h('span', { class: 'truncate' }, text) : null]);
+// What a widget shows, placed as widget_draw_text_icon places it (layout-view.css): its icon at its left, or in the middle
+// without a text, and its text after the icon's place, in the middle or at a side.
+const content = (iconVnode, text, align = '') => [iconVnode, text ? h('span', { class: ['bl-widget-text truncate', align && `is-${align}`] }, text) : null];
+export const label = (text, { iconName, iconValue, className = '', align = 'left' } = {}) => h('div', { class: ['bl-label flex h-unit min-w-0 items-center text-xs', className] },
+  [icon(toolIconName(iconValue)), ...content(icon(iconName), text, align)]);
 
-// As widget_draw_text_icon draws a button: its icon at its left, its text centered in the rest, or after the icon
-// where it is aligned left (`textLeft`, BUT_TEXT_LEFT) or right (`textRight`, a tree view item's hint).
+// Its text centered in the rest of its icon, or aligned left (`textLeft`, BUT_TEXT_LEFT) or right (`textRight`, a tree
+// view item's hint).
 export function button({ text, iconName, kind = 'tool', pressed = false, disabled = false, inactive = false, onClick, title, className = '', iconOnly = false, emboss = true, value, textLeft = false, textRight = false }) {
   const shown = text && !iconOnly;
   return h('button', {
     type: 'button', title, disabled, 'aria-pressed': pressed, 'aria-label': text || title, 'data-value': value,
-    class: [W, `bl-${kind} flex h-unit min-w-0 items-center gap-1 rounded-md px-1.5 text-xs`, textLeft || (shown && iconName) ? 'justify-start' : textRight ? 'justify-end' : 'justify-center',
-      emboss ? '' : 'bl-flat', pressed && 'is-pressed', inactive && 'opacity-50', iconOnly && 'bl-icon-only px-0', className],
+    class: [W, `bl-${kind} flex h-unit min-w-0 items-center justify-center rounded-md text-xs`, emboss ? '' : 'bl-flat', pressed && 'is-pressed', inactive && 'opacity-50', iconOnly && 'bl-icon-only', className],
     onClick,
-  }, [icon(iconName), shown ? h('span', { class: ['truncate', iconName && !textLeft && 'flex-1 text-center'] }, text) : null]);
+  }, content(icon(iconName), shown && text, textLeft ? 'left' : textRight ? 'right' : ''));
 }
 
 export const checkbox = ({ checked, text, disabled, inactive, onChange, title }) => h('label', {
-  class: ['bl-option flex h-unit min-w-0 items-center gap-1.5 text-xs', inactive && 'opacity-50', disabled && 'pointer-events-none'], title,
+  class: ['bl-option flex h-unit min-w-0 items-center text-xs', inactive && 'opacity-50', disabled && 'pointer-events-none'], title,
 }, [
   h('input', { type: 'checkbox', class: [W, 'bl-check'], checked, disabled, 'aria-label': text || title, onChange: (e) => onChange(e.target.checked) }),
   text ? h('span', { class: 'truncate' }, text) : null,
@@ -81,22 +82,22 @@ export const checkbox = ({ checked, text, disabled, inactive, onChange, title })
 // editing: a field whose text is being edited as it appears (a view item's rename field), selected, its edit applied as
 // it loses focus.
 export function textField({ value, iconName, disabled, inactive, onChange, title, placeholder, flat = false, editing = false }) {
-  return h('label', { class: [W, 'bl-text flex h-unit min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 text-xs', inactive && 'opacity-50', flat && 'bl-flat'], title }, [
+  return h('label', { class: [W, 'bl-text flex h-unit min-w-0 flex-1 items-center rounded-md text-xs', inactive && 'opacity-50', flat && 'bl-flat'], title }, [
     icon(iconName),
-    h('input', { class: 'min-w-0 flex-1 bg-transparent outline-none', value, disabled, placeholder, 'aria-label': title,
+    h('input', { class: 'bl-widget-text is-left bg-transparent outline-none', value, disabled, placeholder, 'aria-label': title,
       ...(editing ? { onVnodeMounted: ({ el }) => { el.focus(); el.select(); }, onBlur: (e) => onChange(e.target.value) } : { onChange: (e) => onChange(e.target.value) }),
       onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') e.target.value = value ?? ''; if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); } }),
   ]);
 }
 
-// `socket`: a node socket's link menu (BUT_NODE_LINK), the socket in its color at its left and no arrow.
-export const menuButton = ({ text, iconName, items, disabled, inactive, title, iconOnly, arrowOnly, socket, onClick = (e) => openMenu(items, e.currentTarget) }) => h('button', {
+// `socket`: a node socket's link menu (BUT_NODE_LINK), the socket in its color at its left and no arrow. `arrow`: false
+// for a popover without room for one (popover_widget_type), 'narrow' where it is all the button shows. `flat`: one
+// without emboss.
+export const menuButton = ({ text, iconName, items, disabled, inactive, title, iconOnly, arrow = true, flat, socket, onClick = (e) => openMenu(items, e.currentTarget) }) => h('button', {
   type: 'button', title, disabled, 'aria-label': text || title, 'aria-haspopup': 'menu',
-  class: [W, 'bl-menu-button flex h-unit min-w-0 flex-1 items-center gap-1 rounded-md pl-1.5 pr-5 text-xs', inactive && 'opacity-50', iconOnly && 'bl-menu-icon pr-4', arrowOnly && 'bl-arrow-only',
-    socket && 'bl-node-link'],
+  class: [W, 'bl-menu-button flex h-unit min-w-0 flex-1 items-center rounded-md text-xs', inactive && 'opacity-50', flat && 'bl-flat-menu', !arrow && 'bl-no-arrow', arrow === 'narrow' && 'bl-arrow-only', socket && 'bl-node-link'],
   onClick,
-}, [socket ? h('span', { class: 'bl-socket shrink-0', style: { '--bl-socket': socket } }) : null, icon(iconName),
-  text && !iconOnly ? h('span', { class: 'min-w-0 flex-1 truncate text-left' }, text) : null]);
+}, [socket ? h('span', { class: 'bl-socket shrink-0', style: { '--bl-socket': socket } }) : null, ...content(icon(iconName), !iconOnly && text, 'left')]);
 
 // A menu in a header (ui_item_menu in a header layout): a pull-down, flat until hovered, without a drop-down arrow.
 export const pulldown = ({ text, iconName, items, disabled, menu }) => h('button', {
@@ -246,7 +247,7 @@ function expanded(prop, node, { disabled, inactive }) {
   return h('div', { class: 'bl-align-row flex min-w-0 flex-1' }, prop.items().filter(Boolean).map(([id, name, description, iconName]) => {
     const on = flag ? [...(value ?? [])].includes(id) : value === id;
     return button({ text: node.icon_only ? '' : name, iconName: iconName !== 'NONE' ? iconName : null, kind: 'radio', pressed: on, disabled, inactive,
-      title: description || name, iconOnly: node.icon_only, value: id, className: 'flex-1 gap-0.5 px-0.5',
+      title: description || name, iconOnly: node.icon_only, value: id, className: 'flex-1',
       onClick: () => prop.set(flag ? (on ? [...value].filter((v) => v !== id) : [...(value ?? []), id]) : id) });
   }));
 }

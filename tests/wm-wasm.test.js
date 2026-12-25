@@ -8,10 +8,10 @@ import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
 import { files, provided } from '../src/port/wasm.js';
-import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
+import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI, RGN_TYPE_HUD } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
-import { regionHeader, regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
+import { buttonApplied, regionHeader, regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
 import { operatorFailures, pollOperator, registerOperator, registerOperators, windowRuns } from '../src/windowmanager/wm-operators.js';
 import { areaRegions, editorTypes } from '../src/editors/screen/editor-types.js';
 import { areaSettings, keepAreas, keptAreas, screenSettings, withContextArea } from '../src/editors/screen/area-settings.js';
@@ -38,6 +38,8 @@ const rect = { x: 200, y: 0, width: 1000, height: 1000 };
 view.layout(rect, { [RGN_TYPE_WINDOW]: rect });
 view.view3d = TOP;
 
+main.undoInit();
+const atStart = main.undoStep;
 const move = (px, py) => window.event('pointermove', [px, py]);
 const key = (code, k) => [window.event('keydown', [0], { code, key: k, text: k.length === 1 ? k : '' }), window.event('keyup', [0], { code, key: k })][0];
 const click = () => [window.event('buttondown', [0]), window.event('buttonup', [0])];
@@ -52,6 +54,34 @@ const [confirmed] = click();
 assert.equal(confirmed.modal, false, 'a click confirms');
 assert.deepEqual(round(main.transform(ob).location), [2, 1, 0]);
 assert.ok(confirmed.redraw.some(([area, type]) => area === view.pointer && type === RGN_TYPE_WINDOW), 'the view is tagged for redrawing');
+
+// Its redo panel (ED_area_type_hud) shows until it is undone. A property changed in it asks the page to undo the
+// operator and run it again.
+const hud = { x: 260, y: 700, width: 280, height: 290 }, redo = () => view.regionsShown([RGN_TYPE_HUD])[RGN_TYPE_HUD] > 0;
+assert.ok(redo(), 'the redo panel shows');
+const redoButtons = () => {
+  view.layout(rect, { [RGN_TYPE_WINDOW]: rect, [RGN_TYPE_HUD]: hud });
+  const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
+  return view.inContext(RGN_TYPE_HUD, (C) => regionPanels(C)).panels.flatMap((panel) => panel.parts.flatMap((part) => buttons(part.layout)));
+};
+redoButtons();
+view.inContext(RGN_TYPE_HUD, (C) => panelClosedSet(C, 'OPERATOR_PT_redo', false));
+let asked = 0;
+provided.page_operator_repeat = () => { asked++; };
+for (const x of [4, 2]) {
+  const moveX = redoButtons().find((b) => b.rna?.prop === 'value');
+  pointerStruct(...moveX.rna.pointer).value[0] = x;
+  view.inContext(RGN_TYPE_HUD, (C) => buttonApplied(C, moveX));
+  assert.equal(asked, 1, 'its button asks for the operator again');
+  asked = 0;
+  assert.ok(main.undoLoad(atStart));
+  assert.deepEqual(round(main.transform(ob).location), [0, 0, 0]);
+  window.repeat(view.pointer);
+  assert.deepEqual(round(main.transform(ob).location), [x, 1, 0], 'the object moves by the new value');
+}
+assert.ok(redo(), 'the panel stays');
+window.clearRedo();
+assert.ok(!redo(), 'it goes with an undo');
 
 // Escape cancels: the object goes back.
 key('KeyG', 'g');

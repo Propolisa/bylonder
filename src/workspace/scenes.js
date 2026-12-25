@@ -16,6 +16,21 @@ export function activeSceneId(project) {
   return list.some((s) => s.id === project.scene) ? project.scene : list[0].id;
 }
 
+// WorkSpace.use_pin_scene as workspace_scene_pinning_update and WM_window_set_active_scene keep it: a pinned workspace
+// shows its scene whenever it is activated, and the workspaces that are not share the one shown last in them.
+const pinsOf = (project) => project.settings.pinned_scenes ?? {};
+export const scenePinned = (project, workspace) => !!pinsOf(project)[workspace];
+export function pinScene(project, workspace, pinned = !scenePinned(project, workspace)) {
+  const { [workspace]: _, ...others } = pinsOf(project);
+  project.settings.pinned_scenes = pinned ? { ...others, [workspace]: activeSceneId(project) } : others;
+}
+// The scene a workspace shows as it is activated after another.
+export function workspaceScene(project, workspace, previous) {
+  if (!scenePinned(project, previous)) project.settings.unpinned_scene = activeSceneId(project);
+  const scene = pinsOf(project)[workspace] ?? project.settings.unpinned_scene;
+  return sceneList(project).some(({ id }) => id === scene) ? scene : activeSceneId(project);
+}
+
 export const activeScene = (project) => bare(sceneList(project).find((s) => s.id === activeSceneId(project)));
 
 export function sceneRecords(project) {

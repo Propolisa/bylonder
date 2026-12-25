@@ -15,6 +15,7 @@ import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/regio
 import { SvgContext } from '../interface/svg-context.js';
 import { BlockView } from '../interface/block-view.js';
 import { regionHeader } from '../interface/ui-tree.js';
+import { headerRect } from '../interface/text-width.js';
 import { screenSettings, withContextArea } from '../screen/area-settings.js';
 import { createApp, h, reactive, markRaw } from 'vue';
 import '../interface/layout-view.css';
@@ -65,13 +66,14 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
   const keys = keymapHandler(KEYMAPS);
   const dispatch = inOutliner((event) => keys(event));
 
-  // Main made current; the Outliner syncs its selection from the view layer's when Bylonder's changed.
-  let selection = '';
+  // Main made current; the Outliner syncs its selection from the view layer's when Bylonder's changed, not the one the
+  // file opens with (startup.blend's Outliner shows no row selected).
+  let selection = null;
   const selected = () => editor.selection.nodes.map((node) => scene.objectOf(node)).join();
   function sync() {
     scene.flush();
     const next = selected();
-    if (next !== selection) area.selectionChanged();
+    if (selection !== null && next !== selection) area.selectionChanged();
     selection = next;
   }
 
@@ -313,7 +315,8 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
   header?.append(headerHost);
   const headerApp = createApp({ render: () => {
     void headerState.revision;
-    area.layoutHeader(headerHost.clientWidth || region.clientWidth, headerHost.clientHeight || HEADER_HEIGHT);
+    const header = headerRect(headerHost);
+    area.layoutHeader(header.width || region.clientWidth, header.height || HEADER_HEIGHT);
     sync();
     return (headerUI.inContext((C) => regionHeader(C)) ?? []).map((tree) => h(BlockView, { tree, ui: headerUI, header: true }));
   } });
@@ -339,7 +342,7 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
   // Redraws when Bylonder's data the Outliner shows changed.
   function refresh() {
     const next = JSON.stringify([world.objects.map((n) => [n.uniqueId, n.name, n.parent?.uniqueId, hidden(n), n.metadata?.wbDeleted, n.metadata?.wbLocked,
-      n.metadata?.wbHideRender, editor.selection.has(n)]), editor.selection.active?.uniqueId, world.collections.state]);
+      n.metadata?.wbHideRender, n.metadata?.wbMode, editor.selection.has(n)]), editor.selection.active?.uniqueId, world.collections.state]);
     if (next !== signature) {
       signature = next;
       draw();

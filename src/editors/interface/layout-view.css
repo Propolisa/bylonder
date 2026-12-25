@@ -3,10 +3,28 @@
 /* Panels in a region: UI_PANEL_MARGIN_X at the sides, UI_PANEL_MARGIN_Y between. */
 .bl-region-panels{gap:calc(var(--bl-row)*.1);padding:0 calc(var(--bl-row)*.4) calc(var(--bl-row)*.4)}
 .bl-area-side .bl-region-panels{flex:1;min-width:0;overflow:auto}
+/* A widget's outline lies on its own edge pixels, its emboss under them (widget_emboss). */
 .bl-widget{box-shadow:inset 0 0 0 1px var(--bl-wcol-outline),0 1px 0 var(--bl-wcol-emboss);color:var(--bl-text)}
 .bl-widget:disabled,.bl-widget:has(:disabled){opacity:.5;cursor:default}
-/* widget_draw_icon dims an operator button's icon once more. */
-.bl-tool:is(:disabled,.opacity-50) .bl-icon{opacity:.5}
+/* What a widget shows (widget_draw_text_icon, widget_draw_icon): the icon 0.2 of a unit in, 0.1 without an emboss, in a
+   place of 0.9 units; the text after it, at a side 0.4 units in (UI_TEXT_MARGIN_X), but a pixel in a label without an
+   icon; before a menu's arrow, 0.6 units from the right (widget_menubut). */
+.bl-widget>.bl-icon,.bl-label>.bl-icon{flex:none;width:calc(var(--bl-row)*.8);height:calc(var(--bl-row)*.8)}
+:is(.bl-widget,.bl-label)>.bl-icon:not(:only-child),:is(.bl-menu-button,.bl-label)>.bl-icon{margin:0 calc(var(--bl-row)*-.1) 0 calc(var(--bl-row)*.2)}
+:is(.bl-flat,.bl-emboss-none .bl-widget,.bl-label)>.bl-icon:not(:only-child),.bl-label>.bl-icon{margin:0 0 0 calc(var(--bl-row)*.1)}
+.bl-widget-text{flex:1;min-width:0;text-align:center}
+.bl-widget-text.is-left{padding-left:calc(var(--bl-row)*.4);text-align:left}
+.bl-widget-text.is-right{padding-right:calc(var(--bl-row)*.4);text-align:right}
+:is(.bl-label,.bl-flat)>.bl-widget-text:is(:only-child,input:first-child){padding:0 1px}
+.bl-menu-button>.bl-widget-text{margin-right:calc(var(--bl-row)*.6)}
+/* A button in the color of its property's state, blended into its own (widget_color_blend_from_flags): block-view.js. */
+.bl-state{--bl-state-tint:color-mix(in srgb,var(--bl-state) var(--bl-state-blend),transparent)}
+:is(.bl-state:not(.bl-option,.bl-color),.bl-option.bl-state>.bl-check){background-image:linear-gradient(var(--bl-state-tint),var(--bl-state-tint))!important}
+.bl-state .bl-slider-fill{background:color-mix(in srgb,var(--bl-state) var(--bl-state-blend),oklch(from var(--bl-wcol-num-item) l 0 h))}
+.bl-color.bl-state{box-shadow:inset 0 0 0 1px var(--bl-wcol-outline),inset 0 0 0 4px color-mix(in srgb,var(--bl-state) var(--bl-state-blend),var(--bl-widget))}
+/* A toggle or enum item neither on nor hovered draws its icon at 0.75 alpha, a disabled operator's its alpha twice. */
+:is(.bl-toggle,.bl-radio,.bl-list-row):not(.is-pressed,:hover,.bl-icon-toggle)>.bl-icon{opacity:.75}
+.bl-tool:is(:disabled,.opacity-50)>.bl-icon{opacity:.5}
 .bl-tool,.bl-toggle,.bl-radio{background:var(--bl-wcol-tool)}
 .bl-tool:hover:not(:disabled),.bl-toggle:hover:not(:disabled),.bl-radio:hover:not(:disabled){background:color-mix(in srgb,var(--bl-wcol-tool),white 9%)}
 .bl-toggle.is-pressed,.bl-radio.is-pressed,.bl-tool.is-pressed{background:var(--bl-wcol-tool-sel);color:var(--bl-text-sel)}
@@ -19,23 +37,24 @@
 .bl-popover{background:var(--bl-wcol-menu)}
 .bl-popover:hover:not(:disabled){background:color-mix(in srgb,var(--bl-wcol-menu),white 9%)}
 .bl-root{gap:calc(var(--bl-row)*.25)}
-.bl-node-link{padding:0 var(--bl-text-margin) 0 0}
-.bl-node-link::after{display:none}
+.bl-node-link>.bl-widget-text{margin-right:var(--bl-text-margin)}
+:is(.bl-node-link,.bl-no-arrow)::after{display:none}
 .bl-socket{width:var(--bl-row);height:calc(var(--bl-row)*.45);background:radial-gradient(circle closest-side,var(--bl-socket) 75%,var(--bl-socket-outline) 80%,transparent 100%)}
 .bl-menu-button:hover:not(:disabled){background:color-mix(in srgb,var(--bl-wcol-menu),white 9%)}
 .bl-menu-button::after{content:'';position:absolute;right:calc(var(--bl-row)*.12);top:calc(50% - var(--bl-row)*.12);width:calc(var(--bl-row)*.4);height:calc(var(--bl-row)*.25);background:currentColor;mask:var(--bl-chevron) center/contain no-repeat;background:var(--bl-wcol-menu-item)}
-/* ui_item_menu in a header: a popover's arrow alone is a unit wide, with an icon 1.6 units; a narrow button centers its
-   arrow 0.52 of its height in. */
-.bl-arrow-only{flex:0 0 var(--bl-row)!important;width:var(--bl-row);padding:0}
+/* A narrow button centers its arrow 0.52 of its height in (shape_preset_trias_from_rect_menu). */
 .bl-arrow-only::after{right:auto;left:calc(var(--bl-row)*.32)}
-.bl-header .bl-menu-icon{flex:0 0 calc(var(--bl-row)*1.6)!important;width:calc(var(--bl-row)*1.6)}
+.bl-flat-menu.bl-widget{background:none;box-shadow:none}
+.bl-flat-menu::after{opacity:.75}
+/* Blender's scripts indent a text with spaces (a tool's name after its icon). */
+.bl-label{white-space:pre}
 .bl-browse::after{right:calc(var(--bl-row)*.15);width:calc(var(--bl-row)*.3);height:calc(var(--bl-row)*.2)}
 .bl-text{background:var(--bl-wcol-text)}
 .bl-text:focus-within{background:var(--bl-wcol-text-sel);box-shadow:inset 0 0 0 1px var(--bl-select)}
 .bl-text input::selection{background:var(--bl-select)}
 .bl-text input{text-overflow:ellipsis}
 .bl-color{box-shadow:inset 0 0 0 1px var(--bl-wcol-outline)}
-.bl-check{appearance:none;flex-shrink:0;width:calc(var(--bl-row)*.7);height:calc(var(--bl-row)*.7);margin:0;border-radius:calc(var(--bl-row)*.14);background:var(--bl-wcol-option);cursor:pointer;position:relative}
+.bl-check{appearance:none;margin:0 calc(var(--bl-row)*.15) 0 0;flex-shrink:0;width:calc(var(--bl-row)*.7);height:calc(var(--bl-row)*.7);border-radius:calc(var(--bl-row)*.14);background:var(--bl-wcol-option);cursor:pointer;position:relative}
 .bl-check:hover{background:color-mix(in srgb,var(--bl-wcol-option),white 9%)}
 .bl-check:checked{background:var(--bl-wcol-option-sel)}
 .bl-check:checked::after{content:'';position:absolute;inset:0;background:var(--bl-wcol-option-item);mask:url('/icons/blender/checkmark.svg') center/80% no-repeat;-webkit-mask:url('/icons/blender/checkmark.svg') center/80% no-repeat}
@@ -47,7 +66,6 @@
 .bl-decorator{color:var(--bl-text);background:none;border:0;padding:0}
 .bl-decorator.is-keyed{color:var(--bl-key-sel);opacity:1}.bl-decorator.is-animated{color:#b3d6a7;opacity:1}.bl-decorator.is-changed{color:#ffe0bb;opacity:1}
 .bl-decorator .bl-icon{width:calc(var(--bl-row)*.8);height:calc(var(--bl-row)*.8)}
-.bl-widget .bl-icon,.bl-label .bl-icon{width:calc(var(--bl-row)*.8);height:calc(var(--bl-row)*.8)}
 .bl-separator{height:calc(var(--bl-row)*.3*var(--factor,1));width:calc(var(--bl-row)*.3*var(--factor,1))}
 .bl-separator[data-type=LINE]{height:calc(var(--bl-row)*.3*var(--factor,1));background:linear-gradient(var(--bl-menu-sep),var(--bl-menu-sep)) center/100% 1px no-repeat}
 .bl-box{background:var(--bl-wcol-box);box-shadow:inset 0 0 0 1px var(--bl-wcol-outline)}
@@ -66,43 +84,43 @@
 .bl-row>.bl-widget,.bl-row>.bl-option{flex:1 1 0}
 .bl-row>.bl-label{flex:0 1 auto}
 .bl-row>.bl-fit{flex:0 0 auto}
-.bl-icon-only{flex:0 0 var(--bl-row)!important;width:var(--bl-row)}
+.bl-icon-only{flex:0 0 var(--bl-row)}
 .bl-emboss-none .bl-widget{background:none;box-shadow:none}
 /* An icon menu without emboss (a panel header's presets) draws its icon alone, without the drop-down arrow. */
-.bl-emboss-none .bl-menu-icon{padding-right:0;justify-content:center}
-.bl-emboss-none .bl-menu-icon::after{display:none}
+.bl-emboss-none .bl-menu-button:has(>.bl-icon:only-child)::after{display:none}
 /* An overlap layout (a list row's, a tree view item's): its items in one cell, the later on top; only their widgets take
    clicks, and a flat text or label over the row lets them reach it. */
 .bl-overlap>*{grid-area:1/1}
-.bl-overlap>:first-child .bl-icon-only{flex:1 1 0!important;width:auto}
+.bl-overlap>:first-child .bl-icon-only{flex:1 1 0}
 .bl-overlap>:not(:first-child){pointer-events:none}
 .bl-overlap>:not(:first-child) :where(button,input,select,[role=button],[role=spinbutton]){pointer-events:auto}
 .bl-overlap .bl-text.bl-flat,.bl-overlap .bl-label{pointer-events:none}
-/* Aligned layouts: widgets touch, sharing their outline, with square corners where they meet. */
-.bl-align-col>*+*{margin-top:-1px}
-.bl-align-row>*+*{margin-left:-1px}
+/* Aligned layouts: widgets touch, each drawing its outline but where the one before it has it, with square corners where
+   they meet (block-view.js alignedShape for Blender's own layouts, where a button says its neighbours). */
+.bl-align-col>.bl-widget+.bl-widget{box-shadow:inset 1px 0 var(--bl-wcol-outline),inset -1px 0 var(--bl-wcol-outline),inset 0 -1px var(--bl-wcol-outline),0 1px var(--bl-wcol-emboss)}
+.bl-align-row>.bl-widget+.bl-widget{box-shadow:inset 0 1px var(--bl-wcol-outline),inset -1px 0 var(--bl-wcol-outline),inset 0 -1px var(--bl-wcol-outline),0 1px var(--bl-wcol-emboss)}
 .bl-align-col>:not(:first-child) .bl-widget,.bl-align-col>.bl-widget:not(:first-child){border-top-left-radius:0;border-top-right-radius:0}
 .bl-align-col>:not(:last-child) .bl-widget,.bl-align-col>.bl-widget:not(:last-child){border-bottom-left-radius:0;border-bottom-right-radius:0}
 .bl-align-row>:not(:first-child) .bl-widget,.bl-align-row>.bl-widget:not(:first-child){border-top-left-radius:0;border-bottom-left-radius:0}
 .bl-align-row>:not(:last-child) .bl-widget,.bl-align-row>.bl-widget:not(:last-child){border-top-right-radius:0;border-bottom-right-radius:0}
-.bl-align-col>.bl-prop-split:not(:first-child),.bl-align-col>.bl-col:not(:first-child){margin-top:-1px}
 /* Panels: a header a unit and a fifth high, the body inset; sub-panels after it, inside their parent. */
 .bl-panel{background:var(--bl-panel-back);border-radius:calc(var(--bl-row)*.2);box-shadow:inset 0 0 0 1px var(--bl-panel-outline);color:var(--bl-text)}
 /* panel_draw_header: PNL_HEADER high, the chevron 0.2 of it in, the title 1.1 units in, the grip 1.15 units from the end. */
-.bl-panel-header{height:calc(var(--bl-row)*1.25);padding:0 calc(var(--bl-row)*.15) 0 calc(var(--bl-row)*.25);gap:calc(var(--bl-row)*.1);color:var(--bl-panel-title);font:var(--bl-widget-font);cursor:default;user-select:none}
+.bl-panel-header{height:calc(var(--bl-row)*1.25);padding:0 calc(var(--bl-row)*.15) 0 calc(var(--bl-row)*.25);gap:calc(var(--bl-row)*.05);color:var(--bl-panel-title);font:var(--bl-widget-font);cursor:default;user-select:none}
 .bl-panel-header-layout .bl-option{gap:0}
 .bl-disclosure{width:calc(var(--bl-row)*.8)!important;height:calc(var(--bl-row)*.8)!important;opacity:.8}
 .bl-grip{width:var(--bl-row)!important;opacity:.3}
 .bl-panel-body{display:flex;flex-direction:column;gap:calc(var(--bl-row)*.25);padding:calc(var(--bl-row)*.4) calc(var(--bl-row)*.4) calc(var(--bl-row)*.4)}
 .bl-panel.is-active{box-shadow:inset 0 0 0 1px var(--bl-select)}
 .bl-subpanel{background:none;border-radius:0;box-shadow:none}
-.bl-subpanel>.bl-panel-header{padding-left:calc(var(--bl-row)*1.05)}
+.bl-subpanel>.bl-panel-header{padding-left:calc(var(--bl-row)*.95)}
 /* An open sub-panel's layout on the theme's sub-panel background (panel sub_back), inset a little, as Blender draws it. */
 .bl-subpanel>.bl-panel-body{padding:calc(var(--bl-row)*.375) calc(var(--bl-row)*.25) calc(var(--bl-row)*.4);margin:0 calc(var(--bl-row)*.15);background:var(--bl-panel-sub-back);border-radius:calc(var(--bl-row)*.2)}
 /* A panel's sub-panels follow one another under its own layout. */
 .bl-subpanels{display:flex;flex-direction:column}
 /* A panel without a header (HIDE_HEADER): its layout on the region, with the panel's margins. */
 .bl-panel-plain{padding:calc(var(--bl-row)*.4) 0 calc(var(--bl-row)*.3)}
+.bl-panel-plain+.bl-panel{margin-top:calc(var(--bl-row)*.1)}
 .bl-subpanel-header{color:var(--bl-panel-title);cursor:default}
 .bl-list{background:var(--bl-wcol-box);box-shadow:inset 0 0 0 1px var(--bl-wcol-outline);padding:calc(var(--bl-row)*.2)}
 .bl-list-item{border-radius:calc(var(--bl-row)*.2);color:var(--bl-text)}
@@ -121,13 +139,12 @@
 @keyframes bl-fade-in{from{opacity:0}to{opacity:1}}
 @keyframes bl-fade-out{from{opacity:1}to{opacity:0}}
 .bl-navigation-bar .bl-region-panels{padding:0}
-.bl-navigation-bar .bl-align-col>*+*{margin-top:0}
 /* The bar's layout is scaled 1.4 high, its separators too, in whole pixels (Layout::separator). */
 .bl-navigation-bar .bl-separator{height:round(down,calc(var(--bl-row)*.3*1.4),1px)}
 /* The tab visibility popover below the tabs: its arrow alone, centered in its button. */
 .bl-navigation-bar .bl-menu-button::after{right:auto;left:calc(50% - var(--bl-row)*.2)}
 .bl-tabs{align-items:flex-end;padding:calc(var(--bl-row)*.4) 0}
-.bl-tab{display:flex;flex:none;align-items:center;justify-content:center;width:calc(var(--bl-row)*1.35);height:calc(var(--bl-row)*1.4);margin-left:auto!important;padding:0;border:0;
+.bl-tab{display:flex;flex:none;align-items:center;justify-content:center;width:calc(var(--bl-row)*1.35);height:calc(var(--bl-row)*1.4);padding:0;border:0;
   border-radius:var(--bl-tab-radius) 0 0 var(--bl-tab-radius);background:var(--bl-wcol-tab);color:var(--bl-wcol-tab-text);cursor:pointer;
   box-shadow:inset 1px 0 var(--bl-wcol-tab-outline),inset 0 1px var(--bl-wcol-tab-outline),inset 0 -1px var(--bl-wcol-tab-outline)}
 .bl-tab:is(:last-child,:has(+.bl-separator,+.bl-tab-gap)){box-shadow:inset 1px 0 var(--bl-wcol-tab-outline),inset 0 1px var(--bl-wcol-tab-outline),inset 0 -1px var(--bl-wcol-tab-outline),0 1px var(--bl-wcol-emboss)}
@@ -136,12 +153,16 @@
 .bl-tab:hover{background:var(--bl-wcol-tab-hover)}
 .bl-tab:is(:hover,[aria-selected=true]) .bl-icon[class*=bl-icon-]{opacity:1}
 .bl-tab[aria-selected=true]{background:var(--bl-wcol-tab-sel);color:var(--bl-wcol-tab-text-sel)}
+/* A tab with a text (an asset shelf's catalogs): on its region's edge, its lower corners square. */
+.bl-tab:not(.bl-text-tab){margin-left:auto!important}
+.bl-text-tab{width:auto;height:calc(var(--bl-row)*.9);margin-top:calc(var(--bl-row)*.2);border-radius:var(--bl-tab-radius) var(--bl-tab-radius) 0 0;color:var(--bl-wcol-tab-text);font:var(--bl-widget-font);box-shadow:none!important}
 .bl-tab-gap{height:calc(var(--bl-row)*.4)}
-/* Icons in their theme color (UI_icons.hh, src/editors/interface/icon-themes.json). */
-.bl-icon-scene{color:var(--bl-icon-scene)}.bl-icon-collection{color:var(--bl-icon-collection)}.bl-icon-object{color:var(--bl-icon-object)}
-.bl-icon-object_data{color:var(--bl-icon-object-data)}.bl-icon-modifier{color:var(--bl-icon-modifier)}.bl-icon-shading{color:var(--bl-icon-shading)}.bl-icon-folder{color:var(--bl-icon-folder)}
-/* A data-block's own icon (ui_id_icon_get) is not a theme icon. */
-.bl-icon.bl-icon-id{color:inherit}
+/* Icons in their theme color (UI_icons.hh, src/editors/interface/icon-themes.json) where Blender colors them: the
+   Properties editor's tabs (get_icon_color_4ubv; it draws the Outliner's and the File Browser's itself). */
+.bl-navigation-bar{
+  .bl-icon-scene{color:var(--bl-icon-scene)}.bl-icon-collection{color:var(--bl-icon-collection)}.bl-icon-object{color:var(--bl-icon-object)}
+  .bl-icon-object_data{color:var(--bl-icon-object-data)}.bl-icon-modifier{color:var(--bl-icon-modifier)}.bl-icon-shading{color:var(--bl-icon-shading)}.bl-icon-folder{color:var(--bl-icon-folder)}
+}
 .bl-node-link{background:var(--bl-wcol-menu)}
 .bl-properties-header>.bl-row{flex:1}
 /* An area's header (blender-area.js): its row spans the header, items keep their widths (ED_region_header_layout). */
@@ -156,3 +177,11 @@
 .wm-popup{position:fixed;z-index:2000;display:flex;flex-direction:column;gap:var(--bl-row-gap);min-width:calc(var(--bl-row)*10);padding:calc(var(--bl-row)*.3);border-radius:var(--bl-radius);background:var(--bl-menu-back);color:var(--bl-text);font:var(--bl-widget-font);outline:none;max-height:calc(100vh - 2*var(--bl-row));overflow-y:auto}
 /* template_icon_view's button: its rendered icon fills it. */
 .bl-icon-view{padding:calc(var(--bl-row)*.1);justify-content:center}.bl-icon-view::after{display:none}.bl-icon-view .bl-preview-image.bl-icon{width:auto;height:100%;aspect-ratio:1;flex:none}
+
+/* The redo panel (RGN_TYPE_HUD, hud.js): one panel, 8 units wide, open 14 (ED_region_panels_layout_ex), on a menu's back. */
+.bl-hud{position:absolute;z-index:5;width:calc(var(--bl-row)*8);max-height:70%;overflow:hidden auto;border-radius:var(--bl-radius);background:var(--bl-menu-back);box-shadow:inset 0 0 0 1px var(--bl-menu-back-line)}
+.bl-hud[hidden]{display:none}
+.bl-hud:has(.is-open){width:calc(var(--bl-row)*14)}
+.bl-hud .bl-panel{background:none;box-shadow:none}
+.bl-hud .bl-region-panels{gap:0;padding:0}
+.bl-hud .bl-grip{display:none}

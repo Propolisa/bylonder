@@ -1,5 +1,9 @@
 import { nodeId, deleted } from "./identity.js";
 import { Matrix, Quaternion, TransformNode, Vector3 } from "@babylonjs/core";
+// The modes that hide the 3D cursor, origins and outlines (OB_MODE_ALL_PAINT).
+const PAINT_MODES = new Set(['SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT']);
+const inPaintMode = (node) => PAINT_MODES.has(node?.metadata?.wbMode);
+
 export function createSelection(scene, objects, world) {
   const ids = new Set(), subscribers = new Set();
   const changed = () => subscribers.forEach((fn) => fn());
@@ -18,9 +22,10 @@ export function createSelection(scene, objects, world) {
     nodes().filter(
       (n) => !nodes().some((other) => other !== n && n.isDescendantOf(other)),
     );
-  // The meshes the selection outline draws (Instance::object_sync): selected objects with geometry, outside Edit Mode.
+  // The meshes the selection outline draws (Instance::object_is_edit_paint_mode): selected objects with geometry, outside
+  // Edit, Sculpt and the paint modes.
   // A selected parent (an empty or a group) outlines nothing of its children, as in Blender.
-  const outlined = () => nodes().filter((n) => n.getTotalVertices?.() > 0 && n.metadata?.wbMode !== 'EDIT');
+  const outlined = () => nodes().filter((n) => n.getTotalVertices?.() > 0 && n.metadata?.wbMode !== 'EDIT' && !inPaintMode(n));
   function sync() {
     for (const id of ids)
       if (!objects.some((n) => nodeId(n) === id)) ids.delete(id);

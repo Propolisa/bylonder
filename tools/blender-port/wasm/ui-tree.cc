@@ -247,7 +247,7 @@ static bool is_toggle(const Button *but)
 static void rect_json(std::ostringstream &out, const rctf &rect)
 {
   char numbers[128];
-  SNPRINTF(numbers, ",\"x\":%.3g,\"y\":%.3g,\"w\":%.3g,\"h\":%.3g", rect.xmin / UI_UNIT_X, -rect.ymax / UI_UNIT_Y,
+  SNPRINTF(numbers, ",\"x\":%.5g,\"y\":%.5g,\"w\":%.5g,\"h\":%.5g", rect.xmin / UI_UNIT_X, -rect.ymax / UI_UNIT_Y,
            BLI_rctf_size_x(&rect) / UI_UNIT_X, BLI_rctf_size_y(&rect) / UI_UNIT_Y);
   out << numbers;
 }
@@ -465,6 +465,13 @@ static void button_json(std::ostringstream &out, Button *but)
     key(out, "tip");
     quote(out, but->tip);
   }
+  /* What an empty text field shows (widget_draw_text). */
+  if (ELEM(but->type, ButtonType::Text, ButtonType::SearchMenu)) {
+    if (const char *placeholder = button_placeholder_get(but)) {
+      key(out, "placeholder");
+      quote(out, placeholder);
+    }
+  }
   /* A grid view's preview item's name, which its tile shows (or its tooltip, where the tile hides it). */
   if (but->type == ButtonType::ViewItem) {
     if (const auto *item = dynamic_cast<const PreviewGridItem *>(static_cast<ButtonViewItem *>(but)->view_item)) {
@@ -479,7 +486,8 @@ static void button_json(std::ostringstream &out, Button *but)
   for (const auto &[name, set] : {std::pair{"disabled", bool(but->flag & BUT_DISABLED)}, {"inactive", bool(but->flag & BUT_INACTIVE)},
                                   {"selected", bool(but->flag & (UI_SELECT | UI_SELECT_DRAW))}, {"alert", bool(but->flag & BUT_REDALERT)},
                                   {"animated", bool(but->flag & BUT_ANIMATED)}, {"keyed", bool(but->flag & BUT_ANIMATED_KEY)},
-                                  {"driven", bool(but->flag & BUT_DRIVEN)}, {"submenu", bool(but->flag & BUT_ICON_SUBMENU)},
+                                  {"driven", bool(but->flag & BUT_DRIVEN)}, {"changed", bool(but->drawflag & BUT_ANIMATED_CHANGED)},
+                                  {"overridden", bool(but->flag & BUT_OVERRIDDEN)}, {"submenu", bool(but->flag & BUT_ICON_SUBMENU)},
                                   {"text_left", bool(but->drawflag & BUT_TEXT_LEFT)}, {"text_right", bool(but->drawflag & BUT_TEXT_RIGHT)},
                                   {"icon_left", bool(but->drawflag & BUT_ICON_LEFT)}, {"invert", bool(but->drawflag & BUT_CHECKBOX_INVERT)},
                                   {"active_default", bool(but->flag & BUT_ACTIVE_DEFAULT)},

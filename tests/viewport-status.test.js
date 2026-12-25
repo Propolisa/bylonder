@@ -11,7 +11,7 @@ const world = {
   collections: { MASTER: 'scene', active: 'pavement', byId: (id) => ({ name: names[id] }), memberships: () => ['pizzas'], viewLayers: () => [], layer: () => ({ id: 'ViewLayer' }) },
 };
 const statistics = 'pavement.01 | Pizza Stack | Verts:49,246 | Faces:48,158 | Tris:96,324 | Objects:1/1,048';
-world.mainSync = { blender: { statistics: () => statistics }, dataName: () => 'Stack Mesh' };
+world.mainSync = { blender: { statistics: () => statistics }, dataName: () => 'Stack Mesh', hasKeyframe: () => false };
 let detail = null, sent = null;
 const views = { idle: true, all: [{ setDetail: (text) => { detail = text; } }] };
 const editor = { selection: { nodes: [stack], active: stack, size: 1 } };

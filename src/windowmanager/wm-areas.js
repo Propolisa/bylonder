@@ -5,6 +5,7 @@
 import { RGN_TYPE_HEADER, Window, configureWindow } from './wm-window.js';
 import { blenderMain, blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
 import { drawGestures } from './wm-gestures.js';
+import { contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { provided } from '../port/wasm.js';
 import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
@@ -36,7 +37,7 @@ export const blenderWindow = () => (window ??= new Window(blenderMain()));
 // keying(run) takes the keys it inserted, commit(group) makes an undo step
 // (`group`: the operator whose runs in a row are one), undoStep() is Blender's active one, notify(text)
 // shows a running operator's status, and popup(popup, area) opens the popup or menu one asked for.
-let page = { begin() {}, view() {}, end() {}, keying: (run) => run(), commit() {}, undoStep: () => 0, notify() {}, popup() {} };
+let page = { undo() {}, begin() {}, view() {}, end() {}, keying: (run) => run(), commit() {}, undoStep: () => 0, notify() {}, popup() {} };
 export const setWindowHost = (host) => { page = host; };
 
 const { exports: x } = blenderModule;
@@ -114,6 +115,21 @@ export function edited(ran = () => {}) {
   ran();
   page.commit();
 }
+
+// Blender's redo panel changed a property of the last operator (ED_undo_operator_repeat_cb_evt): the page undoes it and runs it
+// again in the panel's area, once the button's functions have returned.
+let repeating = false;
+provided.page_operator_repeat = () => {
+  const area = pointerOf(contextStruct().area)[2];
+  if (repeating) return;
+  repeating = true;
+  queueMicrotask(() => {
+    repeating = false;
+    page.undo();
+    runWindow((w) => w.repeat(area));
+  });
+};
+export const clearRedo = () => blenderWindow().clearRedo();
 
 // Every area drawn again whole, after a change of what all of them show or an undo step that brought other data (ED_undo's NC_WINDOW).
 export const redrawAreas = () => { for (const host of hosts) host.redraw([RGN_TYPE_HEADER]); };
