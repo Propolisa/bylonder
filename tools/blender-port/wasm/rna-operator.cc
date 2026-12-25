@@ -3,7 +3,9 @@
  * calls (bpy_operator.cc's poll and call) and the class's declared properties, which JS defines as bpy_props.cc does. */
 #include <string>
 
+#include "BKE_context.hh"
 #include "BKE_report.hh"
+#include "DNA_windowmanager_types.h"
 #include "MEM_guardedalloc.h"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
@@ -48,7 +50,11 @@ EXPORT(bpy_operator_call) int bpy_operator_call(bContext *C, wmOperator *op, int
   }
   ReportList *reports = MEM_new<ReportList>(__func__);
   BKE_reports_init(reports, RPT_STORE | RPT_OP_HOLD | RPT_PRINT_HANDLED_BY_OWNER);
+  wmWindowManager *wm = CTX_wm_manager(C);
+  const short undo_depth = wm->op_undo_depth;
   const wmOperatorStatus status = WM_operator_call_py(C, op->type, wm::OpCallContext(context), op->ptr, reports, true);
+  /* As it was, as an operator that a script of this one ran may have trapped, which the script then caught. */
+  wm->op_undo_depth = undo_depth;
   if (const Report *report = BKE_reports_last_displayable(reports); report && report->type >= RPT_ERROR) {
     call_error = report->message;
   }

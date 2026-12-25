@@ -22,7 +22,7 @@ namespace blender {
  * item drag: an asset shelf's drag operator). */
 void (*operator_call_handover)(wmOperatorType *ot, PointerRNA *properties) = nullptr;
 
-bool operator_run_by_page();
+extern bool operator_run_by_page;
 }  // namespace blender
 
 /* port-override: Blender's own (__real_), but an operator the page runs itself (editor-context.cc operator_invoke) is
@@ -38,7 +38,7 @@ extern "C" wmOperatorStatus NAME_CALL(__wrap_)(bContext *C, wmOperatorType *ot, 
     operator_call_handover(ot, properties);
     return OPERATOR_RUNNING_MODAL;
   }
-  if (!operator_run_by_page()) {
+  if (!operator_run_by_page) {
     return NAME_CALL(__real_)(C, ot, context, properties, event);
   }
   if (ot->modal || !ot->macro.is_empty()) {

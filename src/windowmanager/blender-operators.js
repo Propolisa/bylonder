@@ -41,6 +41,7 @@ function guard(idname, run) {
     return run();
   } catch (error) {
     x.__stack_pointer.value = stack;
+    if (error instanceof WebAssembly.RuntimeError) x.wm_event_drop(blenderMain().C);
     operatorFailed(idname, error);
     throw error;
   }

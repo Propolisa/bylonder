@@ -366,17 +366,15 @@ EXPORT(operator_poll) bool operator_poll(bContext *C, int type)
   return WM_operator_poll(C, ot);
 }
 
-/* Whether the page runs an operator itself, outside the window's event handling (drag-drop.cc). A trap leaves it set
- * until the next one ends. */
-static bool run_by_page = false;
+/* Whether the page runs an operator itself, outside the window's event handling (drag-drop.cc). */
 namespace blender {
-bool operator_run_by_page() { return run_by_page; }
-}  // namespace blender
+bool operator_run_by_page = false;
+}
 template<typename Call> static int page_run(Call call)
 {
-  run_by_page = true;
+  operator_run_by_page = true;
   const wmOperatorStatus status = call();
-  run_by_page = false;
+  operator_run_by_page = false;
   return int(status);
 }
 

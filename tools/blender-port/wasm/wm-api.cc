@@ -72,6 +72,7 @@ void view3d_matrices_set(blender::RegionView3D &rv3d, const float *viewmat, cons
 namespace blender {
 
 std::string operator_popup_json();
+extern bool operator_run_by_page;
 bool area_regions_poll(bContext *C, const bScreen *screen, ScrArea *area);
 namespace ed::asset::shelf {
 int region_prefsizey();
@@ -566,9 +567,14 @@ static Vector<const wmOperator *> &running_operators()
 template<typename Call> static wmOperatorStatus allowed_call(const wmOperator *op, Call call)
 {
   const wmOperatorType *ot = op->type;
+  wmWindowManager *wm = static_cast<wmWindowManager *>(G_MAIN->wm.first);
+  const int64_t outer = running_operators().size();
+  const short undo_depth = wm->op_undo_depth;
   running_operators().append(op);
   const wmOperatorStatus status = call();
-  running_operators().remove_last();
+  /* As they were, as an operator that a script of this one ran may have trapped, which the script then caught. */
+  running_operators().resize(outer);
+  wm->op_undo_depth = undo_depth;
   if (running_operators().is_empty() && (status & OPERATOR_FINISHED) && !(ot->flag & OPTYPE_REGISTER) &&
       (ot->flag & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)))
   {
@@ -748,7 +754,7 @@ bContext *wm_handling_context() { return handling_context; }
 
 /* Whether the window's events are handled now, each at the head of its queue. */
 static bool in_handlers = false;
-/* After a trap in the window's work, which unwinds no C++: what it left behind is put back as before the event, which is
+/* After a trap in the window's work or in an operator the page ran, which unwinds no C++: what it left behind is put back as before the event, which is
  * dropped, with the operator it ran, that operator's modal handler and the gestures. What a dropped one had allocated
  * stays, as it may be half made. Returns that operator's Python idname, or ''. */
 EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C)
@@ -758,6 +764,7 @@ EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C)
   wmWindowManager *wm = CTX_wm_manager(C);
   wmWindow *win = static_cast<wmWindow *>(wm->windows.first);
   handling_context = nullptr;
+  operator_run_by_page = false;
   operator_calls_unwrap();
   finished_unregistered().clear();
   wm->op_undo_depth = 0;
