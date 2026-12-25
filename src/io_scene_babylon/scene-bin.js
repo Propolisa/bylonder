@@ -38,7 +38,8 @@ export function createSceneBin({ gzip = true } = {}) {
     bytes() {
       const out = new Uint8Array(length);
       Object.values(views).forEach(([offset], i) => out.set(new Uint8Array(arrays[i].buffer, arrays[i].byteOffset, arrays[i].byteLength), offset));
-      return gzip ? gzipSync(out, { level: 9, mtime: 0 }) : out;
+      // Level 9 gives packages no smaller in up to three times the time.
+      return gzip ? gzipSync(out, { level: 6, mtime: 0 }) : out;
     },
   };
 }

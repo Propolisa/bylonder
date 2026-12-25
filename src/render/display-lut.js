@@ -55,6 +55,19 @@ export function displayLatticeNow(blender, size, stops) {
   for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 
+// The log lattice as an export writes it, { size, stops, range, texels } (half floats): the last one while the processor
+// shows a few colors as it did, whatever of the scene's settings it follows, as a live export asks at every edit.
+const SAMPLES = [0.001, 0.18, 1, 8], COLORS = SAMPLES.flatMap((r) => SAMPLES.flatMap((g) => SAMPLES.flatMap((b) => [r, g, b])));
+let exported = null;
+export function exportLattice(blender) {
+  const shown = blender.displayTransform(COLORS).join();
+  if (exported?.shown !== shown) {
+    const { rgba, range } = displayLatticeNow(blender, LOG_SIZE, STOPS);
+    exported = { shown, lattice: { size: LOG_SIZE, stops: STOPS, range, texels: halfFloats(rgba) } };
+  }
+  return exported.lattice;
+}
+
 function lattice(scene, rgba, size) {
   const texture = new RawTexture3D(halfFloats(rgba), size, size, size, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
     Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);

@@ -11,6 +11,7 @@ import { openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { idStruct } from '../src/python/bpy_rna.js';
+import { exportLattice } from '../src/render/display-lut.js';
 
 const { world, sync } = openExample('lava');
 sync.view();
@@ -18,6 +19,15 @@ assert.equal(idStruct(sync.blender.scene).view_settings.view_transform, 'AgX', "
 const files = await exportModule(world);
 assert.ok(JSON.parse(/const DISPLAY = (.*);/.exec(files['scene.js'])[1]).lattice, 'the page displays through AgX, not Standard');
 assert.ok(files['scene.js'].includes('filmEffect(scene, () => Math.max(1, eevee?.taa_samples'), "the page antialiases with the film, by the scene's samples");
+// The transform's lattice is made once while the scene's view settings give the same, and again for each that does not.
+const view = idStruct(sync.blender.scene).view_settings, made = exportLattice(sync.blender);
+assert.equal(exportLattice(sync.blender), made, 'the same settings, the same lattice');
+for (const change of [{ look: 'AgX - Punchy' }, { use_white_balance: true, white_balance_temperature: 4000 }, { look: 'None', use_white_balance: false }]) {
+  const before = exportLattice(sync.blender);
+  Object.assign(view, change);
+  assert.notDeepEqual(exportLattice(sync.blender).texels, before.texels, `another for ${JSON.stringify(change)}`);
+}
+assert.deepEqual(exportLattice(sync.blender).texels, made.texels, 'and the first again');
 const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
 const { scene } = blend, posts = scene.activeCamera._postProcesses.filter(Boolean);
