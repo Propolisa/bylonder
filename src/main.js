@@ -477,11 +477,15 @@ history = createHistory(world.objects, () => {
 },beforeCommit:()=>{animation.captureEdits();},main:()=>world.mainSync});
 animation.setCommit(()=>history.commit());
 const capture = windowCapture(notify);
+// Whether a key is another editor's: Blender gives keys to the area under the pointer, so none of them reaches the 3D
+// View but those of an operator running modally.
+const overOtherEditor = (native) => !!native?.type?.startsWith("key") && !world.wm.modal &&
+  (!!native.target.closest?.("[data-blender=PREFERENCES_WINDOW]") || (!!viewportDock.hovered && !viewports().some(({ id }) => id === viewportDock.hovered)));
 // Blender's window takes the 3D Views' input in Object Mode and mesh Edit Mode (made once Main is, below).
 let view3dWindow = null;
 // The editors that are Blender's own (editors/screen/blender-area.js) take theirs.
 const blenderWindow = {
-  takes: (native, view) => blenderAreas.takes(native) || !!view3dWindow?.takes(native, view),
+  takes: (native, view) => blenderAreas.takes(native) || (!overOtherEditor(native) && !!view3dWindow?.takes(native, view)),
   send: (kind, data, strings, view, native) => (blenderAreas.takes(native) ? blenderAreas.send(native, kind, data, strings) : view3dWindow.send(kind, data, strings, view)),
   pressHandled: () => blenderAreas.blenderWindow().pressHandled(),
   keeps: (native) => blenderAreas.keeps(native),
@@ -943,8 +947,11 @@ function undoRedo(redo) {
   world.editMode.reload();
 }
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands
-// run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys).
-const acceptsKey = (e) => e.isTrusted && !e.repeat && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
+// run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys). A held key
+// repeats in Blender's own areas, whose keymap items say whether they take it.
+const acceptsKey = (e) => e.isTrusted && (!e.repeat || blenderAreas.takes(e)) && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
+  // An open popover takes every key, as Blender's popups do (block-view.js).
+  !document.querySelector(".bl-popover-block") &&
   !e.target.closest('input,textarea,select,[contenteditable="true"],.anim-editor,.bl-outliner,.wm-area,[data-game-input]') &&
   !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key) &&
   // The Node Editor runs its own keys, but for an operator running modally in it.
@@ -1098,7 +1105,11 @@ const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
 // themselves; the tools' gizmos run their keymaps).
 const gizmoState = (event) => (world.editMode.active || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
 const gizmoKeys = (event) => (event.type === "leftmouse" && event.value === "PRESS" && !!editor.gizmoState(event).highlight) || tools.keymap(event);
-const keyLayers = () => [blenderAreas.areaKeys, ...(activeView() ? [gizmoKeys, world.editMode.keymap, blenderKeymaps] : [blenderKeymaps]).map(blenderAreas.outsideAreas), bylonderKeys];
+// A key over an editor that runs no keymaps of its own (the Export editor) runs the window's (undo, search, playback).
+const windowKeys = keymapHandler(["Screen", "Window"]);
+const otherEditorKeys = (event) => !event.native?.target?.closest?.(".bl-properties,.bl-preferences") && windowKeys(event);
+const view3dLayer = (keys) => blenderAreas.outsideAreas((event) => (overOtherEditor(event.native) ? keys === blenderKeymaps && otherEditorKeys(event) : keys(event)));
+const keyLayers = () => [blenderAreas.areaKeys, ...(activeView() ? [gizmoKeys, world.editMode.keymap, blenderKeymaps] : [blenderKeymaps]).map(view3dLayer), bylonderKeys];
 
 let last = 0, lastRest = "";
 // Once per animation frame, before views decide whether to render.

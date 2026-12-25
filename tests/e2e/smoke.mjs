@@ -871,6 +871,11 @@ const checks = {
     await app.page.keyboard.press("a");
     await app.until((b) => b.editor.selection.size === b.world.objects.length);
     const { Objects: [, total] } = await app.stats();
+    // Over the Properties editor X is that editor's key, which has none.
+    await app.locator(".bl-properties").hover();
+    await app.page.keyboard.press("x");
+    await app.hover(0.3, 0.8);
+    assert.equal(await app.frame().getByRole("menuitem", { name: "Delete" }).count(), 0);
     await app.page.keyboard.press("x");
     await app.frame().getByRole("menuitem", { name: "Delete" }).click();
     await expectStats(({ Objects }) => Objects[1] === 0);
