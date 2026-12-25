@@ -99,16 +99,17 @@ export function createImageOverlays(scene, engine) {
     if (other) mesh.setVerticesData('other', other, true, 3);
   }
   return {
-    // The grid of the space's tiles, `pixelSize` a pixel's width in 0..1 space; null hides it.
-    grid(uvEditor, imageSize, pixelSize, theme) {
+    // The grid of the space's tiles, `pixelSize` a pixel's width in 0..1 space, or their outline alone where an image is over
+    // it (`covered`); null hides both.
+    grid(uvEditor, imageSize, pixelSize, theme, covered) {
       if (!uvEditor) { back.setEnabled(false); lines.setEnabled(false); return; }
       const space = toLinear(theme.space.back), shaded = (color, offset) => toLinear(colorShade([...color], offset));
       const colors = { grid: shaded(theme.grid ?? theme.space.back, 10), emphasis: shaded(theme.grid ?? theme.space.back, 20) };
       const [columns, rows] = uvEditor.tile_grid_shape, middle = space.map((v, i) => (i < 3 ? (v + colors.grid[i]) / 2 : 1));
-      geometry(back, { positions: [0, 0, 0, columns, 0, 0, columns, rows, 0, 0, rows, 0], colors: Array(4).fill(middle).flat(), indices: [0, 1, 2, 0, 2, 3] });
+      geometry(back, { positions: covered ? [] : [0, 0, 0, columns, 0, 0, columns, rows, 0, 0, rows, 0], colors: Array(4).fill(middle).flat(), indices: [0, 1, 2, 0, 2, 3] });
       const border = shaded(theme.space.back, 60), positions = [], vertexColors = [];
       const line = ([x0, y0, x1, y1], color) => { positions.push(x0, y0, 0, x1, y1, 0); vertexColors.push(...color, ...color); };
-      for (const [ends, color] of gridLines(uvEditor, imageSize, pixelSize, colors)) line(ends, color);
+      if (!covered) for (const [ends, color] of gridLines(uvEditor, imageSize, pixelSize, colors)) line(ends, color);
       for (let x = 0; x < columns; x++) for (let y = 0; y < rows; y++) for (const ends of [[x, y, x + 1, y], [x, y + 1, x + 1, y + 1], [x, y, x, y + 1], [x + 1, y, x + 1, y + 1]]) line(ends, border);
       geometry(lines, { positions, colors: vertexColors });
     },

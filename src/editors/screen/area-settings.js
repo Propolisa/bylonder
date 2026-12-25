@@ -117,9 +117,9 @@ export const settingsBeside = (settings, base) => Object.fromEntries(Object.entr
  * have yet (a File Browser's before it read its folder, a 3D View's before it was laid out).
  */
 export function setAreaSettings(area, settings) {
-  const space = area.spaces.active, later = {}, ofRegion = ([path]) => path.startsWith('regions.');
-  // The regions' last: the space's say which there are.
-  for (const [path, value] of Object.entries(settings).sort((a, b) => ofRegion(a) - ofRegion(b))) {
+  // Its image brings the view it was last seen in (ED_space_image_set); the regions come last: the space's say which there are.
+  const space = area.spaces.active, later = {}, order = ([path]) => (path.startsWith('regions.') ? 2 : ['zoom_percentage', 'offset'].includes(path) ? 1 : 0);
+  for (const [path, value] of Object.entries(settings).sort((a, b) => order(a) - order(b))) {
     const names = path.split('.'), name = names.pop();
     if (names[0] === 'regions') {
       const region = [...area.regions].find(({ type }) => type === names[1]);

@@ -209,8 +209,8 @@ async function captureBylonder({ browser, url, dir, workspace, blender, options,
       for (const { ui_type, rect: [x, y, w, h] } of toggled) {
         // A text being edited would take the key wherever the mouse is.
         await app.frame().evaluate(() => document.activeElement?.blur());
-        // Left of an open sidebar.
-        await app.page.mouse.move(x + w / 4, y + h / 2 + 13);
+        // Left of an open sidebar, right of the regions at the left (a Spreadsheet's data set, whose keymaps lack the key).
+        await app.page.mouse.move(x + w * 0.4, y + h / 2 + 13);
         await app.page.keyboard.press(ui_type === "TEXT_EDITOR" ? "Control+t" : "n");
         await app.settled();
       }

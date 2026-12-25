@@ -2,7 +2,7 @@
 // engine: the image through the region's View2D, over the transparency checkerboard (image_engine_color_frag), and what
 // the overlay engine draws over it (draw/overlay-image.js): the grid, and the UVs being edited, colored by their UV
 // selection (image-api.cc view_edit_uv_extract), or the active object's. It draws in linear light, shown as sRGB last.
-import { Color4, Constants, Effect, FreeCamera, Mesh, MeshBuilder, PostProcess, Scene, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core';
+import { Color4, Constants, Effect, FreeCamera, Mesh, MeshBuilder, PostProcess, RawTexture, Scene, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { contextStruct, pointerOf } from '../../python/bpy_rna.js';
 import { imageTexture, imagePremultiplied } from '../../imbuf/image-textures.js';
@@ -72,6 +72,7 @@ export function createImageView(main, engine, views) {
   material.setFloat('checkerSize', 8);
   for (const [name, value] of [['checkerA', 0.15], ['checkerB', 0.2]]) { const [r, g, b] = toLinear([value, value, value]); material.setColor3(name, { r, g, b }); }
   quad.material = material;
+  const empty = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false);
   const view = views.add({ canvas, camera, active: true, input: false });
   new PostProcess('Image Display', 'blImageDisplay', { camera, engine, size: 1, samplingMode: Texture.NEAREST_SAMPLINGMODE, textureType: Constants.TEXTURETYPE_HALF_FLOAT });
   const overlays = createImageOverlays(scene, engine);
@@ -148,11 +149,15 @@ export function createImageView(main, engine, views) {
         material.setTexture('image', texture);
         material.setInt('imagePremultiplied', imagePremultiplied(texture) ? 1 : 0);
         shown = key;
+      } else if (key !== shown) {
+        // An image without pixels (a render not made yet) is the checkerboard alone.
+        material.setTexture('image', empty);
+        shown = null;
       }
-      quad.setEnabled(!!image && shown === key);
+      quad.setEnabled(!!image);
       const { overlay, uv_editor: uv, mode } = space, overlaid = overlay.show_overlays;
-      const over = !image || uv.show_grid_over_image, pixelSize = (xmax - xmin) / Math.max(1, view2d[5] - view2d[4]);
-      overlays.grid(overlaid && overlay.show_grid_background && over ? uv : null, image ? [...image.size].map((n) => n || 256) : [256, 256], pixelSize, theme);
+      const covered = !!image && !uv.show_grid_over_image, pixelSize = (xmax - xmin) / Math.max(1, view2d[5] - view2d[4]);
+      overlays.grid(overlaid && overlay.show_grid_background ? uv : null, image ? [...image.size].map((n) => n || 256) : [256, 256], pixelSize, theme, covered);
       const edited = overlaid && mode === 'UV' && edit ? editedUVs(edit, theme, elements(context), uv) : null;
       const guide = !edited && overlaid && uv.show_uv && ['UV', 'PAINT'].includes(mode) && context.mode !== 'EDIT_MESH' ? guideUVs(context.active_object, theme, uv.uv_edge_opacity) : null;
       overlays.uvs(edited ?? guide, { edgeWidth: theme.edge_width, vertexSize: theme.vertex_size, outlined: !!edited && uv.edge_display_type === 'OUTLINE' });
