@@ -1,6 +1,7 @@
 // File > Export > JavaScript's Bundle (io_scene_babylon/bundle.js): a package's modules as one minified bundle with the
 // Babylon.js modules its scene uses, so a page needs no import map or CDN; Blender's code (GPL) in its own files beside
-// their notices, no other file holding any of it; a unit the page replaces absent from the bundle (units.json).
+// their notices, no other file holding any of it; a unit the page replaces absent from the bundle (units.json). The first
+// bundle is made by the app's own esbuild (WebAssembly).
 import assert from 'node:assert/strict';
 import { openExample } from './open-example.js';
 import { bundledFiles } from './export-package.js';
@@ -15,7 +16,7 @@ const modules = (files) => Object.entries(files).filter(([path]) => path.endsWit
 const holding = (files, text) => modules(files).filter(([, code]) => code.includes(text)).map(([path]) => path);
 const SPECULAR = "'BlenderAreaSpecular'".replaceAll("'", '"');
 
-const bundled = await bundledFiles(await exportModule(world, { bundle: true }));
+const bundled = await bundledFiles(await exportModule(world, { bundle: true }), { esbuild: await import('esbuild-wasm') });
 for (const [path, code] of modules(bundled)) {
   assert.ok(path === 'scene.js' || path.startsWith(`${CHUNKS}/`) || path.startsWith('bylonder-'), `${path}: scene.js, a chunk, or Blender's code`);
   assert.doesNotMatch(code, /(?:from|import)\s*\(?\s*["']@babylonjs\//, `${path} imports Babylon from the bundle, not by name`);

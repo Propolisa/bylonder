@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's node materials list every sampler their lights read: Babylon's PBR node block lists a light index's own
 // textures only the first time it sees that index, so a variant of a shared material whose index holds another kind of
 // light (here clustered lights, after a plain point light) would leave them on texture unit 0 beside a cube shadow
@@ -6,8 +7,10 @@ import assert from 'node:assert/strict';
 import { ClusteredLightContainer, FreeCamera, MeshBuilder, NullEngine, PointLight, PrepareUniformsAndSamplersForLight, Scene, ShadowGenerator, Vector3 } from '@babylonjs/core';
 import '../src/overrides/babylon/pbr-block-area-lights.js';
 import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { until } from './until.js';
 
 // A Null engine has no clusters; this one takes them as WebGL 2 with float blending would.
+const { _GetEngineBatchSize } = ClusteredLightContainer;
 ClusteredLightContainer._GetEngineBatchSize = () => 32;
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 0, -4), scene);
@@ -30,7 +33,7 @@ engine.createEffect = (name, options, ...rest) => {
 };
 async function samplersOf(mesh) {
   mesh.material = material;
-  for (let i = 0; i < 100 && !material.isReadyForSubMesh(mesh, mesh.subMeshes[0]); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  await until(() => material.isReadyForSubMesh(mesh, mesh.subMeshes[0]));
   const { effect, materialDefines: defines } = mesh.subMeshes[0], used = [];
   // What each lit index's light reads, as Babylon's full listing gives it (a Null engine compiles no shader to read).
   for (let i = 0; defines[`LIGHT${i}`]; i++) PrepareUniformsAndSamplersForLight(i, [], used, defines[`PROJECTEDLIGHTTEXTURE${i}`], [], false, defines[`IESLIGHTTEXTURE${i}`], defines[`CLUSTLIGHT${i}`]);
@@ -41,4 +44,5 @@ await samplersOf(plain);
 const { listed, used } = await samplersOf(clustered);
 assert.ok(['lightDataTexture1', 'tileMaskTexture1'].every((name) => listed.includes(name)), `the clustered variant lists its cluster's textures (${listed.join(', ')})`);
 assert.deepEqual(used.filter((name) => !listed.includes(name)), [], "every sampler its lights read is listed");
+Object.assign(ClusteredLightContainer, { _GetEngineBatchSize });
 console.log("PBR block samplers: a node material's variants list every sampler their lights read, a cluster's after a plain light's");

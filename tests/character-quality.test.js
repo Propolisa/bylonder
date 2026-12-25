@@ -1,3 +1,4 @@
+// Shares a process
 // The quality tier follows the page's frame times (docs/character-animation.md Quality): one step down after 1 s with
 // the median of the last 2 s of frames over budget, one up after 5 s well under it, not on a single slow frame;
 // Character.quality fixes it.
@@ -29,4 +30,3 @@ const run = (pick, tier, ms, seconds) => { for (let t = 0; t < seconds * 1000; t
   Character.tier = 'A';
 }
 console.log('character quality: ok');
-process.exit(0);

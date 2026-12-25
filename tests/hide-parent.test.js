@@ -1,3 +1,4 @@
+// Shares a process
 // Hiding an object hides it alone, as in Blender: an empty, an armature or a mesh hidden with H (object.hide_view_set)
 // keeps its children drawn, which Babylon's setEnabled on its node would hide too; Alt H shows it again, and undo
 // restores it.

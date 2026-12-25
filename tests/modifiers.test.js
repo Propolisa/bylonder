@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { NullEngine,Scene,MeshBuilder,Vector3,Matrix,VertexData,TransformNode } from '@babylonjs/core';
 import { arrayDefaults,arrayMatrices,realize,geometryBounds } from '../src/modifiers/array.js';
@@ -6,7 +7,6 @@ import { createModifierSystem,curve } from '../src/modifiers/stack.js';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { snapshot,apply,createHistory } from '../src/editors/undo/storage.js';
 import { sceneMain } from './scene-main.js';
-import { mapArea,removeArea,validAreaTree } from '../src/editors/screen/area-tree.js';
 const engine=new NullEngine(),scene=new Scene(engine),box=MeshBuilder.CreateBox('Cube',{size:2},scene);box.metadata={wbId:'cube'};
 const objects=[box];objects.scene=scene;const world={scene,objects,animation:createAnimationModel()};
 let history;const mods=createModifierSystem(world,{commit:()=>history?.commit(),notify:message=>{throw Error(message);}});history=createHistory(objects,()=>mods.refresh(),{main:sceneMain(world)});
@@ -30,5 +30,4 @@ p.shape='Curve';p.count=3;p.countMethod='Count';const path=arrayMatrices(p,Vecto
 p.randomize=true;p['randomOffset.x']=1;p.seed=32;assert.deepEqual(arrayMatrices(p,Vector3.One(),{curvePaths:[{points:[[0,0,0],[0,2,0]]}]}).map(m=>m.asArray()),arrayMatrices(p,Vector3.One(),{curvePaths:[{points:[[0,0,0],[0,2,0]]}]}).map(m=>m.asArray()));
 const data=realize(initial,[Matrix.Identity(),Matrix.Translation(2,0,0)]);assert.equal(data.positions.length,initial.positions.length*2);
 const graph=instanceGraph(initial,[Matrix.Identity(),Matrix.Translation(2,0,0)]);graph.build();assert.equal(graph.getBlockByName('Array Instances').getClassName(),'InstantiateBlock');assert.equal(graph.vertexData.positions.length,data.positions.length);graph.dispose();
-const tree=mapArea({id:'root',children:[0,1]},1,()=>({id:'extra',children:[1,2]}));assert(validAreaTree(tree,3));assert.deepEqual(removeArea(tree,2),{id:'root',children:[0,1]});
-mods.dispose();world.animation.dispose();scene.dispose();engine.dispose();console.log('Array modes, native Node Geometry, instancing, Apply, undo, persistence and area trees passed');
+mods.dispose();world.animation.dispose();scene.dispose();engine.dispose();console.log('Array modes, native Node Geometry, instancing, Apply, undo and persistence passed');

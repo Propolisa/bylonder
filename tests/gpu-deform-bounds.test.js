@@ -1,3 +1,4 @@
+// Shares a process
 // A mesh the native rig runtime deforms on WebGPU draws from a position buffer that lives on the GPU alone
 // (gpu-deform.js GpuDeformer), from which Babylon reads no positions to bound it. A mesh of two materials, one of them
 // transparent, then had a submesh without bounds, and sorting the transparent ones threw on the scene's first frame:
@@ -33,4 +34,3 @@ assert.ok(mesh.subMeshes.length === 2 && mesh.subMeshes.every((sub) => sub.getBo
 assert.ok(Number.isFinite(mesh.getBoundingInfo().boundingSphere.radius) && mesh.getBoundingInfo().boundingSphere.radius < 2, 'the mesh keeps its rest bounds, not infinite ones');
 assert.equal(frame(scene), null, 'the scene draws its first frame');
 console.log('GPU deform bounds: a mesh drawn from a GPU-only position buffer keeps its bounds and its submeshes');
-process.exit(0);

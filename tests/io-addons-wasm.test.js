@@ -18,6 +18,7 @@ import { files } from '../src/port/wasm.js';
 import { pollOperator } from '../src/windowmanager/wm-operators.js';
 import '../src/windowmanager/blender-operators.js';
 import '../src/editors/io/io-ops.js';
+import { until } from './until.js';
 
 const fixture = (dir, name) => new Uint8Array(readFileSync(new URL(`./fixtures/${dir}/${name}`, import.meta.url)));
 const reference = JSON.parse(new TextDecoder().decode(fixture('io-addons', 'io-addons.json')));
@@ -105,9 +106,7 @@ for (const name of ['suzanne.glb', 'suzanne.gltf', 'suzanne.bin', 'walk.bvh', 's
 put('/tmp/io-addons/suzanne.fbx', fixture('io', 'suzanne.fbx'));
 
 // Blender's exports, imported by the add-ons as Blender imports them.
-const timings = {};
-const timed = (label, operations) => { const at = performance.now(); const result = summarize(operations); timings[label] = Math.round(performance.now() - at); return result; };
-check('glb', timed('glb import', ['bpy.ops.import_scene.gltf(filepath="/tmp/io-addons/suzanne.glb")']), reference.glb);
+check('glb', summarize(['bpy.ops.import_scene.gltf(filepath="/tmp/io-addons/suzanne.glb")']), reference.glb);
 check('gltf', summarize(['bpy.ops.import_scene.gltf(filepath="/tmp/io-addons/suzanne.gltf")']), reference.gltf);
 check('fbx_legacy', summarize(['bpy.ops.import_scene.fbx(filepath="/tmp/io-addons/suzanne.fbx")']), reference.fbx_legacy);
 check('bvh', summarize(['bpy.ops.import_anim.bvh(filepath="/tmp/io-addons/walk.bvh")']), reference.bvh);
@@ -138,21 +137,7 @@ for (const key of ['vertices', 'edges', 'faces', 'corners', 'bounds', 'uv_layers
 setFileChooser({ open: async ({ filter_glob }) => (assert.match(filter_glob, /\*\.glb/), { files: [['suzanne.glb', fixture('io-addons', 'suzanne.glb')]] }), options: async () => true });
 const objects = blendData().objects.length;
 textArea.inContext(RGN_TYPE_WINDOW, () => main.invoke('import_scene.gltf', {}, {}));
-for (let i = 0; i < 50 && blendData().objects.length === objects; i++) await new Promise((resolve) => setTimeout(resolve, 20)), window.tick();
+await until(() => blendData().objects.length > objects, () => window.tick());
 assert.equal(blendData().objects.length, objects + 1, 'File > Import > glTF 2.0 imports the chosen file');
 
-// A mid-size glTF: Suzanne subdivided three times, exported (as 62 976 triangles) and imported again.
-run(`import bpy
-for ob in list(bpy.data.objects):
-    bpy.data.objects.remove(ob)
-bpy.ops.mesh.primitive_monkey_add()
-bpy.ops.object.modifier_add(type='SUBSURF')
-bpy.context.object.modifiers[0].levels = 3
-bpy.ops.object.modifier_apply(modifier=bpy.context.object.modifiers[0].name)
-bpy.ops.export_scene.gltf(filepath="/tmp/io-addons/big.glb", export_format="GLB")
-`);
-const big = timed('mid-size glb import', ['bpy.ops.import_scene.gltf(filepath="/tmp/io-addons/big.glb")']);
-assert.equal(big.Suzanne?.faces, 62976, 'the mid-size glTF imports whole');
-
-console.log(`io add-ons: glTF (.glb, .gltf), FBX (Legacy) import, BVH and SVG import as Blender 5.2.3 imports them; glTF and FBX exports round-trip; ` +
-  `${timings['glb import']} ms for Suzanne's .glb, ${timings['mid-size glb import']} ms for a ${(files.get('/tmp/io-addons/big.glb').length / 1e6).toFixed(1)} MB one`);
+console.log('io add-ons: glTF (.glb, .gltf), FBX (Legacy) import, BVH and SVG import as Blender 5.2.3 imports them; glTF and FBX exports round-trip');

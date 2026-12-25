@@ -1,3 +1,4 @@
+// Shares a process
 // The Dope Sheet's Grease Pencil mode on the Dusk Lake example (Blender's space_action code in the module): its
 // layers are channels with their keys, Select All and a time translate move the Boat layer's keys, and Insert Blank
 // Keyframe adds one.

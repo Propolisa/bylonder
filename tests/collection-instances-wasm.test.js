@@ -1,3 +1,4 @@
+// Shares a process
 // A collection instance of an object whose Geometry Nodes make instances draws those instances too, as Blender's dupli
 // list nests them (make_duplis_geometry_set_impl under a collection's duplis): Pizza Delivery's far sidewalk.
 import assert from 'node:assert/strict';

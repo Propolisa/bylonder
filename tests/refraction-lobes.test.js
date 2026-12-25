@@ -1,9 +1,11 @@
+// Shares a process
 // A material of a refraction and a reflection lobe of its own (Snow's cornea: Glossy and Refraction mixed) builds a
 // shader the GPU compiles: Babylon's SS_REFRACTION is the material's define, so the lobe's PBR block, which has no
 // refraction of its own, takes the material's refraction at zero intensity instead of passing empty arguments.
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, RawTexture, RefractionBlock, Scene, Vector3 } from '@babylonjs/core';
 import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { until } from './until.js';
 
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
@@ -13,7 +15,7 @@ const tree = { nodes: [{ idname: 'ShaderNodeBsdfGlossy', name: 'Glossy' }, { idn
   links: [['Glossy', 'BSDF', 'Mix', 'Shader'], ['Refraction', 'BSDF', 'Mix', 'Shader_001'], ['Mix', 'Shader', 'Material Output', 'Surface']] };
 const { material } = nodeMaterialFromTree('Cornea', scene, tree);
 Object.assign(MeshBuilder.CreateSphere('Eye', {}, scene), { material });
-for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise((r) => setTimeout(r, 20));
+await until(() => material._buildWasSuccessful);
 const code = material._fragmentCompilationState._builtCompilationString || material._fragmentCompilationState.compilationString;
 const calls = code.split('subSurfaceBlock(').slice(1).map((call) => call.slice(0, call.indexOf(');')));
 assert.ok(calls.length >= 2, `the surface and its lobe each light the sub-surface (${calls.length} calls)`);

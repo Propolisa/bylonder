@@ -1,3 +1,4 @@
+// Shares a process
 // tags: behaviors
 // The scene camera's own controls (a page's mouse orbit, attached when the page loads) are off while a game plays,
 // since the mouse and keys are the game's; a game turns them back on with `game.camera.controls = true`. A scene that
@@ -22,4 +23,3 @@ world.game.camera.controls = false;
 assert.ok(!attached());
 world.dispose();
 console.log('game camera controls: off while a game plays, on when the game asks');
-process.exit(0);

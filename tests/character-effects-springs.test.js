@@ -1,3 +1,4 @@
+// Shares a process
 // The springs effect (runtime/character/effects/springs.js) on the basic rig, its left arm as the swinging chain: a
 // sudden start makes the arm lag, standing still it settles back onto the played pose (without gravity) or a little
 // below it (with gravity); on tier C only the first bone swings; an unknown bone throws.

@@ -1,4 +1,5 @@
-// The Info editor's operator reports, without a browser or Blender's module (the Text Editor, the Console and Info are
+// Shares a process
+// The Info editor's operator reports, as Python writes the call (the Text Editor, the Console and Info are
 // Blender's own: tests/text-wasm.test.js, their menus in tests/ui-tree.test.js; Python in them: tests/python-wasm.test.js).
 import assert from 'node:assert/strict';
 import { operatorPystring, subscribeReports } from '../src/windowmanager/wm-reports.js';

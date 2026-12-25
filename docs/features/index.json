@@ -482,10 +482,8 @@
    "src/io_scene_babylon/runtime/scene-tables.js"
   ],
   "tests": [
-   "tests/package-preview-wasm.test.js",
    "tests/export-scoped-wasm.test.js",
    "tests/live-package-wasm.test.js",
-   "tests/export-patch-wasm.test.js",
    "tests/export-patch-apply-wasm.test.js",
    "tests/export-patch-integrity-wasm.test.js",
    "tests/e2e/smoke.mjs"
@@ -560,7 +558,6 @@
    "tests/controls-coverage-wasm.test.js",
    "tests/export-evaluation-wasm.test.js",
    "tests/live-package-wasm.test.js",
-   "tests/package-preview-wasm.test.js",
    "tests/export-scoped-wasm.test.js"
   ],
   "limits": [
@@ -1021,7 +1018,8 @@
    "src/makesrna/rna-bylonder.js"
   ],
   "tests": [
-   "tests/hdri-wasm.test.js"
+   "tests/cycles-wasm.test.js",
+   "tests/export-camera-roll-wasm.test.js"
   ],
   "limits": [
    "Panoramic cameras render with Cycles only, as in Blender; EEVEE renders them as perspective.",
@@ -1244,11 +1242,11 @@
    "tests/io-addons-wasm.test.js",
    "tests/e2e/smoke.mjs",
    "tests/export-options.test.js",
-   "tests/export-branches-wasm.test.js",
+   "tests/export-compositor-wasm.test.js",
    "tests/export-live-bevel-wasm.test.js",
    "tests/export-curves-wasm.test.js",
    "tests/export-volumes-wasm.test.js",
-   "tests/export-god-rays-wasm.test.js",
+   "tests/export-code-scene-wasm.test.js",
    "tests/export-package-wasm.test.js",
    "tests/export-bundle-wasm.test.js",
    "tests/control-panel.test.js",
@@ -1457,7 +1455,7 @@
   ],
   "tests": [
    "tests/light-probe-sh.test.js",
-   "tests/light-probe-pbr.test.js",
+   "tests/webgpu-shaders.test.js",
    "tests/light-probe-cache-wasm.test.js",
    "tests/e2e/smoke.mjs"
   ],
@@ -2333,10 +2331,9 @@
    "tests/transparency-overlap.test.js",
    "tests/shadow-backface-culling.test.js",
    "tests/world-sun.test.js",
-   "tests/view-transform.test.js",
    "tests/workbench-cavity.test.js",
    "tests/workbench-shadow.test.js",
-   "tests/world-nodes-wasm.test.js"
+   "tests/world-and-parity-wasm.test.js"
   ],
   "limits": [
    "Shadows are filtered by a fixed amount, as EEVEE's filter radius; a point or spot light's Radius softens its shadows as the samples of a render or a still Rendered view add up (a moving view shows them hard), a sun's Angle softens its shadow with distance from the caster (Babylon's contact hardening filter, its samples set by Shadows > Rays), as a filtered estimate rather than EEVEE's traced rays.",
@@ -2630,7 +2627,7 @@
    "tests/nodes-gpu.test.js",
    "tests/nodes.test.js",
    "tests/draw-view.test.js",
-   "tests/eevee-parity-wasm.test.js",
+   "tests/world-and-parity-wasm.test.js",
    "tests/export-node-material.test.js",
    "tests/render.test.js",
    "tests/light-shadows.test.js",

@@ -1,3 +1,4 @@
+// Shares a process
 // tags: viewport, selection
 // A 3D View at a lowered Viewport resolution (hardware scaling above 1) draws fewer pixels than its CSS size, and a
 // click still picks what is under the pointer: the views map client coordinates to the view's render pixels.

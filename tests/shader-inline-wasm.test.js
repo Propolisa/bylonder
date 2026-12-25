@@ -1,3 +1,4 @@
+// Shares a process
 // A material whose node tree has a node group and a repeat zone opens as EEVEE compiles it: Blender's
 // inline_shader_node_tree (main-api.cc node_tree_inlined) inlines the group and keeps the zone, which builds as a GLSL
 // loop (tests/fixtures/shader-inline.blend, made by tools/blender-reference/shader-inline-fixtures.py). A long chain
@@ -13,10 +14,11 @@ import { createRNA } from '../src/makesrna/rna-bylonder.js';
 import { createMainSync } from '../src/blenkernel/main-sync.js';
 import { createMaterialLibrary } from '../src/blenkernel/material/library.js';
 import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { until } from './until.js';
 
 // The fragment shader's main() once the material built.
 const built = async (material) => {
-  for (let i = 0; i < 100 && !material._buildWasSuccessful; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => material._buildWasSuccessful);
   assert.ok(material._buildWasSuccessful, `${material.name} builds`);
   return material._fragmentCompilationState.compilationString.split('void main').at(-1);
 };

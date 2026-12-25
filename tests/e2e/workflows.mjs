@@ -1,11 +1,10 @@
 // Common Blender session work done as a user does it in Bylonder (keys, menus, clicks), compared with the same work
-// done by Blender 5.2.3 (tools/blender-reference/workflows.py writes tests/fixtures/workflows.json). One app instance
-// runs every workflow: File > New > Default Cube resets the scene between them, without reloading the page.
+// done by Blender 5.2.3 (tools/blender-reference/workflows.py writes tests/fixtures/workflows.json). Each workflow starts
+// from a fresh app, so none depends on another's state.
 // usage: npm run test:workflows [-- name filter]   (E2E_URL=http://localhost:5173/ uses a running server)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { chromium, openApp, startServer } from "./app.mjs";
+import { chromium, evidence, openApp, startServer } from "./app.mjs";
 
 const expected = JSON.parse(readFileSync(new URL("../fixtures/workflows.json", import.meta.url)));
 let app;
@@ -128,14 +127,11 @@ async function outlinerClick(name, { modifiers = [] } = {}) {
 }
 
 const filter = process.argv[2];
-// SHARD=i/n runs every n-th workflow from the i-th (scripts/gates.mjs); each workflow starts from a fresh app, so none
-// depends on another's state.
-const [shard, shards] = (process.env.SHARD ?? "0/1").split("/").map(Number);
 const server = await startServer();
 const browser = await chromium.launch();
 let failed = 0;
 try {
-  for (const [name, steps] of Object.entries(workflows).filter((_, i) => i % shards === shard)) {
+  for (const [name, steps] of Object.entries(workflows)) {
     if (filter && !name.includes(filter)) continue;
     const started = Date.now();
     try {
@@ -146,9 +142,7 @@ try {
       console.log(`ok    ${name} (${Date.now() - started} ms)`);
     } catch (error) {
       failed++;
-      const shot = `${tmpdir()}/workflow-${name}.png`;
-      await app?.page.screenshot({ path: shot }).catch(() => {});
-      console.log(`FAIL  ${name}\n${error.stack}\nScreenshot: ${shot}`);
+      console.log(`FAIL  ${name}\n${error.stack}${app ? `\n${await evidence(app, `workflow-${name}`)}` : ""}`);
     } finally {
       await app?.close();
       app = null;

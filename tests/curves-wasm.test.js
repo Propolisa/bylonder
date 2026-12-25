@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's Curve and Text objects evaluated, edited and laid out by Blender's code on Main's objects, against Blender
 // 5.2's results (tools/blender-reference/curve-fixtures.py): splines after Edit Mode operators and the evaluated mesh.
 // Every curve and font operator, and input in the 3D View, are curve-edits.js's.

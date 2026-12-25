@@ -1,3 +1,4 @@
+// Shares a process
 // The exported page's one clock (runtime/playhead.js): it starts paused at the scene's frame, plays at the scene's
 // frame rate through sub-frames (whole frames with snap), holds the last frame before looping or stops there, seeks,
 // and sets every animation group to its frame but one kept on real time; a target with a time offset plays later.

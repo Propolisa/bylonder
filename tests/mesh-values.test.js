@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { InputBlock, MeshBuilder, NodeMaterial, NodeMaterialBlockConnectionPointTypes as T, NullEngine, Scene } from '@babylonjs/core';
 import { MESH_VALUE, meshValues } from '../src/io_scene_babylon/runtime/materials.js';

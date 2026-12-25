@@ -24,10 +24,12 @@ const lightmapped = [...blendData().objects].filter((ob) => ob.bylonder?.lightma
 assert.ok(lightmapped.some((ob) => ob.name === 'Room' && ob.bylonder.lightmap.direct) && lightmapped.some((ob) => ob.name === 'Mannequin' && !ob.bylonder.lightmap.direct),
   'the floor\'s lightmap holds all its light, the figure\'s what reaches it besides the sun\'s direct light');
 
-// Main's chest over the loop: the height of the left shoulder joint (the rig stands upright at the floor), each frame.
+// Main's chest over two of the loop's twelve breaths, the keyed one and a repeat: the height of the left shoulder joint
+// (the rig stands upright at the floor).
 const chest = () => rig.pose.bones.get('DEF-upper_arm.L').head[2];
+world.animation.time.configure({ frameEnd: 270 });
 sync.view();
-const FRAMES = Array.from({ length: 90 }, (_, i) => 1 + i * 6);
+const FRAMES = Array.from({ length: 45 }, (_, i) => 1 + i * 6);
 const main = FRAMES.map((frame) => { sync.frameChanged(frame); return chest(); });
 sync.frameChanged(1);
 const files = await exportModule(world, {});

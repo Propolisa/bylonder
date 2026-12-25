@@ -1,6 +1,7 @@
 // The touch adapter (src/windowmanager/input/wm-touch.js) on a stand-in window: what reaches the page for a tap, a drag,
 // a press and hold, two and three fingers over a view, and a pinch over UI.
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { installTouch, isTouchGesture, RING_DELAY } from '../src/windowmanager/input/wm-touch.js';
 
 class FakePointerEvent extends Event {
@@ -33,7 +34,9 @@ const touchEvent = (win, type, id, x, y, target) => {
   Object.defineProperty(event, 'target', { value: target });
   win.dispatchEvent(event);
 };
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+process.removeAllListeners('warning'); // Node 22 calls its MockTimers experimental
+mock.timers.enable({ apis: ['setTimeout'] });
+const wait = (ms) => mock.timers.tick(ms);
 function setup(input) {
   const win = fakeWindow(), log = { keys: [], scale: [], ui: [], holds: [] };
   const ui = { hold: (point) => log.holds.push(!!point), tooltip: (tip) => log.ui.push(['tooltip', tip.text]), close: () => log.ui.push(['close']) };
@@ -64,12 +67,12 @@ function setup(input) {
 {
   const { win, log } = setup();
   touchEvent(win, 'pointerdown', 1, 100, 100, win.view);
-  await wait(RING_DELAY / 3);
+  wait(RING_DELAY / 3);
   touchEvent(win, 'pointerup', 1, 100, 100, win.view);
-  await wait(RING_DELAY);
+  wait(RING_DELAY);
   assert.ok(!log.holds.includes(true), `a tap shows no ring: ${log.holds}`);
   touchEvent(win, 'pointerdown', 2, 100, 100, win.view);
-  await wait(RING_DELAY + 60);
+  wait(RING_DELAY + 60);
   assert.equal(log.holds.at(-1), true, 'held still, the ring shows');
   touchEvent(win, 'pointermove', 2, 140, 100, win.view);
   assert.equal(log.holds.at(-1), false, 'a move takes it away');
@@ -101,9 +104,9 @@ function setup(input) {
   const { win, log, types } = setup();
   win.target = win.ui;
   touchEvent(win, 'pointerdown', 1, 100, 100, win.ui);
-  await wait(450);
+  wait(450);
   assert.deepEqual(log.ui, [['tooltip', 'Solid\nDisplay the object solid']]);
-  await wait(400);
+  wait(400);
   assert.deepEqual(types(win.ui), ['pointermove', 'pointerdown:2', 'pointerup:2', 'contextmenu:2']);
   touchEvent(win, 'pointerup', 1, 100, 100, win.ui);
 }
@@ -123,7 +126,7 @@ function setup(input) {
   const { win, log, types } = setup();
   win.target = win.ui;
   touchEvent(win, 'pointerdown', 1, 100, 100, win.ui);
-  await wait(450);
+  wait(450);
   touchEvent(win, 'pointerup', 1, 100, 100, win.ui);
   touchEvent(win, 'pointerdown', 1, 100, 100, win.ui);
   touchEvent(win, 'pointerup', 1, 100, 100, win.ui);
@@ -214,7 +217,7 @@ function setup(input) {
   touchEvent(win, 'pointercancel', 1, 160, 100, header);
   assert.deepEqual(phases(), [], 'a quick drag scrolls');
   touchEvent(win, 'pointerdown', 1, 100, 100, header);
-  await wait(450);
+  wait(450);
   touchEvent(win, 'pointermove', 1, 160, 100, header);
   touchEvent(win, 'pointermove', 1, 200, 300, header);
   touchEvent(win, 'pointerup', 1, 200, 300, header);

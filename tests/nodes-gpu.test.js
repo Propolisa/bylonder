@@ -1,48 +1,55 @@
 // Full suite only: it drives Chromium on the GPU.
 // Blender's nodes in Bylonder output what they output in Blender: each case of tests/fixtures/blender-nodes.json
-// (Blender's GPU compositor or EEVEE, tools/blender-reference/node-fixtures.py) runs the node's steps on its constant inputs
-// in WebGL 2 (headless Chromium) and reads the pixel back. Compositor nodes run their block's own fragment shader.
+// (Blender's GPU compositor or EEVEE, tools/blender-reference/node-fixtures.py) runs the node's steps on its inputs, uniforms
+// as the app gives a node's unlinked ones, in WebGL 2 (headless Chromium) and reads the pixel back. Cases of one node that
+// differ in their inputs' values or in the output they read share a program. Compositor nodes run their block's own fragment
+// shader.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { NullEngine, Scene, FrameGraph } from '@babylonjs/core';
 import { OUTPUT_VALUES, SHADER_NODES, STAND_INS } from '../src/nodes/blender/shader-nodes.js';
 import { halfFloats } from '../src/blenkernel/colorband.js';
 import { compositorNodeClasses } from '../src/nodes/blender/compositor-nodes.js';
 import { declaration, defaults } from '../src/nodes/blender/declarations.js';
 import { compileSteps, kindOfSocket, menuValue, socketOf } from '../src/io_scene_babylon/runtime/node-code.js';
-import { convert, glslValue, socketType } from '../src/io_scene_babylon/runtime/sockets.js';
+import { convert, glslType, glslValue, socketType } from '../src/io_scene_babylon/runtime/sockets.js';
 import { BLENDER_GLSL } from '../src/nodes/blender/glsl.js';
-import { GL_ARGS } from './e2e/tools.mjs';
-
-let chromium;
-try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {
-  console.log('nodes-gpu: skipped, Playwright is not installed');
-  process.exit(0);
-}
+import { gpuBrowser } from './gpu-browser.js';
 
 const { cases } = JSON.parse(readFileSync(new URL('./fixtures/blender-nodes.json', import.meta.url)));
 const engine = new NullEngine(), scene = new Scene(engine), frameGraph = new FrameGraph(scene);
 
-// A shader node's steps on constants, as a fragment shader writing the output socket.
-function shaderProgram({ node, properties, inputs, output }) {
-  const decl = declaration('shader', node), functions = new Map();
+// The outputs the cases of one node, its properties and its given inputs read.
+const settingsOf = ({ node, properties, inputs }) => JSON.stringify([node, properties, Object.keys(inputs)]);
+const outputs = new Map([...Map.groupBy(cases, settingsOf)].map(([settings, same]) => [settings, [...new Set(same.map((c) => c.output))]]));
+
+// A shader node's steps, as a fragment shader writing the output socket `bl_output` counts.
+function shaderProgram(c) {
+  const { node, properties, inputs, output } = c, read = outputs.get(settingsOf(c));
+  const decl = declaration('shader', node), functions = new Map(), uniforms = [];
+  const uniform = (value, kind) => {
+    if (kind === 'closure') return glslValue(value, kind);
+    uniforms.push([`bl_in_${uniforms.length}`, glslType(kind), [value].flat().map(Number)]);
+    return uniforms.at(-1)[0];
+  };
   const values = { ...defaults(decl).values, ...Object.fromEntries((OUTPUT_VALUES[node] ?? []).map((id) => ['=' + id, socketOf(decl, '=' + id).default])), ...inputs };
   const links = new Map(Object.entries(values).map(([id, value]) => [id, socketOf(decl, id)]).filter(([, s]) => socketType(s.type)).map(([id, s]) => [id,
-    s.type === 'MENU' ? menuValue(s, values[id]) : glslValue(values[id], socketType(s.type).kind)]));
+    s.type === 'MENU' ? menuValue(s, values[id]) : uniform(values[id], socketType(s.type).kind)]));
   const p = { ...Object.fromEntries(Object.entries(decl.properties).map(([k, v]) => [k, v.default])), ...properties };
   // Generated coordinates, which an unlinked vector takes, are unused where an input is unlinked here (1D noise).
   links.set('$orco', 'vec3(0.0)');
   const textures = [];
-  const steps = SHADER_NODES[node](p, decl, { connected: (id) => id in inputs, linked: (id) => id === output });
+  let locals = 0;
+  const steps = SHADER_NODES[node](p, decl, { connected: (id) => id in inputs, linked: (id) => read.includes(id) });
   const body = compileSteps(decl, steps, links, {
-    emit: (k, c) => functions.set(k, c), free: (n) => n + '_' + functions.size + '_' + Math.random().toString(36).slice(2, 7),
+    emit: (k, c) => functions.set(k, c), free: (n) => `${n}_${locals++}`,
     sampler: ({ texture: table }) => { const name = 'bl_table_' + textures.length; textures.push([name, Array.from(halfFloats(table))]); return name; },
     functions: STAND_INS, library: BLENDER_GLSL,
   });
-  const kind = kindOfSocket(decl, '@' + output);
-  const samplers = textures.map(([name]) => `uniform sampler2D ${name};`);
-  return { code: [...samplers, ...functions.values(), `void main(void) {\n${body}gl_FragColor = ${convert(links.get('@' + output), kind, 'color4')};\n}`].join('\n'), uniforms: [], textures };
+  uniforms.push(['bl_output', 'float', [read.indexOf(output)]]);
+  const written = read.map((id, i) => `if (bl_output == ${i}.0) gl_FragColor = ${convert(links.get('@' + id), kindOfSocket(decl, '@' + id), 'color4')};\n`).join('');
+  const declared = [...textures.map(([name]) => `uniform sampler2D ${name};`), ...uniforms.map(([name, type]) => `uniform ${type} ${name};`)];
+  return { code: [...declared, ...functions.values(), `void main(void) {\n${body}${written}}`].join('\n'), uniforms, textures };
 }
 
 // A compositor node's block with the case's values (its image unlinked, so a value too), its fragment shader as Blender's
@@ -76,9 +83,8 @@ function run(programs) {
     return s;
   };
   const vertex = shader(gl.VERTEX_SHADER, '#version 300 es\nout vec2 vUV;\nvoid main() { vec2 p = vec2(float((gl_VertexID & 1) * 4 - 1), float((gl_VertexID & 2) * 2 - 1)); vUV = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }');
-  const image = gl.createTexture();
-  // A case's pixel, or the first line of the GL error that kept its program from running.
-  return programs.map(({ code, uniforms, image: texel, textures = [] }) => { try {
+  const image = gl.createTexture(), compiled = new Map();
+  const compile = (code) => {
     // Babylon's GLSL 100 style (varying, texture2D, gl_FragColor) as GLSL ES 3.
     const source = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nout vec4 fragColor;\n' +
       code.replace(/\bvarying\b/g, 'in').replace(/\btexture2D\b/g, 'texture').replace(/\bgl_FragColor\b/g, 'fragColor');
@@ -87,6 +93,12 @@ function run(programs) {
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, source));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    compiled.set(code, program);
+    return program;
+  };
+  // A case's pixel, or the first line of the GL error that kept its program from running.
+  return programs.map(({ code, uniforms, image: texel, textures = [] }) => { try {
+    const program = compiled.get(code) ?? compile(code);
     gl.useProgram(program);
     for (const [name, kind, value] of uniforms) {
       const at = gl.getUniformLocation(program, name), v = [value].flat();
@@ -119,16 +131,15 @@ function run(programs) {
   } });
 }
 
-// The machine's GPU (Mesa's llvmpipe on Linux, which the fixtures were rendered with): Chromium's default SwiftShader
-// takes minutes over a loop of 4D noise and gives nothing.
-const browser = await chromium.launch({ args: GL_ARGS });
+const browser = await gpuBrowser('nodes-gpu');
 try {
   // In batches, each in a page of its own: a software GPU gives up on very many large programs in one context.
-  const results = [];
-  for (let i = 0; i < programs.length; i += 24) {
-    const page = await browser.newPage();
-    const batch = cases.slice(i, i + 24).map((c) => `${c.node} ${JSON.stringify(c.properties)}`);
-    results.push(...await page.evaluate(run, programs.slice(i, i + 24)).catch((error) => { throw Error(`${batch.join('\n')}\n${error.message.slice(0, 300)}`); }));
+  const results = [], shared = [...Map.groupBy(programs.keys(), (i) => programs[i].code).values()];
+  for (let from = 0; from < shared.length; from += 24) {
+    const page = await browser.newPage(), batch = shared.slice(from, from + 24).flat();
+    const names = () => batch.map((i) => `${cases[i].node} ${JSON.stringify(cases[i].properties)}`).join('\n');
+    const pixels = await page.evaluate(run, batch.map((i) => programs[i])).catch((error) => { throw Error(`${names()}\n${error.message.slice(0, 300)}`); });
+    batch.forEach((i, at) => { results[i] = pixels[at]; });
     await page.close();
   }
   const failures = cases.flatMap((c, i) => {
@@ -142,7 +153,7 @@ try {
     return off ? [`${c.node} ${JSON.stringify(c.properties)}: Blender ${c.result.slice(0, channels)}, Bylonder ${got.slice(0, channels).map((v) => +v.toFixed(6))}`] : [];
   });
   assert.deepEqual(failures, [], `nodes differ from Blender:\n${failures.join('\n')}`);
-  console.log(`nodes-gpu: ${cases.length} cases match Blender`);
+  console.log(`nodes-gpu: ${cases.length} cases match Blender, in ${shared.length} programs`);
 } finally {
   await browser.close();
 }

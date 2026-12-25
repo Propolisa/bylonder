@@ -1,3 +1,4 @@
+// Shares a process
 // WebGPU: a vertex stage declares only the light blocks it reads, each a uniform buffer of its own, so a material lit by
 // 8 lights stays within the 12 uniform buffers a stage may have. Checked on Babylon's own light includes after the depth
 // metrics move to the fragment stage: a shadowless light (0) and a shadowed one (1), whose vertex stage reads no block,

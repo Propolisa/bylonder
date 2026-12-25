@@ -29,7 +29,8 @@ code:
   - src/render/cycles-panels.js
   - src/makesrna/rna-bylonder.js
 tests:
-  - tests/hdri-wasm.test.js
+  - tests/cycles-wasm.test.js
+  - tests/export-camera-roll-wasm.test.js
 limits:
   - Panoramic cameras render with Cycles only, as in Blender; EEVEE renders them as perspective.
   - Render Result's Save As writes a Cycles still in any format Blender writes; an EEVEE still is saved by the browser, so a float format falls back to PNG.

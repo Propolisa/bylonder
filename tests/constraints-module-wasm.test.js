@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's constraint kernels (constraints.wasm) against Main: a rig read from Main (rig-export.js) and evaluated by
 // the kernels takes the pose Main evaluates, bone by bone, at frames of its animation: the Rigged Character's IK arms
 // and legs, Damped Track and Limit Rotation head and Copy Rotation hands, and, where given, a Rigify rig

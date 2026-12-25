@@ -1,3 +1,4 @@
+// Shares a process
 // Rock Hard Café's two thumbs (examples/rock-hard-cafe/src/systems/touch.js): each finger is followed by its pointer id
 // from its landing, so a grab right after a drag is taken at once, a drag goes on while the other thumb holds Grab, and
 // Grab holds until the last finger on it lifts.

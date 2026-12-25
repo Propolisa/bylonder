@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { shadowDirection, shadowShader } from '../src/draw/workbench-shadow.js';
 

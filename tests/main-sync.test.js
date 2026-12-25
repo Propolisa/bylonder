@@ -336,15 +336,21 @@ assert.equal(cube.position.x, placed, 'one undo takes back both runs');
 history.redo();
 assert.notEqual(cube.position.x, placed);
 
-// Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read.
+// Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read, as a
+// change no hook sees has them read.
 for (let i = 0; i < 300; i++) box('Many ' + i, [i, 0, 0]);
 sync.flush();
-// This process's own CPU time, which other tests running alongside do not stretch; without debug's check after each
-// flush, as the app runs.
+// Both in turns, so that a busy machine stretches both; without debug's check after each flush, as the app runs.
 sync.debug = false;
-const start = process.cpuUsage();
-for (let i = 0; i < 100; i++) { cube.position.x = i; await null; }
-const { user, system } = process.cpuUsage(start), perEdit = (user + system) / 1000 / 100;
+const spent = { one: 0, all: 0 }, EDITS = 30;
+for (let i = 0; i < EDITS; i++) for (const read of ['one', 'all']) {
+  const start = process.cpuUsage();
+  cube.position.x = read === 'one' ? i : -i;
+  if (read === 'all') sync.changed();
+  await null;
+  const { user, system } = process.cpuUsage(start);
+  spent[read] += (user + system) / 1000 / EDITS;
+}
 // A new frame evaluates Main once: nothing takes the page back to the frame before.
 let evaluations = 0;
 animation.evaluateMain = (frame) => { evaluations++; sync.frameChanged(frame); };
@@ -352,7 +358,7 @@ animation.time.seek(12);
 animation.evaluateMain = null;
 assert.deepEqual([evaluations, animation.time.frame, idStruct(blender.scene).frame_current], [1, 12, 12], 'a new frame evaluates Main once');
 sync.debug = true;
-assert.equal(location(cube)[0], 99);
-assert(perEdit < 10, `an edit takes ${perEdit.toFixed(2)} ms to reach Main`);
+assert.equal(location(cube)[0], 1 - EDITS);
+assert(spent.one < spent.all / 2, `an edit takes ${spent.one.toFixed(2)} ms to reach Main, reading all objects ${spent.all.toFixed(2)} ms`);
 
-console.log(`Scene sync: Babylon and Main stay equal through ${steps.length} edits from both sides, undone and redone; an edit reaches Main in ${perEdit.toFixed(2)} ms among ${objects.length} objects`);
+console.log(`Scene sync: Babylon and Main stay equal through ${steps.length} edits from both sides, undone and redone; an edit reaches Main in ${spent.one.toFixed(2)} ms among ${objects.length} objects, ${spent.all.toFixed(2)} ms with all read`);

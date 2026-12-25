@@ -1,3 +1,4 @@
+// Shares a process
 // A character handed back from an action inside props (the Snow demo's Bar Scene: seated on a stool against a bar)
 // steps out at walking pace without gaining speed, then walks about freely: props made after the movement (as a page
 // adds them) are static colliders it never moves or passes into. The moves are the owner's from a playtest run.

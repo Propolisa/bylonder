@@ -1,3 +1,4 @@
+// Shares a process
 // A world's probe bakes once its own render passes can draw the world's box: its shaders compile apart from the views',
 // and a bake before they are ready holds only the probe's clear color (race_spaceship's environment baked as flat grey).
 import assert from 'node:assert/strict';

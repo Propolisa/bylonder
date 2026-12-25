@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's functions that take samplers run as copies that sample the uniforms they are called with (WebGPU's GLSL
 // takes no sampler arguments): overloads by sampler type, nested calls, and the originals gone.
 import assert from 'node:assert/strict';

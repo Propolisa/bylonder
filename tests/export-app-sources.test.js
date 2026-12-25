@@ -1,3 +1,4 @@
+// Shares a process
 // File > Export > JavaScript in the app ships every file of Blender's code a package can carry: export.js's SOURCES
 // (and the modules' URLs) name each src/ file runtime-files.js can ask for, as a rig on Blender's constraint kernels
 // asked for bylonder-constraints/ and the export stopped there (Robot Arm, Desk Lamp, Rigged Character).

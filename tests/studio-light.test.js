@@ -1,3 +1,4 @@
+// Shares a process
 // Material Preview's studio light turns as Blender's lookdev turns it (eevee_lookdev.cc rotate_world): by the view's
 // studio light Rotation, fixed in the world with World Space Lighting, else turning with the view. Scene World
 // and Scene Lights off put the studio light in place of the world and leave the scene's lights out, each on its own.

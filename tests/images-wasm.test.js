@@ -1,3 +1,4 @@
+// Shares a process
 // Image files read by Blender's own readers in the module (tools/blender-reference/image-fixtures.py): JPEG through
 // libjpeg-turbo, OpenEXR (each compression) through OpenEXR and the others through OpenImageIO open with image.open as
 // in Blender and give Blender's pixels, color space and settings.

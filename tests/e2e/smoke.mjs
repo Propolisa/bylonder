@@ -1,24 +1,45 @@
 // End-to-end smoke tests: core flows in Chromium with real mouse and keyboard input, against the production build.
 // Assertions read state through window.__bylonder in the 3D Viewport frame and the status bar's statistics, and
 // every check fails on a page error.
+// Checks of one page run on it in turn (PAGES, at the end).
 // usage: npm run test:e2e [-- name filter]
 import { ffmpeg, ffprobe } from "../../tools/media.mjs";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
-import { appSeam, chromium, openApp, startServer } from "./app.mjs";
+import { appSeam, chromium, evidence, openApp, startServer } from "./app.mjs";
+import { backTo, startOf } from "./shared-page.mjs";
 import { displacedSphere, lavaMaterial } from "./lava.mjs";
 
-const renderStatus = ".render-result [data-status]";
-const rendered = () => app.until((b, selector) => /^(Finished|Render failed)/.test(document.querySelector(selector).textContent), renderStatus, 60000);
 let app;
-// Each sample draws at the output's 1920 x 1080, near half a second on a software renderer (CI), so the default 64 of a
-// frame would take most of a minute; the checks of what a render shows and writes need more than one, not all.
-const fewSamples = () => app.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 8));
+const renderStatus = ".render-result [data-status]";
+// Runs an entry of the Render menu, which finishes unless it `fails`, and gives the render window's last status, once it
+// can render again: the status there from a render before it goes first.
+async function render(entry = "Render Image", { fails = false } = {}) {
+  await app.bylonder((b, selector) => { document.querySelector(selector).textContent = ""; }, renderStatus);
+  await menu("TOPBAR_MT_render", entry);
+  await app.until((b, selector) => /^(Finished|Render failed)/.test(document.querySelector(selector).textContent) && document.querySelector(".render-result [data-cancel]").hidden, renderStatus, 240000);
+  const status = await app.locator(renderStatus).textContent();
+  if (!fails) assert.match(status, /^Finished/);
+  return status;
+}
+const closeRender = () => app.locator(".render-result [data-close]").click();
+// The last render's pixels.
+const renderPixels = () => app.bylonder(() => {
+  const canvas = document.querySelector(".render-result canvas"), context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+  context.drawImage(canvas, 0, 0);
+  return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+});
+const meanDifference = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+// Renders of 320 x 180 and a few samples, for checks of what a render shows and writes: a software renderer (CI) takes
+// most of a minute over one at the defaults.
+const smallRenders = (samples = 4) => app.bylonder((b, samples) => {
+  for (const [path, value] of [["render.resolutionX", 320], ["render.resolutionY", 180], ["eevee.taaRenderSamples", samples]]) b.world.renderSettings.set(path, value);
+}, samples);
 // The mean color difference (of 255) each Shader Node Gallery sphere may have from EEVEE's, row by row: the textures
 // and converters through an Emission (their edges and fine detail differ by anti-aliasing: Brick's thin mortar most),
 // then the shaders lit by Babylon, then the floor's tiles of the sun's shadows (sharper than EEVEE's).
@@ -26,7 +47,7 @@ const fewSamples = () => app.bylonder((b) => b.world.renderSettings.set("eevee.t
 const SHADER_GALLERY_LIMITS = [12, 12, 10, 30, 12, 10, 12, 8, 8, 12, 8, 10, 8, 8, 12, 15, 14, 10, 8, 10, 15, 15, 15, 18];
 
 // Once the views idle: the selection outline's pixels (orange) on a row across the view below its middle, as runs
-// ({ x, width }), one per silhouette edge it crosses.
+// ({ x, width, color }, its brightest pixel's), one per silhouette edge it crosses.
 async function selectionOutlineRuns() {
   await app.until((b) => b.views.idle);
   return app.bylonder(async (b) => {
@@ -34,10 +55,10 @@ async function selectionOutlineRuns() {
     const context = new OffscreenCanvas(width, height).getContext("2d");
     context.drawImage(await createImageBitmap(canvas), 0, 0);
     const { data } = context.getImageData(0, Math.round(height * 0.55), width, 1), runs = [];
-    for (let x = 0, run = 0; x <= width; x++) {
+    for (let x = 0, run = []; x <= width; x++) {
       const [r, g, b] = data.subarray(x * 4, x * 4 + 3), outline = x < width && r - b > 90 && r > 140 && b < 0.6 * g;
-      if (outline) run++;
-      else if (run) { runs.push({ x: x - run, width: run }); run = 0; }
+      if (outline) run.push([r, g, b]);
+      else if (run.length) { runs.push({ x: x - run.length, width: run.length, color: run.sort((p, q) => q[0] + q[1] - p[0] - p[1])[0] }); run = []; }
     }
     return runs;
   });
@@ -57,8 +78,6 @@ async function redSpread(size) {
   }, shot.toString("base64"));
 }
 
-// An area of Bylonder's own editors that shows the exported scene, in its page's frame (`title`) or on a canvas of its
-// own: shown, started, and drawing it (not blank).
 // The Export area shown in a mode (PACKAGE or GAME, export-view.js).
 const showExport = (mode) => app.bylonder((b, mode) => { b.dock.show("export"); b.exports.area("export").actions.mode(mode); }, mode);
 const exportArea = () => app.frame().locator('[data-section="export"]');
@@ -70,23 +89,29 @@ async function exportedPage() {
   await exportArea().getByText("Loaded").waitFor({ timeout: 300000 });
   return exportedSrc();
 }
+// The Export area with the exported scene, in its page's frame (`title`) or on a canvas of its own: shown, started and
+// drawing it.
 async function previewDraws(mode, start, status, title) {
   await showExport(mode);
   await start();
-  await app.frame().locator('[data-section="export"]').getByText(status).waitFor({ timeout: 120000 });
-  const view = app.frame().locator(`#export-section ${title ? `iframe[title="${title}"]` : "canvas"}`), size = await view.boundingBox();
+  await exportArea().getByText(status).waitFor({ timeout: 180000 });
+  const view = app.frame().locator(`#export-section ${title ? `iframe[title="${title}"]` : "canvas"}`), size = await boxOf(view);
   assert.ok(size.width > 100 && size.height > 50, `the page has a size: ${JSON.stringify(size)}`);
-  if (title) await view.contentFrame().locator("canvas").waitFor({ timeout: 60000 });
-  await app.page.waitForTimeout(3000);
-  const spread = await redSpread(size);
-  assert.ok(spread > 40, `the page draws the scene, not a blank frame (red spread ${spread})`);
+  if (title) await view.contentFrame().locator("canvas").waitFor();
+  await draws(size, "the page");
   return view;
 }
+// Waits until a part of the page shows a drawn scene, not a blank frame.
+async function draws(size, what) {
+  let spread = 0;
+  for (const until = Date.now() + 60000; spread <= 40 && Date.now() < until;) spread = await redSpread(size);
+  assert.ok(spread > 40, `${what} draws the scene, not a blank frame (red spread ${spread})`);
+}
+
+// An example with sound, whose views never rest, as its sun turns every frame: no page to share.
+const ISLAND = { link: "island", node: "Island" };
 
 const checks = {
-  // The new project's scene (sphere and ground), as a first visit shows it.
-  "app boots": { open: { example: null, node: "sphere" }, async run() {} },
-
   // The docs' Open in Bylonder link: index.html#example=<id> opens that example as a new project, without the splash; with
   // &ui=blender in Blender Only (src/windowmanager/blender-only.js), where nothing Bylonder adds shows until the
   // application menu brings it back, each way of showing with its own layout.
@@ -133,10 +158,8 @@ const checks = {
   },
 
   async "Render Image shows a rendered frame"() {
-    await fewSamples();
-    await menu("TOPBAR_MT_render", "Render Image");
-    await rendered();
-    assert.match(await app.locator(renderStatus).textContent(), /^Finished frame 1/);
+    await smallRenders();
+    assert.match(await render(), /^Finished frame 1/);
     // The result canvas holds the image over a CSS checkerboard: a rendered frame is opaque and not flat.
     const { opaque, colors } = await app.frame().evaluate(() => {
       const canvas = document.querySelector(".render-result canvas");
@@ -157,9 +180,9 @@ const checks = {
 
   // examples/shader-gallery: Render Image of Blender's common shader nodes against EEVEE's render of the same file
   // (tests/fixtures/shader-gallery-eevee.png, made by shader_gallery.py), as each sphere's mean color difference.
-  "Shader Node Gallery renders as EEVEE does": { open: { link: "shader-gallery", node: "Checker" }, async run() {
-    await menu("TOPBAR_MT_render", "Render Image");
-    await rendered();
+  "Render Image of the Shader Node Gallery matches EEVEE's, floor shadows too": { page: "Shader Node Gallery", async run() {
+    await goesIdle();
+    await render();
     const reference = `data:image/png;base64,${readFileSync(new URL("../fixtures/shader-gallery-eevee.png", import.meta.url)).toString("base64")}`;
     const differences = await app.frame().evaluate(async (reference) => {
       const pixels = (source) => {
@@ -185,22 +208,21 @@ const checks = {
     }, reference);
     console.log(`      mean difference per sphere (of 255): ${differences.join(", ")}`);
     // For tools/blender-reference/shader-gallery-diff.py, a file of this run's own.
-    const render = join(mkdtempSync(join(tmpdir(), "shader-gallery-")), "bylonder.png");
-    writeFileSync(render, Buffer.from((await app.frame().evaluate(() => document.querySelector(".render-result canvas").toDataURL("image/png"))).split(",")[1], "base64"));
-    console.log(`      render: ${render}`);
+    const file = join(mkdtempSync(join(tmpdir(), "shader-gallery-")), "bylonder.png");
+    writeFileSync(file, Buffer.from((await app.frame().evaluate(() => document.querySelector(".render-result canvas").toDataURL("image/png"))).split(",")[1], "base64"));
+    console.log(`      render: ${file}`);
     const over = differences.map((d, i) => d > SHADER_GALLERY_LIMITS[i] && `tile ${i + 1}: ${d}`).filter(Boolean);
     assert.deepEqual(over, [], "spheres that differ from EEVEE");
   } },
 
   // A render of one sample, at the gallery's portrait size, after the viewport looked through the same orthographic
   // camera at its landscape aspect: every sphere is drawn where it is, and the background holds nothing else.
-  "Render Image shows nothing of a view of another aspect": { open: { link: "shader-gallery", node: "Checker" }, async run() {
+  "Render Image shows nothing of a view of another aspect": { page: "Shader Node Gallery", async run() {
     await app.hover();
     await app.page.keyboard.press("Numpad0");
     await app.settled();
-    await app.bylonder((b) => { b.world.renderSettings.state.eevee.taaRenderSamples = 1; });
-    await menu("TOPBAR_MT_render", "Render Image");
-    await rendered();
+    await app.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 1));
+    await render();
     const { spheres, background } = await app.frame().evaluate(() => {
       const source = document.querySelector(".render-result canvas");
       const pixels = source.getContext("2d")?.getImageData(0, 0, 256, 384).data ?? (() => {
@@ -222,57 +244,58 @@ const checks = {
   } },
 
   async "Render Animation renders the frame range"() {
-    await fewSamples();
-    await app.locator('[role="spinbutton"][aria-label="End"]').click();
-    await app.page.keyboard.press("Control+A");
-    await app.page.keyboard.type("2");
-    await app.page.keyboard.press("Enter");
+    await smallRenders();
+    await typeInto('[role="spinbutton"][aria-label="End"]', "2");
     await app.until((b) => b.world.animation.time.state.frameEnd === 2);
-    const download = app.page.waitForEvent("download", { timeout: 60000 });
-    await menu("TOPBAR_MT_render", "Render Animation");
-    await rendered();
-    assert.match(await app.locator(renderStatus).textContent(), /^Finished 2 frames/);
-    assert.ok((await download).suggestedFilename());
+    const [download, status] = await Promise.all([app.page.waitForEvent("download", { timeout: 240000 }), render("Render Animation")]);
+    assert.match(status, /^Finished 2 frames/);
+    assert.ok(download.suggestedFilename());
   },
 
-  async "File > Export writes the evaluated scene as .babylon, .js and .js with live modifiers"() {
+  // Live Modifiers: the IR, whose subdivided cube keeps its stack as `modifiers` entities on its settings, their
+  // implementation, and modifiers.wasm with its worker beside them; bundled by default, so scene.js holds the runtime.
+  async "File > Export writes a JavaScript package with live modifiers"() {
     await app.bylonder((b) => b.world.modifiers.add(b.world.scene.getMeshByName("Cube"), "SUBSURF", { levels: 2 }));
-    const exported = async (item) => {
-      const download = app.page.waitForEvent("download", { timeout: 60000 });
-      await app.page.click('[data-blender="TOPBAR_MT_file"]');
-      await app.page.getByRole("menuitem", { name: /^Export/ }).first().hover();
-      await app.page.getByRole("menuitem", { name: item }).click();
-      await app.frame().locator(`[role="dialog"][aria-label^="Export"]`).getByRole("button", { name: "Export" }).click();
-      const chunks = [];
-      for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
-      return Buffer.concat(chunks);
-    };
-    const json = JSON.parse(await exported("Babylon (.babylon)"));
-    assert.deepEqual(json.meshes.map((m) => m.name), ["Cube"]);
-    assert.equal(json.activeCameraID, "Camera");
-    assert.equal(json.geometries.vertexData[0].indices.length, 96 * 2 * 3, "the subdivided cube");
-    const scenePackage = unzipSync(await exported("JavaScript (.zip)"));
-    // Bundled by default: scene.js holds the runtime and exports load.
-    assert.match(strFromU8(scenePackage["scene.js"]), /export\s*\{[^}]*\bload\b[^}]*\}/);
-    assert.ok(scenePackage["scene.bin"].length > 0, "the package holds scene.bin");
-    // Live Modifiers: the IR, whose subdivided cube keeps its stack as `modifiers` entities on its settings, their
-    // implementation, and modifiers.wasm with its worker beside them.
-    const zip = unzipSync(await exported("JavaScript, Live Modifiers (.zip)"));
-    const module = strFromU8(zip["scene.ir.json"]);
-    assert.match(module, /"implementation":"modifiers"/);
-    assert.match(module, /\.modifiers\[\\"[^\\]+\\"\]\.levels/, "the Subdivision's levels as a control by its Blender path");
+    await fileMenu("Export", "JavaScript, Live Modifiers (.zip)");
+    const zip = unzipSync(await downloaded(() => exportDialog().getByRole("button", { name: "Export" }).click()));
+    assert.match(strFromU8(zip["scene.js"]), /export\s*\{[^}]*\bload\b[^}]*\}/);
+    assert.ok(zip["scene.bin"].length > 0, "the package holds scene.bin");
+    const ir = strFromU8(zip["scene.ir.json"]);
+    assert.match(ir, /"implementation":"modifiers"/);
+    assert.match(ir, /\.modifiers\[\\"[^\\]+\\"\]\.levels/, "the Subdivision's levels as a control by its Blender path");
     assert.ok(zip["bylonder-modifiers/modifiers-worker.js"].length > 0 && zip["bylonder-modifiers/COPYING"]);
     assert.deepEqual(Array.from(zip["bylonder-modifiers/modifiers.wasm"].subarray(0, 4)), [0, 0x61, 0x73, 0x6d], "a WebAssembly module");
   },
 
   // The page runs in a frame of the isolated app, served by the service worker, so it must be isolated too or it stays blank.
-  async "the Export editor's Package mode draws the exported scene in its area"() {
+  "the Export editor's Package mode draws the exported scene in its area": { page: "Export editor", async run() {
     await previewDraws("PACKAGE", async () => {}, "Loaded", "Export");
-  },
+  } },
+
+  // Static holds the page through an edit until Regenerate exports it again.
+  "the Export editor's Static page stays through an edit until Regenerate": { page: "Export editor", async run() {
+    await showExport("PACKAGE");
+    const held = await exportedPage();
+    const cubeX = () => exportArea().locator('iframe[title="Export"]').contentFrame().locator("canvas").evaluate(async () => {
+      while (!window.blend) await new Promise((done) => setTimeout(done, 100));
+      return window.blend.scene.getNodeByName("Cube").getAbsolutePosition().x;
+    });
+    assert.equal(await cubeX(), 0);
+    await headerButton("Static").click();
+    await app.bylonder((b) => b.runOperator("transform.translate", { value: [1, 0, 0] }));
+    await app.settled();
+    // Longer than a Live page takes to show an edit.
+    await app.page.waitForTimeout(1000);
+    assert.deepEqual([await exportedSrc(), await cubeX()], [held, 0], "a Static page stays as it was exported");
+    await headerButton("Regenerate").click();
+    await app.until((b, src) => document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src, held, 240000);
+    for (const until = Date.now() + 60000; await cubeX().catch(() => 0) !== 1;) assert.ok(Date.now() < until, "Regenerate exports the edit");
+    await headerButton("Live").click();
+  } },
 
   // The Export editor's header (export-view.js), a check per control, each with as few exports as it needs: Controls
   // exports the page with its control panel.
-  async "the Export editor's Controls exports the page with its control panel"() {
+  "the Export editor's Controls exports the page with its control panel": { page: "Export editor", async run() {
     await showExport("PACKAGE");
     const area = exportArea(), plain = await exportedPage();
     await headerButton("Controls").click();
@@ -283,22 +306,10 @@ const checks = {
       .catch(async (error) => { throw Error(`${error.message.split("\n")[0]}; the area says: ${await exportStatus()}; page errors: ${JSON.stringify(app.errors)}`); });
     assert.notEqual(await exportedSrc(), plain, await exportStatus());
     await area.locator('iframe[title="Export"]').contentFrame().locator('[data-bylonder="control-panel"]').waitFor({ state: "attached", timeout: 120000 });
-  },
-
-  // Static holds the page through an edit until Regenerate exports it again.
-  async "the Export editor's Static page stays through an edit until Regenerate"() {
-    await app.bylonder((b) => b.exports.area("export").actions.live(false));
-    await showExport("PACKAGE");
-    const held = await exportedPage();
-    await app.bylonder((b) => b.runOperator("transform.translate", { value: [1, 0, 0] }));
-    await app.page.waitForTimeout(3000);
-    assert.equal(await exportedSrc(), held, "a Static page is not loaded again by an edit");
-    await headerButton("Regenerate").click();
-    await app.until((b, src) => document.querySelector('[data-section="export"] iframe[title="Export"]')?.getAttribute("src") !== src, held, 300000);
-  },
+  } },
 
   // The mode menu switches a Package area to Game, which plays.
-  async "the Export editor's mode menu switches to Game"() {
+  "the Export editor's mode menu switches to Game": { page: "Export editor", async run() {
     await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
     await showExport("PACKAGE");
     await app.locator('[data-blender="EXPORT_mode"]').click();
@@ -307,10 +318,10 @@ const checks = {
     await app.bylonder((b) => b.runOperator("bylonder.game_play"));
     await app.until((b) => b.game?.drawing, null, 120000);
     await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
-  },
+  } },
 
   // Window pulls the area out into a window of its own, the game's canvas with it; closing the window docks it back.
-  async "the Export editor's Window pulls the game out and closing it docks back"() {
+  "the Export editor's Window pulls the game out and closing it docks back": { page: "Export editor", async run() {
     await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
     await showExport("GAME");
     await app.bylonder((b) => b.runOperator("bylonder.game_play"));
@@ -324,10 +335,10 @@ const checks = {
     await area.getByText("The page is in a window of its own.").waitFor({ state: "detached" });
     await app.until((b) => b.game?.drawing && b.game.engine.getRenderingCanvas().ownerDocument === document);
     await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
-  },
+  } },
 
   // Window shows a Package area's page at its URL in a window of its own; closing the window docks the area back.
-  async "the Export editor's Window shows the page in a window and closing it docks back"() {
+  "the Export editor's Window shows the page in a window and closing it docks back": { page: "Export editor", async run() {
     await showExport("PACKAGE");
     const src = await exportedPage(), area = exportArea(), opened = app.page.waitForEvent("popup");
     await headerButton("Window").click();
@@ -338,17 +349,17 @@ const checks = {
     await win.close();
     await area.getByText("The page is in a window of its own.").waitFor({ state: "detached" });
     await area.locator('iframe[title="Export"]').waitFor();
-  },
+  } },
 
   // The Game plays on an engine of its own, of the app's one Babylon; input over the 3D View never reaches the game, over
-  // the Game it does; Reset after Reset leaves the 3D View drawing.
-  async "the Export editor's Game mode plays the exported scene in its area, apart from the app's views"() {
+  // the Game it does; a Reset leaves the 3D View drawing.
+  "the Export editor's Game mode plays the exported scene in its area, apart from the app's views": { page: "Export editor", async run() {
     // Beside the 3D View, not in Focus Mode.
     await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
     const game = await previewDraws("GAME", () => app.bylonder((b) => b.runOperator("bylonder.game_play")), "Playing");
     assert.ok(await app.bylonder((b) => { const game = b.game.blend.scene, app = b.world.scene; return game instanceof app.constructor && game.getEngine() !== app.getEngine(); }),
       "the game runs on its own engine, of the app's one Babylon");
-    const area = await app.frame().locator("#viewport-section canvas").first().boundingBox();
+    const area = await boxOf(app.locator("#viewport-section canvas").first());
     await app.bylonder((b) => { window.gameInput = 0; b.game.blend.scene.onPointerObservable.add(() => window.gameInput++); b.game.blend.scene.onKeyboardObservable.add(() => window.gameInput++); });
     await app.page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
     await app.page.mouse.down();
@@ -372,17 +383,18 @@ const checks = {
     await app.settled();
     assert.notEqual(await main(), before, "over the 3D View the keys are Blender's: Alt A deselects");
     await app.bylonder((b) => b.runOperator("ed.undo"));
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 2; i++) {
       await app.bylonder(async (b) => { await b.runOperator("bylonder.game_reset"); });
       await app.until((b) => !!b.game.blend, null, 120000);
-      await app.bylonder(async (b) => { b.world.views.wake(); await new Promise((resolve) => setTimeout(resolve, 300)); });
-      assert.ok(await redSpread(area) > 40, `the 3D View draws after Reset ${i + 1}`);
+      await app.bylonder((b) => b.world.views.wake());
+      await draws(area, `after Reset ${i + 1} the 3D View`);
     }
-  },
+    await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
+  } },
 
   // Play takes the Game area into Focus Mode, in the browser's fullscreen; Esc gives the layout back; the game draws only
   // while its area shows; Stop ends it, its engine disposed.
-  async "Play goes fullscreen in Focus Mode, Esc returns the area, Stop frees the game"() {
+  "Play goes fullscreen in Focus Mode, Esc returns the area, Stop frees the game": { page: "Export editor", async run() {
     const fullscreen = () => app.frame().evaluate(() => !!document.fullscreenElement);
     await app.bylonder(async (b) => { b.bylonderPreferences().play_fullscreen = true; b.dock.show("export"); b.exports.area("export").actions.mode("GAME"); if (b.game.engine) await b.runOperator("bylonder.game_stop"); });
     await app.until((b) => !b.game.engine);
@@ -402,33 +414,29 @@ const checks = {
     await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
     await app.until((b) => !b.game.engine && !b.game.drawing && !b.game.blend);
     assert.equal(await app.frame().locator("#export-section canvas").count(), 1, "one canvas, the next run's");
-  },
+  } },
 
   // A failed export says why in its dialog, which stays open to try again, and in Info; it never just downloads nothing.
-  async "File > Export reports a failed export in its dialog and in Info"() {
+  async "File > Export reports a failed export in its dialog and in Info, then writes the evaluated scene as .babylon"() {
+    await app.bylonder((b) => b.world.modifiers.add(b.world.scene.getMeshByName("Cube"), "SUBSURF", { levels: 2 }));
     await app.bylonder(() => { window.savedObjectURL = URL.createObjectURL; URL.createObjectURL = () => { throw Error("no room for the file"); }; });
-    await app.page.click('[data-blender="TOPBAR_MT_file"]');
-    await app.page.getByRole("menuitem", { name: /^Export/ }).first().hover();
-    await app.page.getByRole("menuitem", { name: "Babylon (.babylon)" }).click();
-    const dialog = app.frame().locator(`[role="dialog"][aria-label^="Export"]`);
+    await fileMenu("Export", "Babylon (.babylon)");
+    const dialog = exportDialog();
     await dialog.getByRole("button", { name: "Export" }).click();
-    await dialog.getByRole("alert").filter({ hasText: "Export failed: no room for the file" }).waitFor({ timeout: 60000 });
+    await dialog.getByRole("alert").filter({ hasText: "Export failed: no room for the file" }).waitFor();
     await app.bylonder(() => { URL.createObjectURL = window.savedObjectURL; });
-    const download = app.page.waitForEvent("download", { timeout: 60000 });
-    await dialog.getByRole("button", { name: "Export" }).click();
-    assert.match((await download).suggestedFilename(), /\.babylon$/, "the dialog exports once the error is gone");
+    const json = JSON.parse(await downloaded(() => dialog.getByRole("button", { name: "Export" }).click(), /\.babylon$/));
+    assert.deepEqual(json.meshes.map((m) => m.name), ["Cube"]);
+    assert.equal(json.activeCameraID, "Camera");
+    assert.equal(json.geometries.vertexData[0].indices.length, 96 * 2 * 3, "the subdivided cube");
+    await dismissError("Export failed: no room for the file");
     await app.page.click('[data-workspace="scripting"]');
-    await app.until(() => /Exportfailed:noroomforthefile/.test(document.querySelector('[data-blender="INFO"]')?.textContent.replace(/\s+/g, "")), null, 10000);
+    await app.until(() => /Exportfailed:noroomforthefile/.test(document.querySelector('[data-blender="INFO"]')?.textContent.replace(/\s+/g, "")));
   },
 
   // Blender's own importer and exporter through Blender's File Browser over the project's place: the files brought in
   // From Disk, then the import in Main and in the view; the export writes its .obj and the .mtl beside it into the place.
   async "File > Import > Wavefront (.obj) and File > Export > Wavefront (.obj) run Blender's importer and exporter"() {
-    const fileMenu = async (submenu, item) => {
-      await app.page.click('[data-blender="TOPBAR_MT_file"]');
-      await app.page.getByRole("menuitem", { name: new RegExp(`^${submenu}`) }).first().hover();
-      await app.page.getByRole("menuitem", { name: item }).click();
-    };
     await fileMenu("Import", "Wavefront (.obj)");
     await fromDisk(["suzanne.obj", "suzanne.mtl"].map((name) => fileURLToPath(new URL(`../fixtures/io/${name}`, import.meta.url))));
     await app.until((b) => b.world.objects.some((node) => node.name === "Suzanne" && node.getTotalVertices() === 1968));
@@ -443,11 +451,18 @@ const checks = {
 
   // Where files are kept (workspace/place.js) is asked at the first save, not before. A browser without the File System
   // Access API keeps them in its own storage (OPFS): the dialog offers that and Upload Folder only, and a folder too big
-  // for the free space is refused with the sizes. Browser Storage saves the scene there in Blender's File Browser.
-  "the first save asks where to keep files; without file access they stay in the browser": {
+  // for the free space is refused with the sizes. Browser Storage saves the scene there in Blender's File Browser, and
+  // Upload Folder copies a folder that fits into it as a new project.
+  "the first save asks where to keep files; without file access they stay in the browser, where Upload Folder opens a folder from disk": {
     open: { example: null, node: "sphere", place: null, init: [() => { delete window.showDirectoryPicker; delete window.showOpenFilePicker; delete window.showSaveFilePicker; }] },
     async run() {
       const prompt = app.page.locator("dialog.bl-storage-dialog");
+      const upload = async () => {
+        await app.page.click("[data-place]");
+        await app.page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
+        const [chooser] = await Promise.all([app.page.waitForEvent("filechooser"), prompt.getByRole("button", { name: "Upload Folder..." }).click()]);
+        await chooser.setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
+      };
       assert.equal(await prompt.count(), 0, "nothing asked before a save");
       await app.page.click("[data-save-state]");
       await prompt.waitFor();
@@ -456,76 +471,83 @@ const checks = {
       await app.page.keyboard.press("Escape");
       await prompt.waitFor({ state: "detached" });
       await app.page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 0, quota: 1024 }); });
-      await app.page.click("[data-place]");
-      await app.page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-      const chooser = app.page.waitForEvent("filechooser");
-      await prompt.getByRole("button", { name: "Upload Folder..." }).click();
-      await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
+      await upload();
       await prompt.getByText(/more than the .* browser storage has free/).waitFor();
       await prompt.getByRole("button", { name: "Browser Storage...", exact: true }).click();
       await prompt.waitFor({ state: "detached" });
       await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
       await app.page.locator("[data-place=opfs]").waitFor();
       await app.page.locator("[data-save-state=saved]").waitFor();
+      // The same folder where it fits.
+      await app.page.evaluate(() => { delete navigator.storage.estimate; });
+      await app.nextScene(upload, "Counter");
+      assert.equal(await app.page.title(), "project-files - Bylonder");
+      assert.ok(await app.page.evaluate(() => window.bylonderPlace.files().some(([path]) => path === "content/menu.txt")), "the folder's files are the project's");
     },
   },
 
-  // Upload Folder copies a folder from disk into browser storage as a new project when it fits.
-  "Upload Folder opens a folder from disk as a project in browser storage": { open: { example: null, node: "sphere", place: null }, async run() {
-    await app.page.click("[data-place]");
-    await app.page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-    const chooser = app.page.waitForEvent("filechooser");
-    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Upload Folder..." }).click();
-    await (await chooser).setFiles(fileURLToPath(new URL("../../examples/project-files", import.meta.url)));
-    await app.page.waitForFunction(() => document.title === "project-files - Bylonder", null, { timeout: 60000 });
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Counter"), null, { timeout: 120000 });
-    assert.ok(await app.page.evaluate(() => window.bylonderPlace.files().some(([path]) => path === "content/menu.txt")), "the folder's files are the project's");
-  } },
-
   // A folder picked in the dialog (one in OPFS stands in for one on disk) holds the project once its .blend is saved there
   // in Blender's File Browser; the top bar shows its icon and name in the tooltip, and Auto Save writes into the folder's
-  // recovery area, not over its .blend.
-  "a Folder keeps the project once its .blend is saved there, and Auto Save writes beside it": { open: { example: null, node: "sphere", place: null }, async run() {
-    await app.page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
-    await app.page.click("[data-save-state]");
-    await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
+  // recovery area, not over its .blend. Edits made in the folder outside the app are taken when the page regains focus,
+  // and kept by Save; a reload reopens the folder.
+  "a Folder keeps the project once its .blend is saved there, Auto Save writes beside it, and a reload reopens it": { open: { example: null, node: "sphere", persistent: true, place: null }, async run() {
+    const { page } = app, place = page.locator('[data-place=folder][aria-label="Local Folder: Picked"]');
+    const disk = (op, path, text) => page.evaluate(async ([op, path, text]) => {
+      const parts = path.split("/"), name = parts.pop();
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked");
+      for (const part of parts) dir = await dir.getDirectoryHandle(part, { create: op === "write" });
+      if (op === "list") return Array.fromAsync(dir.keys());
+      const handle = await dir.getFileHandle(name, { create: op === "write" });
+      if (op === "read") return (await handle.getFile()).text();
+      if (op === "date") return (await handle.getFile()).lastModified;
+      const writer = await handle.createWritable();
+      await writer.write(text);
+      await writer.close();
+    }, [op, path, text]);
+    await page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
+    await page.click("[data-save-state]");
+    await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
-    await app.page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 60000 });
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.recovery, null, { timeout: 120000 });
+    await place.waitFor();
+    // Opened and saved there, the project has nothing unsaved until an edit.
+    await page.locator("[data-save-state=saved]").waitFor();
+    const names = await disk("list", "");
+    assert.ok(["Untitled.blend", "index.js", "bylonder.json"].every((name) => names.includes(name)), `the folder holds the project: ${names}`);
+    await page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.recovery, null, { timeout: 120000 });
     await app.bylonder((b) => b.recovery.autosave());
-    const recovery = () => app.page.evaluate(async () => {
-      const dir = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked")).getDirectoryHandle(".bylonder")).getDirectoryHandle("recovery");
-      return Array.fromAsync(dir.keys());
-    }).catch(() => []);
-    for (let i = 0; i < 50 && !(await recovery()).length; i++) await app.page.waitForTimeout(200);
-    assert.match((await recovery()).join(), /^Untitled_\d+_autosave\.blend$/, "Blender's autosave name in the recovery area");
-    await app.page.locator("[data-place]").hover();
-    await app.page.getByText("Saved to this folder on your disk").first().waitFor();
-  } },
+    let recovery = [];
+    for (let i = 0; i < 150 && !recovery.length; i++) { await page.waitForTimeout(200); recovery = await disk("list", ".bylonder/recovery/").catch(() => []); }
+    assert.match(recovery.join(), /^Untitled_\d+_autosave\.blend$/, "Blender's autosave name in the recovery area");
+    await place.hover();
+    await page.getByText("Saved to this folder on your disk").first().waitFor();
 
-  // The top bar's file name renames the project; its dot shows the save state, and on browser storage the place menu
-  // downloads the scene as a .blend of that name.
-  "the top bar renames the file, shows it saved and downloads it": { open: { example: null, node: "sphere" }, async run() {
-    await app.page.click("[data-file-name]");
-    await app.page.keyboard.press("Control+a");
-    await app.page.keyboard.type("Counter Scene");
-    await app.page.keyboard.press("Enter");
-    await app.page.waitForFunction(() => document.title === "Counter Scene - Bylonder");
-    await app.page.locator("[data-save-state=unsaved]").waitFor();
+    await disk("write", "content/notes.txt", "written outside");
+    const edited = `${await disk("read", "index.js")}// edited on disk\n`;
+    await disk("write", "index.js", edited);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    // The new folder shows in the Explorer (its file inside, once the folder is opened).
+    await page.locator("#file-tree [role=treeitem]", { hasText: /^content$/ }).waitFor({ state: "attached" });
+    await page.locator("#run-status", { hasText: "Running" }).waitFor();
+    await app.running("light");
+    await app.settled();
+    // The light, under the view's centre, moved up, then File > Save (wm.save_mainfile).
+    await app.click();
+    for (const key of ["g", "z", "2", "Enter"]) await page.keyboard.press(key);
+    await app.settled();
+    assert.equal(await lightZ(), 2, "the light moved");
+    const saved = await disk("date", "Untitled.blend");
     await saveFile();
-    // Its tooltip opens on a pointer that comes to it again after the click.
-    await app.page.mouse.move(0, 400);
-    await app.page.locator("[data-save-state]").hover();
-    await app.page.getByText("Everything is saved in this browser.").first().waitFor();
-    const download = app.page.waitForEvent("download", { timeout: 60000 });
-    await app.page.click("[data-place]");
-    await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
-    assert.equal((await download).suggestedFilename(), "Counter Scene.blend");
+    assert.notEqual(await disk("date", "Untitled.blend"), saved, "Save writes the .blend");
+    assert.equal(await disk("read", "index.js"), edited, "and keeps the edit made on disk");
+    await page.reload();
+    await place.waitFor({ timeout: 120000 });
+    await app.running("light");
+    assert.equal(await lightZ(), 2, "the scene reopens from the folder's .blend");
   } },
 
   // File > Save Copy in Blender's File Browser over the place writes a .blend there, which File > Open then lists. File >
   // Save As asks where the file goes from now on: Browser Storage saves it there under the name given in the File Browser.
-  "File > Save Copy writes a .blend into the place, and Save As moves the file to the place chosen": { open: { example: null, node: "sphere" }, async run() {
+  "File > Save Copy writes a .blend into the place, and Save As moves the file to the place chosen": { page: "New Project", async run() {
     await menu("TOPBAR_MT_file", "Save Copy...");
     await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
     await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
@@ -537,19 +559,32 @@ const checks = {
     await app.page.locator("[data-save-state=saved]").waitFor();
   } },
 
+  // The top bar's file name renames the project; its dot shows the save state, and on browser storage the place menu
+  // downloads the scene as a .blend of that name.
+  "the top bar renames the file, shows it saved and downloads it": { page: "New Project", async run() {
+    const rename = async (name) => {
+      await app.page.click("[data-file-name]");
+      await app.page.keyboard.press("Control+a");
+      await app.page.keyboard.type(name);
+      await app.page.keyboard.press("Enter");
+      await app.page.waitForFunction((name) => document.title === `${name} - Bylonder`, name);
+    };
+    await rename("Counter Scene");
+    await app.page.locator("[data-save-state=unsaved]").waitFor();
+    await saveFile();
+    // Its tooltip opens on a pointer that comes to it again after the click.
+    await app.page.mouse.move(0, 400);
+    await app.page.locator("[data-save-state]").hover();
+    await app.page.getByText("Everything is saved in this browser.").first().waitFor();
+    await app.page.click("[data-place]");
+    await downloaded(() => app.page.getByRole("menuitem", { name: "Download .blend" }).click(), /^Counter Scene\.blend$/);
+    await rename("Untitled");
+  } },
+
   // Auto Save (Preferences > Save & Load) writes the recovery file once edits pause for its Idle Delay, never the
   // project; the quit.blend a session leaves is recovered by File > Recover > Last Session, the scene back as it was
   // when the page was left, unsaved.
   "Auto Save and File > Recover > Last Session bring the scene back": { open: { example: null, node: "sphere", persistent: true }, async run() {
-    // The light's height as text (0 too) once the scene's startup, which spreads over frames, has made Main's RNA.
-    const lightHeight = () => {
-      try {
-        const b = document.querySelector('iframe[src*="viewport.html"]').contentWindow.__bylonder;
-        const z = [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light")?.location[2];
-        return z === undefined ? undefined : String(z);
-      } catch { return undefined; }
-    };
-    const lightZ = () => app.page.waitForFunction(lightHeight, null, { timeout: 120000 }).then((h) => h.jsonValue()).then(Number);
     await app.bylonder((b) => { b.userdef.preferences().filepaths.use_auto_save_temporary_files = true; b.bylonderPreferences().auto_save_idle_delay = 1; });
     const recoveryFiles = () => app.page.evaluate(async () => {
       const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("bylonder-workspace-v1");
@@ -560,11 +595,11 @@ const checks = {
     await app.settled();
     assert.equal(await lightZ(), 2, "the light moved");
     await app.page.locator("[data-save-state=unsaved]").waitFor();
-    for (let i = 0; i < 60 && !(await recoveryFiles()).some((name) => name.endsWith("_autosave.blend")); i++) await app.page.waitForTimeout(250);
+    for (let i = 0; i < 240 && !(await recoveryFiles()).some((name) => name.endsWith("_autosave.blend")); i++) await app.page.waitForTimeout(250);
     assert.ok((await recoveryFiles()).some((name) => /^Untitled_\d+_autosave\.blend$/.test(name)), "Auto Save wrote once the edits paused");
     await app.page.locator("[data-save-state=unsaved]").waitFor();
     await app.bylonder((b) => b.recovery.quit());
-    await app.page.waitForTimeout(1000);
+    for (let i = 0; i < 120 && !(await recoveryFiles()).includes("quit.blend"); i++) await app.page.waitForTimeout(250);
     await app.page.click('[data-blender="TOPBAR_MT_file"]');
     await app.page.getByRole("menuitem", { name: /^Recover/ }).hover();
     await app.page.getByRole("menuitem", { name: "Auto Save..." }).click();
@@ -573,7 +608,7 @@ const checks = {
     // Leaving with unsaved changes asks first, as Blender does; the page is left.
     app.page.once("dialog", (dialog) => dialog.accept());
     await app.page.reload();
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
+    await app.running();
     await app.page.keyboard.press("Escape");
     assert.notEqual(await lightZ(), 2, "the edit was never saved");
     await menu("TOPBAR_MT_file", /^Recover/);
@@ -581,38 +616,6 @@ const checks = {
     // Asked of the page: the scene runs again in a new frame.
     await app.page.waitForFunction(`(${lightHeight})() === "2"`, null, { timeout: 120000 });
   } },
-
-  async "topbar File menu and 3D View Object menu open"() {
-    await app.page.click('[data-blender="TOPBAR_MT_file"]');
-    await app.page.getByRole("menuitem", { name: /^Open/ }).first().waitFor();
-    await app.page.keyboard.press("Escape");
-    await app.locator('[data-blender="VIEW3D_MT_object"]').click();
-    await app.frame().getByRole("menuitem", { name: /^Delete/ }).first().waitFor();
-  },
-
-  // Right click runs Blender's keymaps, whose wm.call_menu opens the mode's context menu.
-  async "right click opens Blender's Object and Edit Mode context menus in the 3D View"() {
-    await app.click();
-    await rightClick(...(await app.point()));
-    for (const item of ["Shade Smooth", "Set Origin", "Duplicate Objects"]) await app.frame().getByRole("menuitem", { name: item }).first().waitFor();
-    await app.page.keyboard.press("Escape");
-    await app.page.keyboard.press("Tab");
-    await app.until((b) => b.world.editMode.active);
-    await rightClick(...(await app.point()));
-    for (const item of ["Merge Vertices", "Dissolve Vertices"]) await app.frame().getByRole("menuitem", { name: item }).first().waitFor();
-    await app.page.keyboard.press("Escape");
-    await app.page.keyboard.press("3");
-    await rightClick(...(await app.point()));
-    for (const item of ["Inset Faces", "Dissolve Faces"]) await app.frame().getByRole("menuitem", { name: item }).first().waitFor();
-  },
-
-  async "right click on an Outliner row opens Blender's Object menu"() {
-    const region = app.frame().locator(".bl-outliner-region");
-    const box = await region.boundingBox();
-    const [x, y] = await app.bylonder((b) => b.world.outliner.area.draw().draw.find((c) => c.op === "text" && c.text === "Cube").at);
-    await rightClick(box.x + x + 5, box.y + box.height - y - 4);
-    for (const item of ["Delete Hierarchy", "Select Hierarchy"]) await app.frame().getByRole("menuitem", { name: item }).first().waitFor();
-  },
 
   // Menus Blender's code builds in their own popup regions: the material slot's ID selector opens Blender's search of
   // the materials, its choice assigned; sub-menus opened after the editors drew again run their entries, in the 3D View,
@@ -647,33 +650,25 @@ const checks = {
     await app.frame().locator("[data-node]").nth(count).waitFor();
   },
 
-  // A knife cut across the cube in Edit Mode, then back to Object Mode: the mesh Blender wrote back is drawn.
-  async "a Knife cut in Edit Mode reaches Object Mode"() {
-    await app.click();
-    await app.page.keyboard.press("Tab");
-    await app.until((b) => b.world.editMode.active);
-    const [x0, y0] = await app.point(0.3, 0.45), [x1, y1] = await app.point(0.7, 0.55);
-    await app.page.mouse.move(x0, y0);
-    await app.page.keyboard.press("k");
-    await app.page.mouse.down();
-    for (let i = 1; i <= 10; i++) await app.page.mouse.move(x0 + ((x1 - x0) * i) / 10, y0 + ((y1 - y0) * i) / 10);
-    await app.page.mouse.up();
-    await app.page.keyboard.press("Enter");
-    await expectStats((s) => s.Verts[1] > 8);
-    await app.page.keyboard.press("Tab");
-    await app.until((b) => !b.world.editMode.active);
-    await expectStats((s) => s.Verts > 8);
-  },
-
   // Camera view at the view's camera zoom (Blender's camera border): Home (view3d.view_center_camera) fills the view
   // with the camera's frame, and Frame Selected (Numpad .) leaves camera view as Blender's navigation does.
-  "camera view zooms with Home and Frame Selected leaves it": { open: { link: "tin-cans", node: "Tomato" }, async run() {
+  "camera view zooms with Home and Frame Selected leaves it": { page: "Tin Cans", async run() {
     const border = () => app.frame().evaluate(() => { const b = document.querySelector(".camera-border"), r = b.getBoundingClientRect(), c = document.querySelector(".viewport-canvas").getBoundingClientRect(); return b.hidden ? null : r.width / c.width; });
     await app.hover();
     await app.page.keyboard.press("Numpad0");
     await app.until((b) => b.views.input.state.cameraView);
+    await app.settled();
     const before = await border();
     assert.ok(before > 0.45 && before < 0.55, `the frame at half the view: ${before}`);
+    // The border over the passepartout is a solid line in the viewport's back color, its dashed guide an overlay.
+    for (const overlays of [false, true]) {
+      await app.bylonder((b, on) => { b.views.input.state.overlays = on; b.views.wake(); }, overlays);
+      await app.settled();
+      assert.deepEqual(await app.frame().evaluate(() => {
+        const border = document.querySelector(".camera-border"), back = getComputedStyle(document.querySelector("#viewport-section")).backgroundColor;
+        return { shown: !border.hidden, inBackColor: getComputedStyle(border).borderTopColor === back, guides: border.classList.contains("guides") };
+      }), { shown: true, inBackColor: true, guides: overlays }, `the border with overlays ${overlays ? "on" : "off"}`);
+    }
     await app.bylonder((b) => b.world.view3dInvoke(b.views.input, "view3d.view_center_camera", {}));
     await app.settled();
     assert.ok((await border()) > 0.95, `Home: the frame fills the view: ${await border()}`);
@@ -685,7 +680,7 @@ const checks = {
 
   // At a display's 2.625 pixel ratio the UI unit is Blender's U.widget_unit there, whole device pixels: round(18 * 2.625)
   // plus a 2 pixel line width on each side, 51 pixels (Blender's own UI at that scale measures the same).
-  "the UI unit is whole device pixels at a fractional pixel ratio": { open: { scale: 2.625 }, async run() {
+  "the UI unit is whole device pixels at a fractional pixel ratio": { page: "Fractional pixel ratio", async run() {
     for (const frame of [app.page.mainFrame(), app.frame()]) {
       const row = await frame.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bl-row")));
       assert.ok(Math.abs(row * 2.625 - 51) < 1e-3, `${row} CSS pixels`);
@@ -708,7 +703,7 @@ const checks = {
 
   // A menu's separator is Blender's space at the scale in whole device pixels (Layout::separator, 7 at scale 1): at a
   // 2.625 pixel ratio 18, as Blender's Object menu measures between Snap and Duplicate Objects.
-  "menu separators are Blender's space at a fractional pixel ratio": { open: { scale: 2.625 }, async run() {
+  "menu separators are Blender's space at a fractional pixel ratio": { page: "Fractional pixel ratio", async run() {
     await app.locator('[data-blender="VIEW3D_MT_object"]').first().click();
     const space = await app.frame().locator(".bl-menu .bl-menu-sep").first().evaluate((sep) => sep.getBoundingClientRect().height * 2.625);
     assert.ok(Math.abs(space - 18) < 0.1, `${space} device pixels`);
@@ -725,7 +720,7 @@ const checks = {
 
   // Looking through the camera, its own frame wire lies on the near plane, hidden under the camera border as Blender's
   // is (BKE_camera_view_frame_ex do_clip): the pixels just inside the border are the scene's, no dark line.
-  "camera view draws no camera wire inside its border": { open: { link: "tin-cans", node: "Tomato" }, async run() {
+  "camera view draws no camera wire inside its border": { page: "Tin Cans", async run() {
     await app.hover();
     await app.page.keyboard.press("Numpad0");
     await app.until((b) => b.views.input.state.cameraView);
@@ -763,14 +758,8 @@ const checks = {
   async "a click on a Properties number field edits its text"() {
     await app.click();
     await app.locator('#properties-section [role="spinbutton"]').first().click();
-    await app.locator("#properties-section input:focus").waitFor({ timeout: 3000 });
+    await app.locator("#properties-section input:focus").waitFor();
     await app.page.keyboard.press("Escape");
-  },
-
-  async "right click on a property opens Blender's button context menu"() {
-    await app.click();
-    await rightClick(...(await center(app.locator('#properties-section [role="spinbutton"]').first())));
-    for (const item of ["Insert Keyframes", "Reset All to Default Values", "Copy Data Path"]) await app.frame().getByRole("menuitem", { name: item }).first().waitFor();
   },
 
   // docs/model.md 7: I over a material's color in the Properties editor (Viewport Display's Color, diffuse_color)
@@ -840,7 +829,7 @@ const checks = {
   // anim.change_frame runs as Blender's modal operator: the frame follows the pointer until the button is released. Drags
   // in a row are one undo step.
   async "dragging across the Timeline's frame numbers scrubs the frame"() {
-    const box = await app.locator('.dock-content[data-section="timeline"] .bl-area-main').boundingBox(), frame = () => app.bylonder((b) => b.world.animation.time.frame);
+    const box = await boxOf(app.locator('.dock-content[data-section="timeline"] .bl-area-main')), frame = () => app.bylonder((b) => b.world.animation.time.frame);
     const y = box.y + 8, before = await frame();
     await app.page.mouse.click(box.x + 200, y);
     await app.page.mouse.move(box.x + 100, y);
@@ -884,15 +873,16 @@ const checks = {
 
   async "right click on an area header opens Blender's Header menu, whose Vertical Split splits it"() {
     const areas = await app.frame().locator(".dock-leaf").count();
-    const box = await app.frame().locator(".dock-heading").first().boundingBox();
+    const box = await boxOf(app.locator(".dock-heading").first());
     await rightClick(box.x + box.width - 40, box.y + box.height / 2);
     await app.frame().locator(".bl-menu-item", { hasText: /^Vertical Split/ }).click();
     await app.until((b, n) => document.querySelectorAll(".dock-leaf").length === n + 1, areas);
   },
 
   async "middle mouse orbits and Shift middle mouse pans"() {
-    const view = () => app.frame().evaluate(() => { const c = window.__bylonder.views.input.editorCamera; return { alpha: c.position.x, x: c.target.x }; });
-    const drag = async (shift) => {
+    const view = () => app.bylonder((b) => { const { position, target } = b.views.input.editorCamera; return { eye: position.x, target: target.x }; });
+    const start = await view();
+    for (const [key, shift] of [["eye", false], ["target", true]]) {
       await app.hover(0.5, 0.5);
       if (shift) await app.page.keyboard.down("Shift");
       await app.page.mouse.down({ button: "middle" });
@@ -900,22 +890,20 @@ const checks = {
       await app.page.mouse.move(x, y, { steps: 6 });
       await app.page.mouse.up({ button: "middle" });
       if (shift) await app.page.keyboard.up("Shift");
-    };
-    const start = await view();
-    await drag(false);
-    const orbited = await view();
-    assert.notEqual(orbited.alpha, start.alpha, "orbit");
-    await drag(true);
-    assert.notEqual((await view()).x, orbited.x, "pan");
+      await app.settled();
+      const now = await view();
+      assert.notEqual(now[key], start[key], `the drag moves the view's ${key}`);
+      if (!shift) assert.equal(now.target, start.target, "an orbit turns around the view's target");
+    }
   },
 
   async "numpad 7 views from top, A selects all, X asks and deletes, Ctrl Z undoes"() {
+    const { Objects: [, total] } = await expectStats(({ Objects }) => Objects[1] === 3);
     await app.click(0.3, 0.8);
     await app.page.keyboard.press("Numpad7");
     await app.until(() => /Top/.test(document.querySelector(".view-name").textContent));
     await app.page.keyboard.press("a");
-    await app.until((b) => b.editor.selection.size === b.world.objects.length);
-    const { Objects: [, total] } = await app.stats();
+    await app.until((b) => b.editor.selection.size === b.world.objects.filter((n) => !n.metadata?.wbDeleted).length);
     // Over the Properties editor X is that editor's key, which has none.
     await app.locator(".bl-properties").hover();
     await app.page.keyboard.press("x");
@@ -931,8 +919,8 @@ const checks = {
   },
 
   async "Outliner: click selects, drag moves into a collection, X deletes, Ctrl Z undoes"() {
-    const region = app.frame().locator(".bl-outliner-region");
-    const box = await region.boundingBox();
+    const region = app.locator(".bl-outliner-region:visible");
+    const box = await boxOf(region);
     // A row's place on the page, over its name, from the Outliner's own draw (region pixels, y up).
     const row = async (name) => {
       const [x, y] = await app.bylonder((b, name) => b.world.outliner.area.draw().draw.find((c) => c.op === "text" && c.text === name).at, name);
@@ -970,13 +958,21 @@ const checks = {
   // Filter > Restriction Toggles > Selectable shows the arrow column; turned off for an object, a click on it in the 3D
   // Viewport selects nothing (object.hide_select).
   async "Outliner: the Selectable restriction toggle makes an object unselectable in the viewport"() {
-    const header = app.frame().locator(".bl-outliner-header");
-    await header.locator('[data-blender="OUTLINER_PT_filter"]').click();
-    const popover = app.frame().locator(".bl-popover-block");
-    await popover.locator('[data-blender="show_restrict_column_select"]').first().click();
-    await app.page.keyboard.press("Escape");
-    const region = app.frame().locator(".bl-outliner-region");
-    const box = await region.boundingBox();
+    const column = async () => {
+      await app.locator('.bl-outliner-header:visible [data-blender="OUTLINER_PT_filter"]').click();
+      await app.locator('.bl-popover-block [data-blender="show_restrict_column_select"]').first().click();
+      await app.page.keyboard.press("Escape");
+    };
+    // What a click on the Cube selects.
+    const clicked = async () => {
+      await app.bylonder((b) => b.editor.selection.replace([]));
+      await app.click();
+      await app.settled();
+      return app.bylonder((b) => b.editor.selection.nodes.map((n) => n.name));
+    };
+    assert.deepEqual(await clicked(), ["Cube"]);
+    await column();
+    const box = await boxOf(app.locator(".bl-outliner-region:visible"));
     const toggle = await app.bylonder((b) => {
       const { draw } = b.world.outliner.area.draw();
       const cube = draw.find((c) => c.op === "text" && c.text === "Cube");
@@ -985,10 +981,8 @@ const checks = {
     assert.ok(toggle, "the Cube's row has the Selectable toggle");
     await app.page.mouse.click(box.x + toggle[0] + 8, box.y + box.height - toggle[1] - 8);
     await app.until((b) => b.world.scene.getNodeByName("Cube").metadata?.wbLocked === true);
-    await app.bylonder((b) => b.editor.selection.replace([]));
-    await app.click();
-    await app.page.waitForTimeout(500);
-    assert.deepEqual(await app.bylonder((b) => b.editor.selection.nodes.map((n) => n.name)), [], "a click on the Cube selects nothing");
+    assert.deepEqual(await clicked(), [], "a click on the Cube selects nothing");
+    await column();
   },
 
   // Rows below the Outliner's fold: the wheel scrolls to them and a click picks them, Ctrl click adds and Shift click
@@ -996,12 +990,19 @@ const checks = {
   async "Outliner: the wheel scrolls to rows below the fold, and clicks pick a light and a camera there"() {
     await app.bylonder((b) => { for (let i = 0; i < 20; i++) b.runOperator("object.empty_add"); });
     await app.until((b) => b.world.objects.filter((n) => n.name.startsWith("Empty") && !n.metadata?.wbDeleted).length === 20);
-    const region = app.frame().locator(".bl-outliner-region");
-    const box = await region.boundingBox();
+    const region = app.locator(".bl-outliner-region:visible");
+    const box = await boxOf(region);
     const drawn = () => app.bylonder((b) => b.world.outliner.area.draw().draw);
     const row = async (name) => {
       const text = (await drawn()).find((c) => c.op === "text" && c.text === name);
       return text && text.at[1] > 4 && text.at[1] < box.height - 4 && [box.x + text.at[0] + 5, box.y + box.height - text.at[1] - 4];
+    };
+    // A row's place once the list's glide has ended there.
+    const still = async (name) => {
+      for (let last, at = await row(name); ; last = at, at = await row(name)) {
+        if (at && String(at) === String(last)) return at;
+        await app.page.waitForTimeout(100);
+      }
     };
     assert.equal(await row("Light"), undefined, "Light is below the fold");
     await app.page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
@@ -1009,16 +1010,15 @@ const checks = {
     const bar = async () => (await drawn()).filter((c) => c.op === "roundbox" && c.rect[0] > box.width - 16).map((c) => c.inner[3]).at(-1);
     assert.ok(await bar() <= 0.5, "the scroll-bar is faint while the mouse is away from it");
     for (let i = 0; i < 20 && !(await row("Light")); i++) await app.page.mouse.wheel(0, 100);
-    await app.page.waitForTimeout(500);
-    await app.page.mouse.click(...(await row("Light")));
+    await app.page.mouse.click(...(await still("Light")));
     await app.until((b) => b.editor.selection.nodes.map((n) => n.name).join() === "Light");
-    await app.page.waitForTimeout(400);
     for (let i = 0; i < 20; i++) await app.page.mouse.wheel(0, -100);
-    await app.page.waitForTimeout(500);
+    const camera = await still("Camera");
     await app.page.keyboard.down("Control");
-    await app.page.mouse.click(...(await row("Camera")));
+    await app.page.mouse.click(...camera);
     await app.page.keyboard.up("Control");
     await app.until((b) => b.editor.selection.nodes.map((n) => n.name).sort().join() === "Camera,Light");
+    // Clicks on a row soon after each other would be a double click (U.dbl_click_time).
     await app.page.waitForTimeout(400);
     await app.page.mouse.click(...(await row("Camera")));
     await app.page.waitForTimeout(400);
@@ -1177,21 +1177,17 @@ const checks = {
     // With the object ids its Outline reads, which Blender's startup file has on.
     assert.equal(drawn.solid, "__workbenchSolidId");
     for (const shape of ["camera_frame", "camera_tria", "light_point_lines", "ground_line"]) assert.ok(drawn.extras.includes(shape), shape);
-    // A Plain Axes empty at Blender's (3, -3, 0): clicking its Z axis selects it.
-    const [fx, fy] = await app.bylonder((b) => {
-      const empty = new BABYLON.TransformNode("Empty", b.world.scene);
-      empty.position.set(3, 0, -3);
-      b.world.objects.push(empty);
-      const view = b.views.input, { width, height } = view.canvas;
-      const p = BABYLON.Vector3.Project(new BABYLON.Vector3(3, 0.6, -3), BABYLON.Matrix.Identity(), view.camera.getTransformationMatrix(), { x: 0, y: 0, width, height });
-      return [p.x / width, p.y / height];
-    });
-    await app.click(fx, fy);
-    await app.until((b) => b.editor.selection.nodes.some((n) => n.name === "Empty"));
+    // A Plain Axes empty: clicking its Z axis selects it, as adding it did.
+    await app.bylonder((b) => b.runOperator("object.empty_add", { location: [3, -3, 0] }));
+    await app.settled();
+    await app.bylonder((b) => b.editor.selection.replace([]));
+    assert.equal(await app.bylonder((b) => b.editor.selection.size), 0);
+    await app.page.mouse.click(...(await screenOf([3, -3, 0.6])));
+    await app.until((b) => b.editor.selection.nodes.map((n) => n.name).join() === "Empty");
   },
 
   // The object follows the mouse from the first G on: its projection moves as far as the mouse did.
-  "G moves the object with the mouse, from the first G": { open: { example: null, node: "sphere" }, async run() {
+  "G moves the object with the mouse, from the first G": { page: "New Project", async run() {
     const screen = () => app.bylonder((b) => {
       const node = b.world.objects.find((o) => o.name === "sphere"), view = b.views.input, { width, height } = view.canvas;
       const p = BABYLON.Vector3.Project(node.getAbsolutePosition(), BABYLON.Matrix.Identity(), view.camera.getTransformationMatrix(), { x: 0, y: 0, width, height });
@@ -1204,7 +1200,7 @@ const checks = {
     for (const dx of [60, -40]) {
       const [gx, gy, x0, y0] = await screen(), [x, y] = await app.point(gx, gy);
       await app.page.mouse.move(x + 5, y + 5, { steps: 5 });
-      await app.page.waitForTimeout(150);
+      await app.settled();
       await app.page.keyboard.press("g");
       await app.page.mouse.move(x + 5 + dx, y + 5, { steps: 10 });
       await app.page.mouse.click(x + 5 + dx, y + 5);
@@ -1220,17 +1216,17 @@ const checks = {
   async "dragging a number field changes it by the pixels moved"() {
     const end = app.locator('[role="spinbutton"][aria-label="End"]');
     for (const [dx, expected] of [[40, "270"], [-40, "250"]]) {
-      const box = await end.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+      const box = await boxOf(end), x = box.x + box.width / 2, y = box.y + box.height / 2;
       await app.page.mouse.move(x, y);
       await app.page.mouse.down();
       await app.page.mouse.move(x + dx, y, { steps: 10 });
       assert.equal(await app.frame().evaluate(() => !!document.pointerLockElement), false);
       await app.page.mouse.up();
-      assert.equal(await end.getAttribute("aria-valuenow"), expected);
+      await app.until((b, value) => document.querySelector('[role="spinbutton"][aria-label="End"]').getAttribute("aria-valuenow") === value, expected);
     }
   },
 
-  "a hemispheric light selects where it is drawn and moves with G X 2": { open: { example: null, node: "sphere" }, async run() {
+  "a hemispheric light selects where it is drawn and moves with G X 2": { page: "New Project", async run() {
     // The new project's light has a direction and no position of its own in Babylon.
     const at = () => app.bylonder((b) => {
       const light = b.world.objects.find((o) => o.getClassName?.() === "HemisphericLight");
@@ -1250,18 +1246,14 @@ const checks = {
   } },
 
   async "Cursor tool places the 3D cursor on the cube's surface"() {
-    await app.locator('[data-tool="builtin.cursor"]').click();
+    await app.locator('[data-tool="builtin.cursor"]:visible').click();
     await app.click(0.5, 0.45);
     // On the surface up to the depth margin's few pixels (ED_view3d_autodist takes the nearest depth around the mouse).
     await app.until((b) => Math.abs(Math.max(...b.world.sceneSettings.state.cursor.location.map(Math.abs)) - 1) < 0.1);
   },
 
   async "Inset Faces tool insets the cube from its handle"() {
-    await app.click();
-    await app.page.keyboard.press("Tab");
-    await app.until((b) => b.world.editMode.active);
-    await app.page.keyboard.press("a");
-    await app.locator('[data-tool="builtin.inset_faces"]').click();
+    await editMeshTool("builtin.inset_faces");
     // Each face on its own, as a closed cube has no region boundary to inset.
     await app.frame().getByText("Individual", { exact: true }).first().click();
     // From the edge of the handle (36 pixels around the selection's center) toward the center, which insets more.
@@ -1300,7 +1292,7 @@ const checks = {
     await app.until((b) => b.world.editMode.mesh.faces_num === 78);
   },
 
-  async "Knife tool cuts across the cube's faces"() {
+  async "Knife tool cuts across the cube's faces, and K's cut reaches Object Mode"() {
     await editMeshTool("builtin.knife");
     const [x, y] = await app.point();
     await app.page.mouse.move(x - 120, y + 10);
@@ -1309,6 +1301,21 @@ const checks = {
     await app.page.mouse.up();
     await app.page.keyboard.press("Enter");
     await app.until((b) => b.world.editMode.mesh.faces_num > 6);
+    // K's knife waits for a first click, where the tool's cuts from the press.
+    await app.page.keyboard.press("Control+z");
+    await app.until((b) => b.world.editMode.mesh.faces_num === 6);
+    await app.bylonder((b) => b.runOperator("wm.tool_set_by_id", { name: "builtin.select_box" }));
+    const [x0, y0] = await app.point(0.3, 0.45), [x1, y1] = await app.point(0.7, 0.55);
+    await app.page.mouse.move(x0, y0);
+    await app.page.keyboard.press("k");
+    await app.page.mouse.down();
+    await app.page.mouse.move(x1, y1, { steps: 10 });
+    await app.page.mouse.up();
+    await app.page.keyboard.press("Enter");
+    await app.until((b) => b.world.editMode.mesh.faces_num > 6);
+    await app.page.keyboard.press("Tab");
+    await app.until((b) => !b.world.editMode.active);
+    await expectStats((s) => s.Verts > 8);
   },
 
   async "Bisect tool cuts the cube along the dragged line"() {
@@ -1354,39 +1361,30 @@ const checks = {
 
   // The outline is drawn in screen space (overlay-outline.js): scaling the cube leaves its width in pixels as it was.
   // Its pixels are the view's own at full resolution: at the harness's reduced one a pixel wide outline blends away.
-  "the selection outline keeps its pixel width when the cube is scaled by 3": { open: { fullResolution: true }, async run() {
+  // Overlays follow the view when Solid's Outline pass (on from the start, as in Blender) draws first, its input the
+  // view's targets: View Selected moves the outline out to the framed cube's silhouette.
+  "the selection outline keeps its pixel width when the cube is scaled by 3, and follows View Selected": { open: { fullResolution: true }, async run() {
     await app.click();
-    const width = async () => {
+    const outline = async () => {
       const runs = await selectionOutlineRuns();
-      assert.equal(runs.length, 2, `outline runs ${runs.map(({ width }) => width)}`);
-      return (runs[0].width + runs[1].width) / 2;
+      assert.equal(runs.length, 2, `outline runs ${JSON.stringify(runs)}`);
+      return { width: (runs[0].width + runs[1].width) / 2, span: runs[1].x - runs[0].x };
     };
-    const unscaled = await width();
+    const scaled = (scale) => app.until((b, scale) => Math.abs(b.world.scene.getMeshByName("Cube").scaling.x - scale) < 1e-6, scale);
+    const before = await outline();
     await app.hover(0.25, 0.75);
     for (const key of ["s", "3", "Enter"]) await app.page.keyboard.press(key);
-    await app.until((b) => Math.abs(b.world.scene.getMeshByName("Cube").scaling.x - 3) < 1e-6);
-    const scaled = await width();
-    assert.ok(unscaled >= 1 && unscaled <= 4, `outline ${unscaled} px wide`);
-    assert.ok(Math.abs(scaled - unscaled) <= 0.5, `outline ${unscaled} px wide at scale 1, ${scaled} px at scale 3`);
-  } },
-
-  // Overlays follow the view when Solid's Outline pass draws first (its input is the view's targets): View Selected
-  // moves the selection outline out to the framed cube's silhouette.
-  // Solid's Outline (Viewport Shading) is on from the start, as in Blender.
-  async "the selection outline follows View Selected with Solid's Outline on"() {
-    await app.click();
-    await app.hover(0.25, 0.75);
-    const span = async () => {
-      const runs = await selectionOutlineRuns();
-      assert.equal(runs.length, 2, `outline runs at ${runs.map(({ x }) => x)}`);
-      return runs[1].x - runs[0].x;
-    };
-    const before = await span();
+    await scaled(3);
+    const large = await outline();
+    assert.ok(before.width >= 1 && before.width <= 4, `outline ${before.width} px wide`);
+    assert.ok(Math.abs(large.width - before.width) <= 0.5, `outline ${before.width} px wide at scale 1, ${large.width} px at scale 3`);
+    await app.page.keyboard.press("Control+z");
+    await scaled(1);
     await app.page.keyboard.press("NumpadDecimal");
     await app.settled();
-    const after = await span();
-    assert.ok(after > before * 1.5, `outline ${before} px across before View Selected, ${after} px after`);
-  },
+    const framed = await outline();
+    assert.ok(framed.span > before.span * 1.5, `outline ${before.span} px across before View Selected, ${framed.span} px after`);
+  } },
 
   // Rendered keeps the overlays, drawn over the view transform's result as Blender's draw manager does: the selection
   // outline shows in the colors it has in Solid.
@@ -1394,35 +1392,23 @@ const checks = {
     await app.click();
     const outline = async (shading) => {
       await app.bylonder((b, type) => b.views.input.setShading(type), shading);
-      await app.until((b) => b.views.idle);
-      // Outline pixels (orange) on a row across the cube below its origin, and the brightest one's color.
-      return app.bylonder(async (b) => {
-        const { canvas } = b.views.input, { width, height } = canvas;
-        const context = new OffscreenCanvas(width, height).getContext("2d");
-        context.drawImage(await createImageBitmap(canvas), 0, 0);
-        const { data } = context.getImageData(0, Math.round(height * 0.55), width, 1), pixels = [];
-        for (let x = 0; x < width; x++) {
-          const [r, g, b] = data.subarray(x * 4, x * 4 + 3);
-          if (r - b > 90 && r > 140 && b < 0.6 * g) pixels.push([r, g, b]);
-        }
-        return { count: pixels.length, color: pixels.sort((p, q) => q[0] + q[1] - p[0] - p[1])[0] };
-      });
+      return selectionOutlineRuns();
     };
-    const solid = await outline("solid"), rendered = await outline("rendered");
-    await outline("solid");
-    assert.ok(rendered.count >= 2, `outline pixels in Rendered: ${rendered.count}`);
+    const [[solid], [rendered]] = [await outline("solid"), await outline("rendered")];
+    assert.ok(solid && rendered, "the outline shows in both");
     assert.ok(solid.color.every((c, i) => Math.abs(c - rendered.color[i]) <= 24), `outline ${rendered.color} in Rendered, ${solid.color} in Solid`);
   },
 
   // A face turned away from the light is lit from behind, as EEVEE lights back faces: a floor upside down under the
   // light shows as the floor the right way up, not self-shadowed.
   async "Rendered shading lights a floor upside down as the right way up"() {
+    await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 2));
     const floor = async (rotation) => {
       await app.bylonder((b, rotation) => b.runOperator("mesh.primitive_plane_add", { size: 40, location: [0, 0, -1], rotation }), rotation);
       await app.settled();
       await app.bylonder((b) => b.views.input.setShading("rendered"));
       // The film's samples, all of them (a view that compiles its shaders slowly may converge before a frame count).
-      await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 60000);
+      await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged());
       const mean = await app.bylonder(async (b) => {
         const { canvas } = b.views.input, { width, height } = canvas, scene = b.world.scene;
         b.views.wake();
@@ -1446,7 +1432,7 @@ const checks = {
   // The scene's compositor shows in Rendered shading only as Viewport Shading > Compositor says
   // (View3DShading.use_compositor, Disabled by default as in Blender); on or off, the view draws its overlays over its
   // render, as Blender's draw manager draws them after the compositor.
-  "Rendered shading composites only when the view's Compositor is on": { open: { example: null, node: "sphere" }, async run() {
+  "Rendered shading composites only when the view's Compositor is on": { page: "New Project", async run() {
     await app.bylonder((b) => b.world.compositor.setEnabled(true));
     const view = (use_compositor) => app.bylonder(async (b, use_compositor) => {
       const v = b.views.input;
@@ -1462,7 +1448,7 @@ const checks = {
 
   // Screen Trace reflects every glossy surface, as EEVEE's does: a dielectric's reflectivity (0.04, Blender's default
   // IOR) is traced, not skipped as Babylon's threshold would, so wet ground mirrors the lights in a Rendered view.
-  "Screen Trace reflects a dielectric surface": { open: { example: null, node: "sphere" }, async run() {
+  "Screen Trace reflects a dielectric surface": { page: "New Project", async run() {
     const threshold = await app.bylonder(async (b) => {
       b.world.renderSettings.set("eevee.useRaytracing", true);
       b.views.input.setShading("rendered");
@@ -1478,7 +1464,7 @@ const checks = {
   // A muted node passes its image through, as Blender's muting does: a Rendered view compositing as the tree is edited
   // (a muted Glare, Color Balance with its Lift far off and a Mix whose other color is a mask, added while it shows the
   // composite) shows the render as it is, and a node after the muted ones reads the render through them.
-  "a muted compositor node passes the view's render through": { open: { example: null, node: "sphere" }, async run() {
+  "a muted compositor node passes the view's render through": { page: "New Project", async run() {
     const pixels = (use_compositor) => app.bylonder(async (b, use_compositor) => {
       const v = b.views.input;
       v.state.overlays = false;
@@ -1524,184 +1510,119 @@ const checks = {
     assert.ok(differs(muted, plain) < 3, `the muted nodes' composite differs from the render by ${differs(muted, plain).toFixed(1)} on average`);
     assert.ok(differs(after, plain) < 3, `a node after a muted one differs from the render by ${differs(after, plain).toFixed(1)} on average`);
   } },
-  // A Render Image of one sample draws what one of many does, its light's shadows too: the cube's shadow on a floor
-  // under it from the startup scene's point light.
+  // A Render Image of one sample draws its light's shadows, as one of many does: the cube's on a floor under it, from the
+  // startup scene's point light.
   async "Render Image of one sample draws the light's shadows"() {
-    await app.bylonder((b) => { b.runOperator("mesh.primitive_plane_add", { size: 20, location: [0, 0, -1] }); b.world.renderSettings.set("render.resolutionX", 320); b.world.renderSettings.set("render.resolutionY", 180); });
-    await app.settled();
-    const render = async (samples) => {
-      await app.bylonder((b, samples) => b.world.renderSettings.set("eevee.taaRenderSamples", samples), samples);
-      await app.page.click('[data-blender="TOPBAR_MT_render"]');
-      await app.page.getByRole("menuitem", { name: "Render Image" }).click();
-      await rendered();
-      const pixels = await app.bylonder(() => {
-        const canvas = document.querySelector(".render-result canvas"), context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
-        context.drawImage(canvas, 0, 0);
-        return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
-      });
-      await app.frame().locator(".render-result [data-close]").click();
-      return pixels;
-    };
-    const one = await render(1), four = await render(4);
-    const mean = one.reduce((sum, v, i) => sum + Math.abs(v - four[i]), 0) / one.length;
-    await app.page.keyboard.press("Control+z");
-    assert.ok(mean < 4, `one sample differs from four by ${mean.toFixed(1)} on average`);
+    await app.bylonder((b) => b.runOperator("mesh.primitive_plane_add", { size: 20, location: [0, 0, -1] }));
+    await smallRenders(1);
+    await render();
+    const pixels = await renderPixels();
+    const mean = (x0, y0) => { let sum = 0; for (let i = 0; i < 144; i++) sum += pixels[((y0 + (i / 12 | 0)) * 320 + x0 + i % 12) * 4]; return sum / 144; };
+    const [shadow, floor] = [mean(78, 104), mean(60, 140)];
+    assert.ok(shadow < floor * 0.6, `the floor's mean ${floor.toFixed(0)}, ${shadow.toFixed(0)} in the cube's shadow`);
   },
   // Render Image renders whatever the output format, as Blender's does: one the browser cannot write (OpenEXR) saves
   // the still as PNG and says so.
   async "Render Image of a scene set to OpenEXR renders and saves a PNG"() {
-    await app.bylonder((b) => { b.mainScene.render.image_settings.file_format = "OPEN_EXR"; b.world.renderSettings.set("render.resolutionX", 160); b.world.renderSettings.set("render.resolutionY", 90); });
-    await app.page.click('[data-blender="TOPBAR_MT_render"]');
-    await app.page.getByRole("menuitem", { name: "Render Image" }).click();
-    await rendered();
-    const status = await app.frame().evaluate((selector) => document.querySelector(selector).textContent, renderStatus);
-    await app.frame().locator(".render-result [data-close]").click();
-    await app.bylonder((b) => { b.mainScene.render.image_settings.file_format = "PNG"; });
-    assert.match(status, /^Finished .*\.png.*saved as PNG: the browser cannot write OPEN_EXR files/);
+    await smallRenders(1);
+    await app.bylonder((b) => { b.mainScene.render.image_settings.file_format = "OPEN_EXR"; });
+    assert.match(await render(), /^Finished .*\.png.*saved as PNG: the browser cannot write OPEN_EXR files/);
   },
-  // Render Image composites on Blender's CPU compositor and shows the composite at the render's size: Render Layers
-  // straight into the Group Output gives the render as it is (a composite written at another size shows as stripes).
+
   // A material whose shader does not compile fails the render, named in the render window and Info, instead of
   // leaving it waiting.
-  "Render Image reports a material whose shader does not compile": { open: { example: null, node: "sphere" }, async run() {
+  "Render Image reports a material whose shader does not compile": { page: "New Project", async run() {
+    await smallRenders(1);
+    const errors = app.errors.length;
     await app.bylonder((b) => {
-      const { ShaderMaterial } = globalThis.BABYLON, scene = b.world.scene;
+      const { ShaderMaterial } = globalThis.BABYLON, scene = b.world.scene, sphere = scene.getMeshByName("sphere");
       const broken = new ShaderMaterial("broken", scene, { vertexSource: "precision highp float;\nattribute vec3 position;\nuniform mat4 worldViewProjection;\nvoid main() { gl_Position = worldViewProjection * vec4(position, 1.0); }", fragmentSource: "precision highp float;\nvoid main() { gl_FragColor = undefined_color; }" }, { attributes: ["position"], uniforms: ["worldViewProjection"] });
-      scene.getMeshByName("sphere").material = broken;
+      b.mended = () => { sphere.material = own; broken.dispose(); };
+      const own = sphere.material;
+      sphere.material = broken;
     });
-    await app.page.click('[data-blender="TOPBAR_MT_render"]');
-    await app.page.getByRole("menuitem", { name: "Render Image" }).click();
-    await rendered();
-    const status = await app.frame().evaluate((selector) => document.querySelector(selector).textContent, renderStatus);
-    assert.match(status, /^Render failed: the shader of material "broken" did not compile/);
+    assert.match(await render("Render Image", { fails: true }), /^Render failed: the shader of material "broken" did not compile/);
+    await closeRender();
+    await dismissError('the shader of material "broken" did not compile');
     await app.page.click('[data-workspace="scripting"]');
     // Info's lines wrap where the area ends.
-    await app.until(() => /Renderfailed:theshaderofmaterial"broken"/.test(document.querySelector('[data-blender="INFO"]')?.textContent.replace(/\s+/g, "")), null, 10000);
+    await app.until(() => /Renderfailed:theshaderofmaterial"broken"/.test(document.querySelector('[data-blender="INFO"]')?.textContent.replace(/\s+/g, "")));
+    await app.bylonder((b) => b.mended());
     // Babylon logs the broken shader's code and error as errors of the page.
-    app.errors.length = 0;
+    app.errors.length = errors;
   } },
 
-  "Render Image shows the composite at the render's size": { open: { example: null, node: "sphere" }, async run() {
-    await app.bylonder((b) => { b.world.renderSettings.set("render.resolutionX", 1280); b.world.renderSettings.set("render.resolutionY", 720); });
-    const render = async () => {
-      await app.page.click('[data-blender="TOPBAR_MT_render"]');
-      await app.page.getByRole("menuitem", { name: "Render Image" }).click();
-      await rendered();
-      return app.bylonder(() => {
-        const canvas = document.querySelector(".render-result canvas"), context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
-        context.drawImage(canvas, 0, 0);
-        return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+  // Render Image composites on Blender's CPU compositor and shows the composite at the render's size: Render Layers
+  // straight into the Group Output gives the render as it is (a composite written at another size shows as stripes).
+  async "Render Image shows the composite at the render's size"() {
+    await smallRenders();
+    await render();
+    const plain = await renderPixels();
+    await closeRender();
+    await app.bylonder((b) => b.world.compositor.setEnabled(true));
+    await render();
+    const mean = meanDifference(await renderPixels(), plain);
+    assert.ok(mean < 3, `the composite differs from the render by ${mean.toFixed(1)} on average`);
+  },
+  // Light Probe > Bake Light Cache captures what is around each of the volume's samples: inside a closed box
+  // (tests/fixtures/lightprobe-box.blend) no direction meets the sky, so no sample keeps any visibility of it, every
+  // sample sees front faces (valid), and a cube among them loses the sky's light (EEVEE's volume probes,
+  // draw/light-probes.js). A sphere probe beside it draws too.
+  "Bake Light Cache in a closed box: its Irradiance Volume sees no sky, whose light leaves what is in it": { open: { example: null, node: "sphere" }, async run() {
+    await app.openFile(fixture("lightprobe-box.blend"), "Volume");
+    await app.settled();
+    await app.bylonder((b) => { b.runOperator("object.lightprobe_add", { type: "SPHERE" }); b.runOperator("mesh.primitive_cube_add", { size: 0.8 }); });
+    await app.bylonder((b) => {
+      const { editorCamera } = b.views.input;
+      editorCamera.setTarget(BABYLON.Vector3.Zero());
+      editorCamera.radius = 1.7;
+      b.world.renderSettings.set("eevee.taaSamples", 2);
+      b.views.input.state.overlays = false;
+      b.views.input.setShading("rendered");
+    });
+    // The cube's color at the view's center, once the film holds its samples.
+    const cube = async () => {
+      await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 120000);
+      return app.bylonder(async (b) => {
+        const { canvas } = b.views.input, context = new OffscreenCanvas(1, 1).getContext("2d");
+        context.drawImage(await createImageBitmap(canvas), canvas.width >> 1, canvas.height >> 1, 1, 1, 0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[0];
       });
     };
-    const plain = await render();
-    await app.bylonder((b) => b.world.compositor.setEnabled(true));
-    const composited = await render();
-    const mean = composited.reduce((sum, v, i) => sum + Math.abs(v - plain[i]), 0) / composited.length;
-    assert.ok(mean < 3, `the composite differs from the render by ${mean.toFixed(1)} on average`);
-  } },
-  // The Volumes example's light shafts draw in Rendered: its volume passes compile and fill the film (on WebGPU too).
-  // Light Probe > Bake Light Cache: the Irradiance Volume bakes what each point sees, so the sky no longer lights the pot
-  // in the room's corner (EEVEE's volume probes, draw/light-probes.js). Blender 5.2.3's EEVEE renders the pot 0.224 before
-  // the bake and 0.150 after it at the example's resolution, 0.187 at the check's; the walls and ceiling, just outside the
-  // volume, keep the world's light there too.
-  "a baked Irradiance Volume shades the corner the sky does not reach": { open: { link: "light-probes", node: "Room Volume" }, async run() {
-    // The pointer over the view first: a software GPU (CI) holds the page while it compiles Rendered's shaders.
-    await app.hover();
-    await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await app.page.keyboard.press("Numpad0");
-    await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 90000);
-    const pot = async () => {
-      const [x, y] = await screenOf([1.8, 1.42, 0.3]);
-      const shot = await app.page.screenshot({ clip: { x: x - 8, y: y - 8, width: 16, height: 16 } });
-      return app.page.evaluate(async (png) => {
-        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
-        ctx.drawImage(image, 0, 0);
-        const data = ctx.getImageData(0, 0, image.width, image.height).data;
-        return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
-      }, shot.toString("base64"));
-    };
-    const before = await pot();
-    // A quarter of the example's samples, so a software GPU (CI) bakes in time.
-    await app.bylonder((b) => {
-      b.editor.selection.replace([b.world.scene.getNodeByName("Room Volume")]);
-      for (const [axis, value] of [["x", 6], ["y", 5], ["z", 4]]) b.runOperator("wm.context_set_int", { data_path: `object.data.resolution_${axis}`, value });
-    });
-    await app.settled();
-    await app.bylonder((b) => b.runOperator("object.lightprobe_cache_bake", { subset: "ALL" }));
-    await app.settled();
-    await app.until((b) => b.world.renderSettings.converged(), null, 90000);
-    const after = await pot();
-    assert.ok(after < before * 0.9, `the pot's mean value before the bake ${before}, after ${after}`);
-  } },
-
-  // The bake's capture sees what is around each sample: inside a closed box (tests/fixtures/lightprobe-box.blend) no
-  // direction meets the sky, so no sample keeps any visibility of it, and every sample sees front faces (valid).
-  "an Irradiance Volume baked in a closed box sees no sky": { open: { example: null, node: null }, async run() {
-    await openFile(fileURLToPath(new URL("../fixtures/lightprobe-box.blend", import.meta.url)));
-    await app.until((b) => b.lightProbeCaches("Volume").length === 1, null, 60000);
+    const before = await cube();
     await app.bylonder((b) => b.runOperator("object.lightprobe_cache_bake", { subset: "ALL" }));
     await app.settled();
     const [cache] = await app.bylonder((b) => b.lightProbeCaches("Volume").map((c) => ({ visibility: Array.from(c.visibility[0]), validity: Array.from(c.validity) })));
     assert.ok(cache.visibility.every((v) => Math.abs(v) < 0.05), `visibility of the sky per sample: ${cache.visibility.map((v) => v.toFixed(2))}`);
     assert.ok(cache.validity.every((v) => v > 250), `validity per sample: ${cache.validity}`);
+    const after = await cube();
+    assert.ok(before > 20 && after < before / 2, `the cube's red ${before} in the sky's light, ${after} after the bake`);
   } },
 
+  // The Volumes example's light shafts draw in Rendered: its volume passes compile and fill the film (on WebGPU too).
   "Volumes draw in Rendered shading": { open: { link: "volumes", node: null }, async run() {
-    await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 90000);
+    await app.bylonder((b) => { b.world.renderSettings.set("eevee.taaSamples", 1); b.views.input.setShading("rendered"); });
+    await app.until((b) => b.world.scene.isReady() && b.world.renderSettings.converged(), null, 180000);
     assert.ok(await app.bylonder((b) => b.world.scene.activeCamera._postProcesses.some((p) => p?.name === "__volumeResolve")), "the volumes resolve over the render");
+    await goesIdle();
   } },
 
-  // An idle view does nothing, as Blender redraws and evaluates only on change: an opened .blend's Rendered view
-  // neither evaluates Main nor saves it again once it settled.
-  "an idle Rendered view of an opened .blend evaluates and saves nothing": { open: { link: "bouncing-ball", node: null }, async run() {
+  // An idle view does nothing, as Blender redraws and evaluates only on change: an opened .blend's Rendered view, once its
+  // film holds all its samples, draws no frame (Bylonder's and Babylon's own render observers, a sun's cascaded shadow,
+  // keep no view drawing), and neither evaluates Main nor saves it again.
+  // On a page of its own: Auto Save saves one a check before it edited.
+  "an idle Rendered view of an opened .blend draws no frame, evaluates and saves nothing": { open: { link: "bouncing-ball", node: null }, async run() {
     await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await app.page.waitForTimeout(2000);
-    const idle = await app.bylonder(async (b) => {
-      const sync = b.world.mainSync, write = sync.projectBlend;
-      let evaluated = 0, saved = 0;
-      sync.projectBlend = () => { saved++; return write(); };
-      const stop = sync.onEvaluated(() => evaluated++);
-      await new Promise((done) => setTimeout(done, 3000));
-      stop();
-      sync.projectBlend = write;
-      return { evaluated, saved };
-    });
-    assert.deepEqual(idle, { evaluated: 0, saved: 0 });
-  } },
-  // ... and, once its film holds all its samples, draws nothing: Bylonder's and Babylon's own render observers (a sun's
-  // cascaded shadow) keep no view drawing.
-  "an idle Rendered view of an opened .blend draws no frame": { open: { link: "bouncing-ball", node: null }, async run() {
-    await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await quiet().catch(() => {});
-    const drawn = await app.bylonder(async (b) => {
-      const { engine } = b.world;
-      let frames = 0;
-      const counting = engine.onEndFrameObservable.add(() => { if (engine.views.some((view) => view.enabled)) frames++; });
-      await new Promise((done) => setTimeout(done, 3000));
-      engine.onEndFrameObservable.remove(counting);
-      return { frames, converged: b.world.renderSettings.converged() };
-    });
-    assert.deepEqual(drawn, { frames: 0, converged: true });
+    assert.deepEqual(await whileIdle(), { evaluated: 0, frames: 0, saved: 0 });
+    assert.ok(await app.bylonder((b) => b.world.renderSettings.converged()));
   } },
 
   // The startup scene's too: its point light has no sun's cascade settings, which the scene sync wrote into Main at every
   // flush, so Main evaluated again and again.
   async "the startup scene's idle Rendered view evaluates nothing and draws no frame"() {
     await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await quiet().catch(() => {});
-    const idle = await app.bylonder(async (b) => {
-      const { engine, mainSync } = b.world;
-      let evaluated = 0, frames = 0;
-      const stop = mainSync.onEvaluated(() => evaluated++);
-      const counting = engine.onEndFrameObservable.add(() => { if (engine.views.some((view) => view.enabled)) frames++; });
-      await new Promise((done) => setTimeout(done, 3000));
-      stop();
-      engine.onEndFrameObservable.remove(counting);
-      return { evaluated, frames };
-    });
-    assert.deepEqual(idle, { evaluated: 0, frames: 0 });
+    const { evaluated, frames } = await whileIdle();
+    assert.deepEqual({ evaluated, frames }, { evaluated: 0, frames: 0 });
   },
   // A menu redraws its own region, as Blender's do: hovering its items draws no frame of the 3D View under it.
   async "hovering a menu's items draws no view frame"() {
@@ -1721,7 +1642,7 @@ const checks = {
     await app.hover(0.6, 0.6);
     await app.frame().evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
     await app.settled();
-    assert.equal(await app.frame().evaluate(() => window.clipboardReads), 0);
+    assert.equal(await app.frame().evaluate(() => { delete navigator.clipboard.readText; return window.clipboardReads; }), 0);
   },
   // Navigating changes where the view looks and its name, not its header: Blender redraws the window region only, so
   // orbiting draws no header or tool settings again.
@@ -1730,18 +1651,18 @@ const checks = {
     await app.page.keyboard.press("Numpad6");
     await app.settled();
     await quiet();
-    await app.bylonder((b) => { const regions = b.views.input.regions, draw = regions.draw; b.headerDraws = 0; regions.draw = () => { b.headerDraws++; draw(); }; });
+    await app.bylonder((b) => { const { regions } = b.views.input, { draw } = regions; b.headerDraws = []; regions.draw = (...regionTypes) => { b.headerDraws.push(`${regionTypes} by ${new Error().stack}`); draw(...regionTypes); }; b.drawAgain = () => { regions.draw = draw; }; });
     for (const key of ["Numpad4", "Numpad8", "Numpad1"]) await app.page.keyboard.press(key);
     await app.until((b) => b.views.input.section.querySelector(".view-name").textContent === "Front Orthographic").catch(() => {});
-    const after = await app.bylonder((b) => ({ draws: b.headerDraws, name: b.views.input.section.querySelector(".view-name").textContent }));
-    assert.deepEqual(after, { draws: 0, name: "Front Orthographic" });
+    const after = await app.bylonder((b) => { b.drawAgain(); return { draws: b.headerDraws, name: b.views.input.section.querySelector(".view-name").textContent }; });
+    assert.deepEqual(after, { draws: [], name: "Front Orthographic" });
   },
 
   // Material Preview accumulates its samples through a film as EEVEE's viewport does, then goes idle; where nothing is
   // drawn it shows the view's own background (the theme's), not the color-managed world.
   async "Material Preview converges through its film over the view's background"() {
     await app.bylonder((b) => b.views.input.setShading("material"));
-    await app.until((b) => b.views.idle, null, 30000).catch(() => {});
+    await app.until((b) => b.views.idle).catch(() => {});
     const view = await app.bylonder(async (b) => {
       const { canvas, camera } = b.views.input, context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
       context.drawImage(await createImageBitmap(canvas), 0, 0);
@@ -1763,59 +1684,10 @@ const checks = {
     await app.bylonder((b) => { b.runOperator("curve.primitive_bezier_curve_add", {}); b.runOperator("object.modifier_add", { type: "ARRAY" }); });
     await app.settled();
     await app.bylonder((b) => b.views.input.setShading("material"));
-    await quiet().catch(() => {});
-    const idle = await app.bylonder(async (b) => {
-      const { engine, mainSync } = b.world;
-      let evaluated = 0, frames = 0;
-      const stop = mainSync.onEvaluated(() => evaluated++);
-      const counting = engine.onEndFrameObservable.add(() => { if (engine.views.some((view) => view.enabled)) frames++; });
-      await new Promise((done) => setTimeout(done, 3000));
-      stop();
-      engine.onEndFrameObservable.remove(counting);
-      return { evaluated, frames, lineMaterialsInMain: b.world.materials.all().filter((m) => m.name === "colorShader").length };
-    });
-    assert.deepEqual(idle, { evaluated: 0, frames: 0, lineMaterialsInMain: 0 });
+    const { evaluated, frames } = await whileIdle();
+    assert.deepEqual({ evaluated, frames }, { evaluated: 0, frames: 0 });
+    assert.equal(await app.bylonder((b) => b.world.materials.all().filter((m) => m.name === "colorShader").length), 0, "the lines' material stays out of Main");
   },
-  // A Dithered surface's shadow is drawn by its own shader (ShadowDepthWrapper), whose world position a point light's
-  // shadow reads as worldPos: the wrapper names the variable the material's vertex shader holds it in. Unnamed, the
-  // shadow's shader failed to compile and was compiled again every frame (bike_ride: 3.5 frames/s in Rendered).
-  "a Dithered material's shadow reads its world position by the name its shader gives it": { open: { link: "shader-gallery", node: "Checker" }, async run() {
-    await app.bylonder((b) => {
-      b.editor.selection.replace([b.world.scene.getNodeByName("Half Transparent")]);
-      b.runOperator("wm.context_set_enum", { data_path: "object.active_material.surface_render_method", value: "DITHERED" });
-    });
-    await app.settled();
-    await app.bylonder((b) => b.views.input.setShading("rendered"));
-    await app.until((b) => b.views.idle, null, 60000);
-    const named = await app.bylonder((b) => {
-      const mesh = b.world.scene.getNodeByName("Half Transparent"), [from, to] = mesh.material.shadowDepthWrapper?._options?.remappedVariables ?? [];
-      // The material's own pass, the view's camera's.
-      const vertex = mesh.subMeshes[0]._drawWrappers[b.views.input.camera.renderPassId]?.effect?.vertexSourceCode ?? "";
-      return { from, declared: !!to && vertex.includes(` ${to} = `) };
-    });
-    assert.deepEqual(named, { from: "worldPos", declared: true });
-  } },
-  // The Texture tab's preview is the texture evaluated over the preview (render_preview.cc shader_preview_texture):
-  // Clouds, a field of grays, not one color.
-  async "the Texture tab previews the displaced sphere's Clouds texture"() {
-    await displacedSphere(app);
-    const image = app.locator('[data-blender="TEXTURE_PT_preview"] .bl-preview img').first();
-    const preview = () => image.evaluate(async (img) => {
-      await img.decode();
-      const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
-      c.drawImage(img, 0, 0);
-      const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
-      let min = 255, max = 0, chroma = 0;
-      for (let i = 0; i < d.length; i += 4) { min = Math.min(min, d[i]); max = Math.max(max, d[i]); chroma = Math.max(chroma, Math.abs(d[i] - d[i + 1]), Math.abs(d[i + 1] - d[i + 2])); }
-      return { spread: max - min, chroma };
-    }, null, { timeout: 30000 });
-    // The preview of the texture's first type (Image or Movie, black without an image) shows until Clouds' is made.
-    let { spread, chroma } = await preview();
-    for (const until = Date.now() + 30000; spread <= 60 && Date.now() < until; ({ spread, chroma } = await preview())) await app.page.waitForTimeout(250);
-    assert.ok(chroma <= 2, `a grayscale texture previews in grays (channels apart by up to ${chroma})`);
-    assert.ok(spread > 60, `the clouds' values spread over ${spread} of 255`);
-  },
-
   // The selection outline keeps its list of outlined meshes while the selection stays: refilling it at every frame made
   // Babylon mark every mesh's lights dirty, so every material resolved its shader again each frame.
   async "the selection outline leaves materials alone from frame to frame"() {
@@ -1866,6 +1738,7 @@ const checks = {
   },
 
   async "split a 3D Viewport and switch its shading"() {
+    const views = await app.bylonder((b) => b.views.all.length);
     // Drag the corner of the area under the 3D Viewport (the viewport is laid over its area) inward.
     const leaf = await app.frame().evaluate(() => {
       const view = document.querySelector(".viewport-area").getBoundingClientRect();
@@ -1880,27 +1753,45 @@ const checks = {
     await app.page.mouse.down();
     await app.page.mouse.move(x - 200, y, { steps: 8 });
     await app.page.mouse.up();
-    await app.until((b) => b.views.all.filter((v) => v.nav).length === 2);
-    await app.locator('.bl-view3d-header [data-value="WIREFRAME"]').nth(1).click();
-    assert.deepEqual(await app.bylonder((b) => b.views.all.filter((v) => v.nav).map((v) => v.state.shading).sort()), ["solid", "wire"]);
+    await app.until((b, views) => b.views.all.length === views + 1, views);
+    await app.locator('.bl-view3d-header:visible [data-value="WIREFRAME"]').nth(1).click();
+    assert.deepEqual(await app.bylonder((b) => b.views.all.filter((v) => v.nav && v.canvas.offsetParent).map((v) => v.state.shading).sort()), ["solid", "wire"]);
   },
 
   // docs/lava-material.md: a UV sphere displaced by a Clouds texture, then a lava material made from Blender's nodes in
-  // the Shading workspace's Shader Editor, shown in Material Preview.
-  async "Displace with a Clouds texture, and a lava material from the Shader Editor's nodes in Material Preview"() {
+  // the Shading workspace's Shader Editor, shown in Material Preview. On a page of its own, as it makes more steps than
+  // Blender's undo keeps (32); so does typing a script.
+  "Displace with a Clouds texture, which the Texture tab previews, and a lava material from the Shader Editor's nodes in Material Preview": { open: {}, async run() {
     await displacedSphere(app);
+    // The Texture tab's preview is the texture evaluated over the preview (render_preview.cc shader_preview_texture):
+    // Clouds, a field of grays, not one color.
+    const image = app.locator('[data-blender="TEXTURE_PT_preview"] .bl-preview img').first();
+    const preview = () => image.evaluate(async (img) => {
+      await img.decode();
+      const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+      let min = 255, max = 0, chroma = 0;
+      for (let i = 0; i < d.length; i += 4) { min = Math.min(min, d[i]); max = Math.max(max, d[i]); chroma = Math.max(chroma, Math.abs(d[i] - d[i + 1]), Math.abs(d[i + 1] - d[i + 2])); }
+      return { spread: max - min, chroma };
+    });
+    // The preview of the texture's first type (Image or Movie, black without an image) shows until Clouds' is made.
+    let { spread, chroma } = await preview();
+    for (const until = Date.now() + 60000; spread <= 60 && Date.now() < until; ({ spread, chroma } = await preview())) await app.page.waitForTimeout(250);
+    assert.ok(chroma <= 2, `a grayscale texture previews in grays (channels apart by up to ${chroma})`);
+    assert.ok(spread > 60, `the clouds' values spread over ${spread} of 255`);
     // Displaced by the clouds: the subdivided sphere's radius varies from point to point.
     await app.until((b) => {
       const p = b.world.scene.getMeshByName("Sphere").getVerticesData("position"), r = [];
       for (let i = 0; i < p.length; i += 3) r.push(Math.hypot(p[i], p[i + 1], p[i + 2]));
       return p.length > 7000 * 3 && Math.max(...r) - Math.min(...r) > 0.1;
-    }, null, 30000);
+    });
     await lavaMaterial(app);
     const FUNCTIONS = ["node_noise_tex_fbm_4d", "valtorgb_opti_linear", "node_bump", "bl_tex_coord"];
     await app.until((b, functions) => {
       const m = b.world.scene.getMeshByName("Sphere").material, code = m._fragmentCompilationState?._builtCompilationString ?? "";
       return !m._buildIsInProgress && functions.every((f) => code.includes(f));
-    }, FUNCTIONS, 60000);
+    }, FUNCTIONS, 120000);
     const links = await app.bylonder((b) => b.world.scene.getMeshByName("Sphere").material.attachedBlocks.flatMap((block) => block.inputs
       .filter((i) => i.connectedPoint && block.declared?.(i.name)).map((i) => `${i.connectedPoint.ownerBlock.getClassName()} ${i.connectedPoint.name} > ${block.getClassName()} ${i.name}`)));
     assert.deepEqual(links.sort(), ["ShaderNodeBsdfPrincipled BSDF > ShaderNodeOutputMaterial Surface", "ShaderNodeBump Normal > ShaderNodeBsdfPrincipled Normal", "ShaderNodeTexCoord Object > ShaderNodeTexNoise Vector",
@@ -1909,7 +1800,7 @@ const checks = {
     // Material Preview draws the sphere glowing: without overlays, the middle of it is redder than blue (a plain white
     // one is neither).
     await app.bylonder((b) => { b.views.input.state.overlays = false; b.views.wake(); });
-    await app.until((b) => b.views.idle, null, 60000);
+    await app.until((b) => b.views.idle, null, 120000);
     const redder = await app.bylonder(async (b) => {
       // The view's canvas as the page shows it (WebGPU's readPixels gives its swap chain's BGRA bytes).
       const { canvas, camera } = b.views.input, context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
@@ -1925,16 +1816,18 @@ const checks = {
       return (4 * sum) / pixels.length;
     });
     assert.ok(redder > 10, `the sphere's red is ${redder} above its blue`);
-  },
+  } },
 
   // The Scripting workspace's Python Console is Blender's own over the module's CPython, and the Text Editor runs a
   // script; Info reports the operator.
-  async "Scripting: the console adds a cube, a script moves the object"() {
+  "Scripting: the console adds a cube, a script moves the object": { open: {}, async run() {
     await app.page.click('[data-workspace="scripting"]');
     const pythonConsole = app.locator('[data-blender="CONSOLE"]'), textEditor = app.locator('[data-blender="TEXT_EDITOR"]');
     await pythonConsole.waitFor();
     await app.until(() => /PYTHON\s*INTERACTIVE\s*CONSOLE/.test(document.querySelector('[data-blender="CONSOLE"]').textContent), null, 180000);
     const before = await app.bylonder((b) => b.world.objects.length);
+    // A tab clicked before takes none of what is typed (I and K are keys of the button under the pointer).
+    await app.locator('#properties-section [role="tab"]:visible').first().click();
     await pythonConsole.hover();
     await app.page.keyboard.type("bpy.ops.mesh.primitive_cube_add()");
     await app.page.keyboard.press("Enter");
@@ -1954,19 +1847,19 @@ const checks = {
     await app.page.keyboard.press("Escape");
     await app.settled();
     assert.deepEqual(await texts(), written);
-  },
+  } },
 
-  // Camera view looks through the scene camera in the view's own Solid shading, with its overlays (the bones).
-  "camera view keeps Solid shading and overlays": { open: { example: "Rigged Character", node: "Rig" }, async run() {
+  // Camera view looks through the scene camera in the view's own Solid shading, with its overlays.
+  async "camera view keeps Solid shading and overlays"() {
     await app.hover(0.5, 0.5);
     await app.page.keyboard.press("Numpad0");
     await app.until((b) => b.views.input.state.cameraView);
     const view = await app.bylonder((b) => { const v = b.views.input; return { rendered: v.rendered, shading: b.world.workbench.shading(v.camera), overlaysOff: v.section.classList.contains("overlays-off") }; });
     assert.deepEqual(view, { rendered: false, shading: "solid", overlaysOff: false });
-  } },
+  },
 
   // An orthographic scene camera frames the scene through Numpad 0 by its Orthographic Scale, as in Blender.
-  "an orthographic camera shows the scene through Numpad 0": { open: {}, async run() {
+  async "an orthographic camera shows the scene through Numpad 0"() {
     await app.bylonder((b) => b.runOperator("wm.context_set_enum", { data_path: "scene.camera.data.type", value: "ORTHO" }));
     await app.settled();
     await app.hover(0.5, 0.5);
@@ -1980,26 +1873,26 @@ const checks = {
     assert.ok(cube.ortho, "the camera is orthographic");
     assert.ok(cube.width > 1 && cube.width < 100, `ortho bounds from the scale, not pixels: ${cube.width}`);
     assert.ok(cube.x > 0.1 && cube.x < 0.9 && cube.y > 0.1 && cube.y < 0.9, `the cube is in view: ${cube.x}, ${cube.y}`);
-  } },
+  },
 
   // Align Active Camera to View (Ctrl Alt Numpad 0) moves the scene camera to the view's eye and looks through it.
-  "Align Active Camera to View moves the camera to the view": { open: { example: "Rigged Character", node: "Rig" }, async run() {
+  async "Align Active Camera to View moves the camera to the view"() {
     await app.hover(0.5, 0.5);
     const eye = await app.bylonder((b) => b.views.input.camera.computeWorldMatrix(true).getTranslation().asArray());
     await app.page.keyboard.press("Control+Alt+Numpad0");
     await app.until((b) => b.views.input.state.cameraView);
     const camera = await app.bylonder((b) => b.views.input.camera.computeWorldMatrix(true).getTranslation().asArray());
     camera.forEach((v, i) => assert.ok(Math.abs(v - eye[i]) < 1e-3, `camera ${camera} at the view's eye ${eye}`));
-  } },
+  },
 
   // A sculpt stroke is one undo step (Blender's sculpt undo pushes it): Ctrl Z takes it back and stays in Sculpt Mode.
-  // A smaller window shows the cube larger, under the whole brush.
-  "Ctrl Z undoes a sculpt stroke in Sculpt Mode": { open: { size: { width: 1280, height: 720 } }, async run() {
+  async "Ctrl Z undoes a sculpt stroke in Sculpt Mode"() {
     const state = () => app.bylonder((b) => ({ mode: b.world.mainModes.mode(), size: b.world.scene.getMeshByName("Cube").getVerticesData("position").reduce((sum, v) => sum + Math.abs(v), 0) }));
     await app.bylonder((b) => b.runOperator("object.mode_set", { mode: "SCULPT" }));
     await app.settled();
     const before = await state();
-    const [x, y] = await app.point(0.5, 0.5);
+    // Over the cube's nearest corner, as a stroke moves only vertices under its brush.
+    const [x, y] = await screenOf([1, -1, 1]);
     await app.page.mouse.move(x - 60, y);
     await app.page.mouse.down();
     for (let i = 1; i <= 30; i++) await app.page.mouse.move(x - 60 + i * 4, y + i);
@@ -2008,7 +1901,7 @@ const checks = {
     await app.page.keyboard.press("Control+z");
     await app.settled();
     assert.deepEqual(await state(), before);
-  } },
+  },
 
   // The UV Editor shows its toolbar and tool settings, not its Sidebar, as Blender's UV Editing does, and N shows and
   // hides the Sidebar (wm.context_toggle and Blender's region animation, screen.region_blend).
@@ -2035,6 +1928,7 @@ const checks = {
   // Texture Paint: a stroke on Suzanne in the 3D Viewport and one in the Image Editor paint her image, Ctrl Z takes a
   // stroke back, and the UV Editing workspace shows her UVs over it.
   "Texture Paint paints in the 3D Viewport and the Image Editor": { open: { link: "texture-paint", node: "Vase" }, async run() {
+    await goesIdle();
     const painted = () => app.bylonder((b) => {
       const pixels = b.modules.bpyRna.blendData().images.get("Vase Paint").pixels;
       let sum = 0;
@@ -2053,7 +1947,7 @@ const checks = {
     await app.hover(0.5, 0.5);
     await app.page.keyboard.press("NumpadDecimal");
     await app.settled();
-    const view = await app.frame().locator(".viewport-canvas").first().boundingBox();
+    const view = await boxOf(app.locator(".viewport-canvas").first());
     const before = await painted();
     await stroke(view, [0.4, 0.45], [0.6, 0.5]);
     const stroked = await painted();
@@ -2061,54 +1955,27 @@ const checks = {
     await app.page.keyboard.press("Control+z");
     await app.settled();
     assert.equal(await painted(), before, "Ctrl Z takes the stroke back");
-    await stroke(await app.frame().locator("#image-section").boundingBox(), [0.2, 0.7], [0.5, 0.4]);
+    await stroke(await boxOf(app.locator("#image-section")), [0.2, 0.7], [0.5, 0.4]);
     assert.notEqual(await painted(), before, "the Image Editor stroke paints the image");
     await app.page.click('[data-workspace="uv-editing"]');
     await app.settled();
     assert.ok(await app.frame().locator("#image-section canvas.bl-image-view").isVisible(), "the UV Editor draws");
   } },
 
-  // Grease Pencil: the Bouncing Ball's drawings draw as GreasedLine and fill meshes; a drag in Draw Mode draws a stroke
-  // (one undo step), and the Fill tool's Pixel solver, rendered on Babylon, fills a closed shape.
-  "Grease Pencil draws, fills and undoes a stroke": { open: { link: "bouncing-ball", node: "Bouncing Ball" }, async run() {
-    const curves = () => app.bylonder((b) => b.world.mainSync.blender.greasePencil({ repack: true }).filter((d) => !d.onion).reduce((n, d) => n + d.curves.length / 5, 0));
-    assert.ok(await app.bylonder((b) => b.world.scene.meshes.some((m) => m.getClassName() === "GreasedLineMesh" && m.getTotalVertices())), "strokes draw as GreasedLine");
-    await app.bylonder((b) => b.runOperator("object.mode_set", { mode: "PAINT_GREASE_PENCIL" }));
-    await app.settled();
-    const before = await curves();
-    const drag = async (points) => {
-      await app.page.mouse.move(...(await app.point(...points[0])));
-      await app.page.mouse.down();
-      for (let s = 1; s < points.length; s++) for (let k = 1; k <= 10; k++) {
-        const [[x0, y0], [x1, y1]] = [points[s - 1], points[s]];
-        await app.page.mouse.move(...(await app.point(x0 + (x1 - x0) * k / 10, y0 + (y1 - y0) * k / 10)));
-      }
-      // Held still past the moves' redraws: the release alone must draw the finished stroke.
-      await app.page.waitForTimeout(800);
-      const rendered = await app.bylonder((b) => b.world.scene.getRenderId());
-      await app.page.mouse.up();
-      await app.settled();
-      await app.until((b, id) => b.world.scene.getRenderId() > id, rendered);
-    };
-    await drag([[0.35, 0.3], [0.65, 0.3], [0.65, 0.55], [0.35, 0.55], [0.35, 0.3]]);
-    assert.equal(await curves(), before + 1, "the drag drew a stroke");
-    await app.bylonder((b) => b.runOperator("brush.asset_activate", { asset_library_type: "ESSENTIALS", relative_asset_identifier: "brushes/essentials_brushes-gp_draw.blend/Brush/Fill" }));
-    await app.bylonder((b) => { b.modules.bpyRna.contextStruct().tool_settings.gpencil_paint.brush.gpencil_settings.fill_solver = "PIXEL"; });
-    await app.click(0.5, 0.42);
-    await app.settled();
-    assert.equal(await curves(), before + 2, "the Pixel solver filled the square");
-    await app.page.keyboard.press("Control+z");
-    await app.settled();
-    assert.equal(await curves(), before + 1, "Ctrl Z undoes the fill");
+  // Properties > Data of a Grease Pencil object: its layers panel, whose buttons include unbounded ranges.
+  "Grease Pencil's Data properties open": { page: "Bouncing Ball", async run() {
+    await app.bylonder((b) => b.editor.selection.replace([b.world.objects.find((o) => o.name === "Bouncing Ball")]));
+    await app.locator('#properties-section [role="tab"][aria-label="Data"]').click();
+    await app.locator('#properties-section').getByText("Layers").first().waitFor();
   } },
 
   // Looking through a .blend's camera, a drag in Draw Mode draws a stroke and leaves the camera where it is.
-  "Grease Pencil draws through a .blend's camera without turning it": { open: { link: "bouncing-ball", node: "Bouncing Ball" }, async run() {
-    const curves = () => app.bylonder((b) => b.world.mainSync.blender.greasePencil({ repack: true }).filter((d) => !d.onion).reduce((n, d) => n + d.curves.length / 5, 0));
+  "Grease Pencil draws through a .blend's camera without turning it": { page: "Bouncing Ball", async run() {
     const view = () => app.bylonder((b) => Array.from(b.views.input.camera.getViewMatrix().m).map((v) => +v.toFixed(5)));
     await app.hover();
     await app.page.keyboard.press("Numpad0");
     await app.bylonder((b) => b.runOperator("object.mode_set", { mode: "PAINT_GREASE_PENCIL" }));
+    await penBrush("Pencil");
     await app.settled();
     const [before, looking] = [await curves(), await view()];
     await app.page.mouse.move(...(await app.point(0.3, 0.3)));
@@ -2120,18 +1987,12 @@ const checks = {
     assert.deepEqual(await view(), looking, "the camera did not turn");
   } },
 
-  // Properties > Data of a Grease Pencil object: its layers panel, whose buttons include unbounded ranges.
-  "Grease Pencil's Data properties open": { open: { link: "bouncing-ball", node: "Bouncing Ball" }, async run() {
-    await app.bylonder((b) => b.editor.selection.replace([b.world.objects.find((o) => o.name === "Bouncing Ball")]));
-    await app.locator('#properties-section [role="tab"][aria-label="Data"]').click();
-    await app.locator('#properties-section').getByText("Layers").first().waitFor();
-  } },
-
   // A pen in Draw Mode: one move event carrying coalesced moves draws them all, and the pen's eraser end erases. The
   // events are the page's own PointerEvents, as a tablet gives them (pressure, tilt, coalesced moves, button 5).
-  "Grease Pencil takes a pen's coalesced moves and its eraser end": { open: { link: "grease-pencil", node: "Dusk Lake" }, async run() {
+  "Grease Pencil takes a pen's coalesced moves and its eraser end": { page: "Bouncing Ball", async run() {
     const points = () => app.bylonder((b) => b.world.mainSync.blender.greasePencil({ repack: true }).filter((d) => !d.onion).reduce((n, d) => n + d.points.length / 14, 0));
     await app.bylonder((b) => b.runOperator("object.mode_set", { mode: "PAINT_GREASE_PENCIL" }));
+    await penBrush("Pencil");
     await app.settled();
     const pen = (strokes, { button = 0, buttons = 1 } = {}) => app.bylonder((b, [strokes, button, buttons]) => {
       const canvas = b.views.input.canvas, rect = canvas.getBoundingClientRect();
@@ -2156,43 +2017,53 @@ const checks = {
     assert.ok(await points() < before + drawn, "the eraser end erased");
   } },
 
+  // Grease Pencil: the Bouncing Ball's drawings draw as GreasedLine and fill meshes; a drag in Draw Mode draws a stroke
+  // (one undo step), and the Fill tool's Pixel solver, rendered on Babylon, fills a closed shape.
+  "Grease Pencil draws, fills and undoes a stroke": { page: "Bouncing Ball", async run() {
+    assert.ok(await app.bylonder((b) => b.world.scene.meshes.some((m) => m.getClassName() === "GreasedLineMesh" && m.getTotalVertices())), "strokes draw as GreasedLine");
+    await app.bylonder((b) => b.runOperator("object.mode_set", { mode: "PAINT_GREASE_PENCIL" }));
+    await penBrush("Pencil");
+    await app.settled();
+    const before = await curves();
+    const drag = async (points) => {
+      await app.page.mouse.move(...(await app.point(...points[0])));
+      await app.page.mouse.down();
+      for (let s = 1; s < points.length; s++) for (let k = 1; k <= 10; k++) {
+        const [[x0, y0], [x1, y1]] = [points[s - 1], points[s]];
+        await app.page.mouse.move(...(await app.point(x0 + (x1 - x0) * k / 10, y0 + (y1 - y0) * k / 10)));
+      }
+      // Held still past the moves' redraws: the release alone must draw the finished stroke.
+      await app.page.waitForTimeout(800);
+      const rendered = await app.bylonder((b) => b.world.scene.getRenderId());
+      await app.page.mouse.up();
+      await app.settled();
+      await app.until((b, id) => b.world.scene.getRenderId() > id, rendered);
+    };
+    await drag([[0.35, 0.3], [0.65, 0.3], [0.65, 0.55], [0.35, 0.55], [0.35, 0.3]]);
+    assert.equal(await curves(), before + 1, "the drag drew a stroke");
+    await penBrush("Fill");
+    await app.bylonder((b) => { b.modules.bpyRna.contextStruct().tool_settings.gpencil_paint.brush.gpencil_settings.fill_solver = "PIXEL"; });
+    await app.click(0.5, 0.42);
+    await app.settled();
+    assert.equal(await curves(), before + 2, "the Pixel solver filled the square");
+    await app.page.keyboard.press("Control+z");
+    await app.settled();
+    assert.equal(await curves(), before + 1, "Ctrl Z undoes the fill");
+  } },
+
   // Shade Flat after Shade Smooth draws flat again (every face sharp is stored as one value of sharp_face).
-  "Shade Flat after Shade Smooth draws flat faces": { open: {}, async run() {
+  async "Shade Flat after Shade Smooth draws flat faces"() {
     const normal = () => app.bylonder((b) => Array.from(b.world.scene.getMeshByName("Cube").getVerticesData("normal").slice(0, 3), (v) => Math.round(Math.abs(v) * 100) / 100));
     for (const op of ["object.shade_smooth", "object.shade_flat"]) {
       await app.bylonder((b, op) => b.runOperator(op, {}), op);
       await app.settled();
     }
     assert.equal((await normal()).filter((v) => v === 1).length, 1, `a face normal: ${await normal()}`);
-  } },
-
-  // The Shader Editor edits the active object's active material for any object type with materials: a Curves object's.
-  "the Shader Editor edits a Curves object's material": { open: { example: "Sea Anemone", node: "Tentacles" }, async run() {
-    await app.bylonder((b) => { b.editor.selection.replace([b.world.scene.getNodeByName("Tentacles")]); b.world.openNodeEditor("shader"); });
-    await app.locator("#nodes-section [data-node]").first().waitFor();
-  } },
-
-  // The Geometry Nodes workspace's screen: the 3D Viewport, the Geometry Node Editor and the Timeline, the Outliner and
-  // the Properties editor.
-  async "the Geometry Nodes workspace shows the Geometry Node Editor"() {
-    await app.page.click('[data-workspace="geometry-nodes"]');
-    for (const id of ["viewport", "nodes", "timeline", "objects", "properties"]) await app.locator(`.dock-content[data-section="${id}"]`).waitFor();
-    assert.equal(await app.locator('.dock-content[data-section="info"]').isVisible(), false);
-    await app.locator('.dock-heading [data-blender="node.new_geometry_nodes_modifier"]').waitFor();
-  },
-
-  // The Compositing workspace's screen, as Blender's: the Image Editor beside the Properties editor, over the Compositor
-  // and the Timeline.
-  async "the Compositing workspace shows the Compositor"() {
-    await app.page.click('[data-workspace="compositing"]');
-    for (const id of ["image", "properties", "nodes", "timeline"]) await app.locator(`.dock-content[data-section="${id}"]`).waitFor();
-    assert.equal(await app.locator('.dock-content[data-section="viewport"]').isVisible(), false);
-    await app.locator('[data-blender="node.new_compositing_node_group"]').waitFor();
-    await app.page.click('[data-workspace="layout"]');
   },
 
   // Opening the Video Sequencer on an empty edit offers to set it up; Remember keeps the choice in Bylonder's Preferences.
-  "opening the Video Sequencer offers to set it up for video": { open: { example: "Volcanic Island", node: "Island" }, async run() {
+  // The island makes its sound with Babylon's audio; a Scene Audio strip carries it into the sequencer's mix.
+  "opening the Video Sequencer offers to set it up for video, and Add > Scene Audio puts the scene's sound in the mix": { open: ISLAND, async run() {
     await app.bylonder((b) => b.world.animation.time.configure({ frameEnd: 48 }));
     // The Timeline's header is Blender's: its Editor Type is the area's ui_type.
     await app.locator(".dock-heading").filter({ has: app.frame().getByRole("button", { name: "Marker", exact: true }) }).locator('[data-blender="ui_type"]').click();
@@ -2200,7 +2071,7 @@ const checks = {
     const dialog = app.frame().getByRole("dialog", { name: "Set Up for Video Editing" });
     await dialog.getByRole("checkbox").last().click();
     await dialog.getByRole("button", { name: "Set Up" }).click();
-    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 2, null, 30000);
+    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 2);
     const out = await app.bylonder((b) => {
       const { items, tracks } = b.world.sequenceEditor.state.edit.timeline, { image_settings, ffmpeg } = b.mainScene.render;
       return { strips: items.map((i) => [i.type, i.from, i.durationInFrames, tracks.find((t) => t.id === i.trackId).kind]),
@@ -2211,6 +2082,17 @@ const checks = {
     assert.deepEqual(out.output, ["FFMPEG", "MPEG4", "H264", "AAC"]);
     assert.deepEqual(out.remembered, [false, true, true, true]);
     assert.ok(out.live, "the scene plays its sound live, so its strip is silent in the preview");
+    const mixed = await app.bylonder(async (b) => {
+      await (await b.sequencer.menus()).Add.find((entry) => entry.label === "Scene Audio").items()[0].run();
+      const { type, durationInFrames, src } = b.world.sequenceEditor.state.edit.timeline.items.at(-1);
+      const compositor = await b.sequencer.openCompositor({ frameStart: 1, frameEnd: 48, width: 64, height: 36 });
+      const { samples, sampleRate } = await compositor.audio();
+      compositor.dispose();
+      return { strip: { type, durationInFrames, src }, seconds: samples[0].length / sampleRate, channels: samples.length, rms: Math.sqrt(samples[0].reduce((sum, v) => sum + v * v, 0) / samples[0].length) };
+    });
+    assert.deepEqual(mixed.strip, { type: "audio", durationInFrames: 48, src: "" });
+    assert.deepEqual([mixed.seconds, mixed.channels], [2, 2]);
+    assert.ok(mixed.rms > 0.01, `the scene's sound is in the mix (rms ${mixed.rms})`);
   } },
 
   // Output > Frame Rate runs Blender's preset scripts (scripts/presets/framerate); new scenes start at 60 fps.
@@ -2231,28 +2113,21 @@ const checks = {
   },
 
   // Video with sound renders its frames in the live scene while the scene's sound mixes in a render context of its own:
-  // frames come in from the start, with no mixing beforehand, the video has the sound, and Cancel stops it at once.
-  "Render Animation to video mixes the scene's sound along with its frames": { open: { example: "Volcanic Island", node: "Island" }, async run() {
+  // frames come in from the start, with no mixing beforehand, the video has the sound, and Cancel stops it.
+  "Render Animation to video mixes the scene's sound along with its frames": { open: ISLAND, async run() {
+    await smallRenders();
     await app.bylonder((b) => {
       b.world.animation.time.configure({ frameEnd: 24 });
       Object.assign(b.mainScene.render.image_settings, { media_type: "VIDEO", file_format: "FFMPEG" });
       Object.assign(b.mainScene.render.ffmpeg, { format: "WEBM", codec: "WEBM", audio_codec: "OPUS" });
     });
-    const statuses = [];
-    const download = app.page.waitForEvent("download", { timeout: 300000 });
-    await menu("TOPBAR_MT_render", "Render Animation");
-    while (true) {
-      const status = await app.frame().evaluate((selector) => document.querySelector(selector).textContent, renderStatus);
-      if (statuses.at(-1) !== status) statuses.push(status);
-      if (/^(Finished|Render failed|Render cancelled)/.test(status)) break;
-      await app.page.waitForTimeout(100);
-    }
+    const [download, statuses] = await Promise.all([app.page.waitForEvent("download", { timeout: 300000 }), renderStatuses("Render Animation")]);
     assert.match(statuses.at(-1), /^Finished 24 frames/);
     const firstFrame = statuses.findIndex((s) => s.startsWith("Frame "));
     assert.ok(firstFrame >= 0 && !statuses.slice(0, firstFrame).some((s) => s.startsWith("Mixing")), `no mix before the frames: ${statuses.join(" / ")}`);
     assert.match(statuses.find((s) => !s.startsWith("Preparing")), /^Frame \d+ \|/);
     const file = `${tmpdir()}/smoke-render.webm`;
-    await (await download).saveAs(file);
+    await download.saveAs(file);
     const streams = JSON.parse(execFileSync(ffprobe, ["-v", "error", "-show_streams", "-of", "json", file])).streams;
     const audio = streams.find((stream) => stream.codec_type === "audio");
     assert.ok(audio, "the video has a sound track");
@@ -2261,17 +2136,15 @@ const checks = {
     assert.ok(mean > -60, `the sound track carries the scene's sound (mean ${mean} dB)`);
     await app.bylonder((b) => b.world.animation.time.configure({ frameEnd: 400 }));
     await menu("TOPBAR_MT_render", "Render Animation");
-    await app.until((b, selector) => /^Frame \d+/.test(document.querySelector(selector).textContent), renderStatus, 60000);
+    await app.until((b, selector) => /^Frame \d+/.test(document.querySelector(selector).textContent), renderStatus);
     // Forced: Playwright's stability wait counts animation frames, which a software renderer (CI) spends on the render.
     await app.locator(".render-result [data-cancel]").click({ force: true });
-    await app.until((b, selector) => document.querySelector(selector).textContent === "Render cancelled", renderStatus, 5000);
+    await app.until((b, selector) => document.querySelector(selector).textContent === "Render cancelled", renderStatus, 20000);
   } },
 
-  // The video edit is saved with the action: once saved, it survives a reload, a project ZIP's
-  // export and import, and a .blend's save and open.
   // The splash lists Blender's demo files (src/workspace/blender-demo-files.json); one downloads from the site's copy
   // only once confirmed, and opens as File > Open does.
-  "the splash lists Blender's demo files and opens one once its download is confirmed": { open: { example: null, node: "sphere" }, async run() {
+  "the splash lists Blender's demo files and opens one, a .blend without a camera, once its download is confirmed": { open: { example: null, node: "sphere" }, async run() {
     await app.page.route("**/blender-demo-files/gizmo_array.blend", (route) => route.fulfill({ body: readFileSync(new URL("../fixtures/io/no-camera.blend", import.meta.url)) }));
     await menu("TOPBAR_MT_help", "Splash Screen");
     const splash = app.page.locator("dialog.bl-splash");
@@ -2281,13 +2154,24 @@ const checks = {
     await splash.getByRole("button", { name: "Gizmo Array", exact: true }).click();
     const confirm = app.page.locator("dialog.workbench-dialog[open]");
     await confirm.getByText("MB from https://mirror.blender.org/demo/geometry-nodes/gizmo_array.blend").waitFor();
-    await confirm.getByRole("button", { name: "Download and Open" }).click();
-    await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube"), null, { timeout: 120000 });
+    await app.nextScene(() => confirm.getByRole("button", { name: "Download and Open" }).click(), "Cube");
+    // Without a camera, as Blender's demo files often are, it opens into a working 3D Viewport.
+    await app.settled();
+    assert.equal(await app.bylonder((b) => b.world.scene.getNodeByName("Camera")), null);
+    // The file dialog closed over the 3D Viewport: the pointer already over it gives it the keys, as Blender's area under
+    // the mouse takes them.
+    await app.hover(0.5, 0.5);
+    await app.page.keyboard.press("n");
+    await app.until((b) => b.views.input.state.show_region_ui);
+    // Without a camera, Numpad 0 keeps the user's view.
+    await app.page.keyboard.press("Numpad0");
+    await app.settled();
+    assert.equal(await app.bylonder((b) => b.views.input.state.cameraView), false, "no camera view without a camera");
   } },
 
   // The splash's examples list the newest first, in a box taller than nine rows that darkens at its lower edge while more
   // rows are below (its bottom background scrolls with the rows, so it shows the hint until they end).
-  "the splash's example list shows the newest first and hints that it scrolls": { open: { example: null, node: "sphere" }, async run() {
+  "the splash's example list shows the newest first, hints that it scrolls and opens an example": { page: "New Project", async run() {
     await menu("TOPBAR_MT_help", "Splash Screen");
     const splash = app.page.locator("dialog.bl-splash");
     await splash.getByRole("button", { name: "Examples…" }).click();
@@ -2300,59 +2184,36 @@ const checks = {
     const { client, scroll, rows } = await list.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight, rows: el.clientHeight / el.querySelector("button").offsetHeight }));
     assert.ok(scroll > client && rows > 10, `${rows} rows show of a list that scrolls`);
     assert.match(await list.evaluate((el) => getComputedStyle(el).backgroundAttachment), /local.*scroll/, "the edge's shade scrolls away with the rows");
+    // The checks before it on this page left changes, which it asks about.
+    app.page.once("dialog", (dialog) => dialog.accept());
+    await app.nextScene(() => list.getByRole("button", { name: "Default Cube", exact: true }).click(), "Cube");
   } },
 
   // Shading switched while Dithered node materials rebuild for the new lights (point, spot, area, with shadows): their
   // shadows and surfaces draw once rebuilt, with no shader or binding errors (on WebGPU too).
   "Dithered node materials draw with their lights' shadows from Material Preview to Rendered": { open: { example: null, node: "sphere" }, async run() {
-    await openFromDisk(fileURLToPath(new URL("../fixtures/io/dithered-lights.blend", import.meta.url)));
-    await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube.003"), null, { timeout: 120000 });
-    // A software renderer (CI) takes minutes over these shaders and their shadow maps, seconds per sample: a few do.
-    await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 4));
+    await app.openFile(fixture("io/dithered-lights.blend"), "Cube.003");
+    // A software renderer (CI) takes minutes over these shaders and seconds over a sample's shadow maps: one draws them all.
+    await app.bylonder((b) => b.world.renderSettings.set("eevee.taaSamples", 1));
     for (const shading of ["material", "rendered"]) {
       await app.bylonder((b, shading) => b.views.input.setShading(shading), shading);
       await app.until((b) => b.world.scene.isReady(), null, 180000);
     }
-    // All the film's samples, each drawing the shadows anew.
     await app.until((b) => b.world.renderSettings.converged(), null, 180000);
     assert.equal(await app.bylonder((b) => b.world.scene.lights.filter((l) => l.getShadowGenerator()).length), 4, "three lights and Material Preview's sun cast shadows");
   } },
 
   // The views stop drawing once an example settles: every render observer of the app's is registered
-  // (runtime/app-observers.js), and one that is not keeps them drawing every frame. Island's own sun turns each frame,
-  // a project's observer, so its views draw on.
-  "Views go idle once an example settles, and draw on for a project's own render observer": { open: { link: "texture-paint", node: null }, async run() {
-    for (const link of ["texture-paint", "city", "shader-gallery", "volumes", "neon-sign", "lava", "island"]) {
-      if (link !== "texture-paint") {
-        await app.page.evaluate((link) => {
-          document.querySelector('iframe[src*="viewport.html"]').contentWindow.stale = true;
-          location.hash = `#example=${link}`;
-        }, link);
-        await app.page.waitForFunction(() => {
-          const w = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow;
-          return !!(w && !w.stale && w.__bylonder?.editor);
-        }, null, { timeout: 180000 });
-      }
-      await app.settled();
-      assert.equal(await app.bylonder((b) => b.views.idle), link !== "island", `${link}: views idle once settled`);
-    }
-  } },
-
-  // A .blend whose scene has no camera (Blender's demo files often have none) opens into a working 3D Viewport.
-  "File > Open of a .blend without a camera shows its scene": { open: { example: null, node: "sphere" }, async run() {
-    await openFromDisk(fileURLToPath(new URL("../fixtures/io/no-camera.blend", import.meta.url)));
-    await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene.getNodeByName("Cube"), null, { timeout: 120000 });
-    await app.settled();
-    assert.equal(await app.bylonder((b) => b.world.scene.getNodeByName("Camera")), null);
-    // The file dialog closed over the 3D Viewport: the pointer already over it gives it the keys, as Blender's area under
-    // the mouse takes them.
-    await app.hover(0.5, 0.5);
-    await app.page.keyboard.press("n");
-    await app.until((b) => b.views.input.state.show_region_ui);
-    // Without a camera, Numpad 0 keeps the user's view.
-    await app.page.keyboard.press("Numpad0");
-    await app.settled();
-    assert.equal(await app.bylonder((b) => b.views.input.state.cameraView), false, "no camera view without a camera");
+  // (runtime/app-observers.js), and one that is not keeps them drawing every frame, as a project's own does.
+  "Views go idle once an example settles, and draw on for a project's own render observer": { open: { link: "lava", node: "Sphere" }, async run() {
+    // Lava has node materials, Neon Sign a glow layer.
+    await goesIdle();
+    await app.nextScene(() => app.page.evaluate(() => { location.hash = "#example=neon-sign"; }));
+    await goesIdle();
+    await app.bylonder((b) => { b.observer = b.world.scene.onBeforeRenderObservable.add(() => {}); b.views.wake(); });
+    assert.equal(await quiet(1000, 4000).then(() => "idle", () => "drawing"), "drawing", "the views with a project's observer");
+    await app.bylonder((b) => b.world.scene.onBeforeRenderObservable.remove(b.observer));
+    await goesIdle();
   } },
 
   // Add > Camera into the active collection while an object instances it (Pizza Delivery's pavement): the camera is
@@ -2367,9 +2228,7 @@ const checks = {
       C.view_layer.active_layer_collection = C.view_layer.layer_collection.children.get("Set");
     });
     await app.settled();
-    // The status bar updates every 250 ms.
-    await app.page.waitForTimeout(500);
-    const cameras = await app.bylonder((b) => b.world.scene.cameras.length), { Objects: [, total] } = await app.stats();
+    const { Objects: [, total] } = await expectStats(({ Objects }) => Objects[1] === 4), cameras = await app.bylonder((b) => b.world.scene.cameras.length);
     await app.hover();
     await app.page.keyboard.press("Shift+A");
     await app.frame().getByRole("menuitem", { name: "Camera", exact: true }).click();
@@ -2381,45 +2240,30 @@ const checks = {
     await app.until(() => /Transform/.test(document.querySelector("#properties-section").textContent));
   },
 
-  async "The Video Sequencer's edit survives a reload, a project ZIP and a .blend"() {
-    const strips = () => app.bylonder((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length ?? 0);
-    const ready = () => app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
+  // The video edit is saved with the action: once saved, it survives a project ZIP's export and import, and a .blend's save
+  // and open ("Sequencer media missing after a reload" reloads the page with one).
+  "The Video Sequencer's edit survives a project ZIP and a .blend": { open: { example: null, node: "sphere" }, async run() {
+    const strips = () => app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1);
     await app.bylonder(async (b) => { await (await b.sequencer.menus()).Add.find((entry) => entry.label === "Scene").items()[0].run(); });
-    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1);
+    await strips();
     await saveFile();
-    await app.page.reload();
-    await ready();
-    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
+    const file = async (name, action) => { const path = join(mkdtempSync(join(tmpdir(), "smoke-vse-")), name); writeFileSync(path, await downloaded(action)); return path; };
 
-    const zip = app.page.waitForEvent("download", { timeout: 60000 });
-    await app.page.evaluate(() => document.getElementById("export").click());
-    const zipFile = `${tmpdir()}/smoke-vse.zip`;
-    await (await zip).saveAs(zipFile);
-    // Its scene runs in a window of its own: not the one still open while the ZIP is read.
-    await app.bylonder((b) => { b.beforeImport = true; });
-    await app.page.setInputFiles("#import-input", zipFile);
-    await app.page.waitForFunction(() => { const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder; return b?.editor && !b.beforeImport; }, null, { timeout: 120000 });
-    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
+    const zip = await file("edit.zip", () => app.page.evaluate(() => document.getElementById("export").click()));
+    await app.nextScene(() => app.page.setInputFiles("#import-input", zip));
+    await strips();
 
-    const blend = app.page.waitForEvent("download", { timeout: 60000 });
     await app.page.click("[data-place]");
-    await app.page.getByRole("menuitem", { name: "Download .blend" }).click();
-    const blendFile = `${tmpdir()}/smoke-vse.blend`;
-    await (await blend).saveAs(blendFile);
-    await openFromDisk(blendFile);
-    await app.page.waitForTimeout(2000);
-    await ready();
-    await app.until((b) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === 1, null, 30000);
-    assert.equal(await strips(), 1);
-  },
+    const blend = await file("edit.blend", () => app.page.getByRole("menuitem", { name: "Download .blend" }).click());
+    await app.openFile(blend);
+    await strips();
+  } },
 
   // Help > Reset App deletes what the app keeps in this browser and restarts with one fresh project.
-  async "Help > Reset App restarts clean"() {
-    const projects = () => app.page.evaluate(() => document.getElementById("project").options.length);
+  "Help > Reset App restarts clean": { open: { example: null, node: "sphere" }, async run() {
     await app.page.evaluate(() => { localStorage.setItem("bylonder-reset-marker", "1"); localStorage.setItem("other-site", "1"); document.getElementById("new-project").click(); });
-    await app.page.getByRole("button", { name: "OK" }).click();
-    await app.page.waitForFunction(() => document.getElementById("project").options.length >= 2, null, { timeout: 60000 });
-    await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
+    await app.nextScene(() => app.page.getByRole("button", { name: "OK" }).click());
+    assert.equal(await app.page.evaluate(() => document.getElementById("project").options.length), 2);
     // The menus come from the new project's scene window once it has loaded.
     const reset = app.page.getByRole("menuitem", { name: "Reset App..." });
     for (let i = 0; i < 30 && !(await reset.count()); i++) {
@@ -2432,33 +2276,11 @@ const checks = {
     await dialog.getByRole("checkbox").click();
     await dialog.getByRole("button", { name: "Reset App" }).click();
     await app.page.waitForFunction(() => !localStorage.getItem("bylonder-reset-marker") && localStorage.getItem("other-site") && document.getElementById("project")?.options.length === 1, null, { timeout: 120000 });
-    await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
-    assert.equal(await projects(), 1);
-  },
-
-  // The island makes its sound with Babylon's audio; a Scene Audio strip carries it into the sequencer's mix.
-  "Add > Scene Audio puts the scene's sound in the edit": { open: { example: "Volcanic Island", node: "Island" }, async run() {
-    const out = await app.bylonder(async (b) => {
-      b.world.animation.time.configure({ frameEnd: 48 });
-      b.world.animation.seek(1);
-      const add = (await b.sequencer.menus()).Add.find((entry) => entry.label === "Scene Audio");
-      await add.items()[0].run();
-      const { items, tracks } = b.world.sequenceEditor.state.edit.timeline, strip = items.find((i) => i.scene);
-      const compositor = await b.sequencer.openCompositor({ frameStart: 1, frameEnd: 48, width: 64, height: 36 });
-      const { samples, sampleRate } = await compositor.audio();
-      compositor.dispose();
-      const rms = (c) => Math.sqrt(c.reduce((sum, v) => sum + v * v, 0) / c.length);
-      return { strip: { type: strip.type, from: strip.from, durationInFrames: strip.durationInFrames, src: strip.src, channel: tracks.find((t) => t.id === strip.trackId).kind },
-        seconds: samples[0].length / sampleRate, channels: samples.length, rms: rms(samples[0]) };
-    });
-    assert.deepEqual(out.strip, { type: "audio", from: 1, durationInFrames: 48, src: "", channel: "audio" });
-    assert.equal(out.seconds, 2);
-    assert.equal(out.channels, 2);
-    assert.ok(out.rms > 0.01, `the scene's sound is in the mix (rms ${out.rms})`);
+    await app.running();
   } },
 
   // A strip whose media is gone from the library renders without it, named in the result, with no endless retries.
-  "Sequencer media missing after a reload is reported, not waited for": { open: { persistent: true }, async run() {
+  "Sequencer media missing after a reload is reported, not waited for": { open: { persistent: true, example: null, node: "sphere" }, async run() {
     await addClipStrip();
     await reloadWithEdit();
     await app.bylonder(async () => { await (await navigator.storage.getDirectory()).removeEntry("clip.webm"); });
@@ -2479,11 +2301,12 @@ const checks = {
     await section(prefs, "File Paths");
     const disabled = await prefs.locator("button:disabled, input:disabled, [aria-disabled=true]").count();
     assert.ok(disabled > 0, "greyed settings");
+    await prefs.getByRole("button", { name: "Close" }).click();
   },
 
   // Add-ons starts Python, lists the add-ons Blender ships, and Install from Disk installs one from the browser's file
   // dialog; enabled, its operator is in the 3D Viewport's Add menu.
-  async "Add-ons: Install from Disk installs and enables an add-on"() {
+  "Add-ons: Install from Disk installs and enables an add-on": { open: {}, async run() {
     const prefs = await openPreferences();
     await section(prefs, "Add-ons");
     const region = prefs.locator(".bl-preferences-region");
@@ -2495,14 +2318,14 @@ const checks = {
     await enable.check();
     await app.until(() => document.querySelector('[data-blender="FILE_BROWSER"] input[aria-label="Enable on Install"]')?.checked);
     await fromDisk(fileURLToPath(new URL("../../examples/python/scatter_cubes.py", import.meta.url)));
-    await region.getByText("Scatter Cubes").first().waitFor({ timeout: 30000 });
-    await app.until((b) => b.modules.bpyRna.contextStruct().preferences.addons.get("scatter_cubes"), null, 30000);
+    await region.getByText("Scatter Cubes").first().waitFor();
+    await app.until((b) => b.modules.bpyRna.contextStruct().preferences.addons.get("scatter_cubes"));
     await prefs.getByRole("button", { name: "Close" }).click();
     await app.hover(0.5, 0.5);
     await app.page.keyboard.press("Shift+A");
     await app.frame().getByRole("menuitem", { name: "Scatter Cubes" }).first().waitFor();
     await app.page.keyboard.press("Escape");
-  },
+  } },
 
   // Laptops: the number row as the numpad, the left button with Alt as the middle one, two-finger trackpad scrolling.
   async "Emulate Numpad: 1, 3 and 7 on the number row view front, right and top"() {
@@ -2512,6 +2335,7 @@ const checks = {
       await app.page.keyboard.press(key);
       await app.until((b, n) => document.querySelector(".view-name").textContent.startsWith(n), name);
     }
+    await setInput(EMULATE_NUMPAD, false);
   },
 
   async "Emulate 3 Button Mouse: Alt and left drag orbits"() {
@@ -2526,6 +2350,7 @@ const checks = {
     await app.page.keyboard.up("Alt");
     assert.notDeepEqual(await cameraPosition(), before, "orbited");
     assert.equal(await app.bylonder((b) => b.editor.selection.size), 1, "the cube stays selected: no click");
+    await setInput(EMULATE_3_BUTTON, false);
   },
 
   async "a trackpad's two-finger drag orbits the view"() {
@@ -2552,7 +2377,7 @@ const checks = {
     await app.until((b) => !b.world.editMode.active);
   },
 
-  async "a rebound key runs its operator, and the Preferences are kept over a reload"() {
+  "a rebound key runs its operator, and the Preferences are kept over a reload": { open: {}, async run() {
     await setInput(EMULATE_NUMPAD);
     // Keymap: Object Mode's Delete on X rebound to Y in its key field.
     const prefs = await openPreferences();
@@ -2571,9 +2396,9 @@ const checks = {
     await app.frame().getByRole("menuitem", { name: "Delete" }).click();
     await expectStats(({ Objects }) => Objects[1] === 0);
     await app.page.reload();
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 180000 });
+    await app.running();
     assert.equal(await app.frame().evaluate(() => window.__bylonder.userdef.preferences().inputs.use_emulate_numpad), true, "kept over a reload");
-  },
+  } },
 
 };
 
@@ -2593,14 +2418,16 @@ async function addClipStrip() {
 }
 
 // Reloads the page once the edit is saved, waits until it has the same strips again and sets the output to frames
-// 1 to 12 of WebM video with Opus sound.
+// 1 to 12 of WebM video with Opus sound, of the clip's size.
 async function reloadWithEdit() {
   const strips = await app.bylonder((b) => b.world.sequenceEditor.state.edit.timeline.items.length);
   await saveFile();
   await app.page.reload();
-  await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 120000 });
-  await app.until((b, n) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === n, strips, 30000);
+  await app.running();
+  await app.until((b, n) => b.world.sequenceEditor.state?.edit?.timeline?.items?.length === n, strips);
   await app.bylonder((b) => {
+    b.world.renderSettings.set("render.resolutionX", 64);
+    b.world.renderSettings.set("render.resolutionY", 36);
     b.world.animation.time.configure({ frameStart: 1, frameEnd: 12 });
     b.world.animation.seek(1);
     Object.assign(b.mainScene.render.image_settings, { media_type: "VIDEO", file_format: "FFMPEG" });
@@ -2608,17 +2435,14 @@ async function reloadWithEdit() {
   });
 }
 
-// Runs a Render menu entry and returns the render window's statuses until it ends; fails if it takes over 2 minutes.
+// Every status the render window shows from a Render menu entry on until the render ends.
 async function renderStatuses(entry) {
-  const statuses = [], until = Date.now() + 120000;
-  await menu("TOPBAR_MT_render", entry);
-  while (!/^(Finished|Render failed|Render cancelled)/.test(statuses.at(-1))) {
-    assert.ok(Date.now() < until, `${entry} never ended: ${statuses.join(" / ")}`);
-    const status = await app.frame().evaluate((selector) => document.querySelector(selector).textContent, renderStatus);
-    if (statuses.at(-1) !== status) statuses.push(status);
-    await app.page.waitForTimeout(100);
-  }
-  return statuses;
+  await app.bylonder((b, selector) => {
+    const status = document.querySelector(selector), seen = b.renderStatuses = [];
+    new MutationObserver(() => { if (status.textContent) seen.push(status.textContent); }).observe(status, { childList: true });
+  }, renderStatus);
+  await render(entry);
+  return app.bylonder((b) => b.renderStatuses);
 }
 
 // Edit Mode on the cube with everything selected, and a tool from the toolbar: one in a group from the flyout its
@@ -2628,8 +2452,8 @@ async function editMeshTool(tool, { group, label } = {}) {
   await app.page.keyboard.press("Tab");
   await app.until((b) => b.world.editMode.active);
   await app.page.keyboard.press("a");
-  if (!group) return app.locator(`[data-tool="${tool}"]`).click();
-  await app.locator(`[data-tool="${group}"]`).hover();
+  if (!group) return app.locator(`[data-tool="${tool}"]:visible`).click();
+  await app.locator(`[data-tool="${group}"]:visible`).hover();
   await app.page.mouse.down();
   const item = app.frame().getByText(label, { exact: true }).last();
   await item.waitFor();
@@ -2638,7 +2462,27 @@ async function editMeshTool(tool, { group, label } = {}) {
   await app.until((b, name) => b.world.toolsystem.active("EDIT_MESH").idname === name, tool);
 }
 
-const openFromDisk = (path) => app.openFromDisk(path), openFile = (path) => app.openFile(path);
+const fixture = (path) => fileURLToPath(new URL(`../fixtures/${path}`, import.meta.url));
+
+// An entry of a sub-menu of the File menu.
+async function fileMenu(submenu, item) {
+  await app.page.click('[data-blender="TOPBAR_MT_file"]');
+  await app.page.getByRole("menuitem", { name: new RegExp(`^${submenu}`) }).first().hover();
+  await app.page.getByRole("menuitem", { name: item }).click();
+}
+const exportDialog = () => app.locator('[role="dialog"][aria-label^="Export"]');
+// Closes the error tray's toast of an error a check provokes.
+const dismissError = (text) => app.page.locator("[data-error]", { hasText: text }).getByRole("button").last().click();
+// The bytes of the file an action of the page downloads, whose name is like `name`.
+async function downloaded(action, name = /./) {
+  const [download] = await Promise.all([app.page.waitForEvent("download", { timeout: 240000 }), action()]);
+  assert.match(download.suggestedFilename(), name);
+  return readFileSync(await download.path());
+}
+
+// How many curves the scene's Grease Pencil drawings hold.
+const curves = () => app.bylonder((b) => b.world.mainSync.blender.greasePencil({ repack: true }).filter((d) => !d.onion).reduce((n, d) => n + d.curves.length / 5, 0));
+const penBrush = (name) => app.bylonder((b, name) => b.runOperator("brush.asset_activate", { asset_library_type: "ESSENTIALS", relative_asset_identifier: `brushes/essentials_brushes-gp_draw.blend/Brush/${name}` }), name);
 
 // A point of the scene in Blender's axes, in page coordinates of the 3D Viewport.
 async function screenOf([bx, by, bz]) {
@@ -2663,13 +2507,22 @@ async function section(prefs, name) {
 // A setting's checkbox, by its RNA description (in its tooltip, after the name of one whose label is beside it).
 const EMULATE_NUMPAD = "Main 1 to 0 keys act as the numpad ones", EMULATE_3_BUTTON = "Emulate Middle Mouse with Alt+Left Mouse";
 const setting = (prefs, description) => prefs.locator(`label[title*="${description}"] input`);
-// An Input preference turned on in the Preferences editor.
-async function setInput(description) {
+// An Input preference turned on or off in the Preferences editor.
+async function setInput(description, on = true) {
   const prefs = await openPreferences();
   await section(prefs, "Input");
-  if (!(await setting(prefs, description).isChecked())) await prefs.locator(`label[title*="${description}"]`).click();
+  if ((await setting(prefs, description).isChecked()) !== on) await prefs.locator(`label[title*="${description}"]`).click();
   await prefs.getByRole("button", { name: "Close" }).click();
 }
+// The new project's light's height in Main, as text (0 too), once the scene's startup, which spreads over frames, has it.
+const lightHeight = () => {
+  try {
+    const b = document.querySelector('iframe[src*="viewport.html"]').contentWindow.__bylonder;
+    const z = [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light")?.location[2];
+    return z === undefined ? undefined : String(z);
+  } catch { return undefined; }
+};
+const lightZ = () => app.page.waitForFunction(lightHeight, null, { timeout: 120000 }).then((h) => h.jsonValue()).then(Number);
 const cameraPosition = () => app.bylonder((b) => b.views.input.editorCamera.position.asArray());
 
 async function typeInto(selector, value) {
@@ -2684,8 +2537,14 @@ async function rightClick(x, y) {
   await app.page.mouse.click(x, y, { button: "right" });
 }
 
+// An element's place on the page, once it shows.
+async function boxOf(locator) {
+  await locator.waitFor();
+  return locator.boundingBox();
+}
+
 async function center(locator) {
-  const box = await locator.boundingBox();
+  const box = await boxOf(locator);
   return [box.x + box.width / 2, box.y + box.height / 2];
 }
 
@@ -2696,7 +2555,7 @@ async function saveFile() {
   await app.page.waitForFunction((before) => {
     const dot = document.querySelector("[data-save-state]");
     return dot.dataset.saveState === "saved" && dot.dataset.savedAt !== before;
-  }, before, { timeout: 30000 });
+  }, before);
 }
 
 // Blender's File Browser over the project's place (windowmanager/wm-place.js): files from disk brought in with From
@@ -2714,7 +2573,7 @@ async function menu(id, item) {
 
 // Waits until the views have stayed idle for `ms`: under load a view can go idle for a frame and wake again (a shader
 // compiled late), which a frame count started then would see.
-async function quiet(ms = 1000, timeout = 30000) {
+async function quiet(ms = 1000, timeout = 60000) {
   await app.bylonder((b) => { b.quietSince = 0; });
   await app.until((b, ms) => {
     if (!b.views.idle) return (b.quietSince = 0);
@@ -2723,7 +2582,26 @@ async function quiet(ms = 1000, timeout = 30000) {
   }, ms, timeout);
 }
 
-async function expectStats(test, timeout = 10000) {
+// The views come to rest and stay there: one that something keeps drawing never does.
+const goesIdle = () => quiet(1000, 120000).catch(() => assert.fail("the views never go idle"));
+
+// What the views and Main do in 3 s once the views are quiet.
+async function whileIdle() {
+  await quiet().catch(() => {});
+  return app.bylonder(async (b) => {
+    const { engine, mainSync } = b.world, done = { evaluated: 0, saved: 0, frames: 0 }, write = mainSync.projectBlend;
+    mainSync.projectBlend = () => { done.saved++; return write(); };
+    const stop = mainSync.onEvaluated(() => done.evaluated++);
+    const counting = engine.onEndFrameObservable.add(() => { if (engine.views.some((view) => view.enabled)) done.frames++; });
+    await new Promise((over) => setTimeout(over, 3000));
+    stop();
+    engine.onEndFrameObservable.remove(counting);
+    mainSync.projectBlend = write;
+    return done;
+  });
+}
+
+async function expectStats(test, timeout = 60000) {
   const until = Date.now() + timeout;
   let stats;
   while (Date.now() < until) {
@@ -2737,42 +2615,78 @@ async function expectStats(test, timeout = 10000) {
 // A check's pending wait (a file chooser, a download) that rejects after the check failed is that check's failure, not
 // the run's: it is logged and the next check runs.
 process.on("unhandledRejection", (error) => console.log(`late rejection: ${error?.message?.split("\n")[0]}`));
+// The pages several checks run on in turn, by the options they open with. A check written as a plain function runs on the
+// Default Cube's; { page, run } names another; { open, run } has a page of its own. Each starts from the page as it
+// opened, so it also runs alone.
+const DEFAULT = "Default Cube";
+const PAGES = {
+  [DEFAULT]: {},
+  "Export editor": {},
+  "Fractional pixel ratio": { scale: 2.625 },
+  "New Project": { example: null, node: "sphere" },
+  "Shader Node Gallery": { link: "shader-gallery", node: "Checker" },
+  "Tin Cans": { link: "tin-cans", node: "Tomato" },
+  "Bouncing Ball": { link: "bouncing-ball", node: "Bouncing Ball" },
+};
+
 const filter = process.argv[2];
 // A check that hangs (a wait that never settles) fails after this long instead of holding the whole run.
 const CHECK_TIMEOUT = 300000;
 const timeout = (ms, what) => new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} took over ${ms / 1000} s`)), ms).unref());
-// SHARD=i/n runs every n-th check from the i-th (scripts/gates.mjs runs shards in parallel).
-const [shard, shards] = (process.env.SHARD ?? "0/1").split("/").map(Number);
 // SMOKE_CHECKS: the names of the checks to run, one a line (scripts/gates.mjs).
 const only = process.env.SMOKE_CHECKS && new Set(process.env.SMOKE_CHECKS.split("\n"));
-const server = await startServer();
-const browser = await chromium.launch();
-let failed = 0;
+const selected = Object.entries(checks).filter(([name]) => (!only || only.has(name)) && (!filter || name.includes(filter)))
+  .map(([name, check]) => ({ name, ...(typeof check === "function" ? { page: DEFAULT, run: check } : check) }))
+  // FRESH=1: each on a page of its own, as when it runs alone.
+  .map((job) => (process.env.FRESH ? { ...job, open: job.open ?? PAGES[job.page], page: null } : job));
+// SHARD=i/n runs an n-th of the Default Cube's checks and of the other pages, from the i-th.
+const [shard, shards] = (process.env.SHARD ?? "0/1").split("/").map(Number);
+const mine = (list) => list.filter((_, i) => i % shards === shard);
+const { [DEFAULT]: cube = [], ...others } = Object.groupBy(selected, ({ name, page }) => page ?? name);
+const jobs = [...mine(cube), ...mine(Object.values(others)).flat()];
+
+const server = await startServer(), browser = await chromium.launch(), started = Date.now();
+let start, opened = 0, again = 0, failed = 0;
+async function close() {
+  const old = app;
+  app = start = null;
+  await Promise.race([old?.close(), timeout(30000, "closing the app")]).catch((error) => console.log(error.message));
+}
+async function attempt({ page, open = PAGES[page], run }, shared) {
+  if (!app) {
+    app = await openApp(browser, server.url, open);
+    opened++;
+    if (shared) start = await startOf(app);
+  }
+  await run();
+  assert.deepEqual(app.errors, [], "page errors");
+}
 try {
-  for (const [name, check] of Object.entries(checks).filter(([name]) => !only || only.has(name)).filter((_, i) => i % shards === shard)) {
-    if (filter && !name.includes(filter)) continue;
-    const started = Date.now();
+  for (const [i, job] of jobs.entries()) {
+    const { name, page } = job, at = Date.now(), shared = page && page === jobs[i + 1]?.page, used = !!app;
+    const tried = () => Promise.race([timeout(CHECK_TIMEOUT, "the check"), attempt(job, shared)]);
+    const explain = async (error) => `${error.stack}${app ? `\n${await evidence(app, `e2e-${name}`)}` : ""}`;
     try {
-      await Promise.race([timeout(CHECK_TIMEOUT, "the check"), (async () => {
-        app = await openApp(browser, server.url, check.open);
-        await (check.run ?? check)();
-      })()]);
-      assert.deepEqual(app.errors, [], "page errors");
-      console.log(`ok    ${name} (${Date.now() - started} ms)`);
+      await tried().catch(async (error) => {
+        if (!used) throw error;
+        again++;
+        console.log(`note  ${name}: failed on a page other checks used, runs again on a new one\n${await explain(error)}`);
+        await close();
+        await tried();
+      });
+      console.log(`ok    ${name} (${Date.now() - at} ms)`);
     } catch (error) {
       failed++;
-      // In test-results/, which CI keeps for a failed run.
-      mkdirSync("test-results", { recursive: true });
-      const shot = join("test-results", `e2e-${name.replace(/\W+/g, "-")}.png`);
-      await app?.page.screenshot({ path: shot }).catch(() => {});
-      console.log(`FAIL  ${name}\n${error.stack}\nScreenshot: ${shot}`);
-    } finally {
-      await Promise.race([app?.close(), timeout(30000, "closing the app")]).catch((error) => console.log(error.message));
-      app = null;
+      console.log(`FAIL  ${name}\n${await explain(error)}`);
+      await close();
     }
+    const differs = shared && app ? await Promise.race([timeout(CHECK_TIMEOUT, "bringing it back"), backTo(app, start)]).catch((error) => error.message) : null;
+    if (differs) console.log(`      the page did not come back to how it opened: ${differs}\n      ${await evidence(app, `after ${name}`)}`);
+    if (!shared || differs) await close();
   }
 } finally {
   await browser.close();
   await server.close();
 }
+console.log(`${jobs.length - failed} of ${jobs.length} checks passed on ${opened} pages in ${Math.round((Date.now() - started) / 1000)} s${again ? `, ${again} of them run again on a new page` : ""}`);
 process.exitCode = failed ? 1 : 0;

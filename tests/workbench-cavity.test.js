@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { cavitySamples, cavityJitter, JITTER_SIZE } from '../src/draw/workbench-cavity.js';
 

@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's particle systems, force fields and rigid bodies, run by Blender's code in the module and drawn by the view
 // (main-view.js) as thin instances from one packed buffer: the overlay's shapes by Blender's shaders from each
 // particle's point, an instanced object's geometry, hair paths' segments; a frame jumped to shows what playing up to it shows (view-api.cc view_frame_set), and

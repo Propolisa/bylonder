@@ -1,3 +1,4 @@
+// Shares a process
 // A cascaded sun's shadow fitted to the view as the app and a page fit it (overrides/babylon/sun-cascades.js):
 // a perspective view's cascades span its clip range; an orthographic view's span the depths of the
 // scene it shows, refitted as the camera moves.

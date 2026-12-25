@@ -1,11 +1,11 @@
 // An example opened as a project opens it (sdk.openBlend), in a world with the slices the view reads, for the export
-// tests: one per process, as Blender's module holds one Main.
+// tests: one at a time (closeExample), as Blender's module holds one Main.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { NullEngine, Scene } from '@babylonjs/core';
-import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
+import { blenderMain, newBlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import '../src/python/bpy_interface.js';
-import { setContextPointer } from '../src/python/bpy_rna.js';
+import { contextStruct, setContextPointer } from '../src/python/bpy_rna.js';
 import { files } from '../src/port/wasm.js';
 import { LIBRARY_FOLDER } from '../src/blenkernel/libraries.js';
 import { createBlenderIDs } from '../src/blenkernel/blender-ids.js';
@@ -40,11 +40,11 @@ export function exampleBlend(id) {
   return blends.includes(`${id}.blend`) ? new URL(`${id}.blend`, dir) : blends.length === 1 ? new URL(blends[0], dir) : null;
 }
 
-// `id`: an example's, or a .blend file's path or URL.
+// `id`: an example's, or a .blend file's path or URL. `size`: small's.
 let opened = null;
-export function openExample(id) {
+export function openExample(id, size) {
   // A second file would leave the first's world on its freed Main: wrong exports, then a corrupted heap.
-  if (opened) throw new Error(`openExample(${JSON.stringify(id)}): ${opened} is open already; Blender's module holds one Main, so open one file per process (spawn a child process for the next)`);
+  if (opened) throw new Error(`openExample(${JSON.stringify(id)}): ${opened} is open already; Blender's module holds one Main, so close it first (closeExample), or open this one in a process of its own`);
   opened = JSON.stringify(String(id));
   // NullEngine has no GL to upload an image's pixels to.
   const engine = Object.assign(new NullEngine(), { updateTextureData() {} }), scene = new Scene(engine);
@@ -57,12 +57,12 @@ export function openExample(id) {
   const opening = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
   objects.push(...opening.readBlend(readFileSync(id instanceof URL || id.endsWith('.blend') ? id : exampleBlend(id)), scene).nodes);
   opening.dispose();
-  return withSlices(world);
+  return small(withSlices(world), size);
 }
 
 // An example built by its code (examples/<id>/index.js), as the app runs it (examples.test.js): its createScene with the
 // project SDK on a NullEngine, then the same slices.
-export async function openCodeExample(id) {
+export async function openCodeExample(id, size) {
   register('./fixtures/example-loader.mjs', import.meta.url);
   // A project's files (sdk.asset) are its example folder's.
   const fetchURL = globalThis.fetch;
@@ -76,7 +76,24 @@ export async function openCodeExample(id) {
   const scene = await (await import(new URL('index.js', base))).createScene();
   const objects = Object.assign(scene.meshes.filter((m) => hasMesh(m) && m.metadata?.editable !== false), { scene });
   objects.forEach(identify);
-  return withSlices({ scene, objects, animation: sdk.animation }, { authored: sdk.authoredRender });
+  return small(withSlices({ scene, objects, animation: sdk.animation }, { authored: sdk.authoredRender }), size);
+}
+
+// Lets go of an opened example, for the next one in this process: a new Main in place of its own. Its engine stays, as
+// Babylon forgets every registered material plugin once its last engine goes.
+export function closeExample({ scene, sync }) {
+  sync.dispose();
+  scene.dispose();
+  newBlenderMain();
+  opened = null;
+}
+
+// A scene cut down for a test that reads neither: its first `frames` frames, rendered at `percent` of its resolution.
+function small(opened, { frames, percent } = {}) {
+  const { time } = opened.world.animation, { frameStart, frameEnd } = time.state;
+  if (percent) contextStruct().scene.render.resolution_percentage = percent;
+  if (frames) time.configure({ frameEnd: Math.min(frameEnd, frameStart + frames - 1) });
+  return opened;
 }
 
 // The slices the view reads, on a world of a scene and its objects; and its Main.

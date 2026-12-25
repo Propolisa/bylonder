@@ -368,8 +368,12 @@ const settled = async () => {
   await lightProbesSettled();
   await nextTick();
   await nextFrame();
-  // Views kept busy (playback, a live render) settle after a while all the same.
-  for (let frames = 0; !views.idle && frames < 600; frames++) await nextFrame();
+  // At rest over a few frames, as what the views waited for wakes them with the next one. Views kept busy (playback, a
+  // live render) settle after a while all the same.
+  for (let frames = 0, resting = 0; resting < 3 && frames < 600; frames++) {
+    await nextFrame();
+    resting = views.idle && !views.expecting ? resting + 1 : 0;
+  }
   await world.modifiers.settled();
 };
 // Auto Save and quit.blend, kept by the page in the place's recovery area; the bytes move to it, not copied.

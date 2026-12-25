@@ -37,7 +37,7 @@ units; the scheduler prefers them to what the package ships.
 2. **Registry and scheduler over the IR**, with today's atomic pieces registered: driver units (clean), modifier
    kernels (`modifiers.wasm`, one modifier per call), shader GLSL blocks. Check: the Steam Engine, a modifier example
    and the Geometry Nodes example evaluate with each entity on its shipped implementation; a stand-in unit registered
-   in a test for one type key takes over that entity with no other change (`tests/ir-units.test.js`).
+   in a test for one type key takes over that entity with no other change (`tests/export-live.test.js`).
 3. **Geometry Nodes on the IR**: Bylonder's graph evaluator with fields, attributes and instances on IR geometry, each
    node a kernel call (brief below). Done.
 4. **Retire the scene.blend fallback** (brief below). Done.
@@ -86,8 +86,9 @@ The IR records time as an input where it can see it (a driver's expression, an F
 depsgraph's relations between IDs (`deg_relations`, `tools/blender-port/wasm/deg-relations.cc`) and adds each one the
 pointer walk missed as a reference with its `relation` name (`to` is `time` for the scene's time). That closes time,
 the active camera, Object and Collection Info given by a link, and Self Object. What only the view layer says (a
-collection excluded in it, Is Viewport) is not a relation between IDs and stays open; `tests/ir-relations.test.js`
-lists it per example.
+collection excluded in it, Is Viewport) is not a relation between IDs and stays open. Of the examples, Geometry Nodes,
+Geometry Node Editor, Hair Dynamics and Rock Hard Café have such view layer data, and Hair Dynamics alone the other
+kinds, which `tests/ir-graphs-hair-wasm.test.js` checks.
 
 ## Inventory and later units
 

@@ -1,3 +1,4 @@
+// Shares a process
 // The extras overlay draws a read file's empties by their Display As and Size, its cameras at their Display Size and its
 // lattices as their wire, as Blender's overlay_extra, overlay_camera and overlay_lattice do: Bike Ride's cube, circle and
 // sphere empties drew as plain axes and its lattices not at all, and Chocolate Donut's small camera drew at the default size.

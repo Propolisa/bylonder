@@ -1,3 +1,4 @@
+// Shares a process
 // Exported clips play what Blender plays: an action whose one slot is not named for the rig (a pose library's "Legacy
 // Slot") still animates it, the rig's own pose comes back after each clip is sampled, and a clip carries the custom
 // properties its action keys (a rig's settings), per frame or as one value where they hold still, and none the rig lacks.

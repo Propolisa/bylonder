@@ -1,3 +1,4 @@
+// Shares a process
 // Relationship lines as Blender's Relations overlay syncs them (overlay_relation.hh in the module, relations-draw.cc):
 // a line from a child to its parent and one from a constrained object to its target, in the theme's colors.
 import assert from 'node:assert/strict';

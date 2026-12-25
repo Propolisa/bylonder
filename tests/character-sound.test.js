@@ -1,3 +1,4 @@
+// Shares a process
 // An action's sound (runtime/character/sound.js, the guide's Sound) with a stand-in Web Audio: until sound is allowed
 // the action runs on the page's clock, or holds its first frame with waitForSound; once the sound plays, its clock
 // drives the action, in step with where the strip starts against the action's first frame; pause stops the sound;

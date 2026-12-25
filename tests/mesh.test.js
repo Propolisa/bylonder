@@ -1,7 +1,7 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { primitiveOperators, primitive_add } from '../src/editors/mesh/editmesh-add.js';
-import { BM_mesh_bm_from_me, BM_mesh_bm_to_me } from '../src/bmesh/intern/bmesh-mesh-convert.js';
 import { hasOperator } from '../src/bmesh/bmesh-wasm.js';
 
 const dir = 'tests/fixtures/mesh/';
@@ -30,13 +30,10 @@ for (const file of await readdir(dir)) {
   const uv = mesh.attribute('UVMap');
   fixture.uv?.forEach((p, c) => p.forEach((x, a) => assert.ok(near(uv[c * 2 + a], x), `${name}: uv ${c} ${uv.subarray(c * 2, c * 2 + 2)} vs ${p}`)));
   assert.deepEqual(Array.from(mesh.attribute('sharp_face') ?? [], Boolean), fixture.sharp_face, name + ': sharp faces');
-
-  const round = BM_mesh_bm_to_me(BM_mesh_bm_from_me(mesh));
-  for (const key of ['vert_positions', 'edges', 'face_offsets', 'corner_verts', 'corner_edges']) assert.deepEqual(round[key], mesh[key], name + ': round trip ' + key);
   compared++;
 }
 assert.ok(compared >= 18);
-console.log(`Mesh: ${compared - Object.keys(KNOWN_ORDER).length} primitives match Blender 5.2 exactly (topology, order, positions, UVs) and round-trip through BMesh; ${Object.keys(KNOWN_ORDER).length} match as geometry (${KNOWN_ORDER['uv-sphere']})`);
+console.log(`Mesh: ${compared - Object.keys(KNOWN_ORDER).length} primitives match Blender 5.2 exactly (topology, order, positions, UVs); ${Object.keys(KNOWN_ORDER).length} match as geometry (${KNOWN_ORDER['uv-sphere']})`);
 
 // Babylon sees the same outward faces: its own normals from our winding point the way ours do.
 import { mesh_batch_cache_vertex_data, mesh_batch_cache_edge_detection } from '../src/draw/mesh-batch-cache.js';

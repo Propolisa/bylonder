@@ -1,3 +1,4 @@
+// Shares a process
 // Morph targets in scene.bin (io_scene_babylon/morph-export.js and the page's MORPH_KEYS_SOURCE): a manager keeps its
 // mesh's basis once and each target only the vertices it moves; the page rebuilds every target's arrays within the bounds a vertex counts as moved by.
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// Shares a process
 // A scene's own pipeline displays once in a rendered view, as Blender does (Dusk Coast's, Orrery's and Still Life's
 // Lens): its image processing passes scene linear on to the display transform while the scene's image processing applies
 // by post process, and applies as Babylon's otherwise.
@@ -16,4 +17,3 @@ assert.doesNotMatch(defines(), /IMAGEPROCESSING;|FROMLINEARSPACE|TONEMAPPING 1|E
 ip.applyByPostProcess = false;
 assert.match(defines(), /FROMLINEARSPACE/, "Babylon's otherwise");
 console.log("Linear image processing: a scene's pipeline displays once in a rendered view");
-process.exit(0);

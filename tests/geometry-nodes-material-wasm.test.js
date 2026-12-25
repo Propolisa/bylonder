@@ -1,3 +1,4 @@
+// Shares a process
 // A Geometry Nodes result draws with the material its Set Material assigns, as Blender's engines draw an evaluated
 // object's slots (BKE_object_material_get_eval): the object itself has no slot, and keeps none.
 import assert from 'node:assert/strict';

@@ -19,5 +19,4 @@ Blender-derived source:
   of Blender's code (the build fails if one would be bundled). Implementers run it but do not read it.
 - There is no Blender source, no `*.gen.js` and no unbundled Bylonder source in the folder.
 
-The folder is built from Bylonder's repository by `node scripts/cleanroom-oracle.mjs`. Its test,
-`tests/cleanroom-oracle.test.js`, keeps the oracle working as Blender's module changes.
+The folder is built from Bylonder's repository by `node scripts/cleanroom-oracle.mjs`.

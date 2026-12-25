@@ -1,3 +1,4 @@
+// Shares a process
 // Clustered Lights: where a scene has more lights than a material takes, its point and spot lights without shadows
 // are drawn by one clustered container (overrides/babylon/clustered-lights.js); a light with a Custom Distance stays out
 // while there is room, and the SDK's lookups still find every light.
@@ -6,6 +7,7 @@ import { ClusteredLightContainer, DirectionalLight, NullEngine, PointLight, Scen
 import { clusterLights, nodeById, sceneLights } from '../src/overrides/babylon/clustered-lights.js';
 
 // A Null engine has no clusters; these tests give it a batch size as WebGL 2 with float blending would.
+const { _GetEngineBatchSize } = ClusteredLightContainer;
 ClusteredLightContainer._GetEngineBatchSize = () => 32;
 const lights = (scene, count, make = (i) => new PointLight(`Lamp ${i}`, new Vector3(i, 2, 0), scene)) => Array.from({ length: count }, (_, i) => Object.assign(make(i), { range: 5 }));
 
@@ -30,4 +32,5 @@ const lights = (scene, count, make = (i) => new PointLight(`Lamp ${i}`, new Vect
   assert.equal(container.lights.length, 3);
   assert.equal(scene.lights.length, 8, 'six suns, one lamp and the container: what a material takes');
 }
+Object.assign(ClusteredLightContainer, { _GetEngineBatchSize });
 console.log('Clustered lights: point and spot lights past what a material takes are drawn in clusters, Custom Distance lights kept out while there is room, every light still found');

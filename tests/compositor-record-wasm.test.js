@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's GPU compositor runs in the module on its recording GPU backend (tools/blender-port/wasm/gpu-record.cc): a
 // node's operation, evaluated alone by Blender's own code (compositor-api.cc compositor_record_node), comes out as the
 // textures, uploads and compute dispatches Blender's GPU compositor makes, each dispatch naming its create info from

@@ -1,3 +1,4 @@
+// Shares a process
 // EEVEE's Shadow Backface Culling on Babylon's shadow maps: a material with it on culls back faces while a map draws,
 // and is as it was after; others and materials culling anyway are left alone.
 import assert from 'node:assert/strict';

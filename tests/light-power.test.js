@@ -1,3 +1,4 @@
+// Shares a process
 // A Blender light's power as Babylon's intensity: a point light's radiant intensity (W / 4 pi), an area light's radiance
 // as EEVEE converts it (eevee_light.cc shape_radiance_get: W / (pi * area), an ellipse's area pi / 4 of its rectangle).
 import assert from 'node:assert/strict';

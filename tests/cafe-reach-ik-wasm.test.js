@@ -6,9 +6,9 @@
 // constraints live: moving only the Hand Target, the arm and the spine take Main's evaluated pose (Blender's own
 // constraint code) for targets near, across, to the side and out of reach.
 import assert from 'node:assert/strict';
-import { Matrix, NullEngine } from '@babylonjs/core';
+import { FreeCamera, Matrix, NullEngine, Vector3 } from '@babylonjs/core';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
-import { blendData } from '../src/python/bpy_rna.js';
+import { blendData, idStruct } from '../src/python/bpy_rna.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
@@ -29,7 +29,8 @@ assert.ok(follow?.subtarget === 'Hand Target' && follow.use_offset && follow.inf
 assert.equal([...rig.pose.bones.get('DEF-hand.R').constraints].find((c) => c.type === 'COPY_ROTATION')?.subtarget, 'Hand Target', 'the hand copies the turn of the target: palm down');
 sync.view();
 const frame = blendData().scenes.get('Rock Hard Café').frame_start;
-const files = await exportModule(world, { animations: 'BOTH' });
+// The barista alone: her rig and what it deforms.
+const files = await exportModule(world, { scope: 'SELECTED', selected: world.objects.filter((node) => idStruct(sync.objectOf(node))?.parent?.name === 'Barista') });
 const entity = Object.values(JSON.parse(files['scene.ir.json']).entities).find((e) => e.type === 'constraints:POSE' && JSON.stringify(e).includes('Hand Target'));
 assert.ok(entity, 'the barista\'s IK constraints run in the page');
 
@@ -43,6 +44,7 @@ target.location = [0, 0, 0];
 
 const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
+new FreeCamera('Eye', Vector3.Zero(), blend.scene);
 await blend.settled();
 blend.playhead.pause();
 const render = async () => { blend.scene.render(); await blend.settled(); };

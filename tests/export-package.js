@@ -10,7 +10,8 @@ import { tempDir } from './temp-dir.js';
 import { groupEntry } from '../src/io_scene_babylon/runtime/scene-tables.js';
 
 const CORE = import.meta.resolve('@babylonjs/core').replace(/index\.js$/, '');
-const src = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url));
+const sources = new Map();
+const src = (path) => sources.get(path) ?? sources.set(path, readFileSync(new URL(`../src/${path}`, import.meta.url))).get(path);
 
 // The files the app serves from public/ (scripts/babylon-assets.mjs) that a package ships, empty where the app has
 // not fetched them.
@@ -26,9 +27,10 @@ function modules(files) {
 // The package's files by path, as export.js zips them.
 export const packageFiles = (files) => withAppFiles(files, modules(files));
 
-// The package's files bundled as export.js bundles them, from the installed Babylon and esbuild.
-export async function bundledFiles(files, { minify = true } = {}) {
-  return withAppFiles(files, await bundlePackage(modules(files), { minify, esbuild: await import('esbuild-wasm'), babylon: (path) => readFileSync(new URL(path, CORE), 'utf8') }));
+// The package's files bundled as export.js bundles them, from the installed Babylon and esbuild: the native build, a
+// fifth of the time of esbuild-wasm, the app's, which a test of the app's bundler gives.
+export async function bundledFiles(files, { minify = true, esbuild } = {}) {
+  return withAppFiles(files, await bundlePackage(modules(files), { minify, esbuild: esbuild ?? await import('esbuild'), babylon: (path) => readFileSync(new URL(path, CORE), 'utf8') }));
 }
 
 // `dir`: where to write it (default a new temporary folder).

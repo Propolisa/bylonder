@@ -1,9 +1,10 @@
 // Drives Bylonder's production build in Chromium, for the smoke tests and the visual parity harness.
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { setTimeout as after } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { preview } from "vite";
 import { GL_ARGS as gl, E2E_CHROME, E2E_ENGINE, E2E_UI } from "./tools.mjs";
@@ -39,8 +40,9 @@ const stale = () => {
   return files.some((file) => file && !/^(tests|tools)\/|\.md$/.test(file) && mtime(file) > built);
 };
 
-// Serves dist/ with vite preview, building it first when any app source file is newer (unless `build` is false: the
-// production check tests the dist/ it is given). E2E_URL uses a running server instead.
+// Serves dist/ with vite preview, building it first when any app source file is newer, and isolated by its headers, so an
+// app loads once; unless `build` is false, as the production check tests the dist/ it is given and the service worker's
+// isolation, where a page loads twice. E2E_URL uses a running server instead.
 export async function startServer({ build = true } = {}) {
   if (process.env.E2E_URL) return { url: process.env.E2E_URL, close() {} };
   if (!build && !mtime("dist/index.html")) throw Error("No dist/: run npm run build first");
@@ -48,21 +50,23 @@ export async function startServer({ build = true } = {}) {
     console.log("Building dist/ ...");
     if (spawnSync("npm", ["run", "build"], { cwd: root, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" }).status) throw Error("Build failed");
   }
-  const server = await preview({ root, logLevel: "warn", preview: { port: 4320, strictPort: false } });
+  const headers = build ? { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless" } : {};
+  const server = await preview({ root, logLevel: "warn", preview: { port: 4320, strictPort: false, headers } });
   return { url: server.resolvedUrls.local[0], close: () => server.close() };
 }
 
-// Opens Bylonder in a fresh browser context (fresh project storage), opens `example` from the splash (none: the new
-// project's scene) and waits until the 3D Viewport shows the node `node`. Page and GPU errors of every frame land in `errors`.
-// `link`: an example's id, opened by its #example= link instead of the splash. `video`: a directory to record the
-// session to. `persistent`: a browser profile of its own instead of an incognito context. `touch`: a touch device
-// (touch events, a coarse pointer, no hover). `init`: scripts (Playwright addInitScript arguments) every document of the
-// context runs before its own. `place`: where files are kept as if the user had chosen it ("opfs"), or null to be asked
+// Opens Bylonder in a fresh browser context (fresh project storage) on the example `link` names (its id), by its
+// #example= link, which starts the scene once, and waits until the 3D Viewport shows the node `node`. Page and GPU errors
+// of every frame land in `errors`.
+// `example`: an example's title instead, opened from the splash over the new project; null for the new project's scene.
+// `video`: a directory to record the session to. `persistent`: a browser profile of its own instead of an incognito
+// context. `touch`: a touch device (touch events, a coarse pointer, no hover). `init`: scripts (Playwright addInitScript
+// arguments) every document of the context runs before its own. `place`: where files are kept as if the user had chosen it ("opfs"), or null to be asked
 // (workspace/place.js). `ui`: "blender" to open in Blender Only by its address, whose splash hides the examples.
 // `fullResolution`: the 3D Views, the Export editor's game and page draw at full
 // resolution, for checks of pixels and recordings; else at a quarter of it (the app's Viewport resolution setting), so a
 // software renderer (CI) draws them many times faster, the UI around them unchanged.
-export async function openApp(browser, url, { example = "Default Cube", node = "Cube", link, size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", ui = E2E_UI, fullResolution = false } = {}) {
+export async function openApp(browser, url, { example, link = example === undefined ? "cube" : undefined, node = "Cube", size = { width: 1600, height: 950 }, scale = 1, video, persistent, touch, init = [], place = "opfs", ui = E2E_UI, fullResolution = false } = {}) {
   const options = { viewport: size, deviceScaleFactor: scale, acceptDownloads: true, ...(touch && { hasTouch: true, isMobile: true }), ...(video && { recordVideo: { dir: video, size } }) };
   // Blender Only starts with startup.blend's scene.
   if (example === null && node === BOOT.node && ui === "blender") node = "Cube";
@@ -70,7 +74,27 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("bylonder:render-resolution:v1") ?? localStorage.setItem("bylonder:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
   if (place) await context.addInitScript(() => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", "assume"); } catch {} });
   for (const script of init) await context.addInitScript(script);
-  const page = await context.newPage();
+  const page = await context.newPage(), pausedAt = await pauser(page);
+  try {
+    return await openIn(page, pausedAt, url, { example, node, link, ui });
+  } catch (error) {
+    error.stack += `\n${await evidence({ page, pausedAt }, "opening")}`;
+    // Left open it would go on drawing beside the checks after it.
+    await context.close();
+    throw error;
+  }
+}
+
+// How long an action or a wait may take on a busy machine drawing in software; one that passes waits no longer for it.
+const PATIENCE = 60000, OPENING = 180000;
+// Whether a scene's window runs, one that nextScene() has not left, with `node` in it.
+const sceneRuns = (node) => {
+  const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder;
+  return !!(b?.editor && !b.left && (!node || b.world.scene.getNodeByName(node)));
+};
+
+async function openIn(page, pausedAt, url, { example, node, link, ui }) {
+  page.setDefaultTimeout(PATIENCE);
   const errors = [];
   page.on("pageerror", (error) => errors.push(process.env.E2E_STACKS ? error.stack : error.message));
   // Babylon warns of a GPU error no scope caught; on WebGPU it invalidates the frame's command buffer, so nothing draws.
@@ -80,34 +104,39 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
   await page.goto(hash ? `${start}#${hash}` : start);
   const frame = () => page.frames().findLast((f) => f.url().includes("viewport.html") && !f.isDetached());
   const splash = page.locator("dialog.bl-splash");
-  if (link) await page.waitForURL((url) => !url.hash.includes("example="));
-  else if (example) {
+  if (example) {
     // The example's button where the splash shows it, else behind Examples…, once the splash shows either.
     const includeHidden = ui === "blender", button = splash.getByRole("button", { name: example, exact: true, includeHidden }), more = splash.getByRole("button", { name: "Examples…", includeHidden });
     const state = includeHidden ? "attached" : "visible", press = (entry) => (includeHidden ? entry.evaluate((element) => element.click()) : entry.click());
-    await button.or(more).first().waitFor({ state, timeout: 60000 }).catch(() => { throw Error(`the splash showed neither ${example} nor Examples… within 60 s`); });
+    await button.or(more).first().waitFor({ state, timeout: OPENING }).catch(() => { throw Error(`the splash showed neither ${example} nor Examples…`); });
     if (!(await button.count())) await press(more);
     await press(button);
   }
-  else {
-    await splash.waitFor({ timeout: 180000 });
+  else if (!link) {
+    await splash.waitFor({ timeout: OPENING });
     await page.keyboard.press("Escape");
   }
-  await page.waitForFunction((node) => {
-    const w = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow;
-    return !!(w?.__bylonder?.editor && (!node || w.__bylonder.world.scene.getNodeByName(node)));
-  }, node, { timeout: 180000 });
+  const running = (node = null) => page.waitForFunction(sceneRuns, node, { timeout: OPENING });
+  await running(node);
   // An application template (2D Animation) has workspaces of its own, without Layout.
   const layout = page.locator('[data-workspace="layout"]');
   if (await layout.waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false)) await layout.evaluate((tab) => tab.click());
   const app = {
-    page, context, errors, frame,
+    page, context: page.context(), errors, frame, pausedAt,
+    // Waits until a scene's window runs, with the node `node` where one is named.
+    running,
+    // Does what opens another scene and waits until that one runs, in a window of its own.
+    async nextScene(action, node) {
+      await app.bylonder((b) => { b.left = true; });
+      await action();
+      await running(node);
+    },
     // Evaluates fn(window.__bylonder, arg) in the 3D Viewport frame.
     bylonder: (fn, arg) => frame().evaluate(([source, arg]) => (0, eval)(source)(window.__bylonder, arg), [String(fn), arg]),
     // Resolves once the app has done what the last input started (__bylonder.settled).
     settled: () => frame().evaluate(() => window.__bylonder.settled()),
     // Waits until fn(window.__bylonder, arg) is truthy.
-    until: (fn, arg, timeout = 15000) => frame().waitForFunction(([source, arg]) => (0, eval)(source)(window.__bylonder, arg), [String(fn), arg], { timeout }),
+    until: (fn, arg, timeout = PATIENCE) => frame().waitForFunction(([source, arg]) => (0, eval)(source)(window.__bylonder, arg), [String(fn), arg], { timeout }),
     locator: (selector) => frame().locator(selector),
     // The status bar's scene statistics, as numbers: { Verts, Faces, Tris, Objects: [selected, total], ... }.
     async stats() {
@@ -138,17 +167,39 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
       await page.getByRole("menuitem", { name: "Open..." }).click();
       await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend...", exact: true }).click();
     },
-    // The same, waiting until its 3D Viewport (a new frame for a large file) is ready.
-    async openFile(path) {
-      await app.openFromDisk(path);
-      await page.waitForTimeout(3000);
-      await page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
-    },
+    // The same, waiting until its scene runs.
+    openFile: (path, node) => app.nextScene(() => app.openFromDisk(path), node),
     hover: async (...args) => page.mouse.move(...(await app.point(...args))),
     click: async (...args) => page.mouse.click(...(await app.point(...args))),
-    close: () => context.close(),
+    close: () => page.context().close(),
   };
   return app;
+}
+
+// The functions a page runs right now, innermost first. Its debugger is on from the start, as a page stuck in a call does
+// not turn it on, though it pauses.
+async function pauser(page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Debugger.enable");
+  return async () => {
+    const paused = new Promise((resolve) => cdp.once("Debugger.paused", resolve));
+    await cdp.send("Debugger.pause");
+    const at = await Promise.race([paused, after(5000)]);
+    await cdp.send("Debugger.resume").catch(() => {});
+    return at ? at.callFrames.slice(0, 40).map(({ functionName }) => functionName || "(anonymous)").join(" < ") : "no JavaScript or WASM";
+  };
+}
+
+// What a failed check says of its page: its picture in test-results/, which CI keeps for a failed run, or what a page too
+// stuck to give one is running, twice (WASM's functions by number: the release's bmesh-names.wasm has their names).
+export async function evidence({ page, pausedAt }, name) {
+  mkdirSync("test-results", { recursive: true });
+  const path = join("test-results", `${name.replace(/\W+/g, "-")}.png`);
+  const taken = await page.screenshot({ path, timeout: 15000 }).then(() => true, () => false);
+  if (taken) return `Screenshot: ${path}`;
+  const first = await pausedAt();
+  await after(1000);
+  return `The page is stuck in ${first}\na second later in ${await pausedAt()}`;
 }
 
 // What the scene window runs in the place of Blender's own code, or adds, once a first visit boots (src/coverage/seam.js),

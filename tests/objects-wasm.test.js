@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { BlenderMain, OPERATOR_FINISHED, OPERATOR_CANCELLED } from '../src/bmesh/bmesh-wasm.js';

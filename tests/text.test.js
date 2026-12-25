@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { NullEngine, Scene, Mesh } from '@babylonjs/core';
 import { textGeometry } from '../src/blenkernel/text/geometry.js';

@@ -1,3 +1,4 @@
+// Shares a process
 // A .blend saved gzip-compressed (Blender before 3.0 compressed that way) opens as its uncompressed bytes do, and a
 // file Blender cannot read throws its reason.
 import assert from 'node:assert/strict';

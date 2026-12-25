@@ -12,6 +12,7 @@ import { blenderWindow, tick } from '../src/windowmanager/wm-areas.js';
 import { editorTypes } from '../src/editors/screen/editor-types.js';
 import { files, provided } from '../src/port/wasm.js';
 import '../src/editors/interface/region-draw.js';
+import { until } from './until.js';
 
 const asked = [], svg = provided.region_icon_svg;
 provided.region_icon_svg = (...args) => (asked.push(blenderModule.cString(args[0])), svg(...args));
@@ -42,11 +43,7 @@ space.params.display_type = 'THUMBNAIL';
 area.layout({ x: 0, y: 0, width: 800, height: 600 }, { [RGN_TYPE_WINDOW]: { x: 0, y: 0, width: 800, height: 600 } });
 // The listing is a window-manager job that reads the folder on a thread of its own: the window handled until it ends.
 area.draw(RGN_TYPE_WINDOW);
-for (const start = performance.now(); x.wm_jobs_running(main.C) || x.wm_pending(main.C);) {
-  assert.ok(performance.now() - start < 30000, 'the File Browser lists the folder');
-  tick();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
+await until(() => !x.wm_jobs_running(main.C) && !x.wm_pending(main.C), tick);
 area.draw(RGN_TYPE_WINDOW);
 tick();
 const drawn = area.draw(RGN_TYPE_WINDOW).draw;
@@ -65,12 +62,6 @@ await datafiles;
 const { spacetype, subtype } = editorTypes().find(({ uiType }) => uiType === 'ASSETS'), assets = window.area(spacetype, subtype);
 assets.layout({ x: 0, y: 0, width: 800, height: 600 }, { [RGN_TYPE_WINDOW]: { x: 0, y: 0, width: 800, height: 600 } });
 assets.refresh();
-let tiles = [];
-for (const start = performance.now(); !tiles.length && performance.now() - start < 30000;) {
-  tick();
-  tiles = assets.draw(RGN_TYPE_WINDOW).draw.filter((op) => op.op === 'image');
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
-assert.ok(tiles.some((image) => share(image, ([, , , a]) => a > 0) > 0.1), 'the Asset Browser shows the previews in the asset files');
+await until(() => assets.draw(RGN_TYPE_WINDOW).draw.some((op) => op.op === 'image' && share(op, ([, , , a]) => a > 0) > 0.1), tick);
 assets.free();
 console.log("File Browser: thumbnails of folders and files (Blender's SVG icons), images, fonts and assets");

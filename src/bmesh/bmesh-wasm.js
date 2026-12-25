@@ -739,6 +739,8 @@ export class BlenderMain {
 // The one Blender world every subsystem's data lives in (the module's Main); a realm makes it once.
 let shared = null;
 export const blenderMain = () => (shared ??= new BlenderMain());
+// A new one in its place, so a test finds nothing of the one before it (scripts/test-batch.mjs).
+export const newBlenderMain = () => (shared = new BlenderMain());
 // Runs fn on a Main apart from the scene's, for geometry Blender's operators make, its context the one operator
 // properties are set in meanwhile.
 let scratch;

@@ -5,30 +5,17 @@
 // tools/blender-reference/solveat-fixture.py: the Rigged Character on the native runtime, and the same with a Copy
 // Rotation that turns its chest (and the head with it).
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { deserialize, serialize } from 'node:v8';
 import { Matrix, NullEngine, Quaternion, Vector3 } from '@babylonjs/core';
 import { exportPackage } from '../src/io_scene_babylon/js-export.js';
 import { packageState, tablesPatch } from '../src/io_scene_babylon/scene-patch.js';
-import { openExample } from './open-example.js';
+import { closeExample, openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
 
-// Each state exported in a process of its own (a second file opened in one process loses the rig's pose entity).
-if (process.argv[2] === '--export') {
-  const { world, sync } = openExample(new URL(`./fixtures/${process.argv[3]}`, import.meta.url));
-  sync.view();
-  writeFileSync(process.argv[4], serialize(await exportPackage(world)));
-  process.exit(0);
-}
 const exported = async (file) => {
-  const out = join(mkdtempSync(join(tmpdir(), 'solveat-')), 'made.bin');
-  execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--export', file, out], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: '--max-old-space-size=16384' } });
-  const made = deserialize(readFileSync(out));
-  rmSync(dirname(out), { recursive: true, force: true });
+  const opened = openExample(new URL(`./fixtures/${file}`, import.meta.url));
+  opened.sync.view();
+  const made = structuredClone(await exportPackage(opened.world));
+  closeExample(opened);
   return { made, state: packageState(made) };
 };
 const loaded = async ({ made }) => {

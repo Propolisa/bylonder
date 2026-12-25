@@ -1,3 +1,4 @@
+// Shares a process
 // tags: behaviors
 // The game framework core (io_scene_babylon/runtime/game/): behaviours created per object with live props, events and
 // handlers named after them, async handlers whose waits end with their behaviour, what game code makes disposed with

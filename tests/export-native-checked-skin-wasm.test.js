@@ -10,7 +10,7 @@ import { openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
 import { NullEngine } from '@babylonjs/core';
 
-const { world, sync } = openExample('rigged-character');
+const { world, sync } = openExample('rigged-character', { frames: 12 });
 const data = blendData(), C = contextStruct(), rig = data.objects.get('Rig'), body = data.objects.get('Body');
 const reports = [];
 subscribeReports((r) => reports.push(r));

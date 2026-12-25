@@ -1,12 +1,13 @@
 // The gates before main: one production build, then in parallel the unit tests and (on that build) the e2e smoke
-// tests and the workflows in shards, then the production check and the perf guard. Prints each gate's result and the
-// output of failures. E2E_SHARDS and WORKFLOW_SHARDS (default 2) set the shards.
+// tests in shards (E2E_SHARDS, 2 by default), the workflows and the touch checks, then the production check and the perf
+// guard. Prints each gate's result and the output of failures.
 // By default only what the files changed since origin/main can reach runs: the unit tests whose imports reach a changed
 // file or that name it, the smoke checks of its areas (scripts/smoke-select.mjs), the workflows when every smoke check
-// is needed, the perf guard when drawing, rendering or evaluation changed, the export parity matrix
-// (tests/export-parity/matrix.mjs) on the examples the changes reach: its Node checks beside the unit tests, its browser
-// checks on the build after the production check. --full runs everything; --list only lists; --ci only writes what
-// GitHub's Gates workflow runs: its browser jobs as `runs` for $GITHUB_OUTPUT and the selected checks in smoke-checks.txt (empty: all).
+// is needed, the touch checks then too and when the interface's touch, dock or components changed, the perf guard when
+// drawing, rendering or evaluation changed, the export parity matrix (tests/export-parity/matrix.mjs) on the examples the
+// changes reach: its Node checks beside the unit tests, its browser checks on the build after the production check.
+// --full runs everything; --list only lists; --ci only writes what GitHub's Gates workflow runs: its browser jobs as
+// `runs` for $GITHUB_OUTPUT and the selected checks in smoke-checks.txt (empty: all).
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { selectChecks } from './smoke-select.mjs';
@@ -38,17 +39,21 @@ function changes() {
 // Changes that can move frame counts or idle times.
 const PERF = /^(src\/(draw|render|runtime|runtimes|blenkernel|nodes|compositor|bmesh|modifiers|editors\/space_view3d)\/|src\/main\.js$|tools\/(blender-port|blender-nodes)\/|package-lock\.json$)/;
 
+// Changes that touch.mjs alone checks: what a finger meets first.
+const TOUCH = /^src\/(editors\/(interface\/(touch|components\/)|screen\/dock)|windowmanager\/wm-(back|event-system)\.js|theme\.css)|^tests\/e2e\/touch\.mjs$/;
+
 const full = process.argv.includes('--full');
 const parity = (part) => run(`export parity ${part}`, process.execPath, ['tests/export-parity/matrix.mjs', `--${part}`, ...(full ? [] : ['--changed']), ...(part === 'look' ? ['--prod'] : [])]);
 const { files, smokeDiff } = changes();
 const selection = full ? { checks: [], reasons: [], full: true } : selectChecks(files, undefined, smokeDiff);
 const units = full ? null : selectUnits(files);
+const touch = selection.full || files.some((f) => TOUCH.test(f));
 const perf = full || files.some((f) => PERF.test(f));
-console.log(full ? 'full gates' : `${files.length} changed files: ${units ? units.length : 'all'} unit tests, ${selection.full ? 'all smoke checks and the workflows' : `${selection.checks.length} smoke checks`}${perf ? ', the perf guard' : ''}${selection.reasons.length ? `\n  ${selection.reasons.join('\n  ')}` : ''}`);
+console.log(full ? 'full gates' : `${files.length} changed files: ${units ? units.length : 'all'} unit tests, ${selection.full ? 'all smoke checks and the workflows' : `${selection.checks.length} smoke checks`}${touch ? ', the touch checks' : ''}${perf ? ', the perf guard' : ''}${selection.reasons.length ? `\n  ${selection.reasons.join('\n  ')}` : ''}`);
 if (process.argv.includes('--ci')) {
-  const smoke = selection.full ? 5 : Math.min(5, Math.ceil(selection.checks.length / 6));
+  const smoke = selection.full ? 4 : Math.min(4, Math.ceil(selection.checks.length / 20));
   writeFileSync('smoke-checks.txt', selection.full ? '' : selection.checks.join('\n'));
-  const runs = [...Array.from({ length: smoke }, (_, i) => `smoke ${i}/${smoke}`), ...(selection.full ? ['workflows 0/2', 'workflows 1/2'] : []), 'prod'];
+  const runs = [...Array.from({ length: smoke }, (_, i) => `smoke ${i}/${smoke}`), ...(selection.full ? ['workflows'] : []), ...(touch ? ['touch'] : []), 'prod'];
   process.exit(console.log(`runs=${JSON.stringify(runs)}`) ?? 0);
 }
 if (process.argv.includes('--list')) process.exit(console.log([...(units ?? ['(all unit tests)']), ...selection.checks].join('\n')) ?? 0);
@@ -61,7 +66,8 @@ results.push(...await Promise.all([
   parity('node'),
   ...(results[0].code ? [] : [
     ...shards('e2e', 'tests/e2e/smoke.mjs', Number(process.env.E2E_SHARDS) || 2, smokeEnv),
-    ...(selection.full ? shards('workflows', 'tests/e2e/workflows.mjs', Number(process.env.WORKFLOW_SHARDS) || 2) : []),
+    ...(selection.full ? [run('workflows', process.execPath, ['tests/e2e/workflows.mjs'])] : []),
+    ...(touch ? [run('touch', process.execPath, ['tests/e2e/touch.mjs'])] : []),
   ]),
 ]));
 if (!results[0].code) {

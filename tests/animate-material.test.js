@@ -1,3 +1,4 @@
+// Shares a process
 // A material's color keyed on Blender's RNA paths (the Principled BSDF's Base Color input and Material.diffuse_color),
 // as the Properties editor's I keys it: Blender's animation evaluates Main at a frame (main-sync.js frameChanged) and
 // the view draws the evaluated color as the Babylon material's albedo.

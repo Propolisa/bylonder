@@ -1,3 +1,4 @@
+// Shares a process
 // A Blender camera frames its image as Blender's camera.cc fits it, computed by the module (main-api.cc
 // camera_view_fov): Auto fits the sensor's width to the larger side, Horizontal and Vertical fit the sensor's width or
 // height to that side, for landscape and portrait output alike; its lens settings stay Main's.

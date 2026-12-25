@@ -1,6 +1,8 @@
-// A character's other look, switched on by a driver (Snow's Skin, between his plain and tattooed meshes): a mesh of
-// the rig that Blender's render leaves out at the export's setting, and the viewport hides by its own driver, is read
-// all the same, so the native rig runtime deforms it, checked against Main; switched on in the page, it deforms as Main's.
+// A character's looks, switched by drivers of the rig's custom property (Snow's Skin, between his plain and tattooed
+// meshes): the page shows each mesh as Blender renders it as the property changes, both ways, and a driver of Disable in
+// Viewports, which switches the viewport's proxies, does not hide what renders. A mesh of the rig that Blender's render
+// leaves out at the export's setting, and the viewport hides by its own driver, is read all the same, so the native rig
+// runtime deforms it, checked against Main; switched on in the page, it deforms as Main's.
 import assert from 'node:assert/strict';
 import { NullEngine, VertexBuffer } from '@babylonjs/core';
 import { blendData, contextStruct } from '../src/python/bpy_rna.js';
@@ -35,6 +37,7 @@ C.scene.collection.objects.link(tattooed);
 Object.assign(tattooed, { parent: body.parent, matrix_parent_inverse: body.matrix_parent_inverse, location: body.location, rotation_euler: body.rotation_euler, scale: body.scale });
 tattooed.modifiers.new('Armature', 'ARMATURE').object = rig;
 Object.assign(tattooed.modifiers.new('Smooth', 'CORRECTIVE_SMOOTH'), { factor: 0.8, iterations: 4, use_only_smooth: true });
+drive(body, 'hide_render', 'skin != 0');
 drive(tattooed, 'hide_render', 'skin != 1');
 drive(tattooed, 'hide_viewport', 'not skin == 1');
 sync.blender.tag(rigPointer, 2);
@@ -52,12 +55,18 @@ const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
 await blend.settled();
 blend.playhead.pause();
-const drawn = blend.scene.getMeshByName('Tattooed');
-assert.ok(!drawn.isEnabled() || !drawn.isVisible, 'hidden at the export\'s setting');
-blend.set('objects["Rig"]["skin"]', 1);
 blend.set(blend.controls().find((c) => c.path.endsWith('.frame_current')).path, FRAME);
-for (let i = 0; i < 2; i++) { blend.scene.render(); await blend.settled(); }
-assert.ok(drawn.isEnabled() && drawn.isVisible, 'shown once switched on');
+const shown = () => ['Body', 'Tattooed'].filter((name) => { const mesh = blend.scene.getMeshByName(name); return mesh.isEnabled() && mesh.isVisible; });
+const wear = async (skin) => {
+  blend.set('objects["Rig"]["skin"]', skin);
+  for (let i = 0; i < 2; i++) { blend.scene.render(); await blend.settled(); }
+  return shown();
+};
+assert.deepEqual(shown(), ['Body'], "the plain body renders at the export's setting");
+assert.deepEqual(await wear(1), ['Tattooed'], 'skin 1 renders the tattooed one');
+assert.deepEqual(await wear(0), ['Body'], 'and back');
+await wear(1);
+const drawn = blend.scene.getMeshByName('Tattooed');
 // Main at the same setting and frame, the other look's evaluated mesh as the page draws it.
 setCustomProperty(rigPointer, 'skin', 1);
 sync.blender.tag(rigPointer, 2);

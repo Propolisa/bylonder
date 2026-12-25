@@ -1,3 +1,4 @@
+// Shares a process
 // Mirrored poses (runtime/character/mirror.js): the basic rig's walk mirrored puts each foot where the other was,
 // flipped across X, and mirroring twice gives the pose back.
 import assert from 'node:assert/strict';

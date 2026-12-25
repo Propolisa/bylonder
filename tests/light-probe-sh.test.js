@@ -1,3 +1,4 @@
+// Shares a process
 // EEVEE's first-band spherical harmonics and irradiance atlas as the page computes them (src/draw/spherical-harmonics.js,
 // volume-probe-atlas.js): a uniform sky encodes to the Lambertian radiance it gives, rotation, the triple product with
 // full visibility and deringing keep EEVEE's identities, and a loaded grid samples back what it baked.

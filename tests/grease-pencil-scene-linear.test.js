@@ -1,3 +1,4 @@
+// Shares a process
 // Grease Pencil colors come in display sRGB, as Blender's draw gives them: a view that draws in scene linear (Rendered,
 // its post-process displaying it) takes strokes and fills back to linear, or Bike Ride's rider draws washed out.
 import assert from 'node:assert/strict';

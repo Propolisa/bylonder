@@ -1,3 +1,4 @@
+// Shares a process
 // Material Preview's studio sun as EEVEE extracts it (sun_extraction): the light above the threshold is clamped out of
 // the image and summed into a sun pointing at it, in the axes Babylon's cube and its spherical harmonics use.
 import assert from 'node:assert/strict';

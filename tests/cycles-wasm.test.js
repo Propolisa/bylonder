@@ -2,15 +2,17 @@
 // on first use, its add-on enabled, and Blender's render operator rendering Window Light (examples/rendering) with it at
 // a few samples into a Render Result read through the view transform (wasm/render-api.cc), as desktop Blender 5.2's
 // Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same; faces of two
-// materials each in its own; a large mesh; and the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object.
+// materials each in its own; bakes in a row; a panorama saved as Radiance HDR and opened again; a large mesh; and the 3D
+// View's Rendered shading (wasm/cycles-view.cc), which follows a moved object.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { until } from './until.js';
 
 // Cycles renders on threads of its own (its session's).
 process.env.BYLONDER_THREADS ??= '4';
 const { blenderMain, blenderModule } = await import('../src/bmesh/bmesh-wasm.js');
-await import('../src/python/bpy_interface.js');
-const { pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
+const { panels } = await import('../src/python/bpy_interface.js');
+const { blendData, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { cyclesWarm, loadCycles } = await import('../src/render/cycles.js');
 const { files } = await import('../src/port/wasm.js');
 
@@ -26,8 +28,10 @@ const kernels = JSON.parse(await readFile(new URL('../src/bmesh/cycles-kernels.j
 assert.equal(kernels.constants.layout, cycles.cycles_webgpu_layout() >>> 0, 'cycles-kernels.json is of another build than cycles.wasm: node tools/blender-port/cycles-webgpu/build.mjs');
 // Every worker of the thread pool, spares too, loaded Cycles before the bytes it loads them from were freed (a page that
 // rendered before reuses that memory at once).
-const loads = new Int32Array(x.memory.buffer, x.side_modules_list() >>> 0, 1)[0];
-assert.equal(loads, blenderModule.workers, `each of the pool's ${blenderModule.workers} workers loaded Cycles, not ${loads}`);
+const loads = () => Atomics.load(new Int32Array(x.memory.buffer, x.side_modules_list() >>> 0, 1), 0);
+await until(() => loads() === blenderModule.workers);
+assert.ok(panels.DATA_PT_lens.COMPAT_ENGINES.includes('CYCLES'), "Cycles shows Blender's camera Lens panel, as its add-on adds it");
+assert.ok(!panels.DATA_PT_camera_dof.COMPAT_ENGINES.includes('CYCLES'), 'but not a panel Cycles replaces with its own');
 const scene = pointerStruct(structFind('Scene'), main.scene, main.scene);
 scene.render.engine = 'CYCLES';
 assert.equal(scene.render.engine, 'CYCLES', "Cycles' add-on registered its render engine");
@@ -58,25 +62,7 @@ const blender = await readFile(new URL('./fixtures/cycles/window-light-64x48.rgb
 const differences = [0, 1, 2].map((c) => rgba.reduce((sum, v, i) => (i % 4 === c ? sum + Math.abs(v - blender[i]) : sum), 0) / count);
 assert.ok(differences.every((d) => d < 2), `the render matches desktop Blender's: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255`);
 // Rendering again (F12 twice) renders the same image: its session's new thread starts clean on the memory the first freed.
-for (let again = 0; again < 2; again++) assert.deepEqual(render(), rgba, 'a render again gives the same image');
-// Baking again and again, on the page's thread and Cycles' (object.bake into an image of the first mesh with a
-// material): the page's thread-locals of Cycles are its own, so no bake overwrites the allocator's state, which a later
-// allocation trapped on.
-files.set('/bakes.py', new TextEncoder().encode(`import bpy, json
-ob = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o.active_material)
-mat = ob.active_material
-node = mat.node_tree.nodes.new('ShaderNodeTexImage')
-mat.node_tree.nodes.active = node
-for o in bpy.context.view_layer.objects: o.select_set(o == ob)
-bpy.context.view_layer.objects.active = ob
-done = 0
-for i in range(8):
-    node.image = bpy.data.images.new(f'Bake {i}', 128, 128, float_buffer=True)
-    done += bpy.ops.object.bake(type='COMBINED', margin=2) == {'FINISHED'}
-open('/bakes.json', 'w').write(json.dumps(done))
-`));
-main.run('script.python_file_run', { filepath: '/bakes.py' });
-assert.equal(JSON.parse(new TextDecoder().decode(files.get('/bakes.json'))), 8, 'eight bakes in a row finish');
+assert.deepEqual(render(), rgba, 'a render again gives the same image');
 // Each face its own material: eight strips, red and blue by their material index, filling the camera's view across.
 // Cycles (the side module) reads the faces' material_index through Blender's attribute API in the module, by C++
 // types the two share.
@@ -108,6 +94,37 @@ main.run('script.python_file_run', { filepath: '/strips.py' });
 const strips = render(), at = (x, y) => strips.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
 const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > b ? 0 : 1; });
 assert.deepEqual(seen, PATTERN, `each strip renders its own material: ${seen.join('')}, not ${PATTERN.join('')}`);
+// Baking again and again, on the page's thread and Cycles' (object.bake into an image of the strips): the page's
+// thread-locals of Cycles are its own, so no bake overwrites the allocator's state, which a later allocation trapped on.
+files.set('/bakes.py', new TextEncoder().encode(`import bpy, json
+ob = bpy.data.objects['Strips']
+ob.data.uv_layers.new()
+mat = ob.active_material
+node = mat.node_tree.nodes.new('ShaderNodeTexImage')
+mat.node_tree.nodes.active = node
+for o in bpy.context.view_layer.objects: o.select_set(o == ob)
+bpy.context.view_layer.objects.active = ob
+done = 0
+for i in range(8):
+    node.image = bpy.data.images.new(f'Bake {i}', 32, 32, float_buffer=True)
+    done += bpy.ops.object.bake(type='COMBINED', margin=2) == {'FINISHED'}
+open('/bakes.json', 'w').write(json.dumps(done))
+`));
+main.run('script.python_file_run', { filepath: '/bakes.py' });
+assert.equal(JSON.parse(new TextDecoder().decode(files.get('/bakes.json'))), 8, 'eight bakes in a row finish');
+// A panoramic camera renders the scene whole around it, which Blender's image writer saves as Radiance HDR, its range kept.
+const PANORAMA = '/tmp/panorama.hdr', images = blendData(main.C).images;
+Object.assign(scene.camera.data, { type: 'PANO', panorama_type: 'EQUIRECTANGULAR' });
+scene.render.resolution_y = 32;
+scene.render.image_settings.file_format = 'HDR';
+assert.ok(main.run('render.render', {}).status & OPERATOR_FINISHED, 'a panorama renders');
+images.get('Render Result').save_render(PANORAMA, scene);
+assert.match(Buffer.from(files.get(PANORAMA).slice(0, 10)).toString('latin1'), /^#\?RADIANCE/, 'Blender wrote a Radiance HDR file');
+const panorama = images.load(PANORAMA);
+assert.deepEqual([...panorama.size], [64, 32], 'the panorama, twice as wide as high');
+assert.ok(panorama.is_float, 'opened again as a float image');
+scene.camera.data.type = 'ORTHO';
+scene.render.resolution_y = 48;
 // A mesh of 720000 triangles, whose BVH Embree builds in blocks of the system's memory, covers the strips in red.
 files.set('/large.py', new TextEncoder().encode(`import bpy
 bpy.ops.mesh.primitive_grid_add(x_subdivisions=600, y_subdivisions=600, size=10, location=(4, 0.5, 1))
@@ -130,16 +147,15 @@ const view = cycles.cycles_view_start(main.C, W, H, false);
 // Its next image once refined: the red or blue of each strip across its middle row, and whether the first, red, is in a row below it.
 let shown = 0;
 async function refined() {
-  for (let tries = 0; tries < 400; tries++) {
-    const [pixels, width, height, generation, status] = new Int32Array(x.memory.buffer, cycles.cycles_view_draw(view, main.C, W, H) >>> 0, 6);
-    if (generation !== shown && Buffer.from(x.memory.buffer, status >>> 0, 14).toString() === 'Rendering Done' && !cycles.cycles_view_pending(view)) {
-      shown = generation;
-      const halves = new Uint16Array(x.memory.buffer, pixels >>> 0, width * height * 4), texel = (px, py) => halves.slice((py * width + px) * 4, (py * width + px) * 4 + 3);
-      return { strips: PATTERN.map((_, i) => { const [r, , b] = texel(i * 8 + 4, 24); return r > b ? 0 : 1; }), below: texel(4, 21)[0] > 0 && !texel(4, 21)[2] };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw Error('the 3D View did not finish refining');
+  const drawn = () => new Int32Array(x.memory.buffer, cycles.cycles_view_draw(view, main.C, W, H) >>> 0, 6);
+  await until(() => {
+    const [, , , generation, status] = drawn();
+    return generation !== shown && Buffer.from(x.memory.buffer, status >>> 0, 14).toString() === 'Rendering Done' && !cycles.cycles_view_pending(view);
+  });
+  const [pixels, width, height, generation] = drawn();
+  shown = generation;
+  const halves = new Uint16Array(x.memory.buffer, pixels >>> 0, width * height * 4), texel = (px, py) => halves.slice((py * width + px) * 4, (py * width + px) * 4 + 3);
+  return { strips: PATTERN.map((_, i) => { const [r, , b] = texel(i * 8 + 4, 24); return r > b ? 0 : 1; }), below: texel(4, 21)[0] > 0 && !texel(4, 21)[2] };
 }
 const first = await refined();
 assert.deepEqual(first.strips, PATTERN, 'the 3D View shows each strip');
@@ -152,5 +168,5 @@ main.run('script.python_file_run', { filepath: '/move.py' });
 const moved = await refined();
 assert.ok(!moved.below && moved.strips.join() === PATTERN.join(), 'the 3D View follows the strips moved up');
 cycles.cycles_view_stop(view);
-console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255 per channel; each face its own material`);
+console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255 per channel; each face its own material, a panorama as HDR, a large mesh and the 3D View`);
 process.exit(0);

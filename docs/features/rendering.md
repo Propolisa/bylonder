@@ -63,10 +63,9 @@ tests:
   - tests/transparency-overlap.test.js
   - tests/shadow-backface-culling.test.js
   - tests/world-sun.test.js
-  - tests/view-transform.test.js
   - tests/workbench-cavity.test.js
   - tests/workbench-shadow.test.js
-  - tests/world-nodes-wasm.test.js
+  - tests/world-and-parity-wasm.test.js
 limits:
   - Shadows are filtered by a fixed amount, as EEVEE's filter radius; a point or spot light's Radius softens its shadows as the samples of a render or a still Rendered view add up (a moving view shows them hard), a sun's Angle softens its shadow with distance from the caster (Babylon's contact hardening filter, its samples set by Shadows > Rays), as a filtered estimate rather than EEVEE's traced rays.
   - Glass and metal reflect the room through Screen-Trace raytracing where it is on screen, else the world or a Sphere probe; Plane probes reflect nothing yet.

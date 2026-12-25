@@ -1,3 +1,4 @@
+// Shares a process
 // The lean effect (runtime/character/effects/lean.js) on the basic rig under locomotion: starting to run tilts the
 // chest forward, stopping tilts it back, both within the 12 degree cap, a turn tilts it into the turn, and standing still
 // it eases back upright.

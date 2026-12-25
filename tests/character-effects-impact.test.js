@@ -1,3 +1,4 @@
+// Shares a process
 // The impact effect (runtime/character/effects/impact.js) on the basic rig: a hit on the chest turns it and the spine
 // below it away from the blow, less at each joint down, and every offset decays back to the played pose; fifty hits
 // in a row saturate below the limits (20 degrees of swing on the spine, 10 of twist) without wrapping; on tier C

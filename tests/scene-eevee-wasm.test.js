@@ -1,3 +1,4 @@
+// Shares a process
 // A .blend's EEVEE settings are the scene's (main-sync.js sceneRecords: SceneEEVEE and its RaytraceEEVEE): a file with
 // Raytracing on opens with it on, with its samples and screen tracing, and an edit in Bylonder reaches Main.
 import assert from 'node:assert/strict';

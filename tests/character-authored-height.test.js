@@ -1,3 +1,4 @@
+// Shares a process
 // A rig whose armature object sits above the ground under it (its origin above its soles, as Snow's is 3.3 cm) keeps
 // that height wherever it walks: the character places its authored offset over the ground, not its origin on it, and
 // the feet effect takes the ground under it, not its origin, for the ground its action was made on.

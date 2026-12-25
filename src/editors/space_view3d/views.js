@@ -16,6 +16,7 @@ import { lowLatency } from '../../render/low-latency.js';
 export function createViews({ engine, scene, live = () => false, settle = () => false }) {
   const views = new Map(); // canvas -> { view, engineView }
   let anchor = null, workSize = [0, 0], lastWake = 0, inputView = null, focused = null, layoutDirty = true, idle = false, held = false, frozen = null; // canvas -> its image while frozen
+  const expected = new Set();
   const scaling = () => engine.getHardwareScalingLevel();
   const copyOf = (canvas) => {
     const copy = new OffscreenCanvas(canvas.width, canvas.height);
@@ -146,6 +147,13 @@ export function createViews({ engine, scene, live = () => false, settle = () => 
     get idle() { return idle; },
     // Keeps views rendering for a short while; call on any change that should show.
     wake() { lastWake = performance.now(); },
+    // A promise of what changes what they show once it comes (an image, a lattice made over frames): they may rest until
+    // then, and wake with it.
+    expect(coming) {
+      expected.add(coming);
+      coming.finally(() => { expected.delete(coming); api.wake(); });
+    },
+    get expecting() { return expected.size > 0; },
     relayout() { layoutDirty = true; api.wake(); },
     // A render in the live scene holds the engine: the views leave its size and camera alone until it lets go.
     hold(on) { held = on; if (!on) api.relayout(); },

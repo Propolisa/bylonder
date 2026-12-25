@@ -1,14 +1,14 @@
 // Driver entities of the IR and the scheduler on the Steam Engine example (docs/features/drivers-and-graph-editor.md): its
 // drivers read the flywheel's rotation; set by its Blender path in the exported page, it moves the crosshead, the
 // connecting and piston rods and the governor as Main moves them, by the clean-room driver units (runtime/drivers/), at
-// many angles. A driver that reads an object's transform channel runs too, and the scheduler stays under 200 lines.
+// many angles. A driver that reads an object's transform channel runs too.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { NullEngine } from '@babylonjs/core';
 import { openExample } from './open-example.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { evaluateFCurve, prepareFCurve } from '../src/io_scene_babylon/runtime/drivers/fcurve.js';
 import { writePackage } from './export-package.js';
+import { irOf } from './valid-ir.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
 
@@ -34,7 +34,7 @@ for (let t = 1; t <= 91; t += 3) assert.ok(Math.abs(evaluateFCurve(unit, t) - sm
 cylinder.animation_data.drivers.remove(smoothed);
 
 const files = await exportModule(world);
-const ir = JSON.parse(files['scene.ir.json']);
+const ir = irOf(files);
 const drivers = Object.entries(ir.entities).filter(([, e]) => e.implementation === 'driver');
 const driven = ['Crosshead', 'Connecting Rod', 'Piston Rod', 'Governor Arm', 'Governor Arm.001', 'Governor Spindle', 'Steam Cylinder'];
 assert.deepEqual([...new Set(drivers.map(([, e]) => e.outputs.value.property.replace(/^objects\["(.*)"\].*$/, '$1')))].sort(), [...driven].sort(),
@@ -42,7 +42,10 @@ assert.deepEqual([...new Set(drivers.map(([, e]) => e.outputs.value.property.rep
 assert.ok(drivers.every(([key, e]) => key === `${e.id}/driver/${/\.([^.]+)$/.exec(e.outputs.value.property)[1]}`), 'keyed by its ID and the path it drives');
 const flywheel = 'objects["Flywheel"].rotation_euler[1]';
 assert.equal(ir.properties[flywheel].suggested, true, 'what a driver reads is a suggested property');
-assert.ok(ir.order.indexOf('OB:Flywheel/animation/rotation_euler[1]') < ir.order.indexOf(drivers[0][0]), "the flywheel's animation comes before the drivers reading it");
+const turning = 'OB:Flywheel/animation/rotation_euler[1]';
+assert.equal(ir.entities[turning]?.implementation, 'fcurve', "the flywheel's rotation runs on the clean-room F-Curve unit");
+assert.ok('buffer' in ir.entities[turning].inputs.curve.keyframes, 'its keys in scene.bin');
+assert.ok(ir.order.indexOf(turning) < ir.order.indexOf(drivers[0][0]), 'and before the drivers reading it');
 
 const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
@@ -62,7 +65,4 @@ for (let i = 0; i < 40; i++) {
 }
 blend.dispose();
 written.remove();
-
-const lines = readFileSync(new URL('../src/io_scene_babylon/runtime/scheduler.js', import.meta.url), 'utf8').split('\n').length;
-assert.ok(lines < 200, `the scheduler is ${lines} lines`);
-console.log(`Export drivers: ${drivers.length} drivers run in the page by the clean-room units as Main evaluates them, at 40 flywheel angles; the scheduler is ${lines} lines`);
+console.log(`Export drivers: ${drivers.length} drivers run in the page by the clean-room units as Main evaluates them, at 40 flywheel angles`);

@@ -1,3 +1,4 @@
+// Shares a process
 // A .blend's external files (blenkernel/bpath.js, workspace/external-files.js): every stored path form opens where
 // Blender in the module looks for it, a missing file is reported, one found in a folder is matched by the longest
 // shared ending of its path, and once mounted Blender loads it and a project save leaves it external.

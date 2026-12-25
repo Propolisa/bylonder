@@ -1,3 +1,4 @@
+// Shares a process
 import assert from "node:assert/strict";
 import { NullEngine, Scene, MeshBuilder } from "@babylonjs/core";
 import { createSelection } from "../src/editors/object/selection.js";

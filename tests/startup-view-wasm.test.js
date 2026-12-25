@@ -1,3 +1,4 @@
+// Shares a process
 // The Default Cube (examples/cube, Bylonder's startup scene) shows its scene through the view settings of Blender's own
 // startup file, as the module reads it: AgX, no look, exposure 0, gamma 1.
 import assert from 'node:assert/strict';

@@ -2,11 +2,15 @@
 // by the glslang and Tint builds the app serves, with no glslang error and nothing in the WGSL that WebGPU rejects (a
 // NaN constant, an explicitly strided array). The floor grid, the volume passes, Fast GI's horizon scan, a Principled (PBR) and a node material
 // drawing hair, lit by an area light, a shader of the user's naming what WGSL reserves and one declaring uniforms in
-// lists; and every converted GLSL shader keeps GLSL's freedom to take derivatives in any control flow.
+// lists; and every converted GLSL shader keeps GLSL's freedom to take derivatives in any control flow. A Principled with
+// both the Dithered render method's plugin and the light probes', whose GLSL both bring Blender's functions, defines each
+// once, and holds the plugins' uniforms in the material's uniform block (a WebGPU stage has at most 12 buffers), which
+// each draw of a frame uploads with its own values.
 import assert from 'node:assert/strict';
 import { Scene, FreeCamera, Vector3, MeshBuilder, PBRMaterial, RectAreaLight, EffectWrapper, ShaderMaterial, WebGPUEngine } from '@babylonjs/core';
 import '@babylonjs/core/Shaders/postprocess.vertex.js';
 import { compilersPresent, createCompilers, WebGPUShaderEngine } from './webgpu-shaders.js';
+import { until } from './until.js';
 import { createGridOverlay } from '../src/draw/overlay-grid.js';
 import { INTEGRATION, RESOLVE, scatterShader } from '../src/draw/volume-shaders.js';
 import { resolveShader, scanShader } from '../src/draw/fast-gi.js';
@@ -18,6 +22,9 @@ import { declarationLists } from '../src/overrides/webgpu/declaration-lists.js';
 import { readFileSync } from 'node:fs';
 import { CurvesPlugin } from '../src/draw/curves.js';
 import { BlenderNodeMaterial, blenderDefaultTree, buildMaterial } from '../src/nodes/blender/shader-nodes.js';
+import { blenderDitheredPBR } from '../src/blenkernel/material/dithered-pbr.js';
+import { blenderLightProbes } from '../src/draw/light-probe-pbr.js';
+import { setDitherOffset } from '../src/render/dither.js';
 import { RigVertexTexturePlugin } from '../src/io_scene_babylon/runtime/native/babylon/gl-deform.js';
 import '../src/overrides/babylon/area-light-used.js';
 import '../src/overrides/webgpu/samplers.js';
@@ -26,20 +33,16 @@ if (!compilersPresent()) {
   console.log('WebGPU shaders: skipped, no public/webgpu compilers (npm run dev or npm run build fetches them)');
   process.exit(0);
 }
-const engine = declarationLists(new WebGPUShaderEngine(await createCompilers()));
+const compilers = await createCompilers();
+const engine = declarationLists(new WebGPUShaderEngine(compilers));
 const scene = new Scene(engine);
 new FreeCamera('camera', new Vector3(0, 2, -5), scene);
 new RectAreaLight('area', new Vector3(0, 2, 0), 1, 1, scene);
 // `start` makes the effects and returns what asks for them again until they are compiled.
 const compiled = async (name, start) => {
-  const from = engine.results.length, poll = start();
-  for (let i = 0; i < 300 && engine.results.length === from; i++) {
-    poll();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  const results = engine.results.slice(from);
-  assert.ok(results.length, `${name}: compiled`);
-  for (const { errors } of results) assert.deepEqual(errors, [], name);
+  const from = engine.results.length;
+  await until(() => engine.results.length > from, start());
+  for (const { errors } of engine.results.slice(from)) assert.deepEqual(errors, [], name);
 };
 
 await compiled('floor grid', () => {
@@ -130,4 +133,33 @@ descriptor(0);
 assert.deepEqual(flags, [true, true], 'GLSL: off');
 assert.equal(descriptor(1).fragmentStage.module.code, 'fragment', "WGSL: Babylon's as it is");
 assert.ok(WebGPUEngine.prototype._createPipelineStageDescriptor, "Babylon's engine compiles its pipelines' stages there");
+
+{
+  const engine = new WebGPUShaderEngine(compilers), uploads = [];
+  engine._features.trackUbosInFrame = true;
+  engine.setTexture = () => {};
+  engine.updateUniformBuffer = (buffer, data) => uploads.push({ buffer, data: Float32Array.from(data) });
+  const scene = new Scene(engine);
+  new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
+  const material = blenderLightProbes(blenderDitheredPBR(new PBRMaterial('Dithered', scene)));
+  const meshes = ['A', 'B'].map((name, i) => Object.assign(MeshBuilder.CreateSphere(name, {}, scene), { material, position: new Vector3(i * 2, 0, 0) }));
+  await until(() => meshes.every((mesh) => material.isReadyForSubMesh(mesh, mesh.subMeshes[0])));
+  assert.deepEqual(engine.results.flatMap(({ errors }) => errors), [], 'each function of both plugins is defined once');
+  const effect = meshes[0].subMeshes[0].effect, block = material._uniformBuffer;
+  assert.match(effect._fragmentSourceCode, /bl_probe_capture_visibility/, "the light probes' code is in");
+  assert.match(effect._fragmentSourceCode, /bl_dither\(/, "the Dithered plugin's code is in");
+  assert.ok(!effect.getUniformNames().includes('LeftOver') && !/uniform\s+LeftOver/.test(effect._fragmentSourceCode), 'no uniform buffer of their own');
+  const at = block._uniformLocations.bl_dither_offset;
+  assert.ok(at !== undefined && block._uniformLocations.blProbeOffset !== undefined, 'in the material block');
+  // One frame, two draws of the material with other dither offsets.
+  engine.endFrame();
+  uploads.length = 0;
+  for (const [mesh, offset] of [[meshes[0], 0.25], [meshes[1], 0.75]]) {
+    setDitherOffset(scene, offset);
+    material.bindForSubMesh(mesh.getWorldMatrix(), mesh, mesh.subMeshes[0]);
+  }
+  const drawn = uploads.filter(({ buffer }) => block._buffers.some(([b]) => b === buffer));
+  assert.deepEqual(drawn.map(({ data }) => data[at]), [0.25, 0.75], 'each draw uploads its own offset');
+  assert.notEqual(drawn[0].buffer, drawn[1].buffer, 'to a buffer of its own');
+}
 console.log(`WebGPU shaders: ${engine.results.length} effects convert to WGSL that WebGPU accepts`);

@@ -1,51 +1,21 @@
 // File > Export > JavaScript's package on the Steam Engine example (docs/features/drivers-and-graph-editor.md): its
 // geometry loads from scene.bin bit for bit as the app draws it, and a control set by its Blender path moves, turns,
-// scales, hides, lights and frames the page's Babylon objects as Main's evaluation of the same value does.
+// scales, hides, lights and frames the page's Babylon objects as Main's evaluation of the same value does. The area Key
+// Light shines as in the app (Babylon's parser, setting its radius, scales a RectAreaLight's intensity by 0) and its
+// specular on the brass is EEVEE's (blenkernel/light/area-specular.js, GPL): the package carries what both read.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { Camera, Matrix, NullEngine, Scene, Vector3 } from '@babylonjs/core';
-import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
-import '../src/python/bpy_interface.js';
-import { idStruct, setContextPointer } from '../src/python/bpy_rna.js';
-import { createBlenderIDs } from '../src/blenkernel/blender-ids.js';
-import { createAnimationModel } from '../src/blenkernel/animation/model.js';
+import { Camera, Matrix, NullEngine, Vector3 } from '@babylonjs/core';
+import { idStruct } from '../src/python/bpy_rna.js';
 import { setCustomProperty } from '../src/blenkernel/animation/anim-blender.js';
-import { registerObjects } from '../src/blenkernel/animation/bindings.js';
-import { createSceneSettings } from '../src/blenkernel/scene/settings.js';
-import { createRenderSettings } from '../src/blenkernel/scene/render.js';
-import { createCollections } from '../src/blenkernel/scene/collections.js';
-import { createMaterialLibrary } from '../src/blenkernel/material/library.js';
-import { createWorlds } from '../src/blenkernel/scene/world.js';
-import { createModifierSystem } from '../src/modifiers/stack.js';
-import { createCurveObjects } from '../src/editors/curve/curve-objects.js';
-import { createSelection } from '../src/editors/object/selection.js';
-import { createRNA } from '../src/makesrna/rna-bylonder.js';
-import { createMainSync } from '../src/blenkernel/main-sync.js';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
+import { appFiles, AREA_LIGHTS_LTC, AREA_SPECULAR, gplFiles } from '../src/io_scene_babylon/runtime-files.js';
 import { nodeId } from '../src/editors/object/identity.js';
 import { packageFiles, writePackage } from './export-package.js';
+import { openExample } from './open-example.js';
 
-// The example opened as a project opens it, in a world with the slices the view reads.
-const scene = new Scene(new NullEngine());
-const animation = createAnimationModel(() => {}, { ids: createBlenderIDs(blenderMain()) });
-const objects = Object.assign([], { scene });
-const world = { scene, objects, animation };
-const opening = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
-objects.push(...opening.readBlend(readFileSync(new URL('../examples/drivers-and-graph-editor/drivers-and-graph-editor.blend', import.meta.url)), scene).nodes);
-opening.dispose();
-let camera = scene.activeCamera;
-world.sceneSettings = createSceneSettings(world, { cameras: { list: () => scene.cameras, get: () => camera, set: (c) => { camera = c; } } });
-world.renderSettings = createRenderSettings(world);
-world.collections = createCollections(world);
-world.materials = createMaterialLibrary(world);
-world.worlds = createWorlds(world);
-world.modifiers = createModifierSystem(world, { notify: (message) => { throw Error(message); } });
-world.curves = createCurveObjects(world);
-registerObjects(animation, objects);
-const sync = createMainSync({ rna: createRNA({ world, selection: createSelection(scene, objects) }), ids: animation.ids });
-setContextPointer(sync.blender.C);
+const { world, scene, sync, objects, node } = openExample('drivers-and-graph-editor'), { animation } = world;
 sync.view();
 
 // A custom property, as the Custom Properties panel adds one.
@@ -64,6 +34,9 @@ for (const [path, code] of Object.entries(packageFiles(files)).filter(([path]) =
 }
 assert.match(packageFiles(files)['scene.js'], /^import '@babylonjs\/core\/Materials\/PBR\/pbrMaterial\.js';$/m, 'the materials\' class registered');
 assert.match(packageFiles(files)['scene.js'], /^import '@babylonjs\/core\/Lights\/\w+Light\.js';$/m, 'the lights\' constructors');
+assert.ok(appFiles(files).some(([path]) => path === AREA_LIGHTS_LTC), "the package ships Babylon's area light table, so the page needs no CDN");
+assert.match(files['scene.js'], /Tools\.AssetBaseUrl \|\|= new URL\('babylon-assets', ROOT\)/, 'and points Babylon at it');
+assert.ok([AREA_SPECULAR, 'bylonder-area-specular/LICENSE.md'].every((path) => gplFiles(files).some(([shipped]) => shipped === path)), 'the light specular ships beside its notice');
 // The GPU engine target (export-options.js TARGETS): scene.js makes that engine, and the package ships the WebGPU
 // overrides only for a target with WebGPU. A WebGL 2 package still loads.
 const shipped = (files) => Object.keys(packageFiles(files)).filter((path) => path.startsWith('bylonder/overrides/webgpu/') && path.endsWith('.js'));
@@ -122,9 +95,15 @@ for (const mesh of scene.meshes.filter((m) => m.geometry && page.getMeshByName(m
 }
 assert.ok(meshes > 20, `${meshes} meshes compared`);
 
+// The Key Light as exported, and what weighs its specular.
+assert.ok(scene.getLightByName('Key Light').getScaledIntensity() > 0, 'the app lights with it');
+assert.equal(page.getLightByName('Key Light').getScaledIntensity(), scene.getLightByName('Key Light').getScaledIntensity(), "the page's area light shines as the app's");
+for (const [where, { pluginManager }] of [['app', scene.getMaterialByName('Brass')], ['page', page.getMaterialByName('Brass')]]) {
+  assert.ok(pluginManager?.getPlugin('BlenderAreaSpecular'), `the ${where} weighs the light's specular as EEVEE does`);
+}
+
 // Controls: a node set by path against Main with the same RNA value set and evaluated.
 const paths = new Set(blend.controls().map((c) => c.path));
-const node = (name) => objects.find((n) => n.name === name);
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-4);
 // A light: an area light's rectangle as the app draws it from Main (its point, width and height), another's position
 // and direction (Blender's -Z).

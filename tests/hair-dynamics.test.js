@@ -8,6 +8,7 @@ import { NullEngine, Scene } from '@babylonjs/core';
 import { blenderModule, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, inPythonContext, setContextPointer } from '../src/python/bpy_rna.js';
 import { sceneMain } from './scene-main.js';
+import { until } from './until.js';
 
 const { case: CASE, frames } = JSON.parse(fs.readFileSync(new URL('./fixtures/hair-dynamics.json', import.meta.url)));
 await datafiles;
@@ -22,11 +23,7 @@ const python = (fn) => inPythonContext(blender.C, fn);
 // list (again after Main changes) in a window-manager job, which the window, handled until no job runs, ends.
 const openMenu = async () => {
   assert(blender.menu('OBJECT_MT_modifier_add_root_catalogs'));
-  for (const start = performance.now(); x.wm_jobs_running(blender.C) || x.wm_pending(blender.C);) {
-    assert(performance.now() - start < 30000, 'the asset list loads');
-    x.wm_tick(blender.C);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
+  await until(() => !x.wm_jobs_running(blender.C) && !x.wm_pending(blender.C), () => x.wm_tick(blender.C));
 };
 
 for (const [idname, props] of CASE.operators) {

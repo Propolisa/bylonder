@@ -1,3 +1,4 @@
+// Shares a process
 // More lights than a material binds: each mesh keeps the lights that reach it, the strongest at it first, as EEVEE
 // culls each light beyond its influence radius (overrides/babylon/light-reach.js), so a light far down a street still lights what is
 // under it.

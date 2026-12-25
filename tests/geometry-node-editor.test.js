@@ -16,6 +16,7 @@ import { buttonMenu, inMenuMode, menuTree, regionLayout, viewItemDrag, MENU_POPU
 import { press, runOperator } from '../src/editors/interface/tree-menu.js';
 import { setAreaSettings, withContextArea } from '../src/editors/screen/area-settings.js';
 import { sceneMain } from './scene-main.js';
+import { until } from './until.js';
 
 await datafiles;
 loadKeyconfig(blenderMain().C);
@@ -257,7 +258,7 @@ const size = { x: 0, y: 0, width: WIDTH, height: HEIGHT };
 area.layout(size, { 0: size, ...Object.fromEntries(Object.entries(area.regionsShown(SHELF)).map(([type, height]) => [type, { ...size, height }])) });
 area.inContext(RGN_TYPE_ASSET_SHELF, () => sync.blender.run('asset.library_refresh', {}));
 const tiles = () => area.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)).flatMap(buttonsOf).filter((b) => b.type === 'VIEW_ITEM');
-for (let i = 0; i < 100 && !tiles().length && window.pending; i++) { await new Promise((done) => setTimeout(done, 20)); window.tick(); }
+await until(() => tiles().length, () => window.tick());
 assert.deepEqual(tiles().map((b) => b.label), ['Chromatic Aberration', 'Film Grain', 'Sensor Noise', 'Vignette', 'Sepia', 'Split Toning', 'Tune Image', 'Unsharp Mask', 'Retime']);
 // One dragged onto the tree is Blender's drop of an asset: its group node where the pointer is.
 assert.equal(area.inContext(RGN_TYPE_ASSET_SHELF, (C) => viewItemDrag(C, tiles().find((b) => b.label === 'Vignette'))), null);

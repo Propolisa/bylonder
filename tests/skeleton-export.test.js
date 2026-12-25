@@ -1,3 +1,4 @@
+// Shares a process
 // A skin skeleton (skeleton-export.js skinSkeletons): its rig's bones it keeps, in their order, renumbered with their
 // parents, and its meshes' bone indices follow, the index past the last bone (no bone) staying past it.
 import assert from 'node:assert/strict';

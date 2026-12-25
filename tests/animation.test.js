@@ -1,3 +1,4 @@
+// Shares a process
 import { encodeProject,decodeProject } from '../src/workspace/share-codec.js';
 import assert from 'node:assert/strict';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';

@@ -1,3 +1,4 @@
+// Shares a process
 // EEVEE's subsurface scattering (draw/subsurface.js) over a view's targets (draw/view-targets.js): Principled's
 // Subsurface Weight, Radius, Scale and method and the Subsurface Scattering node fill the closure's scattering, a
 // material's Radius is a profile of the scene's, and in a render pass with a layout materials write it in Babylon's
@@ -7,6 +8,7 @@ import { Constants, FreeCamera, MeshBuilder, NullEngine, RawTexture, Scene, Stan
 import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
 import { subsurfaceProfile, subsurfaceShader } from '../src/draw/subsurface.js';
 import { TARGETS, configurePass, layoutFor } from '../src/draw/view-targets.js';
+import { until } from './until.js';
 
 const engine = new NullEngine(), scene = new Scene(engine);
 const camera = new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
@@ -15,7 +17,7 @@ const output = { idname: 'ShaderNodeOutputMaterial', name: 'Material Output' };
 async function built(name, node, socket) {
   const { material } = nodeMaterialFromTree(name, scene, { nodes: [{ name: 'Shader', ...node }, output], links: [['Shader', socket, 'Material Output', 'Surface']] });
   const mesh = Object.assign(MeshBuilder.CreateSphere(name, {}, scene), { material });
-  for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise((r) => setTimeout(r, 20));
+  await until(() => material._buildWasSuccessful);
   assert.ok(material._buildWasSuccessful, `${name} builds`);
   return mesh;
 }

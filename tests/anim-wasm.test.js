@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's Graph Editor and Dope Sheet operators in the module match Blender 5.2: each fixture
 // (tools/blender-reference/anim-fixtures.py) inserts an empty's keys as keyframe_insert does, selects some, runs an
 // operator in the editor's main region at the region's size and view, and records every F-Curve's keys.

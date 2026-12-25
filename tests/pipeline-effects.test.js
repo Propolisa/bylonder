@@ -1,3 +1,4 @@
+// Shares a process
 // A default pipeline's effects keep their settings through the export (Still Life's and Orrery's depth of field, Lumen's
 // chromatic aberration): Babylon serializes only which effects are on, so a page drew them at their defaults.
 import assert from 'node:assert/strict';
@@ -22,4 +23,3 @@ assert.deepEqual({ focalLength, fStop, lensSize, focusDistance }, { focalLength:
 assert.equal(page.chromaticAberration.aberrationAmount, 8, 'chromatic aberration');
 assert.deepEqual(page.chromaticAberration.direction.asArray(), [0.5, 0.25], 'its direction');
 console.log("Pipeline effects: a default pipeline's effect settings reach the page");
-process.exit(0);

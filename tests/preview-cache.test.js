@@ -6,8 +6,11 @@ import { createPreviewCache, DEBOUNCE_MS } from '../src/editors/render/preview-c
 
 const engine = { onEndFrameObservable: new Observable() };
 const frames = (n = 1) => { for (let i = 0; i < n; i++) engine.onEndFrameObservable.notifyObservers(engine); };
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const settle = async () => { await wait(DEBOUNCE_MS + 20); frames(4); await wait(0); frames(4); };
+// The clock the cache reads, which the test alone moves.
+let clock = 1000;
+performance.now = () => clock;
+const wait = (ms) => { clock += ms; };
+const settle = () => { wait(DEBOUNCE_MS + 20); frames(8); };
 
 // IDs by address: what each shows (its content), and the draws made, in order.
 const content = new Map([[1, 'red'], [2, 'blue']]), drawn = [];
@@ -23,46 +26,46 @@ let notified = 0;
 cache.subscribe(() => notified++);
 
 assert.equal(cache.request(red), null, 'nothing to show before the first draw');
-await settle();
+settle();
 assert.equal(cache.request(red), 'red-64', 'drawn once its key is known');
 assert.deepEqual(drawn, ['1:panel']);
 assert.equal(notified, 1, 'subscribers told of the new image');
 
-await settle();
+settle();
 cache.changed([2]);
-await settle();
+settle();
 cache.request(red);
-await settle();
+settle();
 assert.deepEqual(drawn, ['1:panel'], 'an unchanged ID, asked for again, never draws again');
 
 content.set(1, 'green');
 cache.changed([1]);
 cache.changed([1]);
 cache.request(red);
-await settle();
+settle();
 cache.request(red);
-await settle();
+settle();
 assert.equal(cache.request(red), 'green-64', 'an edit shows');
 assert.deepEqual(drawn, ['1:panel', '1:panel'], 'updates within the debounce draw once');
 
 content.set(1, 'red');
 cache.changed([1]);
 cache.request(red);
-await settle();
+settle();
 assert.equal(cache.request(red), 'red-64', 'going back to what was drawn before takes the cached image');
 assert.equal(drawn.length, 2, 'without drawing');
 
 // A panel and an icon asked for in the same frame: the panel's first.
 cache.request({ ...blue, icon: true, width: 16, height: 16 });
 cache.request(blue);
-await wait(DEBOUNCE_MS + 20);
+wait(DEBOUNCE_MS + 20);
 frames(4);
 assert.deepEqual(drawn.slice(2), ['2:panel', '2:icon'], 'a panel draws before an icon');
 
 // A slot asked for long ago is not shown: it waits until it is asked for again.
 content.set(2, 'navy');
 cache.changed([2]);
-await wait(1100);
+wait(1100);
 frames(4);
 assert.equal(drawn.length, 4, 'a slot not shown waits');
 cache.request(blue);

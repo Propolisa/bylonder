@@ -1,3 +1,4 @@
+// Shares a process
 // The Outliner is Blender's in the module (outliner-area.js): its tree, selection, deletion, collections and drag and
 // drop run Blender's space_outliner code over a BlenderMain, as Bylonder's Outliner editor runs them.
 import assert from 'node:assert/strict';

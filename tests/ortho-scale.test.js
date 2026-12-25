@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { Camera, FreeCamera, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { orthoScaled } from '../src/io_scene_babylon/runtime/ortho-scale.js';

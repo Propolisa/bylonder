@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { createAnimationModel, address } from '../src/blenkernel/animation/model.js';
 import { createDocument, channelSlice } from '../src/blenkernel/document.js';

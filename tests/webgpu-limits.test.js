@@ -1,3 +1,4 @@
+// Shares a process
 // Exported pages on WebGPU (src/overrides/webgpu/maximum-limits.js): the options that ask for the adapter's limits, and
 // a warning, once, when a page's WebGPU engine has fewer, instead of a material's cryptic shader error later.
 import assert from 'node:assert/strict';

@@ -1,9 +1,11 @@
+// Shares a process
 // A Blender node material is built on Babylon's own material graph, as Babylon's PBR material recreated as a node
 // material has it: morph targets, bones and instances on the vertex side, clip planes, Babylon's PBR lighting with its
 // lights, shadows and reflection, fog, and image processing; its compiled shaders keep each of Babylon's paths.
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { meshValue, nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { until } from './until.js';
 
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
@@ -12,10 +14,8 @@ const tree = { nodes: [{ idname: 'ShaderNodeBsdfPrincipled', name: 'Principled B
 links: [['Principled BSDF', 'BSDF', 'Mix', 'Shader'], ['Diffuse', 'BSDF', 'Mix', 'Shader_001'], ['Mix', 'Shader', 'Material Output', 'Surface']] };
 const { material } = nodeMaterialFromTree('Base', scene, tree);
 const mesh = Object.assign(MeshBuilder.CreateSphere('Sphere', {}, scene), { material });
-for (let i = 0; i < 50 && !mesh.subMeshes[0].effect?.isReady(); i++) {
-  scene.render();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-}
+const compiled = (mesh) => until(() => mesh.subMeshes[0].effect?.isReady(), () => scene.render());
+await compiled(mesh);
 const built = new Set();
 const visit = (block) => {
   if (!block || built.has(block)) return;
@@ -41,10 +41,7 @@ assert.match(fragment, /#ifdef SHADOW\{?X?\}?|SHADOW0|computeShadow/, "the fragm
   // Backface Culling off, as Blender's materials have it.
   material.backFaceCulling = false;
   const glass = Object.assign(MeshBuilder.CreateSphere('Glass', {}, scene), { material });
-  for (let i = 0; i < 50 && !glass.subMeshes[0].effect?.isReady(); i++) {
-    scene.render();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  await compiled(glass);
   assert.ok(material.separateCullingPass, 'a blended surface draws its back faces in a pass of their own');
   const effect = glass.subMeshes[0].effect, set = [];
   assert.match(effect._fragmentSourceCode, /#define FrontFacing \(gl_FrontFacing != \(bl_reversed_faces > 0\.5\)\)/);
@@ -60,13 +57,7 @@ assert.match(fragment, /#ifdef SHADOW\{?X?\}?|SHADOW0|computeShadow/, "the fragm
     links: [['Clear', 'BSDF', 'Material Output', 'Surface']] };
   const { material } = nodeMaterialFromTree('Clear', scene, tree);
   const clear = Object.assign(MeshBuilder.CreateBox('Clear', {}, scene), { material });
-  const effect = async () => {
-    for (let i = 0; i < 50 && !clear.subMeshes[0].effect?.isReady(); i++) {
-      scene.render();
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return clear.subMeshes[0].effect;
-  };
+  const effect = async () => { await compiled(clear); return clear.subMeshes[0].effect; };
   const dithered = await effect();
   assert.match(dithered.defines, /#define BL_DITHERED/, 'Dithered discards what is fully transparent');
   assert.match(dithered._fragmentSourceCode, /if \(\w+\.a <= bl_dither\(\w+\.xyz, bl_dither_offset\)\) discard;/, "hashed by its coverage at its surface point (EEVEE's hashed alpha threshold)");

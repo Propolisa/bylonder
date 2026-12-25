@@ -1,8 +1,11 @@
 // The basic path on a real Mixamo-style character (examples/basic-character: Quaternius' mannequin with its own Idle,
 // Walk, Run and Jump, no markers or root motion), exported as File > Export > JavaScript does: roles found by name,
 // each action's contacts found at load (two per cycle in the gaits, a flight in the jump), its gait speeds from them,
-// and locomotion walking it with the planted foot still.
+// and locomotion walking it with the planted foot still. It walks too as a page loads it: in a process that imports only
+// the package (its scene.js re-exports the character API) and Babylon's NullEngine module, where a module the runtime
+// uses without importing it fails as it would on a page.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { NullEngine, Vector3, MeshBuilder } from '@babylonjs/core';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { openExample } from './open-example.js';
@@ -58,6 +61,22 @@ console.log(`walking, the planted left foot's ball drifts at most ${(100 * drift
 assert.ok(drift < 0.03, 'planted foot nearly still');
 hero.dispose();
 blend.dispose();
+
+const page = `import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';
+import { load, Character } from ${JSON.stringify(written.url)};
+const blend = await load(new NullEngine());
+await blend.settled?.();
+const hero = new Character(blend, 'Armature', { manual: true });
+hero.body.play(hero.locomotion, { blend: 0 });
+const move = hero.movement.facing.scale(1.2), from = hero.movement.position.clone();
+const walk = (input) => { hero.input = input; for (let k = 0; k < 120; k++) hero.update(1 / 60); };
+walk(() => ({ move }));
+walk(null);
+console.log(JSON.stringify({ moved: hero.movement.position.subtract(from).length(), speed: hero.movement.velocity.length(), grounded: hero.movement.grounded }));
+process.exit(0);`;
+const { moved, speed, grounded } = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', page], { encoding: 'utf8' }).trim().split('\n').at(-1));
+assert.ok(moved > 1.5 && moved < 3.5, `walked forward on the package alone: ${moved.toFixed(2)} m`);
+assert.ok(speed < 0.01 && grounded, `stopped on the ground: ${speed}`);
 written.remove();
-console.log('basic character: roles, contacts, gait speeds and a planted walk');
+console.log('basic character: roles, contacts, gait speeds and a planted walk, on the package alone too');
 process.exit(0);

@@ -1,3 +1,4 @@
+// Shares a process
 // The gaze effect (runtime/character/effects/gaze.js) on the basic rig: the head turns to a target to its right, the
 // eyes ahead of it; of two targets the nearer is watched; the intent's look wins; a target behind or out of view is let
 // go, and one at the side turns the head without rolling it; leaning into a jump, the chest twists toward a target at the

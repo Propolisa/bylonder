@@ -1,3 +1,4 @@
+// Shares a process
 // tags: behaviors, physics
 // A game's physics (defineGame's `physics: 'havok'`, runtime/game/physics.js) on the café's counter and cup, built
 // small here: Havok steps in fixed steps of the run's clock, so the same seconds give the same bodies whatever the frame
@@ -77,4 +78,3 @@ for (const frames of [[1 / 30], [1 / 120, 1 / 40]]) {
   again.world.dispose();
 }
 console.log('game physics: Havok in fixed steps of the run\'s clock, its bodies gone with their behaviours, the same after Reset at other frame rates');
-process.exit(0);

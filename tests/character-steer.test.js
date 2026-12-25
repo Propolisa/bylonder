@@ -1,3 +1,4 @@
+// Shares a process
 // Steering a character (runtime/character/movement.js steer, walkTo; input.js): walkTo brings it to a point and stops it
 // there, its input given back; the default input moves it along the camera's view at locomotion's speeds and jumps on
 // Space, once per press.

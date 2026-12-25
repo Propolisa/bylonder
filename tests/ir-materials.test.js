@@ -8,6 +8,7 @@ import { BlenderNodeMaterial, nodeMaterialFromTree, treeFromGraph } from '../src
 import { exportNodeMaterial } from '../src/io_scene_babylon/node-material-export.js';
 import { register, unregister } from '../src/io_scene_babylon/runtime/units.js';
 import { compilersPresent, createCompilers, WebGPUShaderEngine } from './webgpu-shaders.js';
+import { until } from './until.js';
 
 const RAMP = { color_ramp: { color_mode: 'RGB', interpolation: 'LINEAR', hue_interpolation: 'NEAR',
   elements: [{ position: 0, color: [0, 0, 0, 1] }, { position: 0.5, color: [1, 0, 0, 1] }, { position: 1, color: [1, 1, 1, 1] }] } };
@@ -34,7 +35,7 @@ const materials = Object.entries(TREES).map(([name, [nodes, links]], i) => {
   Object.assign(MeshBuilder.CreateSphere(name, {}, scene), { material }).position.x = i;
   return [material, tree];
 });
-for (let i = 0; i < 50 && materials.some(([m]) => !m._sharedData || m._buildIsInProgress); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+await until(() => materials.every(([m]) => m._sharedData && !m._buildIsInProgress));
 
 // The IR as the export writes it (ir-graphs.js): each tree a graph, its unlinked inputs by socket, the Noise scales as
 // properties a page sets.
@@ -54,10 +55,7 @@ for (const [material, tree] of materials) {
   }) };
 }
 
-const ready = async (material) => {
-  for (let i = 0; i < 100 && !material._buildWasSuccessful; i++) await new Promise((resolve) => setTimeout(resolve, 20));
-  return material._buildWasSuccessful;
-};
+const ready = (material) => until(() => material._buildWasSuccessful);
 
 // No inverse() of a product in a material's shader: the GLSL to WGSL conversion repeats its argument in every term of
 // the inverse, which DXC (WebGPU on D3D12) took up to 140 s to compile.
@@ -71,7 +69,8 @@ for (const [material] of materials) {
   assert.equal(entry.blenderGraph, key(material.name), `${material.name}: the export names its graph`);
   assert.equal(!!entry.blenderHost.tables.colorRampTable, material.name.startsWith('Lava'), `${material.name}: the tables its nodes read are recorded`);
   const parsed = Material.Parse({ ...entry, blenderTree: treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties) }, new Scene(engine), '');
-  assert.ok(parsed instanceof BlenderNodeMaterial && await ready(parsed), `${material.name}: the page builds it from the IR`);
+  assert.ok(parsed instanceof BlenderNodeMaterial, `${material.name}: the page builds it from the IR`);
+  await ready(parsed);
   entries.push(entry);
 }
 
@@ -84,15 +83,13 @@ const createRawTexture = gpu.createRawTexture.bind(gpu);
 gpu.createRawTexture = (...args) => Object.assign(createRawTexture(...args), { isReady: true });
 const parse = (entry, name) => Material.Parse({ ...entry, name, id: name, blenderTree: treeFromGraph(ir.graphs[entry.blenderGraph], ir.properties) }, view, '');
 const compiled = async (material) => {
-  assert.ok(await ready(material), `${material.name}: builds from the IR`);
+  await ready(material);
   const fragment = material._fragmentCompilationState._builtCompilationString;
   assert.doesNotMatch(fragment, INVERTED_PRODUCT, `${material.name}: inverts no product of matrices`);
   if (!compiler) return fragment;
   const mesh = Object.assign(MeshBuilder.CreateSphere(material.name, {}, view), { material }), from = gpu.results.length;
-  let drawn = false;
-  for (let i = 0; i < 300 && !drawn; i++) { drawn = material.isReadyForSubMesh(mesh, mesh.subMeshes[0]); await new Promise((resolve) => setTimeout(resolve, 10)); }
   // A material of the same shader as one before reuses its effect.
-  assert.ok(drawn, `${material.name}: compiled`);
+  await until(() => material.isReadyForSubMesh(mesh, mesh.subMeshes[0]));
   for (const { errors } of gpu.results.slice(from)) assert.deepEqual(errors, [], material.name);
   return fragment;
 };

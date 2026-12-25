@@ -46,7 +46,7 @@ code:
   - tools/blender-port/wasm/lightprobe-api.cc
 tests:
   - tests/light-probe-sh.test.js
-  - tests/light-probe-pbr.test.js
+  - tests/webgpu-shaders.test.js
   - tests/light-probe-cache-wasm.test.js
   - tests/e2e/smoke.mjs
 limits:

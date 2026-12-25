@@ -1,3 +1,4 @@
+// Shares a process
 // An animated camera's rotation, set one axis at a time by its action's channels, is Blender's Euler on the camera, which
 // looks down Blender's -Z: Bike Ride's camera looked straight up when its keys were applied as an ordinary object's.
 import assert from 'node:assert/strict';

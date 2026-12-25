@@ -1,3 +1,4 @@
+// Shares a process
 // WebGPU: a shadow's depth metric is derived in the fragment stage from the light-space position the vertex stage
 // passes, not passed beside it, so materials lit by several shadow-casting lights stay within WebGPU's 28 inter-stage
 // values. Checked on Babylon's own light includes, a plain shadow (light 0) and a sun's cascades (light 1).

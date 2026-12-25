@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'fflate';
 import { encodeProject, decodeProject } from '../src/workspace/share-codec.js';
 import { validateLayout, swapSections, focusedSection } from '../src/editors/screen/model.js';
+import { mapArea, removeArea, validAreaTree } from '../src/editors/screen/area-tree.js';
 import { areaTree, dockScreen, fileScreenName } from '../src/editors/screen/file-screen.js';
 import screens from '../src/editors/screen/screens.json' with { type: 'json' };
 const project={name:'Unicode é 水',files:{'index.js':{kind:'text',content:'export const createScene = () => {};'},'asset.bin':{kind:'binary',content:'AAEC/w=='}},folders:[],settings:{remember:false},overrides:{transforms:[{id:'a',p:[1,2,3]}],stores:{light:{intensity:0.4}}}};
@@ -15,6 +16,8 @@ const state=validateLayout(defaults,defaults,defaults.order);swapSections(state,
 assert.equal(focusedSection({order:['files','code','scene','output'],hidden:['files','code','output']},null),'scene');
 for(const id of ['files','code','scene','output']) assert.equal(focusedSection({order:['files','code','scene','output'],hidden:['files','code','output']},id),id);
 assert.equal(focusedSection(defaults,null),null);
+// A dock area split and closed again.
+const split=mapArea({id:'root',children:[0,1]},1,()=>({id:'extra',children:[1,2]}));assert(validAreaTree(split,3));assert.deepEqual(removeArea(split,2),{id:'root',children:[0,1]});
 console.log('Share snapshot round-trip and limits, layout validation passed');
 // A .blend's screen as the dock's area tree: startup.blend's Layout by its area vertices.
 const share=(a,b)=>[100*a/(a+b),100*b/(a+b)];

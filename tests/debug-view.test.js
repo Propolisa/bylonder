@@ -1,3 +1,4 @@
+// Shares a process
 // The node materials' debug view (src/nodes/blender/debug-view.js): without views a material builds as before, with no
 // view branch, term branch or define; with views each data output of a node has a branch, chosen by a define, and the
 // surface's terms are Babylon's debug modes or branches of their own.

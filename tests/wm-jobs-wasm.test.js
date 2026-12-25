@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { until } from './until.js';
 
 const threads = process.env.WM_JOBS_THREADS ?? '4';
 process.env.BYLONDER_THREADS = threads;
@@ -35,31 +36,24 @@ await datafiles;
 const MENU = 'OBJECT_MT_modifier_add_root_catalogs';
 const catalogs = () => (main.menu(MENU).text.match(/"menu":"OBJECT_MT_add_modifier_catalog_assets"/g) ?? []).length;
 
+const tick = () => blenderWindow().tick(), idle = () => !x.wm_jobs_running(main.C) && !x.wm_pending(main.C);
 const start = performance.now();
 const before = catalogs();
 const drawn = performance.now() - start;
 assert.ok(x.wm_jobs_running(main.C), 'drawing the menu started the asset list job');
-let ticks = 0;
-for (; x.wm_jobs_running(main.C) || x.wm_pending(main.C); ticks++) {
-  assert.ok(performance.now() - start < 30000, 'the asset list job ends');
-  x.wm_tick(main.C);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
+await until(idle, tick);
 const loaded = performance.now() - start, after = catalogs();
 assert.ok(after > before, `the menu lists the library's catalogs once the job ended: ${before} before, ${after} after`);
-const times = `menu drawn in ${drawn.toFixed(0)} ms, catalogs listed after ${loaded.toFixed(0)} ms (${ticks} window ticks)`;
+const times = `menu drawn in ${drawn.toFixed(0)} ms, catalogs listed after ${loaded.toFixed(0)} ms`;
 
 // An asset shelf's tiles get the previews saved with its brushes, a job's work; on one thread, where that job would end
 // before it is asked for any and start again at every redraw, a redraw loads one.
-const tick = async () => { blenderWindow().tick(); await new Promise((resolve) => setTimeout(resolve, 5)); };
 const tilesOf = (node) => (node?.type === 'PREVIEW_TILE' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(tilesOf) : []);
-let tiles = [];
-for (const from = performance.now(); (!tiles.length || !tiles.every((tile) => tile.icon_pixels)) && performance.now() - from < 30000; await tick()) {
-  tiles = tilesOf(view.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)));
-}
-assert.ok(tiles.length && tiles.every((tile) => tile.icon_pixels), `${tiles.filter((tile) => tile.icon_pixels).length} of the asset shelf's ${tiles.length} tiles have their previews`);
-for (let i = 0; i < 200 && x.wm_jobs_running(main.C); i++) await tick();
-assert.ok(!x.wm_jobs_running(main.C), 'and nothing goes on loading');
+await until(() => {
+  const tiles = tilesOf(view.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)));
+  return tiles.length && tiles.every((tile) => tile.icon_pixels);
+}, tick);
+await until(() => !x.wm_jobs_running(main.C), tick);
 // The brush's cursor at the pointer is Blender's, in the paint modes alone. Entering a mode links its brush, now that its file is there.
 for (const mode of ['OBJECT', 'SCULPT']) view.inContext(0, () => main.run('object.mode_set', { mode }));
 assert.ok(view.brushCursor(100, 300).draw.some(({ op }) => op === 'lines'), "the brush's circle in Sculpt Mode");
@@ -73,7 +67,8 @@ if (threads > 1) {
     essentialsChanged();
     catalogs();
     interrupt();
-    for (catalogs(); x.wm_jobs_running(main.C) || x.wm_pending(main.C);) await tick();
+    catalogs();
+    await until(idle, tick);
     return catalogs();
   };
   files.delete(GROUPS);

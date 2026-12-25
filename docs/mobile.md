@@ -350,10 +350,11 @@ Kept: `docs.css` media rules (the docs site, not the app) and the pen data in `w
 
 ## Test plan
 
-`tests/e2e/touch.mjs` (`npm run test:touch`), Playwright Chromium with `hasTouch` and `isMobile`, at three sizes:
-430 x 930 (large phone), 1024 x 1366 (tablet portrait), 1366 x 1024 (tablet landscape). Taps use
-`page.touchscreen`; drags, long presses and multi finger gestures use CDP `Input.dispatchTouchEvent`. No mouse or
-keyboard input is sent. Each check states what Blender does and reads the result from Blender's data.
+`tests/e2e/touch.mjs` (`npm run test:touch`), Playwright Chromium with `hasTouch` and `isMobile`, at the size of a phone
+(412 x 915), and with `--devices` at three more: 430 x 930 (large phone), 1024 x 1366 (tablet portrait), 1366 x 1024
+(tablet landscape). Taps use `page.touchscreen`; drags, long presses and multi finger gestures use CDP
+`Input.dispatchTouchEvent`. No mouse or keyboard input is sent. Each check states what Blender does and reads the
+result from Blender's data.
 
 | Category | Touch only check |
 |---|---|

@@ -48,7 +48,7 @@ export function createWorlds(world, { commit = () => {}, asset } = {}) {
   const { scene, animation } = world;
   const listeners = new Set();
   const emit = () => listeners.forEach(fn => fn());
-  const renderer = createWorldRenderer(scene, { asset, studioLight: STUDIO_LIGHT.href, studioImage, loaded: () => { world.renderSettings?.resetFilms(); world.views?.wake(); } });
+  const renderer = createWorldRenderer(scene, { asset, studioLight: STUDIO_LIGHT.href, studioImage, loading: (image) => { const loaded = image.then(() => world.renderSettings?.resetFilms()); world.views?.expect(loaded); } });
   const authored = { id: 'world', name: 'World', ...readAuthoredWorld(scene, worldDefaults) };
   const baseline = { worlds: [authored], active: 'world' };
   let state = clone(baseline);

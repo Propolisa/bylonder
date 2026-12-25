@@ -1,10 +1,10 @@
-// Touch only checks (docs/mobile.md Test plan): Chromium as a touch device at a large phone's and a tablet's sizes,
-// driven by touch alone (taps, holds, drags and multi finger gestures through CDP), against the production build.
-// usage: npm run test:touch [-- name filter]
+// Touch only checks (docs/mobile.md Test plan): Chromium as a touch device at a phone's size, or with --devices at every
+// one of DEVICES, driven by touch alone (taps, holds, drags and multi finger gestures through CDP), against the
+// production build. One page a device runs them in turn.
+// usage: npm run test:touch [-- [--devices] name filter]
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
-import { chromium, openApp, startServer } from "./app.mjs";
+import { chromium, evidence, openApp, startServer } from "./app.mjs";
 
 // A phone at its device pixel ratio (a Pixel 7's), where picks and the game's fingers must land under the finger too.
 export const DEVICES = { phone: { width: 412, height: 915, scale: 2.625 }, "large phone": { width: 430, height: 930 }, "tablet portrait": { width: 1024, height: 1366 }, "tablet landscape": { width: 1366, height: 1024 } };
@@ -13,10 +13,10 @@ export const DEVICES = { phone: { width: 412, height: 915, scale: 2.625 }, "larg
 // sees where the fingers are down at each step (none when they lift). A point is [x, y], or [x, y, id] to name its
 // finger (by default its index).
 export function fingers(page, show) {
-  let cdp;
+  let session;
   const send = async (type, points) => {
-    cdp ??= await page.context().newCDPSession(page);
-    await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, i) => ({ x: point[0], y: point[1], id: point[2] ?? i, radiusX: 4, radiusY: 4, force: 1 })) });
+    session ??= page.context().newCDPSession(page);
+    await (await session).send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, i) => ({ x: point[0], y: point[1], id: point[2] ?? i, radiusX: 4, radiusY: 4, force: 1 })) });
     await show?.(points);
   };
   const wait = (ms) => page.waitForTimeout(ms);
@@ -34,7 +34,12 @@ export function fingers(page, show) {
   return {
     send,
     gesture,
-    tap: async ([x, y], count = 1) => { await send("touchStart", Array(count).fill(0).map((_, i) => [x + i * 30, y])); await wait(40); await send("touchEnd", []); },
+    // Lifted 40 ms after it came down, however late a busy page takes that in: later it would be a hold.
+    tap: async ([x, y], count = 1) => {
+      const down = send("touchStart", Array(count).fill(0).map((_, i) => [x + i * 30, y]));
+      await wait(40);
+      await Promise.all([down, send("touchEnd", [])]);
+    },
     hold: async ([x, y], ms) => { await send("touchStart", [[x, y]]); await wait(ms); await send("touchEnd", []); },
     drag: (from, to, options) => gesture([[from, to]], options),
     // n fingers side by side, all moved by (dx, dy).
@@ -52,17 +57,28 @@ const center = async (locator) => {
   assert.ok(box, `${locator} is shown`);
   return [box.x + box.width / 2, box.y + box.height / 2];
 };
+// Once a scroll or a drawer has brought an element to rest: its place, the same twice.
+async function still(locator) {
+  for (let last, box = await locator.boundingBox(); ; last = box, box = await locator.boundingBox()) {
+    if (box && JSON.stringify(box) === JSON.stringify(last)) return;
+    await app.page.waitForTimeout(100);
+  }
+}
 const camera = () => app.bylonder((b) => { const c = b.views.input.editorCamera; return { position: c.position.asArray(), target: c.target.asArray() }; });
 const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-3);
 const distance = ({ position, target }) => Math.hypot(...position.map((v, i) => v - target[i]));
 const uiScale = () => app.bylonder((b) => b.userdef.preferences().view.ui_scale);
 const unit = () => app.frame().evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bl-row")));
-// The Properties editor, on its Object tab (the Default Cube's), opened from its strip where it is folded.
+// The Properties editor on the Default Cube's Object tab, opened from its strip where it is folded.
 async function objectProperties() {
+  await app.bylonder((b) => b.editor.selection.replace([b.world.scene.getNodeByName("Cube")]));
   const fold = app.locator('.dock-fold[aria-label*="Properties"]');
   if (await fold.count() && (await fold.getAttribute("aria-expanded")) !== "true") await touch.tap(await center(fold));
+  const tab = app.locator('#properties-section [role="tab"][aria-label="Object"]');
+  await still(tab);
+  await touch.tap(await center(tab));
   await app.settled();
-  await app.page.waitForTimeout(1000);
+  await still(app.locator('#properties-section [role="spinbutton"]:visible').first());
 }
 // A tap beside the open drawer closes it.
 async function closeDrawer() {
@@ -84,13 +100,15 @@ const checks = {
     const rendered = app.locator('.bl-view3d-header [data-value="RENDERED"]').first();
     const [, y] = await center(header);
     const box = await header.boundingBox();
-    while (!(await rendered.evaluate((el) => { const r = el.getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0; }))) {
+    for (let i = 0; !(await rendered.evaluate((el) => { const r = el.getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0; })); i++) {
+      assert.ok(i < 10, "drags scroll the header");
       await touch.drag([box.x + box.width - 10, y], [box.x + 10, y]);
       // Until the header's momentum scroll has stopped.
-      await app.page.waitForTimeout(1000);
+      await still(rendered);
     }
     await touch.tap(await center(rendered));
     await app.until((b) => b.views.input.state.shading === "rendered");
+    await app.settled();
     await touch.tap(await center(app.locator('.bl-view3d-header [data-value="SOLID"]').first()));
     await app.until((b) => b.views.input.state.shading === "solid");
   },
@@ -122,8 +140,8 @@ const checks = {
     if (!(await app.locator(".dock-fold").count())) return;
     await app.page.evaluate(() => localStorage.removeItem("bylonder:touch-hint"));
     await app.page.reload();
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 180000 });
-    await app.page.waitForTimeout(1000);
+    await app.running();
+    await app.settled();
     const fold = app.locator(".dock-fold").first(), drawer = app.locator(".dock-drawer");
     const strip = await fold.boundingBox(), empty = [strip.x + strip.width / 2, strip.y + strip.height - strip.width];
     await touch.tap(empty);
@@ -296,7 +314,7 @@ const checks = {
       return (await value()) - before;
     }
     // Once the region has drawn the value again, so the next drag presses the field it shows.
-    const end = async () => { await touch.send("touchEnd", []); await readout.waitFor({ state: "detached" }); await app.settled(); await app.page.waitForTimeout(1000); };
+    const end = async () => { await touch.send("touchEnd", []); await readout.waitFor({ state: "detached" }); await app.settled(); await still(field); };
     const normal = await drag(40);
     assert.match(await readout.textContent(), /Location X/);
     const shown = await field.textContent(), read = await readout.textContent();
@@ -427,20 +445,22 @@ const checks = {
     assert.equal(parseFloat(size), Math.round(20 * after * 100) / 100, "the topbar's row follows");
     await app.bylonder((b) => b.userdef.save());
     await app.page.reload();
-    await app.page.waitForFunction(() => document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.editor, null, { timeout: 180000 });
+    await app.running();
     assert.equal(await uiScale(), after);
   },
 };
 
-const filter = process.argv[2];
+const every = process.argv.includes("--devices"), filter = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 if (process.argv[1] === fileURLToPath(new URL(import.meta.url))) {
   const server = await startServer();
   const browser = await chromium.launch();
   let failed = 0;
   try {
-    for (const [device, size] of Object.entries(DEVICES)) {
+    for (const [device, size] of Object.entries(DEVICES).slice(0, every ? undefined : 1)) {
       app = await openApp(browser, server.url, { size: { width: size.width, height: size.height }, scale: size.scale ?? 1, touch: true });
       touch = fingers(app.page);
+      // A page busy with its first shaders takes touches late.
+      await app.settled();
       for (const [name, check] of Object.entries(checks)) {
         if (filter && !`${device}: ${name}`.includes(filter)) continue;
         const started = Date.now();
@@ -452,9 +472,7 @@ if (process.argv[1] === fileURLToPath(new URL(import.meta.url))) {
           failed++;
           // No finger stays down for the next check.
           await touch.send("touchEnd", []).catch(() => {});
-          const shot = `${tmpdir()}/${`touch-${device}-${name}`.replace(/\W+/g, "-")}.png`;
-          await app.page.screenshot({ path: shot }).catch(() => {});
-          console.log(`FAIL  ${device}: ${name}\n${error.stack}\nScreenshot: ${shot}`);
+          console.log(`FAIL  ${device}: ${name}\n${error.stack}\n${await evidence(app, `touch-${device}-${name}`)}`);
           app.errors.length = 0;
         }
       }

@@ -1,3 +1,4 @@
+// Shares a process
 // Camera view through an orthographic camera shows what Blender's does at the default camera zoom: the output's frame
 // at half the region, so the region spans twice the Orthographic Scale; outside camera view the scale fills the view.
 import assert from 'node:assert/strict';

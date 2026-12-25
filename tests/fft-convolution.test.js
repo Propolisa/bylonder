@@ -1,3 +1,4 @@
+// Shares a process
 // The compositor replay's FFT convolution (runtime/fft-convolution.js), Glare's Fog Glow on the GPU: its kernel's
 // spectrum, inverted, is the kernel over its normalization at each displacement, summed over a block's texels where
 // a wide kernel convolves blocks; and its domain holds every displacement within the image without wrapping.

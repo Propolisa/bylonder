@@ -1,3 +1,4 @@
+// Shares a process
 // The extras overlay draws a light's shape at its object's world matrix: a rotated Area light's rectangle lies in its
 // object's XY plane and its line points down its -Z, as Blender's overlay_light.hh draws it.
 import assert from 'node:assert/strict';
@@ -6,6 +7,7 @@ import { createLight } from '../src/blenkernel/light/light-home.js';
 import { setEvaluatedMatrix } from '../src/runtime/object-transform.js';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
 import { createExtrasOverlay } from '../src/draw/overlay-extra.js';
+import { until } from './until.js';
 
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 5, -10), scene).setTarget(Vector3.Zero());
@@ -16,7 +18,7 @@ setEvaluatedMatrix(area, babylonMatrix(Array.from(blender.m)));
 const overlay = createExtrasOverlay(scene, { objects: () => [] });
 overlay.setEnabled(true);
 const square = overlay.meshes.find((mesh) => mesh.metadata.extra.shape === 'light_area_square_lines');
-for (let i = 0; i < 20 && !square.material.getEffect()?.isReady(); i++) { scene.render(); await new Promise((r) => setTimeout(r, 50)); }
+await until(() => square.material.getEffect()?.isReady(), () => scene.render());
 scene.render();
 // The shape's matrix in Blender's axes, columns x, y, z, location.
 const m = Array.from(square.metadata.extra.matrix, (v) => Math.round(v * 1e6) / 1e6 + 0);
@@ -30,7 +32,7 @@ const spot = createLight('Spot', 'SPOT', { spot_size: 1.0, spot_blend: 0.8, shad
 spot.position.set(0, 3, 0);
 scene.render();
 const cone = overlay.meshes.find((mesh) => mesh.metadata.extra.shape === 'light_spot_lines');
-for (let i = 0; i < 20 && !cone.material.getEffect()?.isReady(); i++) { scene.render(); await new Promise((r) => setTimeout(r, 50)); }
+await until(() => cone.material.getEffect()?.isReady(), () => scene.render());
 scene.render();
 const shape = Array.from(cone.metadata.extra.matrix), [a, b] = [Math.cos(0.5), 0.8], c = a * b - a - b;
 assert.ok(Math.abs(shape[7] - Math.sqrt((a * a - a * a * c * c) / (c * c - a * a * c * c))) < 1e-6, 'the blend circle at its Spot Blend');
@@ -43,7 +45,7 @@ overlay.changed();
 overlay.setEnabled(true);
 scene.render();
 const turned = overlay.meshes.find((mesh) => mesh.metadata.extra.entry.node === parented && mesh.metadata.extra.shape === 'light_spot_lines');
-for (let i = 0; i < 20 && !turned.material.getEffect()?.isReady(); i++) { scene.render(); await new Promise((r) => setTimeout(r, 50)); }
+await until(() => turned.material.getEffect()?.isReady(), () => scene.render());
 scene.render();
 const spotMatrix = Array.from(turned.metadata.extra.matrix, (v) => Math.round(v * 1e6) / 1e6 + 0);
 assert.deepEqual(spotMatrix.slice(8, 11).map((v) => v / 10), [0, -1, 0], "the cone along the object's evaluated Z");

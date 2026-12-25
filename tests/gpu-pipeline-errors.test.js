@@ -1,3 +1,4 @@
+// Shares a process
 // WebGPU: a draw a view redoes every frame has its render pipeline made asynchronously and is skipped until it arrives;
 // any other draw (a bake, a render target) gets its pipeline at once; a pipeline the GPU rejects (FXC failing a shader
 // on D3D12) fails its effect as a compile error, once, so its meshes are skipped instead of the invalid pipeline

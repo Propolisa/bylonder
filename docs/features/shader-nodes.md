@@ -65,7 +65,7 @@ tests:
   - tests/nodes-gpu.test.js
   - tests/nodes.test.js
   - tests/draw-view.test.js
-  - tests/eevee-parity-wasm.test.js
+  - tests/world-and-parity-wasm.test.js
   - tests/export-node-material.test.js
   - tests/render.test.js
   - tests/light-shadows.test.js

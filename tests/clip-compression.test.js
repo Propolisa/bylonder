@@ -1,3 +1,4 @@
+// Shares a process
 // Clip compression (clip-export.js binaryClipKeys and the page's CLIP_KEYS_SOURCE): a bone track's keys come back as
 // matrices within the error bounds (1 mm half a meter down the bone) at every original frame, interpolated as Babylon
 // does; a slow track (an idle's sway) keeps few keys while a walk's needs most of them; a still scale is left out.

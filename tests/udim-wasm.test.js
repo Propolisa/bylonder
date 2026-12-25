@@ -1,3 +1,4 @@
+// Shares a process
 // UDIM images (Images of source TILED) as Blender's shaders sample them (imbuf/tiled-image-textures.js): two tiles that
 // are not neighbours (1001 and 1011) opened from their files as one image, packed as the layers of an array with a
 // tile map, which Blender's tiled_image_lookup reads: UV (0.5, 0.5) samples tile 1001, (0.5, 1.5) tile 1011, and

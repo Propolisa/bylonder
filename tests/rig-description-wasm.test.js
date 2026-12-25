@@ -1,11 +1,15 @@
-// A lattice in a rig's description, as the native rig runtime reads it: its object's vertex groups (each point's
-// weight) and its Hook modifiers' settings and vertex indices; a mesh's shape keys, named as their Key. The Rigged Character's body, on the runtime for an Action
-// constraint, deformed by a lattice parented to its chest whose top points a Hook on the head pulls (as Snow's face
-// mask), deforms in the page as Main's: the runtime runs the Hook, and places the lattice, which the page does not draw,
-// by its parent bone.
+// A rig's description (rig-description.js), as the native rig runtime reads it, on the Rigged Character. The scene's
+// Simplify: its viewport Max Subdivision, which caps Subdivision and Multires levels in Blender's viewport and so in the
+// meshes the export compares with. Each vertex's group indices in its weight list's order where the Armature modifier
+// preserves volume, which Blender's dual quaternion blend follows, packed and read back as the page reads it. A
+// lattice: its object's vertex groups and its Hook modifiers; a mesh's shape keys, named as their Key. The body, on the
+// runtime for an Action constraint, deformed by a lattice parented to its chest whose top points a Hook on the head
+// pulls (as Snow's face mask), deforms in the page as Main's: the runtime runs the Hook, and places the lattice, which
+// the page does not draw, by its parent bone.
 import assert from 'node:assert/strict';
 import { blendData, contextStruct } from '../src/python/bpy_rna.js';
-import { rigDescription } from '../src/io_scene_babylon/rig-description.js';
+import { packDescription, rigDescription } from '../src/io_scene_babylon/rig-description.js';
+import { unpackDescription } from '../src/io_scene_babylon/runtime/native-rig.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
 import { subscribeReports } from '../src/windowmanager/wm-reports.js';
 import { NullEngine, VertexBuffer } from '@babylonjs/core';
@@ -14,6 +18,35 @@ import { openExample } from './open-example.js';
 
 const { world, sync } = openExample('rigged-character');
 const data = blendData(), C = contextStruct(), rig = data.objects.get('Rig'), body = data.objects.get('Body');
+const key = sync.objectOf(world.objects.find((n) => n.name === 'Body')), describe = () => rigDescription(rig, [body], () => sync.blender.mesh(key));
+const objectIn = (description, name) => description.objects.find((o) => o.name === name);
+
+const { render } = C.scene;
+assert.deepEqual(describe().scene, { simplify: null }, 'none with Simplify off');
+Object.assign(render, { use_simplify: true, simplify_subdivision: 0, simplify_subdivision_render: 6 });
+sync.view();
+assert.deepEqual(describe().scene, { simplify: { enabled: true, subdivision: 0 } }, "the viewport's Max Subdivision");
+render.use_simplify = false;
+
+// A vertex in two groups or more, taken out of its first group and put back, which lists that group last.
+const at = [...body.data.vertices].findIndex((v) => v.groups.length > 1), first = body.data.vertices[at].groups[0];
+const group = body.vertex_groups[first.group], weight = first.weight;
+group.remove([at]);
+group.add([at], weight, 'REPLACE');
+sync.view();
+const stored = [...body.data.vertices].map((v) => [...v.groups].map((g) => g.group));
+assert.notDeepEqual(stored[at], [...stored[at]].sort((a, b) => a - b), 'the vertex lists its groups out of index order');
+const orderOf = ({ data: { vertex_group_order: { offsets, indices } } }) => Array.from({ length: offsets.length - 1 }, (_, v) => Array.from(indices.subarray(offsets[v], offsets[v + 1])));
+assert.deepEqual(orderOf(objectIn(describe(), 'Body')), stored, "every vertex's groups in its weight list's order");
+const { packed, arrays } = packDescription(describe());
+// The `{ array }` references back to their arrays, as the page's scheduler resolves them.
+const resolve = (value) => (Array.isArray(value) ? value.map(resolve) : value?.array !== undefined ? arrays[value.array]
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)])) : value);
+assert.deepEqual(orderOf(objectIn(unpackDescription(resolve(packed)), 'Body')), stored, 'packed and read back');
+body.modifiers.get('Armature').use_deform_preserve_volume = false;
+assert.equal(objectIn(describe(), 'Body').data.vertex_group_order, undefined, 'none without Preserve Volume');
+body.modifiers.get('Armature').use_deform_preserve_volume = true;
+
 Object.assign(rig.pose.bones.get('chest').constraints.new('ACTION'), { use_eval_time: true, eval_time: 0.5, frame_start: 1, frame_end: 21,
   use_bone_object_action: false }).action = rig.animation_data.action;
 // A twin the skeleton skins, as the rig's skeleton lives on its skinned meshes.
@@ -36,10 +69,9 @@ Object.assign(body.modifiers.new('Cage', 'LATTICE'), { object: cage });
 sync.blender.tag(sync.objectOf(world.objects.find((n) => n.name === 'Rig')), 2);
 sync.view();
 
-const key = sync.objectOf(world.objects.find((n) => n.name === 'Body'));
-const description = rigDescription(rig, [body], () => sync.blender.mesh(key)), described = description.objects.find((o) => o.name === 'Cage');
+const description = describe(), described = objectIn(description, 'Cage');
 // The body's shape keys named as its Key, which the drivers of its correctives name.
-assert.equal(description.objects.find((o) => o.name === 'Body').data.shape_keys.name, body.data.shape_keys.name, "the body's Key is named");
+assert.equal(objectIn(description, 'Body').data.shape_keys.name, body.data.shape_keys.name, "the body's Key is named");
 assert.ok(description.drivers.some((d) => d.id_type === 'KEY' && d.id === body.data.shape_keys.name), 'as its drivers name it');
 const weights = described.data.vertex_groups.find((g) => g.name === 'Top').weights;
 assert.deepEqual(weights.map((w, i) => (w ? i : -1)).filter((i) => i >= 0), TOP, 'the group holds the points assigned');
@@ -74,5 +106,5 @@ for (const f of [1, 11, 21]) {
 }
 blend.dispose();
 written.remove();
-console.log("Rig description lattice: a lattice's vertex groups and Hooks are described, and a bone-parented lattice with a Hook deforms the body in the page as Main's");
+console.log("Rig description: the scene's Simplify and each vertex's group order are described; a lattice's vertex groups and Hooks are described, and a bone-parented lattice with a Hook deforms the body in the page as Main's");
 process.exit(0);

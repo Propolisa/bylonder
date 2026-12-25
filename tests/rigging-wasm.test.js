@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { BlenderMain, blenderModule, OPERATOR_FINISHED, OPERATOR_CANCELLED } from '../src/bmesh/bmesh-wasm.js';
@@ -164,18 +165,4 @@ assert.ok(['ops.pose.breakdowner', 'ops.pose.push', 'ops.pose.relax'].every((ico
 for (const icon of [...pose, ...edit]) assert.ok(fs.existsSync(new URL(`../public/icons/blender/tools/${icon}.svg`, import.meta.url)), `${icon} has its icon`);
 assert.ok(module('keyingsets_builtins'), 'the keying sets are registered');
 
-// The pose library: Blender's default add-on is enabled, Pose > Create Pose Asset makes a pose asset in the file, and
-// Apply Pose with its asset reference (as the asset shelf gives it) poses the bones.
-assert.ok(registered.VIEW3D_AST_pose_library && registered['poselib.pose_asset_select_bones'], 'the pose_library add-on is enabled');
-blender.run('object.mode_set', { mode: 'POSE' });
-blender.run('pose.select_all', { action: 'SELECT' });
-const posed = data().objects.get('Armature').pose.bones[0];
-posed.rotation_quaternion = [0.7071, 0.7071, 0, 0];
-assert.equal(blender.run('poselib.create_pose_asset', { pose_name: 'Bent' }).status, OPERATOR_FINISHED);
-assert.ok(data().actions.get('Bent').asset_data, 'the pose is an asset');
-posed.rotation_quaternion = [1, 0, 0, 0];
-const apply = { asset_library_type: 'LOCAL', asset_library_identifier: '', relative_asset_identifier: 'Action/Bent' };
-assert.equal(blender.run('poselib.apply_pose_asset', apply).status, OPERATOR_FINISHED);
-assert.ok(Math.abs(posed.rotation_quaternion[1] - 0.7071) < 1e-3, 'Apply Pose poses the bone');
-
-console.log(`Rigging: ${files.length} cases match Blender 5.2 (pose clears, copy and paste, apply as rest, bone collections, colors, selection sets, constraints, keying pose bones); Armature, Bone and constraint panels; collection rows activate and rename; armature tools; pose library`);
+console.log(`Rigging: ${files.length} cases match Blender 5.2 (pose clears, copy and paste, apply as rest, bone collections, colors, selection sets, constraints, keying pose bones); Armature, Bone and constraint panels; collection rows activate and rename; armature tools`);

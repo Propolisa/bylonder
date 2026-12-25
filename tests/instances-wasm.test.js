@@ -1,3 +1,4 @@
+// Shares a process
 // Geometry nodes' instances as the view draws them (main-api.cc main_instances, read from the evaluated Instances) are
 // Blender's dupli list's (object_duplilist, as Depsgraph.object_instances iterates it): an instance of instances, a
 // realized branch that becomes the object's own mesh, and an object instanced by Object Info.

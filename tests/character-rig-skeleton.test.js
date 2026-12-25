@@ -1,3 +1,4 @@
+// Shares a process
 // A character poses the skeleton its armature's constraints solve (the IR's pose entity names it), not whichever of the
 // armature's skeletons (one per skinned mesh space) comes first.
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// Shares a process
 // A light that becomes an area light at an index a material drew before brings the area light functions with it
 // (AREALIGHTUSED), on PBR and Standard materials: Babylon adds that define only when it rebuilds the defines' keys. An
 // area light past the lights a material draws (maxSimultaneousLights), or on an unlit material, is neither defined nor

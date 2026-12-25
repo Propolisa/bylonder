@@ -1,3 +1,4 @@
+// Shares a process
 // A character's schedule (runtime/character/quality.js createSchedule): off screen it advances only its clocks and
 // root, its pose left as last drawn; on tier C a small one (far from the camera) poses every other frame, the skipped
 // time running with the next, so its clocks keep time; near, or on tier A, every frame.

@@ -1,3 +1,4 @@
+// Shares a process
 // Undo restores animation channels by what changed (editors/undo/storage.js restoreChannels): of a rig's thousands of
 // channels, only those whose value differs from the step's are set again, as each set writes Main and evaluates it
 // (Snow's undo spent 13 s setting every channel back to the value it already had).

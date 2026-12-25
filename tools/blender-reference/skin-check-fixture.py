@@ -1,4 +1,4 @@
-# Writes tests/fixtures/skin-check-rig.blend for tests/export-skin-check-clips-wasm.test.js: a rig on the native rig
+# Writes tests/fixtures/skin-check-rig.blend for tests/export-rig-verdicts-wasm.test.js: a rig on the native rig
 # runtime (an Action constraint with no influence) whose B-Bone a tube is weighted to, a Corrective Smooth after its
 # Armature. Its timeline action holds the B-Bone straight, where the smooth does nothing; a second action, shipped as a
 # clip from a muted NLA track, bends it, where Babylon's skin, which leaves the smooth out, misses Blender's.

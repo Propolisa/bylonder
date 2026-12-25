@@ -1,3 +1,4 @@
+// Shares a process
 // A curve object the viewport draws (its wire mesh, main-api.cc object_mesh_eval) keeps its evaluated geometry as
 // Blender has it: Geometry Nodes reading it by Object Info see its curves only, not the drawn wire as a mesh as well.
 import assert from 'node:assert/strict';

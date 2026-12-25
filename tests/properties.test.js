@@ -1,3 +1,4 @@
+// Shares a process
 // Bylonder's RNA over a NullEngine scene, as the scene sync reads it (makesrna/rna-bylonder.js): a text object's and a
 // curve's data, a material's Principled BSDF, and light and camera data read and write through in Blender's units.
 import assert from 'node:assert/strict';

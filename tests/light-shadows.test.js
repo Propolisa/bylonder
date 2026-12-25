@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's lights cast shadows as Babylon's shadow generators: one for each light whose Cast Shadow is on (an area
 // light's a cube from its center while Area Light Shadows is on), objects casting as their Visibility > Shadow says,
 // drawn only for views that show the scene's lights.
@@ -13,6 +14,7 @@ import { areaLightShadows } from '../src/blenkernel/light/area-light.js';
 
 const engine = new NullEngine();
 // A NullEngine compiles no shader: every caster's shadow shader counts as ready.
+const { isReady } = ShadowGenerator.prototype;
 ShadowGenerator.prototype.isReady = () => true;
 // The app's WebGL 2 engine has cascades (texture arrays with a depth texture); a NullEngine stands in for them.
 Object.assign(engine, { createDepthStencilTexture: () => null });
@@ -159,4 +161,5 @@ assert.ok(mean.length() < 0.02, 'around the center');
   shadows.changed();
   assert.equal(frame(), true, 'Main evaluated: drawn again');
 }
+ShadowGenerator.prototype.isReady = isReady;
 console.log('Light shadows: a generator for each light that casts, casters by their shadow visibility passed');

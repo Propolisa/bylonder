@@ -450,12 +450,17 @@ def main():
     generated = sum(len(s['generated']) for s in driver.status.values())
     fixes = sum(f['js'].count('/*FIX') for e in driver.modules.values() for f in e['functions'].values())
     print(f'{generated} functions generated, {fixes} FIX marks', file=sys.stderr)
+    unfinished = False
     for module, status in driver.status.items():
         if status['missing']:
+            unfinished = True
             print(f'missing in {module}: {", ".join(status["missing"])}', file=sys.stderr)
         for name, detail in status['shimmed'].items():
             if detail:
+                unfinished |= 'signature' in detail and 'override' not in detail
                 print(f'shim {module} {name}: {detail}', file=sys.stderr)
+    if unfinished:
+        sys.exit('ports are missing, or a shim whose parameters differ from Blender\'s gives no port-override reason')
 
 
 if __name__ == '__main__':

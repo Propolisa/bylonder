@@ -1,8 +1,8 @@
 name: Gates
 
 # The gates before main (scripts/gates.mjs) on GitHub's runners, each part on a machine of its own: one production
-# build, the unit tests, the production check and the e2e smoke checks a push's changes reach (all of them and the
-# workflows when every check is needed), in shards. A manual run (workflow_dispatch) runs every check and workflow.
+# build, the unit tests, the production check and the e2e smoke checks a push's changes reach, in shards (all of them, the
+# workflows and the touch checks when every check is needed). A manual run (workflow_dispatch) runs every check and workflow.
 on:
   push:
     branches: ['claude/**']
@@ -78,6 +78,14 @@ jobs:
             public/webgpu
             public/babylon-assets
           key: babylon-assets-${{ hashFiles('scripts/babylon-assets.mjs') }}
+      # Each test's time and peak memory in the last run, which scripts/run-tests.mjs plans by.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            node_modules/.cache/test-times.json
+            node_modules/.cache/test-peaks.json
+          key: test-times-${{ github.run_id }}
+          restore-keys: test-times-
       - run: npm test
 
   browser:
@@ -112,8 +120,8 @@ jobs:
         run: |
           set -- ${{ matrix.run }}
           export SMOKE_CHECKS="$(cat smoke-checks.txt)"
-          if [ "$1" = prod ]; then node tests/e2e/prod.mjs; else SHARD=$2 node tests/e2e/$1.mjs; fi
-      # A failing check's pictures (tests/e2e/prod.mjs pixelDifference).
+          SHARD=${2:-0/1} node tests/e2e/$1.mjs
+      # A failing check's pictures (tests/e2e/app.mjs evidence).
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -1,9 +1,11 @@
+// Shares a process
 // A 3D Viewport draws a surface whose shader still compiles with Blender's default surface, as EEVEE does, and counts
 // the shaders left; once compiled, the surface draws its own material again. A shader recompiling (a light added) counts
 // as compiling too: Babylon would draw the previous one meanwhile (its shader hot swap).
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, PBRMaterial, Scene, Vector3 } from '@babylonjs/core';
 import { createShaderCompile } from '../src/draw/shader-compile.js';
+import { until } from './until.js';
 
 const scene = new Scene(new NullEngine()), camera = new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
 const material = new PBRMaterial('Slow', scene), mesh = Object.assign(MeshBuilder.CreateSphere('Sphere', {}, scene), { material });
@@ -29,13 +31,8 @@ assert.ok(!mesh.getMaterialForRenderPass(camera.renderPassId), 'put back once th
 assert.ok(defines(), 'the view pass has its defines again once put back');
 
 compiling = false;
-for (let i = 0; i < 50; i++) {
-  drawn = compile.use(camera);
-  if (!mesh.getMaterialForRenderPass(camera.renderPassId)) break;
-  drawn();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-}
-assert.equal(mesh.getMaterialForRenderPass(camera.renderPassId)?.name, undefined, 'its own material once compiled');
+drawn = compile.use(camera);
+await until(() => !mesh.getMaterialForRenderPass(camera.renderPassId), () => { drawn(); drawn = compile.use(camera); }); // its own material once compiled
 assert.equal(compile.queued, 0);
 assert.equal(restarts, 1, 'films start again once all compiled');
 drawn();

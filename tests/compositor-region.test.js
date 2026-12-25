@@ -1,3 +1,4 @@
+// Shares a process
 // A view composites the part of its render Blender's viewport compositor does (draw/engines/compositor
 // compositor_engine.cc Context::get_camera_region): in camera view the camera's frame within the view, else all of it.
 import assert from 'node:assert/strict';

@@ -33,10 +33,8 @@ code:
   - src/io_scene_babylon/scene-patch.js
   - src/io_scene_babylon/runtime/scene-tables.js
 tests:
-  - tests/package-preview-wasm.test.js
   - tests/export-scoped-wasm.test.js
   - tests/live-package-wasm.test.js
-  - tests/export-patch-wasm.test.js
   - tests/export-patch-apply-wasm.test.js
   - tests/export-patch-integrity-wasm.test.js
   - tests/e2e/smoke.mjs

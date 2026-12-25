@@ -1,3 +1,4 @@
+// Shares a process
 // The Pose an effect writes (runtime/character/pose-api.js): local writes and reads per bone, and world matrices from
 // the parents, a write earlier in the same step showing at once in a child's world matrix.
 import assert from 'node:assert/strict';

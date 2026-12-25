@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { NullEngine, Scene, Texture } from '@babylonjs/core';
 import '../src/overrides/babylon/srgb-texture-parse.js';

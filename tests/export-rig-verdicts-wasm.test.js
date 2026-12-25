@@ -1,7 +1,10 @@
 // A full export takes the rig judgement an earlier export made of the same content (rig-verdicts.js), and judges again
 // once the content changes: the rig of tools/blender-reference/skin-check-fixture.py, whose tube the judgement keeps on
-// the native rig runtime. Its kept verdict, made to say Babylon's skin matches the tube, is what the next export
-// follows (it skins the tube, no checks run); a moved vertex of the tube judges again and puts it back on the runtime.
+// the native rig runtime: weighted to a B-Bone, a Corrective Smooth after its Armature, its skin passes where the
+// timeline holds the B-Bone straight (nothing to smooth), yet misses where the shipped clip bends it, whose frames are
+// judged too (Snow's head was skinned from the timeline's frames and swelled in his dialogue). Its kept verdict, made
+// to say Babylon's skin matches the tube, is what the next export follows (it skins the tube, no checks run); a moved
+// vertex of the tube judges again and puts it back on the runtime.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { blendData } from '../src/python/bpy_rna.js';
@@ -12,11 +15,12 @@ import { openExample } from './open-example.js';
 const { world, sync } = openExample(fileURLToPath(new URL('./fixtures/skin-check-rig.blend', import.meta.url)));
 sync.view();
 const runtimeMeshes = async () => {
-  const pose = Object.values(JSON.parse((await exportModule(world))['scene.ir.json']).entities).find((e) => e.type === 'constraints:POSE');
+  const pose = Object.values(JSON.parse((await exportModule(world, { animations: 'BOTH' }))['scene.ir.json']).entities).find((e) => e.type === 'constraints:POSE');
+  assert.equal(pose?.implementation, 'native-rig', 'the rig runs on the native runtime');
   return Object.keys(pose?.inputs.native?.meshes ?? {});
 };
 
-assert.ok((await runtimeMeshes()).includes('Tube'), 'judged, the tube deforms on the native rig runtime');
+assert.ok((await runtimeMeshes()).includes('Tube'), "judged on the clip's frames too, the tube deforms on the native rig runtime");
 assert.equal(verdicts.size, 1, 'the judgement is kept by its content');
 const [kept] = verdicts.values();
 kept.skinDeviation = kept.skinDeviation.map(([name, distance]) => [name, name === 'Tube' ? 0 : distance]);

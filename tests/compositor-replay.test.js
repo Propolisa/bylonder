@@ -7,14 +7,13 @@
 // against tests/fixtures/compositor-image-stores.json (UPDATE=1 writes it), so a Blender update shows what changed.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import '../src/python/bpy_interface.js';
 import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 import { compute } from '../src/compositor/compositor-shaders.js';
 import { formatChannels, imageStores, nodeRecording, resolveSource, uploadFloats } from '../src/compositor/compositor-replay.js';
 import { declaration } from '../src/nodes/blender/declarations.js';
-import { GL_ARGS } from './e2e/tools.mjs';
+import { gpuBrowser } from './gpu-browser.js';
 
 // How each compute shader of Blender's compositor writes its images (imageStores), by file.
 const STORES = new URL('./fixtures/compositor-image-stores.json', import.meta.url);
@@ -23,12 +22,6 @@ if (process.env.UPDATE) writeFileSync(STORES, JSON.stringify(stores, null, 1) + 
 assert.deepEqual(stores, JSON.parse(readFileSync(STORES, 'utf8')), "Blender's compute shaders write their images differently: check compositor-replay.js imageStores, then UPDATE=1");
 const kinds = Object.values(stores).map(({ stores: s, shares }) => (shares ? 'shared' : Object.values(s).flat().every((k) => k === 'texel') ? 'texel' : Object.values(s).flat().every((k) => k === 'texel' || k === 'transposed') ? 'transposed' : 'other'));
 console.log(`compositor-replay: ${kinds.filter((k) => k === 'texel' || k === 'transposed').length} of ${kinds.length} compute shaders replay as fragment passes`);
-
-let chromium;
-try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {
-  console.log('compositor-replay: skipped, Playwright is not installed');
-  process.exit(0);
-}
 
 const { width, height, cases } = JSON.parse(readFileSync(new URL('./fixtures/blender-compositor-gpu.json', import.meta.url)));
 // compositor-cpu-wasm.test.js's images: blender-reference/compositor-fixtures.py pixel and large_pixel.
@@ -179,7 +172,7 @@ function replay(runs) {
   } catch (error) { return { error: error.message }; } });
 }
 
-const browser = await chromium.launch({ args: GL_ARGS });
+const browser = await gpuBrowser('compositor-replay');
 try {
   const page = await browser.newPage();
   const results = await page.evaluate(replay, runs);

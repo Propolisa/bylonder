@@ -1,14 +1,16 @@
+// Shares a process
 // Opening a .blend (File > Open): Blender's reader in the module puts the file's data in Main and the scene sync makes it
 // Babylon's (main-sync.js adopt), as a project's code opens it before the world starts (sdk.openBlend). A file Bylonder
-// wrote opens as it was saved; a file the reference Blender made opens with the objects, transforms, data, materials,
-// modifiers, keys and collections Blender reads in it (tools/blender-reference/blend-check.py).
+// wrote (File > Save As) opens as it was saved, here and in the reference Blender, which renders it too; a file the
+// reference Blender made opens with the objects, transforms, data, materials, modifiers, keys and collections Blender
+// reads in it (tools/blender-reference/blend-check.py).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NullEngine, Scene, Vector3, PointLight, FreeCamera, PBRMaterial, Color3, Quaternion } from '@babylonjs/core';
+import { NullEngine, Scene, TransformNode, Vector3, PointLight, DirectionalLight, FreeCamera, PBRMaterial, Color3, Quaternion } from '@babylonjs/core';
 import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { createBlenderIDs } from '../src/blenkernel/blender-ids.js';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';
@@ -31,7 +33,7 @@ import { objectMesh } from '../src/editors/object/object-mesh.js';
 import { createCurveObjects } from '../src/editors/curve/curve-objects.js';
 import { referenceBlender } from './blender-reference.js';
 import { solidSurface } from '../src/draw/workbench.js';
-import { blendData } from '../src/python/bpy_rna.js';
+import { blendData, setContextPointer } from '../src/python/bpy_rna.js';
 import { fileWorkspaces } from '../src/editors/screen/file-workspaces.js';
 import screens from '../src/editors/screen/screens.json' with { type: 'json' };
 
@@ -81,35 +83,59 @@ const opening = (bytes, report = []) => async (scene, animation) => {
 const rna = (world) => createRNA({ world });
 const object = (world, name) => rna(world).pointer('Object', world.objects.find((n) => n.name === name));
 
-// Round trip: Bylonder's scene saved and opened again.
-const saved = await makeWorld(async (scene, animation) => {
+// Round trip: Bylonder's scene saved and opened again, with a material, modifiers, a parent, keys, a sun and a collection.
+const saved = await makeWorld(async (scene) => {
   const mesh = mesh_serialize(primitive_add('mesh.primitive_cube_add'));
+  const pivot = new TransformNode('Pivot', scene);
+  pivot.metadata = { wbId: 'pivot' };
+  pivot.position = new Vector3(0, 1, 0);
   const cube = buildMesh(scene, 'Cube', { mesh });
   cube.metadata = { wbId: 'cube', wbCreation: { mesh } };
+  cube.parent = pivot;
   cube.position = new Vector3(1, 2, 3);
   cube.rotation = new Vector3(0.1, 0.2, 0.3);
   cube.material = Object.assign(new PBRMaterial('Red', scene), { albedoColor: new Color3(0.8, 0.1, 0.1), metallic: 0.3, roughness: 0.6 });
   addModifier(cube, 'SUBSURF', { levels: 2 });
+  const row = buildMesh(scene, 'Row', { mesh });
+  row.metadata = { wbId: 'row', wbCreation: { mesh } };
+  row.position = new Vector3(-4, 0, 0);
+  addModifier(row, 'ARRAY', { count: 3, 'relative_offset_displace[0]': 1.5 });
   const light = asObject(new PointLight('Light', new Vector3(4, 6, 1), scene));
   light.metadata = { wbId: 'light' };
+  const sun = asObject(new DirectionalLight('Sun', new Vector3(-1, -2, 1), scene));
+  sun.metadata = { wbId: 'sun' };
   const camera = asObject(new FreeCamera('Camera', new Vector3(7, 5, -7), scene));
   camera.metadata = { wbId: 'camera' };
-  camera.setTarget(Vector3.Zero());
+  camera.setTarget(new Vector3(2, 3, 3));
   scene.activeCamera = camera;
-  void animation;
-  return [cube, light, camera];
+  return [pivot, cube, row, light, sun, camera];
 });
-saved.world.animation.insert([saved.world.animation.ref('object:cube', 'position.x')], 1);
-const bytes = saved.sync.writeBlend('/round.blend');
+{
+  const { animation, objects, collections } = saved.world, x = [animation.ref('object:cube', 'position.x')];
+  animation.insert(x, 1);
+  objects.find((n) => n.name === 'Cube').position.x = 3;
+  animation.insert(x, 20);
+  collections.create({ name: 'Props', objects: ['cube'], move: true });
+}
+const NAMES = ['Camera', 'Cube', 'Light', 'Pivot', 'Row', 'Sun'];
+const placed = ({ world }) => NAMES.map((name) => { const ob = object(world, name); return [...ob.location, ...ob.rotation_euler, ...ob.scale]; });
+const bytes = saved.sync.writeBlend('/round.blend'), places = placed(saved);
 saved.sync.dispose();
 const warnings = [];
 const opened = await makeWorld(opening(bytes, warnings));
 assert.deepEqual(warnings, [], 'a file Bylonder wrote opens whole');
-assert.deepEqual(opened.world.objects.map((n) => n.name).sort(), ['Camera', 'Cube', 'Light']);
-for (const name of ['Cube', 'Light', 'Camera']) {
-  const [a, b] = [object(saved.world, name), object(opened.world, name)];
-  assert(close([...a.location], [...b.location]) && close([...a.rotation_euler], [...b.rotation_euler]) && close([...a.scale], [...b.scale]),
-    `${name} opens where it was saved: ${[...b.location]} ${[...b.rotation_euler]}`);
+assert.deepEqual(opened.world.objects.map((n) => n.name).sort(), NAMES);
+placed(opened).forEach((place, i) => assert(close(place, places[i]), `${NAMES[i]} opens where it was saved: ${place}, ${places[i]}`));
+{
+  setContextPointer(opened.sync.blender.C);
+  const { objects, collections } = blendData(), cube = objects.get('Cube'), [array] = objects.get('Row').modifiers;
+  assert.deepEqual([cube.parent.name, cube.rotation_mode], ['Pivot', 'YXZ']);
+  assert.deepEqual([array.type, array.count, ...array.relative_offset_displace], ['ARRAY', 3, 1.5, 0, 0], "Blender's Array");
+  assert.deepEqual([...collections.get('Props').objects].map((ob) => ob.name), ['Cube']);
+  assert.equal(objects.get('Sun').data.type, 'SUN');
+  assert(Math.abs(objects.get('Light').data.energy - 4 * Math.PI) < 1e-3, "Babylon's intensity 1 as Blender's glTF importer reads it (Unitless: 4 pi W)");
+  const keys = opened.world.animation.serialize().action.tracks.find((t) => t.path === 'position.x').keys;
+  assert.deepEqual(keys.map((k) => [k.frame, k.value]), [[1, 1], [20, 3]]);
 }
 const cube = opened.world.objects.find((n) => n.name === 'Cube');
 assert.equal(objectMesh(cube).faces_num, 6, 'the geometry is Babylon\'s');
@@ -118,6 +144,40 @@ assert(close(cube.material.albedoColor.asArray(), [0.8, 0.1, 0.1]) && Math.abs(c
 assert.equal(opened.scene.activeCamera?.name, 'Camera');
 opened.sync.flush();
 assert.deepEqual(opened.sync.check(), [], 'Babylon and Main agree after opening');
+
+// The round trip's file as Blender reads it, and rendered with Cycles, small and with few samples.
+function checkInBlender(file, run) {
+  writeFileSync(file, bytes);
+  const out = run([file, '--python', join(root, 'tools/blender-reference/blend-check.py'), '--', `${file}.png`, 'CYCLES', '4', '5']);
+  const line = (name) => {
+    const found = out.split('\n').find((l) => l.startsWith(`${name} `));
+    assert(found, `Blender read the file:\n${out.slice(-2000)}`);
+    return JSON.parse(found.slice(name.length));
+  };
+  const read = line('BLEND-CHECK'), ob = read.objects;
+  assert.deepEqual(Object.keys(ob).sort(), NAMES);
+  assert.deepEqual(ob.Row.modifiers.map((m) => [m.type, m.count, m.relative_offset_displace]), [['ARRAY', 3, [1.5, 0, 0]]], "Blender's Array");
+  // At frame 1, where Blender evaluates the location F-Curve to x = 1.
+  assert(close(ob.Cube.location, [1, 3, 2]) && ob.Cube.parent === 'Pivot', `Cube in Blender's axes: ${JSON.stringify(ob.Cube)}`);
+  assert.equal(ob.Cube.rotation_mode, 'YXZ');
+  assert(close(ob.Cube.rotation, [-0.1, -0.3, -0.2]));
+  assert.deepEqual([ob.Cube.data.verts, ob.Cube.data.faces], [8, 6], 'the geometry, filled as Main was written');
+  assert.deepEqual(ob.Cube.modifiers.map((m) => [m.type, m.levels]), [['SUBSURF', 2]]);
+  assert.deepEqual(ob.Cube.materials, ['Red']);
+  assert.equal(ob.Cube.bylonder_id, 'cube');
+  const principled = read.materials.Red.tree.nodes['Principled BSDF'];
+  assert(close(principled.inputs['Base Color'], [0.8, 0.1, 0.1, 1]) && Math.abs(principled.inputs.Metallic - 0.3) < 1e-5, JSON.stringify(principled));
+  assert.deepEqual([ob.Light.data.light, ob.Sun.data.light, ob.Camera.data.camera], ['POINT', 'SUN', 'PERSP']);
+  assert(Math.abs(ob.Light.data.energy - 4 * Math.PI) < 1e-3);
+  assert.deepEqual(read.collections.Props, ['Cube']);
+  // The camera looks at the cube: the middle of the render is not the world's color, which fills the corners.
+  const render = line('BLEND-RENDER');
+  assert(render.middle.some((v, i) => Math.abs(v - render.corners[i]) > 0.05), `the render shows the scene: ${JSON.stringify(render)}`);
+  const keys = ob.Cube.animation?.fcurves.find((f) => f.path === 'location' && f.index === 0)?.keys;
+  assert(keys && close(keys.flat(), [1, 1, 20, 3]), `location keys: ${JSON.stringify(ob.Cube.animation)}`);
+  assert.equal(read.world?.tree.nodes.Background.type, 'ShaderNodeBackground');
+  assert.equal(read.scene.camera, 'Camera');
+}
 
 // A file opened over a Main that held a keyed object (an example run after another): the read freed it, so no id or
 // track stands for it any more (issue #130).
@@ -132,14 +192,15 @@ assert.deepEqual(opened.sync.check(), [], 'Babylon and Main agree after opening'
   assert.deepEqual(animation.action.tracks, [], 'no track reads the freed object\'s F-Curves');
 }
 
-// A file the reference Blender made.
+// The reference Blender opens the file Bylonder wrote, and makes one that Bylonder opens.
 const reference = referenceBlender();
-if (!reference) console.log('.blend: a file Bylonder wrote opens again (no reference Blender to make a user\'s file)');
+if (!reference) console.log('.blend: a file Bylonder wrote opens again (no reference Blender to read it or to make a user\'s file)');
 else {
   const dir = mkdtempSync(join(tmpdir(), 'blend-read-'));
   try {
-    const file = join(dir, 'user.blend');
     const run = (args) => execFileSync(reference, ['-b', '--factory-startup', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+    checkInBlender(join(dir, 'round.blend'), run);
+    const file = join(dir, 'user.blend');
     run(['--python', join(root, 'tools/blender-reference/user-file.py'), '--', file]);
     const line = run([file, '--python', join(root, 'tools/blender-reference/blend-check.py')]).split('\n').find((l) => l.startsWith('BLEND-CHECK '));
     const expected = JSON.parse(line.slice('BLEND-CHECK '.length));

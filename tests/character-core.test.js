@@ -1,3 +1,4 @@
+// Shares a process
 // The character animation core (runtime/character/core.js) on the basic test rig (a Mixamo-named skeleton with Idle,
 // Walk, Run and Jump made in code), by the guide's rules: roles found by their Mixamo names; one clock per source
 // however many layers play it; `once` ends and resolves `done`, a switch first resolves it as interrupted; a switch

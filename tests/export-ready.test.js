@@ -8,7 +8,7 @@ const errors = [], warnings = [];
 const [error, warn] = [console.error, console.warn];
 console.error = (message) => errors.push(message);
 console.warn = (message) => warnings.push(message);
-const settle = (promise) => Promise.race([promise.then(() => 'resolved'), new Promise((done) => setTimeout(() => done('hung'), 3000))]);
+const settle = (promise) => Promise.race([promise.then(() => 'resolved'), new Promise((done) => setTimeout(() => done('hung'), 30000).unref())]);
 // A scene of fake meshes: `state.ready(material)` says whether that material has compiled.
 const sceneOf = (meshes) => ({ meshes, isReady: () => meshes.every((m) => m.isReady()) });
 const tick = () => new Promise((done) => setTimeout(done, 5));

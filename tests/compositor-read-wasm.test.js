@@ -1,3 +1,4 @@
+// Shares a process
 // A .blend's compositing node group opens as the compositor's graph (main-view.js adoptScene, compositor-tree.js): its
 // Render Layers is the main rendering, its Group Output the output block, its other nodes Blender's blocks with the
 // file's values and menus, linked as in the tree through its reroutes; nodes Bylonder does not run are named.
@@ -15,6 +16,7 @@ import { createCompositor } from '../src/compositor/compositor.js';
 import { blendData, idStruct } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
 import { kw } from '../src/windowmanager/wm-operators.js';
+import { until } from './until.js';
 
 const notices = [];
 const open = (bytes) => {
@@ -49,7 +51,7 @@ links.new(glare.outputs.get('Image'), output.inputs[0]);
 links.new(glare.outputs.get('Image'), viewer.inputs.get('Image'));
 
 const { world } = open(sync.blender.writeBlend('/compositing.blend'));
-await new Promise((resolve) => setTimeout(resolve));
+await until(() => world.compositor.graph);
 const { graph } = world.compositor;
 assert.ok(graph, "the file's compositing node group is the compositor's graph");
 const block = (idname) => graph.attachedBlocks.find((b) => b.idname === idname);
@@ -72,7 +74,7 @@ console.log("Compositor: a .blend's compositing node group opens as the composit
 // The Compositor edits Main's group as Blender's (node-drawing.js): the graph follows each edit, a value on its block,
 // a new node, link or mute rebuilt from the tree (a NullEngine builds no frame graph: the graph is checked, not drawn).
 const { world: edited, sync: editedSync } = open(sync.blender.writeBlend('/compositing.blend'));
-await new Promise((resolve) => setTimeout(resolve));
+await until(() => edited.compositor.main);
 const c = edited.compositor, group = idStruct(editedSync.blender.scene).compositing_node_group;
 assert.ok(c.main, "the graph is Main's compositing node group, the tree final renders composite");
 // A NullEngine cannot build the views' frame graph: the scene still composites its tree in final renders.

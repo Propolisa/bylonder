@@ -1,3 +1,4 @@
+// Shares a process
 // Babylon's geometry buffer shader in WGSL converts a gamma albedo texture's vec3 color with the vec3 conversion, which
 // WebGPU accepts, however Babylon's shader module loads after the override.
 import assert from 'node:assert/strict';

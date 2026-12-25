@@ -125,7 +125,7 @@ what).
   so Blender opens it with its own UI, as it does a file saved without UI.
 - **Files.** `src/port/wasm.js` gives the module an in-memory WASI file system (`files`); the writer writes there and
   `writeBlend` reads the bytes back.
-- **Checked.** `tests/blend-write.test.js` saves a scene and reads it in the reference Blender
+- **Checked.** `tests/blend-read.test.js` saves a scene and reads it in the reference Blender
   (`tools/blender-reference/blend-check.py`, which can also render it): objects, transforms, parents, geometry,
   material slots and Principled BSDF inputs, modifiers, F-Curve keys, world and camera.
 - **Opening** runs Blender's own path: `readfile.cc` with all of versioning reads the file from memory

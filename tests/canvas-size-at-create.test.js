@@ -1,3 +1,4 @@
+// Shares a process
 // A project's scene is made with the engine at its view's size (Still Life's glow layer, Dusk Coast's god rays): made
 // on the app's 1 by 1 working canvas, their textures were empty, which WebGPU fails along with the frame's other passes
 // (Still Life's and Orrery's Render Image drew black).
@@ -18,4 +19,3 @@ assert.deepEqual(glow._mainTextureDesiredSize, { width: 640, height: 360 }, "the
 sizeToCanvas(engine, { clientWidth: 0, clientHeight: 0 });
 assert.deepEqual(size, [1, 1], 'a view not laid out yet still gives a size');
 console.log('Canvas size at create: a project sizes its render targets from its view');
-process.exit(0);

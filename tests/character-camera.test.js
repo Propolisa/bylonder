@@ -1,3 +1,4 @@
+// Shares a process
 // followCamera (runtime/character/camera.js): the scene's camera starts behind the character looking at a point above
 // it, keeps its distance as it moves, and the default input then walks it away from the camera.
 import assert from 'node:assert/strict';

@@ -14,6 +14,7 @@ import { menuTree, regionPanels } from '../src/editors/interface/ui-tree.js';
 import { blendData, contextStruct, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { startPython, pythonRunning } from '../src/python/python.js';
 import { files } from '../src/port/wasm.js';
+import { until } from './until.js';
 
 const SPACE_VIEW3D = 1, SPACE_TEXT = 9, SPACE_CONSOLE = 18;
 const main = blenderMain();
@@ -235,9 +236,7 @@ assert.ok(unhandled.length > 0, 'and afterwards an operator the window does not 
 const installFromDisk = async (name, bytes, installed) => {
   setFileChooser({ open: async ({ filter_glob }) => (assert.match(filter_glob, /\*\.py/), { files: [[name, bytes]] }), options: async () => true });
   view.inContext(RGN_TYPE_WINDOW, () => main.invoke('extensions.package_install_files', {}, {}));
-  for (let i = 0; i < 200 && !files.has(installed); i++) await new Promise((resolve) => setTimeout(resolve, 20)), window.tick();
-  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 20)), window.tick();
-  assert.ok(files.has(installed), `${name} is installed as ${installed}`);
+  await until(() => files.has(installed) && !window.modalOperator, () => window.tick());
 };
 await installFromDisk('scatter_cubes.py', readFileSync(new URL('../examples/python/scatter_cubes.py', import.meta.url)), '/user/5.2/scripts/addons/scatter_cubes.py');
 run(`import bpy, addon_utils

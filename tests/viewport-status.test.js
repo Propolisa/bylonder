@@ -1,3 +1,4 @@
+// Shares a process
 // The 3D Viewport's "(frame) Collection | Object" line names the active collection, as Blender's draw_selected_name
 // does (CTX_data_collection), not the collection the active object is in. In Object Mode the status bar shows Blender's
 // own statistics, which count instances too.

@@ -16,6 +16,13 @@ const BASELINE = new URL("../fixtures/perf-baseline.json", import.meta.url);
 const demoPath = (id) => fileURLToPath(new URL(`../../.tools/blender-demo-files/${id}.blend`, import.meta.url));
 
 const demos = DEMOS.filter((id) => existsSync(demoPath(id)));
+const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : null;
+// Measured elsewhere, nothing here can fail. The machine's name ends with its GPU's, known once the app runs.
+const computer = `${process.platform}, ${cpus()[0].model.trim()}`;
+if (baseline && !baseline.machine.startsWith(computer) && !process.env.UPDATE) {
+  console.log(`skip: the baseline is from another machine (${baseline.machine})`);
+  process.exit(0);
+}
 const missing = DEMOS.filter((id) => !demos.includes(id));
 if (missing.length) console.log(`skip ${missing.join(", ")}: not in .tools/blender-demo-files (the dev server downloads a demo file there on first open)`);
 if (!demos.length) process.exit(0);
@@ -75,7 +82,7 @@ try {
   for (const id of demos) {
     const started = Date.now();
     app = await open(browser, server.url, id);
-    machine ??= `${process.platform}, ${cpus()[0].model.trim()}, ${await app.bylonder((b) => b.world.engine.getGlInfo?.().renderer ?? b.world.engine.description)}`;
+    machine ??= `${computer}, ${await app.bylonder((b) => b.world.engine.getGlInfo?.().renderer ?? b.world.engine.description)}`;
     results[id] = {};
     for (const shading of SHADINGS) results[id][shading] = await measure(app, shading);
     if (app.errors.length) console.log(`${id}: ${app.errors.length} page error(s), the first: ${app.errors[0].split("\n")[0]}`);
@@ -89,7 +96,6 @@ try {
   await server.close();
 }
 
-const baseline = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : null;
 const compared = baseline?.machine === machine;
 if (!compared) console.log(baseline ? `the baseline is from another machine (${baseline.machine}): reporting only` : "no baseline: reporting only (UPDATE=1 records one)");
 let failed = 0;

@@ -1,3 +1,4 @@
+// Shares a process
 // Object origins as Blender's overlay draws them (overlay_origin.hh): the active object's in the active color whether it
 // is selected or not, a selected object's in the selected color, and none for the rest. Mandelbrot Grow's active plane,
 // not selected, showed no origin.

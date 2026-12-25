@@ -1,3 +1,4 @@
+// Shares a process
 // Deleting every object by Blender's operator and undoing it: the operator's run is one undo step (the view reading
 // Main's collections makes none), and undo brings the objects back into the view. A mesh Babylon built, of which Main
 // holds a stand-in, keeps its geometry through the undo of a move, and has one through the undo of a change of it.

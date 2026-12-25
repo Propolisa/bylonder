@@ -5,7 +5,6 @@
 // clip's targets to it. An action's pose markers and the scene's markers are told by blend.onMarker as they are passed.
 // The Desk Lamp's rig action is a skeleton clip whose bones pose the lamp as Main does, loaded as an asset too.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { FreeCamera, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
@@ -13,7 +12,7 @@ import { blendData } from '../src/python/bpy_rna.js';
 import { sceneOf } from '../src/io_scene_babylon/controls-export.js';
 import { withAction } from '../src/io_scene_babylon/clip-export.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
-import { openExample } from './open-example.js';
+import { closeExample, openExample } from './open-example.js';
 import { writePackage, sceneTable } from './export-package.js';
 
 const near = (a, b, what) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-4, `${what}: ${v} is not ${b[i]} at ${i}`));
@@ -32,7 +31,7 @@ function run(scene, done, frames = 200) {
 }
 
 async function nla() {
-  const { world, sync } = openExample('nla');
+  const opened = openExample('nla'), { world, sync } = opened;
   sync.view();
   const box = blendData().objects.get('Box'), hop = blendData().actions.get('Hop');
   sceneOf(sync).timeline_markers.new('Step', 10);
@@ -88,10 +87,10 @@ async function nla() {
   written.remove();
 
   // Both: the timeline's group too, held by the playhead; a clip playing takes the box from it.
-  const both = groupsOf(await exportModule(world, { animations: 'BOTH' }));
+  const bothFiles = await exportModule(world, { animations: 'BOTH' }), both = groupsOf(bothFiles);
   assert.equal(both.filter((g) => !g.metadata?.bylonder?.clip).length, 1, "the timeline's group");
   assert.equal(both.length, 4);
-  const bothFiles = await exportModule(world, { animations: 'BOTH' }), bothPackage = writePackage(bothFiles);
+  const bothPackage = writePackage(bothFiles);
   const second = await (await import(bothPackage.url)).load(new NullEngine()), timeline = second.scene.animationGroups.find((g) => !g.metadata?.bylonder?.clip);
   assert.ok(timeline.isStarted && second.clips().every(({ group }) => !group.isStarted), 'the timeline is held by the playhead, the clips wait');
   second.playhead.pause();
@@ -102,11 +101,12 @@ async function nla() {
   near(second.scene.getMeshById('Box').computeWorldMatrix(true).asArray().slice(12, 13), alone('Slide', 30).slice(12, 13), 'Slide sets the box, not the timeline');
   second.dispose();
   bothPackage.remove();
+  closeExample(opened);
   console.log('Export clips (NLA): Slide, Hop and Turn as clips, Slide playing as Main, Hop adding, markers told, Both keeping the timeline');
 }
 
 async function deskLamp() {
-  const { world, sync, node } = openExample('desk-lamp');
+  const opened = openExample('desk-lamp'), { world, sync, node } = opened;
   sync.view();
   const lamp = node('Lamp');
   // Exact clips, which pose the lamp as Main does; tests/clip-compression.test.js checks the compressed ones' bounds. Its
@@ -154,11 +154,10 @@ async function deskLamp() {
   } finally {
     written.remove();
   }
+  closeExample(opened);
   console.log('Export clips (Desk Lamp): its rig action a skeleton clip posing the lamp as Main, loaded as an asset and copied');
 }
 
-const example = process.argv[2];
-if (example === 'nla') await nla();
-else if (example === 'desk-lamp') await deskLamp();
-else for (const id of ['nla', 'desk-lamp']) process.stdout.write(execFileSync(process.execPath, [fileURLToPath(import.meta.url), id], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).split('\n').filter((l) => !l.startsWith('BJS')).join('\n'));
+await nla();
+await deskLamp();
 process.exit(0);

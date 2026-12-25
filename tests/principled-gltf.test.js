@@ -1,3 +1,4 @@
+// Shares a process
 // A Principled BSDF as a PBRMaterial (src/blenkernel/material/principled-gltf.js): the exporter half writes the glTF
 // material Blender's own exporter writes for the same inputs (tests/fixtures/materials-gltf.json, from
 // tools/blender-reference/material-fixtures.py), and the loader half sets what Babylon's glTF loader sets loading it.

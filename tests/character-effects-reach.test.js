@@ -1,3 +1,4 @@
+// Shares a process
 // The reach effect (runtime/character/effects/reach.js) on the basic rig: a hand eases onto a point in reach and
 // `reached` resolves true; toward a point out of reach the arm stops at full extension pointing at it and `reached`
 // resolves false; an unknown hand throws naming those there are.

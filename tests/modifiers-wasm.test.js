@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { NullEngine, Scene, MeshBuilder, Matrix } from '@babylonjs/core';

@@ -1,3 +1,4 @@
+// Shares a process
 // The page's scheduler at load (src/io_scene_babylon/runtime/scheduler.js): an entity that reads nothing runs once only
 // when the package bakes none of it (curves); a baked one (a Geometry Nodes modifier's mesh in scene.bin) stays as
 // baked, as the app evaluated it. An implementation loaded at once that fails to load is no unhandled error.

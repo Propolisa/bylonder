@@ -1,3 +1,4 @@
+// Shares a process
 // tags: behaviors
 // Object properties > Behaviors (editors/space_buttons/behaviors-panel.js), laid out by Blender's uiLayout in the
 // module: Add Behavior lists the project's behaviours with their user counts and adds one with its props' defaults;
@@ -59,7 +60,7 @@ blender.run('bylonder.behavior_edit_source', { name: 'Rock' });
 assert.deepEqual(edits, [['src/behaviors/rock.js', 'Rock']]);
 // Blender's Edit Source (ui.editsource) in a button's context menu, with Developer Extras: on a prop of the behaviour,
 // its code; on a button Bylonder has no source for, nothing.
-const contextMenu = (b) => area.inContext(RGN_TYPE_WINDOW, (C) => blenderModule.exports.ui_button_context_menu(C, b.id)
+const contextMenu = (b) => area.inContext(RGN_TYPE_WINDOW, (C) => blenderModule.exports.ui_button_context_menu(C, b.id) && blenderModule.exports.operator_popup()
   && buttons(JSON.parse(blenderModule.cString(blenderModule.exports.operator_popup_text()))).map((item) => item.operator));
 const moodButton = () => panelButtons().find((b) => b.rna?.prop === 'mood');
 assert.ok(!contextMenu(moodButton()).includes('ui.editsource'), 'no Edit Source without Developer Extras');

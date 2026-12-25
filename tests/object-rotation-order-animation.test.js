@@ -1,3 +1,4 @@
+// Shares a process
 // An animated object in Blender's default XYZ Euler order turns by its keys in that order, set one axis at a time by its
 // action's channels: they wrote Babylon's own (YXZ) Euler, so the object turned elsewhere and its rotation, written
 // back to Main, moved what hangs on it (Bike Ride's rider's arm, through the empties her lattice follows).

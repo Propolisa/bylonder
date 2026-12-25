@@ -1,3 +1,4 @@
+// Shares a process
 // EEVEE's Fast GI in the app: its horizon scan is Blender's own (eevee_fast_gi.bsl.hh as Blender's shader tool lowers
 // it), linked whole with the library it calls and none of the shader tool's macros left, and its thickness parameters
 // are EEVEE's (ScreenThicknessParameters::build) for a projection.

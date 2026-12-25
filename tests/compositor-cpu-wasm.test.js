@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's compositor on its CPU path in the module (compositor-cpu.js) composites as Blender does: each case of
 // tests/fixtures/blender-compositor.json (Blender's own CPU compositor on a synthetic image, from
 // tools/blender-reference/compositor-fixtures.py) is the node between Render Layers, given the same image as the

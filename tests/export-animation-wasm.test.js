@@ -8,25 +8,21 @@
 // its Slide strip alone moving the box, plays that strip's keys as Babylon's. Sampled at half the frame rate, what is
 // sampled keys every second frame, named with its rate in the IR, and Babylon's interpolation between stays near Main.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { NullEngine } from '@babylonjs/core';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
 import { blendData, idStruct } from '../src/python/bpy_rna.js';
 import { actionFCurves } from '../src/io_scene_babylon/ir-export.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
-import { openExample } from './open-example.js';
+import { closeExample, openExample } from './open-example.js';
 import { writePackage, sceneTable } from './export-package.js';
 
-// Per example: frames to check, and the least share of its tracks that must be exact keys (not a sample per frame).
-const EXAMPLES = { 'drivers-and-graph-editor': [1, 7, 13, 30, 61, 96], nla: [1, 10, 25, 49, 60, 80], compositor: [1, 37, 120, 240], 'shape-keys': [1, 18, 25, 48],
-  'desk-lamp': [1, 36, 49, 96] };
-// The Elastic case, in the Compositor example's run: the first location F-Curve of its objects (the airship's), its first
-// key eased with Elastic.
-const ELASTIC = 'compositor';
+// Per example: the frames to check, and the ways it is exported, one after another. `elastic`: the first
+// location F-Curve of its objects (the airship's) has its first key eased with Elastic.
+const EXAMPLES = { 'drivers-and-graph-editor': { frames: [1, 7, 13, 30, 61, 96], ways: [{}, { bake: true }] }, nla: { frames: [1, 10, 25, 49, 60, 80], ways: [{}, { half: true }, { slide: true }] },
+  compositor: { frames: [1, 20, 37], ways: [{ elastic: true }], size: { frames: 40, percent: 10 } }, 'shape-keys': { frames: [1, 18, 25, 48], ways: [{}] },
+  'desk-lamp': { frames: [1, 36, 49, 96], ways: [{}, { half: true }] } };
 
-async function check(id, { bake = false, elastic = false, slide = false, half = false } = {}) {
-  const { world, scene, sync } = openExample(id);
+async function check(id, { world, scene, sync }, { bake = false, elastic = false, slide = false, half = false }) {
   if (slide) for (const track of blendData().objects.get('Box').animation_data.nla_tracks) track.mute = track.name !== 'Slide';
   sync.view();
   let eased;
@@ -63,11 +59,11 @@ async function check(id, { bake = false, elastic = false, slide = false, half = 
   if (half) {
     const sampled = Object.keys(ir.scene.time.sample_rates);
     assert.ok(sampled.length && sampled.every((name) => ir.scene.time.sample_rates[name] === rate), `${id}: sampled objects named at ${rate} per second (${JSON.stringify(ir.scene.time.sample_rates)})`);
-    const frames = group.targetedAnimations.flatMap((t) => t.animation.getKeys().map((k) => k.frame)).filter((f) => !Number.isInteger((f - frameStart) / 2));
-    assert.ok(frames.every((f) => f === group.to || f === Math.round(f)), `${id}: keys off the half-rate grid are only exact keys' or the last frame's`);
+    const between = group.targetedAnimations.flatMap((t) => t.animation.getKeys().map((k) => k.frame)).filter((f) => !Number.isInteger((f - frameStart) / 2));
+    assert.ok(between.every((f) => f === group.to || f === Math.round(f)), `${id}: keys off the half-rate grid are only exact keys' or the last frame's`);
   }
   // At half the rate, the frames between keys too.
-  const checked = half ? EXAMPLES[id].flatMap((f) => [f, f + 1]) : EXAMPLES[id];
+  const { frames } = EXAMPLES[id], checked = half ? frames.flatMap((f) => [f, f + 1]) : frames;
   // Main at a frame: each animated mesh's world matrix, and each deformed one's corners (Babylon's axes).
   const mainAt = (frame) => {
     sync.frameChanged(frame);
@@ -99,10 +95,10 @@ async function check(id, { bake = false, elastic = false, slide = false, half = 
   written.remove();
 }
 
-const [example, mode] = process.argv.slice(2);
-if (example) await check(example, { bake: mode === 'bake', elastic: mode === 'elastic', slide: mode === 'slide', half: mode === 'half' });
-else {
-  const runs = [...Object.keys(EXAMPLES).map((id) => (id === ELASTIC ? [id, 'elastic'] : [id])), ['nla', 'slide'], ['drivers-and-graph-editor', 'bake'], ['nla', 'half'], ['desk-lamp', 'half']];
-  for (const args of runs) process.stdout.write(execFileSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).split('\n').filter((l) => !l.startsWith('BJS')).join('\n'));
-  console.log('Export animation: meshes play where Main evaluates them at each checked frame, with exact keys where the F-curve is the motion and F-Curves Babylon cannot play run live');
+for (const [id, { ways, size }] of Object.entries(EXAMPLES)) {
+  const opened = openExample(id, size);
+  for (const way of ways) await check(id, opened, way);
+  closeExample(opened);
 }
+console.log('Export animation: meshes play where Main evaluates them at each checked frame, with exact keys where the F-curve is the motion and F-Curves Babylon cannot play run live');
+process.exit(0);

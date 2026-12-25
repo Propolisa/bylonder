@@ -1,3 +1,4 @@
+// Shares a process
 // Blender's Edit Mode operators on Main's edit mesh in WebAssembly, against Blender 5.2's results: every fixture must
 // match exactly, UVs, sharp faces and selection included. ONLY=prefix runs the fixtures whose names start with it.
 import assert from 'node:assert/strict';

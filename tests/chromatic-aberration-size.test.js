@@ -1,3 +1,4 @@
+// Shares a process
 // A pipeline's chromatic aberration measures its pixels on the image it draws (Lumen's Lens, made while the app's
 // canvas had no size): Babylon kept the 1 by 1 screen it was made with, moving red and blue off the picture.
 import assert from 'node:assert/strict';
@@ -16,4 +17,3 @@ Object.assign(engine, { getRenderWidth: () => 480, getRenderHeight: () => 270 })
 try { lens.chromaticAberration._effectWrapper.bind(); } catch {}
 assert.deepEqual([lens.chromaticAberration.screenWidth, lens.chromaticAberration.screenHeight], [480, 270], 'drawn at the image size');
 console.log('Chromatic aberration: measured on the image it draws');
-process.exit(0);

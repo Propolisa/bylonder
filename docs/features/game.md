@@ -40,7 +40,6 @@ tests:
   - tests/controls-coverage-wasm.test.js
   - tests/export-evaluation-wasm.test.js
   - tests/live-package-wasm.test.js
-  - tests/package-preview-wasm.test.js
   - tests/export-scoped-wasm.test.js
 limits:
   - A change of the scene, its world, a node group or a collection exports the whole scene, so on a large scene it reaches the game after an export's time.

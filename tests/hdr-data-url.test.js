@@ -1,3 +1,4 @@
+// Shares a process
 // An opaque float image exported as Radiance HDR: Babylon's reader gives its pixels back within RGBE's precision, rows
 // top first, values above 1 kept.
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// Shares a process
 // The extras overlay draws no empty axes for objects Blender draws otherwise (a lattice, a Grease Pencil object): Bike
 // Ride's camera view showed long black axes lines across its frame, one per Grease Pencil object and lattice.
 import assert from 'node:assert/strict';

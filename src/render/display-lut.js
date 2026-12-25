@@ -89,8 +89,8 @@ function lattice(scene, rgba, size) {
 // The scene's lattices of `blender` (bmesh-wasm.js BlenderMain): { log: { texture, range }, grading: { texture, range } },
 // or null until Blender's color management files are fetched, which the first call starts (its config reads its LUTs
 // from them). Each lattice is a few hundred thousand evaluations of the processor: the first two are made over frames
-// while the view draws without them, and `made()` is called once they are ready; a settings change remakes them at once.
-export function createDisplayLut(scene, blender, made = () => {}) {
+// while the view draws without them, and `making` gets the promise of them; a settings change remakes them at once.
+export function createDisplayLut(scene, blender, making = () => {}) {
   let ready = null, key = '', current = null;
   const textured = ({ rgba, range }, size) => ({ texture: lattice(scene, rgba, size), range });
   const replace = (log, grading) => {
@@ -111,11 +111,10 @@ export function createDisplayLut(scene, blender, made = () => {}) {
     key = transformKey(blender);
     first = { log: await overFrames(LOG_SIZE, STOPS), grading: await overFrames(GRADING_SIZE, 0) };
     ready = true;
-    made();
   };
   return () => {
     if (!blender.scene) return null;
-    ready ??= start();
+    if (!ready) making(ready = start());
     if (ready !== true) return null;
     if (first) { replace(textured(first.log, LOG_SIZE), textured(first.grading, GRADING_SIZE)); first = null; }
     const now = transformKey(blender);

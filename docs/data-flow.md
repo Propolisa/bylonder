@@ -121,6 +121,6 @@ hashes, so an export is still whole; exporting only what a datablock changed com
   volumes, display), loads the package again, reported.
 - A patch naming a key, unique id or buffer the scene would not hold is not applied, reported, and the scene stays.
 
-Tests: `tests/export-patch-wasm.test.js`, `tests/export-patch-apply-wasm.test.js`, `tests/export-patch-entities-wasm.test.js`,
+Tests: `tests/live-package-wasm.test.js`, `tests/export-patch-apply-wasm.test.js`, `tests/export-patch-entities-wasm.test.js`,
 `tests/export-patch-clips-wasm.test.js`. Not yet: the tables' own schemas (each table is read as written), and characters
 (`docs/character-animation.md`), which take a patched clip once their layers name actions by key.

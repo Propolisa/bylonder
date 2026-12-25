@@ -108,11 +108,11 @@ tests:
   - tests/io-addons-wasm.test.js
   - tests/e2e/smoke.mjs
   - tests/export-options.test.js
-  - tests/export-branches-wasm.test.js
+  - tests/export-compositor-wasm.test.js
   - tests/export-live-bevel-wasm.test.js
   - tests/export-curves-wasm.test.js
   - tests/export-volumes-wasm.test.js
-  - tests/export-god-rays-wasm.test.js
+  - tests/export-code-scene-wasm.test.js
   - tests/export-package-wasm.test.js
   - tests/export-bundle-wasm.test.js
   - tests/control-panel.test.js

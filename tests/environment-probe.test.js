@@ -1,3 +1,4 @@
+// Shares a process
 // A render target that is its scene's environment (a reflection probe's cube) draws the scene without it, as WebGPU
 // rejects a pass whose materials sample the texture it draws into, and is the environment again after.
 import assert from 'node:assert/strict';

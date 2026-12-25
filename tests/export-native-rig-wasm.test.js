@@ -4,9 +4,10 @@
 // its animation as Main poses it, nothing sampled; its body, given a Corrective Smooth after its Armature, which
 // Babylon's skinning cannot run (its smoothing alone, which the runtime matches exactly), is deformed by the runtime in
 // the page as Main evaluates it; and its skinned twin's elbow corrective, a shape key driven by the arm's angle through a
-// driver the page cannot run, takes the value the runtime's drivers give it, as Main's.
+// driver the page cannot run, takes the value the runtime's drivers give it, as Main's. A copy of the body holding the
+// same Key, as a character's looks on one Mesh do (Snow's head and its tattooed copy), is shaped by it too.
 import assert from 'node:assert/strict';
-import { Matrix, NullEngine, VertexBuffer } from '@babylonjs/core';
+import { Matrix, MorphTarget, MorphTargetManager, NullEngine, VertexBuffer } from '@babylonjs/core';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
 import { blendData, contextStruct } from '../src/python/bpy_rna.js';
 import { setCustomProperty } from '../src/blenkernel/animation/anim-blender.js';
@@ -29,25 +30,30 @@ const action = Object.assign(rig.pose.bones.get('chest').constraints.new('ACTION
   use_bone_object_action: false });
 action.action = rig.animation_data.action;
 sync.blender.tag(sync.objectOf(world.objects.find((n) => n.name === 'Rig')), 2);
-const body = blendData().objects.get('Body'), bodyNode = world.objects.find((n) => n.name === 'Body');
+const body = blendData().objects.get('Body'), C = contextStruct();
+const skinnedCopy = (name) => {
+  const ob = C.blend_data.objects.new(name, body.data);
+  C.scene.collection.objects.link(ob);
+  Object.assign(ob, { parent: body.parent, matrix_parent_inverse: body.matrix_parent_inverse, location: body.location, rotation_euler: body.rotation_euler, scale: body.scale });
+  ob.modifiers.new('Armature', 'ARMATURE').object = rig;
+  return ob;
+};
 // A twin the skeleton skins, as the rig's skeleton lives on its skinned meshes.
-const C = contextStruct(), twin = C.blend_data.objects.new('Twin', body.data);
-C.scene.collection.objects.link(twin);
-Object.assign(twin, { parent: body.parent, matrix_parent_inverse: body.matrix_parent_inverse, location: body.location, rotation_euler: body.rotation_euler, scale: body.scale });
-twin.modifiers.new('Armature', 'ARMATURE').object = rig;
+skinnedCopy('Twin');
 // The elbow corrective's and the Breathe key's drivers given an identity Generator, which the page's driver units do not
 // run: the runtime does.
 for (const name of ['Elbow.L', 'Breathe']) [...body.data.shape_keys.animation_data.drivers].find((d) => d.data_path === `key_blocks["${name}"].value`).modifiers.new('GENERATOR');
-Object.assign(body.modifiers.new('Smooth', 'CORRECTIVE_SMOOTH'), { factor: 0.8, iterations: 4, use_only_smooth: true });
+for (const ob of [body, skinnedCopy('Copy')]) Object.assign(ob.modifiers.new('Smooth', 'CORRECTIVE_SMOOTH'), { factor: 0.8, iterations: 4, use_only_smooth: true });
 sync.view();
 const reports = [];
 subscribeReports((r) => reports.push(r));
 const files = await exportModule(world);
 const entity = Object.values(JSON.parse(files['scene.ir.json']).entities).find((e) => e.type === 'constraints:POSE');
 assert.equal(entity?.implementation, 'native-rig', 'a rig with an Action constraint runs on the native runtime');
-assert.deepEqual(Object.keys(entity.inputs.native.meshes), ['Body'], 'the body, whose stack Babylon cannot skin, deforms on the runtime');
+const DEFORMED = ['Body', 'Copy'];
+assert.deepEqual(Object.keys(entity.inputs.native.meshes).sort(), DEFORMED, 'the body and its copy, whose stack Babylon cannot skin, deform on the runtime');
 // The export judges the runtime's deform by its vertices, each mesh within its share of its size, and says so.
-assert.ok(reports.some((r) => r.type === 'INFO' && /^Body: deformed live by the native rig runtime, within/.test(r.message)), JSON.stringify(reports.map((r) => r.message)));
+for (const name of DEFORMED) assert.ok(reports.some((r) => r.type === 'INFO' && r.message.startsWith(`${name}: deformed live by the native rig runtime, within`)), JSON.stringify(reports.map((r) => r.message)));
 assert.ok(!reports.some((r) => /native rig runtime is off|are off from Blender/.test(r.message)), 'nothing off');
 const groups = sceneTable(files, 'ANIMATION_GROUPS');
 assert.deepEqual(groups.flatMap((g) => [...g.targetedAnimations.filter((t) => t.animation.keys.length > 1).map((t) => t.targetId), ...(g.bylonderTracks?.targets ?? [])]).filter((id) => /^Rig /.test(id) && !id.includes('#')), [],
@@ -55,14 +61,21 @@ assert.deepEqual(groups.flatMap((g) => [...g.targetedAnimations.filter((t) => t.
 
 const written = writePackage(files);
 const blend = await (await import(written.url)).load(new NullEngine());
+// One writer per vertex position: morph targets left on a mesh the runtime deforms (a package's, once it was skinned)
+// would pull its deform back toward their rest shapes on the GPU.
+const stale = new MorphTargetManager(blend.scene), left = new MorphTarget('stale', 1, blend.scene);
+left.setPositions(blend.scene.getMeshByName('Copy').getVerticesData(VertexBuffer.PositionKind));
+stale.addTarget(left);
+blend.scene.getMeshByName('Copy').morphTargetManager = stale;
 await blend.settled();
 blend.playhead.pause();
 const skeleton = blend.scene.getSkeletonById('Rig'), skinned = blend.scene.getMeshById(entity.inputs.mesh), drawn = blend.scene.getMeshByName('Body');
 const frame = blend.controls().find((c) => c.path.endsWith('.frame_current')).path;
 const absolute = (bone) => (bone.getParent() ? bone._matrix.multiply(absolute(bone.getParent())) : bone._matrix.multiply(skinned.computeWorldMatrix(true)));
-// Main's evaluated body as the page draws it: a vertex per face corner, then each loose edge's ends, in Babylon's axes.
-const mainBody = () => {
-  const mesh = sync.blender.evaluatedMesh(sync.objectOf(bodyNode)), p = mesh.vert_positions;
+// Main's evaluated body or copy as the page draws it: a vertex per face corner, then each loose edge's ends, in
+// Babylon's axes.
+const mainMesh = (name) => {
+  const mesh = sync.blender.evaluatedMesh(sync.objectOf(world.objects.find((n) => n.name === name))), p = mesh.vert_positions;
   const drawn_ = [...mesh.corner_verts, ...Array.from(mesh.loose_edges()).flatMap((e) => [mesh.edges[e * 2], mesh.edges[e * 2 + 1]])];
   return drawn_.flatMap((v) => [p[v * 3], p[v * 3 + 2], p[v * 3 + 1]]);
 };
@@ -78,10 +91,16 @@ for (const f of FRAMES) {
   }
   const elbow = blend.scene.getMeshByName('Twin').morphTargetManager, target = Array.from({ length: elbow.numTargets }, (_, i) => elbow.getTarget(i)).find((t) => t.name === 'Elbow.L');
   assert.ok(Math.abs(target.influence - body.data.shape_keys.key_blocks.get('Elbow.L').value) < 2e-3, `frame ${f}: the elbow corrective ${target.influence}, Main ${body.data.shape_keys.key_blocks.get('Elbow.L').value}`);
-  const ours = drawn.getVerticesData(VertexBuffer.PositionKind), theirs = mainBody();
-  assert.equal(ours.length, theirs.length, "the body draws a vertex per corner of Main's");
-  const error = Math.max(...theirs.map((v, i) => Math.abs(v - ours[i])));
-  assert.ok(error < DEFORM_TOLERANCE, `frame ${f}: the body is off by ${error}`);
+  for (const name of DEFORMED) {
+    const ours = blend.scene.getMeshByName(name).getVerticesData(VertexBuffer.PositionKind), theirs = mainMesh(name);
+    assert.equal(ours.length, theirs.length, `${name} draws a vertex per corner of Main's`);
+    const error = Math.max(...theirs.map((v, i) => Math.abs(v - ours[i])));
+    assert.ok(error < DEFORM_TOLERANCE, `frame ${f}: ${name} is off by ${error}`);
+  }
+}
+for (const name of DEFORMED) {
+  const mesh = blend.scene.getMeshByName(name);
+  assert.ok(!mesh.morphTargetManager && !mesh.skeleton, `${name}: deformed by the runtime, and by ${mesh.morphTargetManager ? 'morph targets' : 'a skeleton'} too`);
 }
 
 // The Breathe slider set through the page's control, and in Main: its shape key, whose driver the page cannot run,

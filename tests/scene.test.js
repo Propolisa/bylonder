@@ -1,10 +1,12 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { NullEngine, Scene, Color4, Color3, FreeCamera, Vector3 } from '@babylonjs/core';
 import { createAnimationModel, address } from '../src/blenkernel/animation/model.js';
-import { unitSettings as units, format, parse } from '../src/blenkernel/unit.js';
+import { unitDefaults, unitSettings as units, format, parse } from '../src/blenkernel/unit.js';
 import { createSceneSettings } from '../src/blenkernel/scene/settings.js';
 import { createWorlds } from '../src/blenkernel/scene/world.js';
 
+Object.assign(units, unitDefaults);
 assert.equal(format(1.25, 'length'), '1.25 m');
 assert.equal(format(1500, 'length'), '1.5 km');
 assert.equal(format(Math.PI / 4, 'angle'), '45°');

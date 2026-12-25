@@ -1,10 +1,13 @@
+// Shares a process
 // EEVEE's raytraced transmission (draw/screen-refraction.js): a material with Raytraced Transmission refracts the opaque
 // scene, drawn for each camera into a target projected on screen, while the scene's Raytracing is on, and the world
 // otherwise; the target holds the opaque objects only, not the surface that refracts nor what blends over it.
 import assert from 'node:assert/strict';
 import { FreeCamera, MeshBuilder, NullEngine, RawTexture, Scene, Texture, Vector3 } from '@babylonjs/core';
-import { nodeMaterialFromTree, setShaderHost } from '../src/nodes/blender/shader-nodes.js';
+import { nodeMaterialFromTree } from '../src/nodes/blender/shader-nodes.js';
+import { setShaderHost, shaderHost } from '../src/io_scene_babylon/runtime/shader-host.js';
 import { screenRefractionChanged, setScreenRefraction } from '../src/draw/screen-refraction.js';
+import { until } from './until.js';
 
 const scene = new Scene(new NullEngine());
 new FreeCamera('Camera', new Vector3(0, 0, -5), scene);
@@ -16,12 +19,13 @@ links: [['Glossy', 'BSDF', 'Add', 'Shader'], ['Refraction', 'BSDF', 'Add', 'Shad
 const { material } = nodeMaterialFromTree('Cornea', scene, tree);
 const glass = Object.assign(MeshBuilder.CreateSphere('Glass', {}, scene), { material });
 const wall = MeshBuilder.CreateBox('Wall', {}, scene);
-for (let i = 0; i < 200 && !material._buildWasSuccessful; i++) await new Promise((r) => setTimeout(r, 20));
+await until(() => material._buildWasSuccessful);
 const texture = () => material.getBlockByName('blender:refraction')._getTexture();
 
 assert.equal(texture(), scene.environmentTexture, 'without Raytraced Transmission it refracts the world');
 // Its Material's Raytraced Transmission turned on, as the host gives it.
-setShaderHost({ setting: (owner, path) => owner === material && path === 'use_raytrace_refraction' });
+const { setting } = shaderHost;
+setShaderHost({ setting: (owner, path) => (owner === material && path === 'use_raytrace_refraction') || setting(owner, path) });
 screenRefractionChanged(material);
 assert.equal(texture(), scene.environmentTexture, 'nor with it while the scene does not raytrace');
 setScreenRefraction(scene, true);

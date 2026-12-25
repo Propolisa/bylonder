@@ -10,6 +10,7 @@ import { blendData, contextStruct, setContextPointer } from '../src/python/bpy_r
 import '../src/python/bpy_interface.js';
 import { Window, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../src/windowmanager/wm-window.js';
 import { regionLayout, buttonPress, viewItemDrag, viewItemContextMenu } from '../src/editors/interface/ui-tree.js';
+import { until } from './until.js';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/pose-library/shelf.json', import.meta.url), 'utf8'));
 await datafiles;
@@ -66,10 +67,7 @@ layout(heights);
 // job has read the asset library, as Blender's reads it.
 const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
 const tiles = () => view.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)).flatMap(buttons);
-for (let i = 0; i < 50 && !tiles().length && window.pending; i++) {
-  await new Promise((done) => setTimeout(done, 20));
-  window.tick();
-}
+await until(() => tiles().length || !window.pending, () => window.tick());
 const tile = () => tiles().find((b) => b.type === 'VIEW_ITEM' && b.label === 'Bent');
 assert.ok(tile() && tiles().some((b) => b.type === 'PREVIEW_TILE'), 'the shelf shows the pose asset');
 

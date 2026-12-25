@@ -1,3 +1,4 @@
+// Shares a process
 // A recorded run (docs/demos/run.js, a debug tool for the demo pages) replays to the same place: a character driven
 // by a stick for a few seconds, recorded, then a fresh character fed the recording's intents and time steps ends where
 // the first did, exactly.

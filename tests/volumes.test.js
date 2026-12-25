@@ -1,3 +1,4 @@
+// Shares a process
 // EEVEE's volumes (draw/volumes.js): the froxel grid and its depths from the scene's Volumes settings, a light's
 // volume power, a material's Volume built as the froxel pass's material (and left out of its surface's), and a camera
 // that draws volumes only while a domain is in view.
@@ -8,6 +9,7 @@ import { cameraVolumes, depthParams, historyOpacity, packLights, viewPoint, volu
 import { jitterProjection } from '../src/render/sampling.js';
 import { nodeMaterialFromTree, ShaderNodeOutputVolume } from '../src/nodes/blender/shader-nodes.js';
 import { scatterShader, shadowSamplers } from '../src/draw/volume-shaders.js';
+import { until } from './until.js';
 
 const close = (a, b, message) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), `${message}: ${a} is not ${b}`);
 
@@ -143,7 +145,7 @@ const scene = new Scene(new NullEngine()), camera = new FreeCamera('Camera', new
 // A null engine makes no depth textures, which the resolve's input has.
 scene.getEngine().createDepthStencilTexture = () => ({ dispose() {} });
 const fragment = async (material) => {
-  for (let i = 0; i < 100 && material._buildIsInProgress; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => !material._buildIsInProgress);
   return material.compiledShaders.split('// Fragment shader')[1] ?? '';
 };
 {

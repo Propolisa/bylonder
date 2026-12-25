@@ -1,3 +1,4 @@
+// Shares a process
 // A frame change (main-sync.js frameChanged): Blender's animation system evaluates Main for the frame (view-api.cc
 // view_frame_set) and the view draws the evaluated values by kind: an object's transform, a light's data. (Material
 // paths wait for the module's RNA to resolve them.)

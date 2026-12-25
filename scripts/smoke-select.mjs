@@ -2,9 +2,9 @@
 // checks whose names match the areas of the changed files. A changed file in no listed area runs every check.
 import { readFileSync } from 'node:fs';
 
-// Checks every fast gate runs: the app boots, idle views draw and evaluate nothing, Material Preview and Rendered
-// converge. Every check also fails on a page error.
-export const CORE = /^app boots$|idle|draws no( view)? frame|converges/;
+// Checks every fast gate runs: idle views draw and evaluate nothing, Material Preview and Rendered converge. Every check
+// also fails on a page error.
+export const CORE = /idle|draws no( view)? frame|converges/;
 
 // Files whose changes the build, the unit tests and the core checks cover.
 const NO_SMOKE = /^(docs|bench|scripts|\.github|tools\/(docs|dev-gallery|blender-reference))\/|^tests\/(?!e2e\/)|^tests\/e2e\/(perf-guard|edit-mode-speed|prod|touch|workflows)\.mjs$|\.md$|^\.git(ignore|attributes)$|^REUSE\.toml$|^LICENSE|^LICENSES\//;
@@ -19,6 +19,7 @@ export const AREAS = [
   [/^src\/(editors|blenkernel)\/(curve|text)\//, /Curve|Text/],
   [/^(src\/(render|draw|imbuf|editors\/render|runtimes\/image|blenkernel\/(light|material|scene|texture|sky|colorband|colortools))|tools\/blender-nodes)\//, /Render|Material Preview|Screen Trace|shadow|draws|outline|grid|Workbench|wire|light|[Mm]aterial/],
   [/^src\/(editors\/animation|blenkernel\/(animation|armature)|runtimes\/armature)/, /Timeline|keys|Frame Rate|Render Animation|frame/],
+  [/^src\/windowmanager\/wm-place/, /[Ff]older|[Ss]ave|the file|keep files|Import|Export/],
   [/^src\/((blenkernel|makesrna|makesdna|runtime|windowmanager|python|bl_py)\/|main\.js)/, FOUNDATIONS],
   [/^src\/editors\/space_outliner\//, /Outliner|Collection/],
   [/^src\/editors\/space_buttons\//, /Properties|tab|property/],
@@ -33,22 +34,22 @@ export const AREAS = [
   [/^src\/(modifiers|editors\/object)\//, /Object|Add|Modifier|modifiers|M opens|Displace|Shade/],
   [/^src\/editors\/screen\//, /area header|[Ss]plit|workspace/],
   [/^src\/editors\/(space_topbar|space_info|undo)\//, /menu|splash|Reset|Ctrl Z|undo/],
-  [/^src\/workspace\//, /example|splash|demo|reload|ZIP|Reset/],
+  [/^src\/workspace\//, /example|splash|demo|reload|ZIP|Reset|[Ff]older|[Ss]ave|the file|keep files/],
   [/^examples\//, /example/],
   // The pages, their static files and the dev server's setup: what loads the app.
-  [/^((index|viewport|render)\.html|vite\.config\.js)$|^public\//, /app boots|example|reload|splash|demo|Render Image shows a/],
+  [/^((index|viewport|render)\.html|vite\.config\.js)$|^public\//, /example|reload|splash|demo|Render Image shows a/],
 ];
 
 // tests/e2e/smoke.mjs's checks as { name, line } (its `checks` entries sit at two spaces' indent), and the line that
 // closes `checks`.
 export function smokeChecks(source = readFileSync(new URL('../tests/e2e/smoke.mjs', import.meta.url), 'utf8')) {
   const lines = source.split('\n'), checks = [];
-  lines.forEach((text, i) => {
-    const name = /^  (?:async )?"([^"]+)"/.exec(text)?.[1];
+  const start = lines.findIndex((l) => l.startsWith('const checks = {')), end = lines.findIndex((l, i) => i > start && l.startsWith('};'));
+  lines.slice(0, end).forEach((text, i) => {
+    const name = i > start && /^  (?:async )?"([^"]+)"/.exec(text)?.[1];
     if (name) checks.push({ name, line: i + 1 });
   });
-  const start = lines.findIndex((l) => l.startsWith('const checks = {'));
-  return { checks, end: lines.findIndex((l, i) => i > start && l.startsWith('};')) + 1 };
+  return { checks, end: end + 1 };
 }
 
 // The checks whose lines a diff of smoke.mjs (unified, against the current file) changes; null when it changes a line

@@ -30,6 +30,7 @@ import { createModifierSystem } from '../src/modifiers/stack.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { createCurveObjects } from '../src/editors/curve/curve-objects.js';
 import { deleted } from '../src/editors/object/identity.js';
+import { until } from './until.js';
 
 const SPACE_FILE = 5;
 const fixture = (name) => new Uint8Array(readFileSync(new URL(name === 'library.blend' ? '../examples/link-append/libraries/library.blend' : `./fixtures/link-append/${name}`, import.meta.url)));
@@ -73,13 +74,7 @@ function doubleClick(area, name) {
 
 // The File Browser's listing, a window-manager job that reads the library on a thread of its own: the window handled
 // until no job runs.
-async function listed() {
-  for (const start = performance.now(); x.wm_jobs_running(main.C) || x.wm_pending(main.C);) {
-    assert.ok(performance.now() - start < 30000, 'the File Browser lists the library');
-    tick();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const listed = () => until(() => !x.wm_jobs_running(main.C) && !x.wm_pending(main.C), tick);
 
 // Blender's File Browser for the operator, browsed as a user does: into the ID type, then the data-block.
 const browser = (folder, name) => async (op) => {
@@ -193,6 +188,7 @@ asBlender(summary(), reference.override_collection, 'the override');
 const kept = unkeptLibraries(new Set());
 assert.deepEqual(kept.map(([path]) => path), ['libraries/library.blend'], 'the project keeps the library Main links from');
 assert.equal(unkeptLibraries(new Set(['libraries/library.blend'])).length, 0, 'once');
+sync.dispose(); // as the app does before another file opens
 main.readBlend(fixture('host.blend'));
 await linkAppend(LABELS.link, 'Collection', 'Street Lamp');
 const saved = main.writeBlend('/project.blend');

@@ -1,3 +1,4 @@
+// Shares a process
 // Shape keys (src/runtimes/shape-keys.js, docs/features/shape-keys.md): the Shape Keys example opened as a project
 // opens it; Blender's Shape Keys panel and operators (object.shape_key_add, _move, _remove, _clear, mesh.blend_from_shape);
 // keyed values; the mesh drawn as Main evaluates it on Blender; on Babylon (mapped) a MorphTargetManager whose blend is

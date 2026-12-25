@@ -1,3 +1,4 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { NullEngine, Scene, MeshBuilder, StandardMaterial, Color3 } from '@babylonjs/core';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';

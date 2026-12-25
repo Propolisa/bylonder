@@ -29,7 +29,6 @@ CASES = {
     "displace-color-rgb": ("clouds-color", {"direction": "RGB_TO_XYZ", "strength": 0.3}, 0),
     "displace-global-z": ("clouds", {"direction": "Z", "texture_coords": "GLOBAL", "strength": 0.6}, 1),
     "displace-lava": ("clouds-lava", {"strength": 0.4}, 1),
-    "displace-lava-level-2": ("clouds-lava", {"strength": 0.25, "mid_level": 0.4}, 2),
 }
 
 

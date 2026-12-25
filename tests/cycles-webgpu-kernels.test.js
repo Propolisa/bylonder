@@ -13,6 +13,10 @@ try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {
   console.log('cycles-webgpu-kernels: skipped, Playwright is not installed');
   process.exit(0);
 }
+if (!process.env.CI && !existsSync(E2E_CHROME ?? chromium.executablePath())) {
+  console.log('cycles-webgpu-kernels: skipped, npm run tools installs its Chromium');
+  process.exit(0);
+}
 
 const root = new URL('../', import.meta.url), passed = new URL('.tools/cycles-webgpu/checked', root);
 const json = JSON.parse(readFileSync(new URL('src/bmesh/cycles-kernels.json', root), 'utf8'));

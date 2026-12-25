@@ -1,14 +1,19 @@
 // Edit Mode stays responsive on a dense mesh: a 500 x 500 grid (251,001 vertices) in Edit Mode. Clicks select, a box
 // selects and ends on release, G moves the selection with the mouse, a middle drag orbits; each step is timed from its
 // input to the next drawn frame. Selecting and moving refill the edit overlay's and the surface's GPU buffers in place
-// (as Blender refills the batch cache's dirty VBOs), never rebuild them. Each step's median stays under its bound:
-// about half of what a step took before they were refilled in place (headless here: select 1000 to 1200 ms, grab 470
-// to 570 ms, orbit 300 ms), about twice what they take now.
+// (as Blender refills the batch cache's dirty VBOs), never rebuild them. On the machine of tests/fixtures/perf-baseline.json
+// each step's median stays under its bound: about half of what a step took before they were refilled in place (headless
+// there: select 1000 to 1200 ms, grab 470 to 570 ms, orbit 300 ms), about twice what they take now. Elsewhere the times
+// are printed.
 // usage: node tests/e2e/edit-mode-speed.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { chromium, openApp, startServer } from "./app.mjs";
 
 const BOUNDS = { select: 500, grab: 450, orbit: 150 };
+const { machine } = JSON.parse(readFileSync(new URL("../fixtures/perf-baseline.json", import.meta.url), "utf8"));
+const bounded = machine.startsWith(`${process.platform}, ${cpus()[0].model.trim()}`);
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
 const server = await startServer();
@@ -39,7 +44,7 @@ try {
   await app.settled();
   await app.hover();
   await page.keyboard.press("Tab");
-  await app.until((b) => b.world.editMode.active, null, 60000);
+  await app.until((b) => b.world.editMode.active);
   assert.equal((await editStats()).verts[1], 251001);
   await page.keyboard.press("Alt+a");
   await app.settled();
@@ -59,8 +64,6 @@ try {
   const boxed = (await editStats()).verts[0];
   assert.ok(boxed > 1, `the box selects the vertices inside it: ${boxed}`);
 
-  // The project saves a second after the last edit (main.js saveLatest), which the timed steps leave out.
-  await page.waitForTimeout(1500);
   const center = () => app.bylonder((b) => b.world.editMode.gizmoStats()?.center);
   const before = await center();
   await app.hover();
@@ -81,10 +84,12 @@ try {
   for (let i = 1; i <= 5; i++) orbit.push(await timed(() => page.mouse.move(cx + i * 15, cy)));
   await page.mouse.up({ button: "middle" });
 
-  const measured = { select: median(select), grab: median(grab), orbit: median(orbit) };
-  for (const [step, ms] of Object.entries(measured)) console.log(`${ms <= BOUNDS[step] ? "ok  " : "FAIL"}  ${step}: ${Math.round(ms)} ms (bound ${BOUNDS[step]} ms)`);
   assert.deepEqual(app.errors, []);
-  process.exitCode = Object.entries(measured).some(([step, ms]) => ms > BOUNDS[step]) ? 1 : 0;
+  for (const [step, times] of Object.entries({ select, grab, orbit })) {
+    const ms = Math.round(median(times)), slow = ms > BOUNDS[step];
+    console.log(`${bounded && slow ? "FAIL" : "ok  "}  ${step}: ${ms} ms (bound ${BOUNDS[step]} ms${bounded ? "" : ` on ${machine}`})`);
+    if (bounded && slow) process.exitCode = 1;
+  }
 } finally {
   await browser.close();
   await server.close();

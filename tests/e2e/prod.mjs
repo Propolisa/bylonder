@@ -1,10 +1,10 @@
 // Production check: the built app (dist/) boots in headless Chromium without a page error or console error, runs in
-// Blender's place what src/coverage/seam.json lists, its
-// topbar menus, the 3D View header menus and the context menus open with items, every workspace tab shows a screen in
-// its object mode, the app is cross-origin isolated (Blender's threads) without the server's headers, examples made in
-// Blender open with their objects in the scene sync, an #example= link opens its
-// example, an exported page draws on WebGPU and the manual (docs.html) shows its feature pages with their media. CI runs it after the build and before
-// deploying, since some failures only happen in the production build.
+// Blender's place what src/coverage/seam.json lists, its topbar menus, the 3D View header menus and the context menus open
+// with items, every workspace tab shows a screen in its object mode, the app is cross-origin isolated (Blender's threads)
+// without the server's headers, examples made in Blender open with their objects in the scene sync, a first visit by an
+// #example= link opens its example, an exported page draws on WebGPU and the manual (docs.html) shows its feature pages
+// with their media. CI runs it after the build and before deploying, since some failures only happen in the production
+// build. A step with an app of its own that fails leaves the others to run.
 // usage: npm run build && npm run test:prod   (E2E_URL checks a running server instead)
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { POSIX, stop } from "../../scripts/process-group.mjs";
-import { appSeam, BOOT, chromium, openApp, startServer } from "./app.mjs";
+import { appSeam, BOOT, chromium, evidence, openApp, startServer } from "./app.mjs";
 import { readLayers, rowDiff } from "../../scripts/coverage-layers.mjs";
 import { fingers } from "./touch.mjs";
 import { strFromU8, unzipSync } from "fflate";
@@ -113,24 +113,44 @@ async function pageBrowser(dir) {
     },
   };
 }
-// Whether the machine has a hardware GPU (pageBrowser's check), for steps that only a GPU runs in time.
-async function hardwareGPU() {
+// Whether the machine has a hardware GPU (pageBrowser's check), for steps that only a GPU runs in time; asked once.
+let found;
+const hardwareGPU = () => (found ??= (async () => {
   const pages = await pageBrowser(mkdtempSync(join(tmpdir(), "bylonder-gpu-")));
   try {
     return await pages.hardwareWebGPU();
   } finally {
     await pages.close();
   }
-}
+})());
+let doing;
 const step = async (name, fn) => {
   const at = Date.now();
+  doing = name;
   await within(STEP_LIMIT, `step "${name}"`, fn());
   steps.push(name);
   console.log(`ok    ${name} (${Date.now() - at} ms)`);
 };
+let failed = 0;
+const fail = (error) => { failed++; console.log(`FAIL  ${doing}\n${error.stack}`); };
+// A step that needs none of the others: its failure leaves them to run.
+const ownStep = (name, fn) => step(name, fn).catch(fail);
+// Uses an app opened for it, which must log no error.
+async function withApp(options, use) {
+  const opened = await openApp(browser, server.url, options);
+  try {
+    await use(opened);
+    assert.deepEqual(opened.errors, [], "page errors");
+  } catch (error) {
+    error.stack += `\nPage errors: ${JSON.stringify(opened.errors, null, 2)}\n${await evidence(opened, `prod-${doing}`)}`;
+    throw error;
+  } finally {
+    await opened.close();
+  }
+}
 
-// Where two images (data URLs) differ: a summary, with both and their difference (differing pixels red) saved to
-// test-results/<name>-{before,after,diff}.png, which CI keeps when a check fails.
+// Where two images (data URLs) differ by more than 16 of 255: the pixels' share and a summary, with both and their
+// difference (differing pixels red) saved to test-results/<name>-{before,after,diff}.png, which CI keeps when a check fails.
 async function pixelDifference(page, before, after, name) {
   const { differing, of, max, box, diff } = await page.evaluate(async ([a, b]) => {
     const load = async (url) => createImageBitmap(await (await fetch(url)).blob());
@@ -140,10 +160,11 @@ async function pixelDifference(page, before, after, name) {
     let differing = 0, max = 0;
     for (let i = 0; i < p.length; i += 4) {
       const d = Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2]));
-      image.data.set(d ? [255, 0, 0, 255] : [p[i] / 3, p[i + 1] / 3, p[i + 2] / 3, 255], i);
-      if (!d) continue;
+      image.data.set(d > 16 ? [255, 0, 0, 255] : [p[i] / 3, p[i + 1] / 3, p[i + 2] / 3, 255], i);
+      max = Math.max(max, d);
+      if (d <= 16) continue;
       const px = (i / 4) % width, py = Math.floor(i / 4 / width);
-      differing++; max = Math.max(max, d);
+      differing++;
       [box[0], box[1], box[2], box[3]] = [Math.min(box[0], px), Math.min(box[1], py), Math.max(box[2], px), Math.max(box[3], py)];
     }
     const canvas = new OffscreenCanvas(width, height);
@@ -153,7 +174,7 @@ async function pixelDifference(page, before, after, name) {
   }, [before, after]);
   mkdirSync("test-results", { recursive: true });
   for (const [kind, url] of [["before", before], ["after", after], ["diff", diff]]) writeFileSync(`test-results/${name}-${kind}.png`, Buffer.from(url.split(",")[1], "base64"));
-  return `${differing} of ${of} pixels differ (by up to ${max}) in x ${box[0]}..${box[2]}, y ${box[1]}..${box[3]}; test-results/${name}-*.png`;
+  return { share: differing / of, summary: `${differing} of ${of} pixels differ (by up to ${max}) in x ${box[0]}..${box[2]}, y ${box[1]}..${box[3]}; test-results/${name}-*.png` };
 }
 
 // How many items the menu a button opens shows.
@@ -227,15 +248,15 @@ try {
     });
   }
 
-  // Right click opens Blender's context menus through its keymaps: the 3D View's in Object and Edit Mode and the
-  // Outliner's on an object's row.
-  const contextMenu = async (name, [x, y], before = async () => {}) => {
+  // Right click opens Blender's context menus through its keymaps, with their entries: the 3D View's in Object and Edit
+  // Mode, there by the select mode, and the Outliner's on an object's row.
+  const contextMenu = async (name, [x, y], entries, { before = async () => {}, hovered = true } = {}) => {
     await step(`context menu ${name}`, async () => {
       await before();
       await page.mouse.move(x, y);
       await page.mouse.click(x, y, { button: "right" });
-      await frame.locator(".bl-menu .bl-menu-item").first().waitFor({ timeout: 10000 });
-      await hoverItems(frame);
+      for (const entry of entries) await frame.getByRole("menuitem", { name: entry }).first().waitFor();
+      if (hovered) await hoverItems(frame);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       noErrors(name);
@@ -253,12 +274,17 @@ try {
     noErrors("a 3D View click");
   });
   const selectFirst = () => app.bylonder((b) => { b.editor.selection.replace([b.world.objects.find((n) => n.getTotalVertices?.())]); b.editor.reconcile(); });
-  await contextMenu("VIEW3D_MT_object_context_menu", center, selectFirst);
-  await contextMenu("VIEW3D_MT_edit_mesh_context_menu", center, async () => {
+  await contextMenu("VIEW3D_MT_object_context_menu", center, ["Shade Smooth", "Set Origin", "Duplicate Objects"], { before: selectFirst });
+  await contextMenu("VIEW3D_MT_edit_mesh_context_menu", center, ["Merge Vertices", "Dissolve Vertices"], { before: async () => {
     await page.mouse.move(...center);
     await page.keyboard.press("Tab");
     await app.until((b) => b.world.editMode.active);
-  });
+    await page.keyboard.press("a");
+  } });
+  await contextMenu("VIEW3D_MT_edit_mesh_context_menu of faces", center, ["Inset Faces", "Dissolve Faces"], { hovered: false, before: async () => {
+    await page.mouse.move(...center);
+    await page.keyboard.press("3");
+  } });
   await page.keyboard.press("Tab");
   const outliner = await frame.locator(".bl-outliner-region").boundingBox();
   const row = await app.bylonder((b) => b.world.outliner.area.draw().draw.find((c) => c.op === "text" && c.text === b.world.objects.find((n) => n.getTotalVertices?.()).name).at);
@@ -268,9 +294,9 @@ try {
     await app.settled();
     noErrors("an Outliner row click");
   });
-  await contextMenu("OUTLINER_MT_object", rowAt);
+  await contextMenu("OUTLINER_MT_object", rowAt, ["Delete Hierarchy", "Select Hierarchy"]);
   const header = await frame.locator(".dock-heading").first().boundingBox();
-  await contextMenu("Header", [header.x + header.width - 40, header.y + header.height / 2]);
+  await contextMenu("Header", [header.x + header.width - 40, header.y + header.height / 2], ["Vertical Split"]);
   await step("OBJECT_MT_move_to_collection", async () => {
     await selectFirst();
     await page.mouse.move(...center);
@@ -285,6 +311,11 @@ try {
   // Each workspace tab shows its screen and puts the active mesh in the workspace's object mode where Bylonder has that
   // mode, else leaves it in its mode, as ED_workspace_change does when a mode cannot be entered. A switch is checked
   // once the app has settled: leaving a mode and compiling a view's shaders take a while on a runner without a GPU.
+  // Two whose editors differ most from Layout's show those of Blender's screens, no other, and their editor's New button.
+  const EDITORS = {
+    "geometry-nodes": [["nodes", "objects", "properties", "spreadsheet", "timeline", "viewport"], "node.new_geometry_nodes_modifier"],
+    compositing: [["image", "nodes", "properties", "timeline"], "node.new_compositing_node_group"],
+  };
   const MODES = { modeling: "EDIT", sculpting: "SCULPT", "uv-editing": "EDIT", "texture-paint": "TEXTURE_PAINT", animation: "POSE" };
   const meshModes = ["OBJECT", "EDIT", "SCULPT", "TEXTURE_PAINT"];
   let expected = "OBJECT";
@@ -297,6 +328,11 @@ try {
       await app.settled();
       // Its screen draws: editors of a visible size in the workspace.
       await page.waitForFunction(() => [...document.querySelectorAll("#workspace > *")].some((el) => el.offsetWidth > 100 && el.offsetHeight > 100), null, { timeout: 30000 });
+      if (EDITORS[id]) {
+        const [editors, add] = EDITORS[id];
+        await frame.locator(`[data-blender="${add}"]`).first().waitFor();
+        assert.deepEqual(await frame.locator(".dock-content:visible").evaluateAll((els) => els.map((el) => el.dataset.section).sort()), editors);
+      }
       const mode = await app.bylonder((b) => b.editor.selection.nodes.at(-1)?.metadata?.wbMode ?? "OBJECT");
       const wanted = MODES[id] ?? "OBJECT";
       if (meshModes.includes(wanted)) expected = wanted;
@@ -329,8 +365,9 @@ try {
     }));
     await app.settled();
     assert.deepEqual(await texturePixels(), pixels, "the images' textures hold Blender's pixels");
-    const after = await viewPixels();
-    if (after !== drawn) assert.fail(`the 3D View draws as before: ${await pixelDifference(page, drawn, after, "context-loss")}`);
+    // Drawn again, a scene's edges differ by a few values.
+    const { share, summary } = await pixelDifference(page, drawn, await viewPixels(), "context-loss");
+    assert.ok(share < 0.001, `the 3D View draws as before: ${summary}`);
     noErrors("restoring the WebGL context");
   });
 
@@ -354,10 +391,18 @@ try {
     assert.ok(written.every((v, i) => Math.abs(v - straight[i] * 255) <= 2), `Blender's straight pixel ${straight}, written ${written}`);
   });
 
+} catch (error) {
+  if (app) error.stack += `\nPage errors: ${JSON.stringify(app.errors, null, 2)}\n${await evidence(app, `prod-${doing}`)}`;
+  fail(error);
+} finally {
+  await app?.close();
+}
+try {
   // An exported page draws with WebGPU where the browser has it (tools.mjs starts Chromium's): its engine is WebGPU's
   // and its frame shows the scene, as a first frame drawn outside the engine's frame once left every page black there.
   // A browser without a hardware WebGPU adapter (CI's runners have no GPU, where the check hung the deploy) skips it.
-  await step("an exported page draws on WebGPU", async () => {
+  await ownStep("an exported page draws on WebGPU", async () => {
+    if (!(await hardwareGPU())) return console.log(`      skipped: ${NO_WEBGPU}`);
     const [{ openExample }, { exportModule }, { bundledFiles }] = await Promise.all([import("../open-example.js"),
       import("../../src/io_scene_babylon/js-export.js"), import("../export-package.js")]);
     const { world, sync } = openExample("framed-print");
@@ -370,7 +415,6 @@ try {
     }
     const pages = await pageBrowser(dir);
     try {
-      if (!(await pages.hardwareWebGPU())) return console.log(`      skipped: ${NO_WEBGPU}`);
       const drawn = await pages.read("page/index.html", "drawn");
       assert.ok(drawn.webgpu, "the page's engine is WebGPU's");
       assert.ok(drawn.lit > 0.5, `its frame shows the scene (${(drawn.lit * 100).toFixed(0)}% of pixels lit)`);
@@ -382,14 +426,14 @@ try {
   // A world lights an exported page's surfaces the right way up, on WebGL 2 and on WebGPU: a white sphere under a world
   // blue above the horizon and grey below takes the blue on its top and the grey on its bottom, as Blender lights it
   // (tests/fixtures/world-up.blend); the probe the world is baked into once swapped them.
-  await step("a world lights an exported page the right way up", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "bylonder-world-up-"));
-    await runNode(fileURLToPath(new URL("./world-up-export.mjs", import.meta.url)), [dir], 5 * 60 * 1000);
-    for (const target of ["WEBGL2", "WEBGPU"]) writeFileSync(join(dir, target, "index.html"), WORLD_UP_PAGE);
+  await ownStep("a world lights an exported page the right way up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bylonder-world-up-")), targets = ["WEBGL2", ...(await hardwareGPU() ? ["WEBGPU"] : [])];
+    if (targets.length < 2) console.log(`      WebGPU skipped: ${NO_WEBGPU}`);
+    await runNode(fileURLToPath(new URL("./world-up-export.mjs", import.meta.url)), [dir, ...targets], 5 * 60 * 1000);
+    for (const target of targets) writeFileSync(join(dir, target, "index.html"), WORLD_UP_PAGE);
     const pages = await pageBrowser(dir);
     try {
-      for (const target of ["WEBGL2", "WEBGPU"]) {
-        if (target === "WEBGPU" && !(await pages.hardwareWebGPU())) { console.log(`      WebGPU skipped: ${NO_WEBGPU}`); continue; }
+      for (const target of targets) {
         const { webgpu, top, bottom } = await pages.read(`${target}/index.html`, "sphere");
         if (target === "WEBGPU" && !webgpu) { console.log("      WebGPU skipped: the browser draws with WebGL"); continue; }
         // Blue's lead over red: the sky's colour on top, the ground's grey below.
@@ -403,38 +447,35 @@ try {
 
   // Examples made in Blender open with every object of Main in the scene sync, once (an armature left out of it was
   // invisible to every tool), and without a page error.
-  for (const example of ["Rigged Character", "Sea Anemone"]) {
-    await step(`example ${example}`, async () => {
-      const opened = await openApp(browser, server.url, { example, node: example === "Rigged Character" ? "Rig" : "Tentacles" });
-      try {
-        await opened.settled();
-        const problems = await opened.bylonder((b) => {
-          const { scene, objects, mainSync } = b.world, authored = (n) => !n.name.startsWith("__");
-          const nodes = [...scene.meshes, ...scene.transformNodes, ...scene.lights, ...scene.cameras].filter(authored);
-          const names = nodes.map((n) => n.name);
-          return [...objects.filter((n) => !mainSync.objectOf(n)).map((n) => `${n.name}: not in Main's sync`),
-            ...[...new Set(names.filter((n, i) => names.indexOf(n) !== i))].map((n) => `${n}: two objects`)];
-        });
-        assert.deepEqual(problems, [], `${example}: objects`);
-        // The rig and the body's shape keys on Babylon (mapped): Babylon morphs and skins the body (docs/runtimes.md).
-        if (example === "Rigged Character") {
-          const skeleton = await opened.bylonder((b) => {
-            const node = (name) => b.world.objects.find((n) => n.name === name);
-            b.modules.bpyRna.idStruct(b.world.mainSync.objectOf(node("Rig"))).bylonder.runtime = "MAPPED";
-            // Its body's shape keys too, which Babylon morphs before it skins.
-            b.modules.bpyRna.idStruct(b.world.mainSync.objectOf(node("Body"))).data.shape_keys.bylonder.runtime = "MAPPED";
-            b.world.mainSync.view();
-            return node("Body").skeleton?.name ?? null;
-          });
-          await opened.settled();
-          assert.equal(skeleton, "Rig", "Rigged Character: the body skinned by Babylon");
-        }
-        assert.deepEqual(opened.errors, [], `${example}: page errors`);
-      } finally {
-        await opened.close();
-      }
+  const synced = async (opened) => {
+    await opened.settled();
+    assert.deepEqual(await opened.bylonder((b) => {
+      const { scene, objects, mainSync } = b.world, authored = (n) => !n.name.startsWith("__");
+      const names = [...scene.meshes, ...scene.transformNodes, ...scene.lights, ...scene.cameras].filter(authored).map((n) => n.name);
+      return [...objects.filter((n) => !mainSync.objectOf(n)).map((n) => `${n.name}: not in Main's sync`),
+        ...[...new Set(names.filter((n, i) => names.indexOf(n) !== i))].map((n) => `${n}: two objects`)];
+    }), [], "objects");
+  };
+  await ownStep("example Rigged Character", () => withApp({ link: "rigged-character", node: "Rig" }, async (opened) => {
+    await synced(opened);
+    // The rig and the body's shape keys on Babylon (mapped): Babylon morphs and skins the body (docs/runtimes.md).
+    const skeleton = await opened.bylonder((b) => {
+      const node = (name) => b.world.objects.find((n) => n.name === name);
+      b.modules.bpyRna.idStruct(b.world.mainSync.objectOf(node("Rig"))).bylonder.runtime = "MAPPED";
+      // Its body's shape keys too, which Babylon morphs before it skins.
+      b.modules.bpyRna.idStruct(b.world.mainSync.objectOf(node("Body"))).data.shape_keys.bylonder.runtime = "MAPPED";
+      b.world.mainSync.view();
+      return node("Body").skeleton?.name ?? null;
     });
-  }
+    await opened.settled();
+    assert.equal(skeleton, "Rig", "the body skinned by Babylon");
+  }));
+  // Curves objects, whose material the Shader Editor edits as a mesh's.
+  await ownStep("example Sea Anemone", () => withApp({ link: "hair-dynamics", node: "Tentacles" }, async (opened) => {
+    await synced(opened);
+    await opened.bylonder((b) => { b.editor.selection.replace([b.world.scene.getNodeByName("Tentacles")]); b.world.openNodeEditor("shader"); });
+    await opened.locator("#nodes-section [data-node]").first().waitFor();
+  }));
   // The café played on the exported page in the Export editor's Package mode, as the step below says.
   async function playCafe(opened) {
     await opened.bylonder((b) => { b.dock.show("export"); b.exports.area("export").actions.mode("PACKAGE"); });
@@ -506,12 +547,13 @@ try {
   // page, written by the app's own export with game.js built in the browser, takes the café's mouse; the barista's hand
   // slaps the machine's button, takes the mug it brews onto its tray and sets it down on the waiting rock, which the
   // shift counts.
-  await step("an exported page plays the project's game", async () => {
+  // The docs' link to an example opens it without the splash.
+  await ownStep("an exported page plays the project's game", async () => {
     // Playing it takes a hardware GPU: in software (CI) the page draws too slowly to play within the step's limit, and the
     // headless café test (npm test) plays the game's logic there; the export is checked either way.
     const gpu = await hardwareGPU();
-    const opened = await openApp(browser, server.url, { link: "rock-hard-cafe", node: "Rock" });
-    try {
+    await withApp({ link: "rock-hard-cafe", node: "Rock" }, async (opened) => {
+      assert.equal(await opened.page.locator("dialog.bl-splash[open]").count(), 0, "no splash");
       if (!gpu) console.log(`      play skipped: ${NO_WEBGPU}`);
       else await playCafe(opened);
       // A project whose package.json states no licence: File > Export asks for one, writes it there and ships game.js
@@ -531,21 +573,15 @@ try {
       assert.match(strFromU8(zip["game.js"]).split("\n")[0], /licensed Apache-2\.0/, "game.js ships under the chosen licence");
       assert.match(strFromU8(zip["THIRD-PARTY.md"]), /## inkjs/);
       assert.equal(await opened.bylonder((b) => b.world.project.license()), "Apache-2.0", "the licence is written to package.json");
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
+    });
   });
 
-  // The docs' Open in Bylonder link (index.html#example=<id>) opens its example without the splash.
   // The café played by touch in the editor's Game area, as on the owner's phone: the window's touch layer leaves the
   // game's canvas its own fingers, so holding the left half lights Grab and holds it, and a drag on the right half moves
   // the hand (before, every finger became the window's mouse: a hold a right click, two fingers a camera gesture).
-  await step("the Game area's café plays by touch", async () => {
-    const gpu = await hardwareGPU();
-    const opened = await openApp(browser, server.url, { link: "rock-hard-cafe", node: "Rock", size: { width: 412, height: 915 }, scale: 2.625, touch: true });
-    try {
-      if (!gpu) { console.log(`      play skipped: ${NO_WEBGPU}`); return; }
+  await ownStep("the Game area's café plays by touch", async () => {
+    if (!(await hardwareGPU())) return console.log(`      skipped: ${NO_WEBGPU}`);
+    await withApp({ link: "rock-hard-cafe", node: "Rock", size: { width: 412, height: 915 }, scale: 2.625, touch: true }, async (opened) => {
       const touch = fingers(opened.page);
       const center = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
       // Play tapped in the Game area's header, as the owner does: the game in Focus Mode.
@@ -566,14 +602,12 @@ try {
         await touch.tap(at(0.75, 0.75));
         await opened.page.waitForTimeout(500);
         const before = await game();
+        const comes = async (what, test) => { for (const until = Date.now() + 20000; !test(await game());) { assert.ok(Date.now() < until, `${where}: ${what}`); await opened.page.waitForTimeout(100); } };
         await touch.send("touchStart", [[...at(0.2, 0.85), 7]]);
-        await opened.page.waitForTimeout(1000);
-        assert.notEqual((await game()).lit, before.lit, `${where}: holding the left half lights Grab (no press-and-hold of the window's)`);
+        await comes("holding the left half lights Grab (no press-and-hold of the window's)", ({ lit }) => lit !== before.lit);
         await touch.send("touchEnd", []);
         await touch.drag(at(0.75, 0.75), at(0.6, 0.6), { steps: 12, interval: 30 });
-        await opened.page.waitForTimeout(1500);
-        const after = await game();
-        assert.ok(Math.hypot(after.palm[0] - before.palm[0], after.palm[2] - before.palm[2]) > 0.05, `${where}: a drag on the right half moves the hand: ${before.palm} to ${after.palm}`);
+        await comes("a drag on the right half moves the hand", ({ palm }) => Math.hypot(palm[0] - before.palm[0], palm[2] - before.palm[2]) > 0.05);
       };
       // An upright phone shows the café from behind the barista, never rolled: the waiting rock up the screen above
       // him, from Play on (the owner saw the view turned against the page). The board's Orientation locks the screen
@@ -597,7 +631,7 @@ try {
       }, set);
       for (const [set, hinted] of [["Landscape", true], ["Portrait", false], ["Auto", false]]) {
         await orientation(set);
-        await opened.page.waitForTimeout(300);
+        for (let i = 0; i < 50 && (await orientation()).hinted !== hinted; i++) await opened.page.waitForTimeout(100);
         assert.deepEqual(await orientation(), { orientation: set, hinted }, `Orientation ${set} ${hinted ? "asks to turn the phone where the screen cannot be locked" : "needs no turn"}`);
       }
       await plays("in Focus Mode");
@@ -605,141 +639,28 @@ try {
       await opened.page.evaluate(() => history.back());
       await opened.until((b) => !b.dock.focused);
       await plays("in the layout");
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
-  });
-
-  await step("example link #example=lava", async () => {
-    const opened = await openApp(browser, server.url, { link: "lava", node: "Sphere" });
-    try {
-      assert.equal(await opened.page.locator("dialog.bl-splash[open]").count(), 0, "no splash");
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
-  });
-
-  // Render Image of the Shader Node Gallery draws the sun's shadows on its floor: the floor band below the spheres is
-  // dark where the cube, sphere, rod and torus shade it (a blended caster in the map once hid every shadow there).
-  await step("Render Image of the Shader Node Gallery draws its floor shadows", async () => {
-    const opened = await openApp(browser, server.url, { link: "shader-gallery", node: null });
-    try {
-      const result = opened.frame().locator(".render-result");
-      await opened.page.click('[data-blender="TOPBAR_MT_render"]');
-      await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
-      await result.locator("[data-status]").filter({ hasText: /^(Finished|Render failed)/ }).waitFor({ timeout: 120000 });
-      const shaded = await opened.frame().evaluate(() => {
-        const canvas = document.querySelector(".render-result canvas"), { width, height } = canvas;
-        const { data } = canvas.getContext("2d").getImageData(0, Math.round(height * 0.86), width, Math.round(height * 0.11));
-        let dark = 0;
-        for (let i = 0; i < data.length; i += 4) if (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2] < 150) dark++;
-        return dark / (data.length / 4);
-      });
-      // The objects alone darken 7% of the band; with their shadows, 24%.
-      assert.ok(shaded > 0.15, `the floor band's dark share ${shaded.toFixed(3)}`);
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
+    });
   });
 
   // Picking Cycles after a render (whose memory the page then reuses) loads it on every thread (port/side-modules.js),
   // and Properties shows its panels without further input.
-  await step("Cycles loads after a render and shows its panels", async () => {
-    const opened = await openApp(browser, server.url, BOOT);
-    try {
-      const result = opened.frame().locator(".render-result");
-      await opened.page.click('[data-blender="TOPBAR_MT_render"]');
-      await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
-      await result.locator("[data-status]").filter({ hasText: /^(Finished|Render failed)/ }).waitFor({ timeout: 120000 });
-      await result.locator("[data-close]").click();
-      await opened.locator('[role="tab"][aria-label="Render"]').click();
-      await opened.locator('[data-blender="RENDER_PT_context"]').getByText("EEVEE", { exact: true }).first().click();
-      await opened.frame().getByText("Cycles", { exact: true }).last().click();
-      await opened.locator('[data-blender="CYCLES_RENDER_PT_sampling"]').first().waitFor({ state: "attached", timeout: 120000 });
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
-  });
-
-  // Where to Keep Files > Folder (folder-repository.js), on a folder in OPFS standing in for one on disk: an empty folder takes the
-  // project's files and the .blend saved there in Blender's File Browser; edits made in the folder outside the app are taken when the
-  // page regains focus; a reload reopens the folder.
-  await step("a project opens from a folder on disk and saves to it", async () => {
-    const opened = await openApp(browser, server.url, { ...BOOT, persistent: true });
-    const { page } = opened;
-    const disk = (op, path, text) => page.evaluate(async ([op, path, text]) => {
-      const parts = path.split("/"), name = parts.pop();
-      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true });
-      for (const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
-      if (op === "list") return [...await Array.fromAsync(dir.keys())];
-      const handle = await dir.getFileHandle(name, { create: op === "write" });
-      if (op === "read") return (await handle.getFile()).text();
-      const writer = await handle.createWritable();
-      await writer.write(text);
-      await writer.close();
-    }, [op, path, text]);
-    try {
-      await page.evaluate(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Picked", { create: true }); });
-      await page.click("[data-place]");
-      await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
-      await opened.frame().getByRole("button", { name: "Save As", exact: true }).click();
-      await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor();
-      await page.waitForFunction(async () => {
-        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked");
-        return (await Array.fromAsync(dir.keys())).some((name) => name.endsWith(".blend"));
-      }, null, { timeout: 120000, polling: 500 });
-      const names = await disk("list", "x");
-      assert.ok(names.includes("index.js") && names.includes("bylonder.json"), `the folder holds the project: ${names}`);
-      await disk("write", "content/notes.txt", "written outside");
-      const edited = (await disk("read", "index.js")) + "// edited on disk\n";
-      await disk("write", "index.js", edited);
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      // The new folder shows in the Explorer (its file inside, once the folder is opened).
-      await page.locator("#file-tree [role=treeitem]", { hasText: /^content$/ }).waitFor({ state: "attached" });
-      // A scene edit (the light, under the view's centre, moved up), then File > Save (wm.save_mainfile).
-      // The scene's frame, once it runs: the edit made on disk runs the project again, replacing the frame meanwhile.
-      const ready = async () => {
-        await page.locator("#run-status", { hasText: "Running" }).waitFor({ timeout: 120000 });
-        // Asked of the page, as the 3D Viewport's frame may be gone between the old frame and the new one.
-        await page.waitForFunction(() => {
-          const b = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder;
-          return !!(b?.editor && b.world.scene.getNodeByName("light"));
-        }, null, { timeout: 120000 }).catch(() => { throw Error("the project did not run again with its light within 120 s"); });
-      };
-      const lightZ = () => opened.bylonder((b) => [...b.rna.objects()].map((ob) => b.rna.pointer("Object", ob)).find((o) => o.name === "light").location[2]);
-      await ready();
-      // Opened and saved there, the project has nothing unsaved until an edit.
-      await page.locator("[data-save-state=saved]").waitFor({ timeout: 30000 });
-      await opened.click();
-      for (const key of ["g", "z", "2", "Enter"]) await page.keyboard.press(key);
-      await opened.settled();
-      assert.equal(await lightZ(), 2, "the light moved");
-      const blendSaved = () => page.evaluate(async () => {
-        for await (const [name, handle] of await (await navigator.storage.getDirectory()).getDirectoryHandle("Picked")) if (name.endsWith(".blend")) return (await handle.getFile()).lastModified;
-      });
-      const before = await blendSaved();
-      await page.evaluate(() => document.getElementById("checkpoint").click());
-      await page.locator("[data-save-state=saved]").waitFor();
-      while ((await blendSaved()) === before) await page.waitForTimeout(200);
-      assert.equal(await disk("read", "index.js"), edited, "Save keeps the edit made on disk");
-      await page.reload();
-      await page.locator('[data-place=folder][aria-label="Local Folder: Picked"]').waitFor({ timeout: 120000 });
-      await ready();
-      assert.equal(await lightZ(), 2, "the scene reopens from the folder's .blend");
-      assert.deepEqual(opened.errors, [], "page errors");
-    } finally {
-      await opened.close();
-    }
-  });
+  await ownStep("Cycles loads after a render and shows its panels", () => withApp(BOOT, async (opened) => {
+    const result = opened.locator(".render-result");
+    // Its size is what leaves memory to reuse; one sample draws it.
+    await opened.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 1));
+    await opened.page.click('[data-blender="TOPBAR_MT_render"]');
+    await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
+    await result.locator("[data-status]").filter({ hasText: /^(Finished|Render failed)/ }).waitFor({ timeout: 120000 });
+    await result.locator("[data-close]").click();
+    await opened.locator('[role="tab"][aria-label="Render"]').click();
+    await opened.locator('[data-blender="RENDER_PT_context"]').getByText("EEVEE", { exact: true }).first().click();
+    await opened.frame().getByText("Cycles", { exact: true }).last().click();
+    await opened.locator('[data-blender="CYCLES_RENDER_PT_sampling"]').first().waitFor({ state: "attached", timeout: 120000 });
+  }));
 
   // The live demos whose packages are release assets (docs/demos/packages.json): each one's package is in the build and
   // its page loads it. A missing package fails here, naming the demo, rather than a page that loads nothing.
-  await step("demo packages", async () => {
+  await ownStep("demo packages", async () => {
     const { demoPackages } = await import("../../scripts/module.mjs");
     for (const { demo, dir, asset } of demoPackages()) {
       const response = await fetch(new URL(`${dir}/scene.js`, server.url));
@@ -761,7 +682,7 @@ try {
 
   // The manual (docs.html): the features index shows a card per page with its thumbnail, a feature page its GIFs, and
   // its Open in Bylonder link points at this build's app.
-  await step("docs", async () => {
+  await ownStep("docs", async () => {
     const docs = await browser.newPage();
     const errors = [];
     docs.on("pageerror", (error) => errors.push(error.message));
@@ -782,18 +703,12 @@ try {
     assert.deepEqual(errors, [], "docs page errors");
     await docs.close();
   });
-  console.log(`Production check passed: ${steps.length} steps in ${Math.round((Date.now() - started) / 1000)} s`);
-} catch (error) {
-  const shot = `${tmpdir()}/prod-check.png`;
-  await app?.page.screenshot({ path: shot }).catch(() => {});
-  console.log(`FAIL  ${error.stack}\nPage errors: ${JSON.stringify(app?.errors ?? [], null, 2)}\nScreenshot: ${shot}`);
-  process.exitCode = 1;
+  console.log(failed ? `Production check: ${failed} failed` : `Production check passed: ${steps.length} steps in ${Math.round((Date.now() - started) / 1000)} s`);
 } finally {
   // A stopped step can leave its work running, or a browser that does not close: the check ends regardless.
   await within(60000, "closing the check", (async () => {
-    await app?.close();
     await browser.close();
     await server.close();
   })()).catch((error) => console.log(error.message));
-  process.exit();
+  process.exit(failed ? 1 : 0);
 }

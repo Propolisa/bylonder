@@ -1,3 +1,4 @@
+// Shares a process
 // The editor's choices reach an exported page only through the IR (scripts/shared-settings.mjs): the modules the page
 // shares with the editor read Blender's settings through shader-host.js setting(), each one the IR's writer carries.
 import assert from 'node:assert/strict';

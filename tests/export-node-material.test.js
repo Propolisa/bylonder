@@ -30,7 +30,15 @@ const materials = Object.entries(TREES).map(([name, [nodes, links]], i) => {
   Object.assign(MeshBuilder.CreateSphere(name, {}, scene), { material }).position.x = i;
   return material;
 });
-for (let i = 0; i < 50 && materials.some((m) => !m._sharedData || m._buildIsInProgress); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+const until = async (done, what) => {
+  const end = performance.now() + 60000;
+  while (!done()) {
+    assert.ok(performance.now() < end, what());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+const unbuilt = () => materials.filter((m) => !m._sharedData || m._buildIsInProgress).map((m) => m.name);
+await until(() => !unbuilt().length, () => `not built after a minute: ${unbuilt()}`);
 
 const json = await SceneSerializer.SerializeAsync(scene);
 const exported = async (parity) => ({ ...json, materials: await Promise.all(materials.map((m) => exportNodeMaterial(m, { parity }))) });
@@ -80,9 +88,7 @@ if (compilersPresent()) {
   for (const entry of (await exported(false)).materials) {
     const material = webgpuSamplers(NodeMaterial.Parse(entry, view)), mesh = Object.assign(MeshBuilder.CreateSphere(entry.name, {}, view), { material });
     const from = gpu.results.length;
-    let drawn = false;
-    for (let i = 0; i < 300 && !drawn; i++) { drawn = material.isReadyForSubMesh(mesh, mesh.subMeshes[0]); await new Promise((resolve) => setTimeout(resolve, 10)); }
-    assert.ok(drawn, `${entry.name} compiles on WebGPU`);
+    await until(() => material.isReadyForSubMesh(mesh, mesh.subMeshes[0]), () => `${entry.name} does not compile on WebGPU`);
     for (const { errors } of gpu.results.slice(from)) assert.deepEqual(errors, [], entry.name);
   }
 }

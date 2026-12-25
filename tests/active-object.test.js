@@ -1,3 +1,4 @@
+// Shares a process
 // The active object is the view layer's (view_layer.objects.active), selected or not, as in Blender: Deselect All
 // keeps it, a file whose active object is unselected opens with it active, and setting it selects nothing.
 import assert from 'node:assert/strict';

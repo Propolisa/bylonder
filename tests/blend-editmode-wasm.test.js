@@ -1,3 +1,4 @@
+// Shares a process
 // A file saved in Edit Mode opens in Edit Mode, as Blender's file read enters the modes objects were saved in
 // (wm_file_read_post, ED_editors_init): the mesh has its edit mesh again and draws in Edit Mode.
 import assert from 'node:assert/strict';

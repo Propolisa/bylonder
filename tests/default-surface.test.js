@@ -1,3 +1,4 @@
+// Shares a process
 // An object without a material shows Blender's default surface (material_default_surface_init): a Principled BSDF at
 // its defaults on a Material at its defaults, so it is drawn and lit from both sides as Blender draws it.
 import assert from 'node:assert/strict';

@@ -861,7 +861,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     blender,
     ids,
     // The scene's display transform as a color grading lattice (render/display-lut.js).
-    displayLut: createDisplayLut(world.scene, blender, () => world.views?.wake()),
+    displayLut: createDisplayLut(world.scene, blender, (made) => world.views?.expect(made)),
     flush,
     jobHoldsMain,
     run,

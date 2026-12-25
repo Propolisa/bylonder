@@ -1,7 +1,9 @@
+// Shares a process
 import assert from 'node:assert/strict';
 import { Constants, MeshBuilder, NullEngine, Scene, Matrix, Vector3, FreeCamera } from '@babylonjs/core';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { createRenderSettings, outputSize } from '../src/blenkernel/scene/render.js';
+import { viewTransformOf, viewTransforms } from '../src/blenkernel/scene/render-babylon.js';
 import { displayExponent, displayedViewSettings } from '../src/render/view-settings.js';
 import { outputSpec, encodeSize, containers } from '../src/render/formats.js';
 import { installVirtualClock, seededRandom } from '../src/render/clock.js';
@@ -262,6 +264,12 @@ acc.reset(); assert.equal(acc.count, 0);
     { viewTransform: 'STANDARD', look: 'HIGH_CONTRAST', exposure: 0, gamma: 1 });
   settings.dispose(); scene.dispose(); engine.dispose();
 }
+
+// A view transform as a .blend names it maps to a Babylon tone map, AgX to the filmic one.
+assert.equal(viewTransformOf('AgX'), viewTransforms.BABYLON_STANDARD);
+assert.equal(viewTransformOf('ACES 1.3'), viewTransforms.ACES);
+assert.equal(viewTransformOf('ACES'), viewTransforms.ACES);
+assert.equal(viewTransformOf('Unknown'), viewTransforms.STANDARD);
 
 settings.dispose(); scene.dispose(); engine.dispose();
 console.log('Render: output settings, formats, virtual clock and sampling passed');

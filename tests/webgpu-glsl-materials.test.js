@@ -1,3 +1,4 @@
+// Shares a process
 // On WebGPU, Babylon's PBR and Standard materials compile from GLSL, so Bylonder's GLSL plugins on them attach: curves
 // strands, point clouds and the Dithered render method draw there as on WebGL 2.
 import assert from 'node:assert/strict';

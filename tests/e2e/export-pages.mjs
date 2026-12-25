@@ -1,12 +1,12 @@
 // A JavaScript package in a browser, on the GPU (one slot: ask the coordinator first): the Lava example with a world of
 // nodes (tests/node-world.js), exported in Node, served as a page with @babylonjs/core from node_modules, and loaded on
 // WebGL 2 and on WebGPU. Each engine: the page builds every material, its world bakes into the scene's light, a control
-// set by path changes the drawn picture, and nothing reports an error. Pictures go to .shots/agents/exports/.
+// set by path changes the drawn picture, and nothing reports an error. Pictures go to .shots/exports/.
 //   E2E_ENGINE=webgpu node tests/e2e/export-pages.mjs     (the flag turns on Chromium's WebGPU; both engines then run)
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -17,7 +17,7 @@ import { writePackage } from '../export-package.js';
 import { GL_ARGS, E2E_CHROME } from './tools.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const shots = fileURLToPath(new URL('../../../bylonder/.shots/agents/exports/', import.meta.url));
+const shots = fileURLToPath(new URL('../../.shots/exports/', import.meta.url));
 mkdirSync(shots, { recursive: true });
 execFileSync(process.execPath, [join(root, 'scripts/babylon-assets.mjs')], { cwd: root, stdio: 'inherit' });
 
@@ -27,10 +27,9 @@ sync.view();
 nodeWorld(scene);
 const files = await exportModule(world);
 const written = writePackage(Object.fromEntries(Object.entries(files)));
-// writePackage points @babylonjs/core at node_modules for Node; the page maps it with an import map instead.
-for (const name of ['scene.js', 'bylonder/blend-scene.js', 'bylonder/world.js']) {
-  const path = join(written.dir, name);
-  writeFileSync(path, readFileSync(path, 'utf8').replaceAll(JSON.stringify(import.meta.resolve('@babylonjs/core')), "'@babylonjs/core'"));
+// writePackage points @babylonjs/core at node_modules for Node; the page takes it from the server.
+for (const path of readdirSync(written.dir, { recursive: true }).filter((name) => name.endsWith('.js')).map((name) => join(written.dir, name))) {
+  writeFileSync(path, readFileSync(path, 'utf8').replaceAll(import.meta.resolve('@babylonjs/core').replace(/index\.js$/, ''), '/core/'));
 }
 const strength = 'worlds["World"].node_tree.nodes["Background"].inputs[1].default_value';
 const lavaInput = Object.keys(JSON.parse(files['scene.ir.json']).properties).find((path) => /^materials\[.*\.inputs\[\d+\]\.default_value$/.test(path));
@@ -39,16 +38,16 @@ writeFileSync(join(written.dir, 'index.html'), `<!doctype html><meta charset="ut
 <script type="importmap">{ "imports": { "@babylonjs/core": "/core/index.js" } }</script>
 <canvas id="c" width="640" height="400"></canvas>
 <script type="module">
-import { Engine, WebGPUEngine } from '@babylonjs/core';
-import { load } from './scene.js';
+import { Engine } from '@babylonjs/core';
+import { createEngine, load } from './scene.js';
 const errors = [];
 addEventListener('error', (e) => errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason?.message ?? e.reason)));
 const canvas = document.getElementById('c'), kind = new URLSearchParams(location.search).get('engine');
 const engine = kind === 'webgpu'
-  ? await WebGPUEngine.CreateAsync(canvas, { glslangOptions: { jsPath: '/webgpu/glslang.js', wasmPath: '/webgpu/glslang.wasm' }, twgslOptions: { jsPath: '/webgpu/twgsl.js', wasmPath: '/webgpu/twgsl.wasm' } })
+  ? await createEngine(canvas, { glslangOptions: { jsPath: '/webgpu/glslang.js', wasmPath: '/webgpu/glslang.wasm' }, twgslOptions: { jsPath: '/webgpu/twgsl.js', wasmPath: '/webgpu/twgsl.wasm' } })
   : new Engine(canvas, true);
-const blend = await load(engine), scene = blend.scene;
+const blend = await load(engine), scene = blend.scene, light = scene.environmentTexture;
 scene.materials.forEach((m) => m.onError = (effect, error) => errors.push(m.name + ': ' + error));
 engine.runRenderLoop(() => scene.render());
 const frames = (n) => new Promise((resolve) => { let i = 0; const o = scene.onAfterRenderObservable.add(() => { if (++i >= n) { scene.onAfterRenderObservable.remove(o); resolve(); } }); });
@@ -56,7 +55,8 @@ window.check = {
   errors,
   ready: () => scene.isReady() && scene.meshes.every((m) => !m.material || m.material.isReady(m)),
   notReady: () => scene.meshes.filter((m) => m.material && !m.material.isReady(m)).map((m) => m.name + ': ' + m.material.name),
-  baked: () => scene.environmentTexture?.name === 'world' && !!scene.environmentTexture.sphericalPolynomial,
+  // Into the texture the scene keeps: a light replaced leaves materials with a destroyed texture on WebGPU.
+  baked: () => scene.environmentTexture === light && light?.name === 'world' && !!light.sphericalPolynomial,
   frames,
   set: (path, value) => blend.set(path, value),
   engine: engine.getClassName(),
@@ -69,6 +69,7 @@ const MOUNTS = [['/core/', join(root, 'node_modules/@babylonjs/core/')], ['/webg
 const server = createServer((request, response) => {
   const url = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
   const [prefix, dir] = MOUNTS.find(([p]) => url.startsWith(p)), path = join(dir, url.slice(prefix.length) || 'index.html');
+  if (url === '/favicon.ico') return void response.writeHead(204).end();
   if (!existsSync(path) || statSync(path).isDirectory()) return void response.writeHead(404).end();
   response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(readFileSync(path));
 }).listen(0);

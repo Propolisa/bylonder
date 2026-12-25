@@ -1,3 +1,4 @@
+// Shares a process
 // Idle life (runtime/character/effects/breathe.js and eyes.js): breathe turns the chest back and forth at its rate and
 // leaves a voiced chest alone; eyes makes small saccades the same way for the same seed and, on Snow's lid controls,
 // blinks by moving the upper lid most of the way to the lower; without lids it says so once.
