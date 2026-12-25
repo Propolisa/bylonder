@@ -12,8 +12,8 @@ export function createStatusInfo(main) {
   return () => {
     area.layout(RGN_TYPE_HEADER, 0, 0, innerWidth, HEADER_HEIGHT);
     const all = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)).flatMap(buttons);
-    const told = all.slice(all.findLastIndex(({ type }) => type === 'SEPR_SPACER') + 1).filter(({ type }) => type === 'LABEL').map(({ text }) => text);
-    // The extensions' button, whose operator is no part of the module, draws as its name.
-    return { stats: told.join(' ').split(/\s*\|\s*/).filter((part) => part && !part.includes('_OT_')).join(' | '), offline: told.some((text) => text.includes('_OT_userpref_show_online')) };
+    const info = all.slice(all.findLastIndex(({ type }) => type === 'SEPR_SPACER') + 1), told = info.filter(({ type }) => type === 'LABEL').map(({ text }) => text);
+    // The extensions' button, whose operator is there once Python started, draws as its name before.
+    return { stats: told.join(' ').split(/\s*\|\s*/).filter((part) => part && !part.includes('_OT_')).join(' | '), offline: info.some(({ text = '', icon }) => icon === 'INTERNET_OFFLINE' || text.includes('_OT_userpref_show_online')) };
   };
 }

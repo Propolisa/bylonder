@@ -8,7 +8,8 @@ import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
 import { files, provided } from '../src/port/wasm.js';
-import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI, RGN_TYPE_HUD } from '../src/windowmanager/wm-window.js';
+import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI, RGN_TYPE_HUD, RGN_TYPE_TOOL_HEADER } from '../src/windowmanager/wm-window.js';
+import { buttonsOf } from '../src/editors/space_node/node-drawing.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
 import { buttonApplied, regionHeader, regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
@@ -335,6 +336,11 @@ for (const { uiType, spacetype, subtype } of types) {
     window.tick();
     for (const { type } of regions) LAID_OUT[type] && area.inContext(type, LAID_OUT[type]);
     assert.ok(window.tick().redraw.every(([tagged]) => tagged === area.pointer), `${uiType}: its layouts redraw no other area`);
+    if (uiType === 'VIEW_3D') {
+      area.ensureTool();
+      const icon = area.inContext(RGN_TYPE_TOOL_HEADER, regionHeader).flatMap(buttonsOf).find((button) => button.icon?.startsWith('tools/'));
+      assert.equal(icon?.w, 1, "a number a script passes is brought into its parameter's range: the icon's scale of 0.5, whose least is 1");
+    }
     area.free();
   }
 }

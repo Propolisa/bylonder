@@ -182,6 +182,8 @@
 .bl-popover-title{color:var(--bl-menu-back-text)}
 /* A tool's icon is drawn twice as large as an icon, from its left and about its middle (icon_draw_size). */
 .bl-tool-icon{flex:none;width:calc(var(--bl-row)*1.6);height:calc(var(--bl-row)*1.6);margin:calc(var(--bl-row)*-.4) calc(var(--bl-row)*-.8) calc(var(--bl-row)*-.4) calc(var(--bl-row)*.1)}
+/* Alone (template_icon in a tool header) it is twice its unit less a preview's padding, from as far in. */
+.bl-tool-icon:only-child{width:calc(var(--bl-row)*1.4);height:calc(var(--bl-row)*1.4);margin:calc(var(--bl-row)*-.2) calc(var(--bl-row)*-.55) calc(var(--bl-row)*-.2) calc(var(--bl-row)*.15)}
 /* The spaces a script puts before a tool's name make the room its icon takes. */
 .bl-tool-icon+.bl-widget-text{white-space:pre}
 /* An operator popup (windowmanager/wm-popups.js): its properties with OK. */

@@ -7,7 +7,7 @@ import { BlockView } from "@/editors/interface/block-view.js";
 
 const CHECKBOX = 14;
 const props = defineProps({ content: { type: Object, required: true }, ui: { type: Object, required: true } });
-const at = ({ x, y, w, h }) => ({ left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+const at = ({ x, y, w, h }) => ({ left: x + "px", top: y + "px", width: w + "px", height: h + "px", lineHeight: h + "px" });
 const units = ({ x, y, w }) => ({ left: `calc(var(--bl-row) * ${x})`, top: `calc(var(--bl-row) * ${y})`, width: `calc(var(--bl-row) * ${w})` });
 // A widget that reads its data from Blender's button needs it alive as it draws.
 const reading = () => { if (props.content.reads) props.ui.live(); };

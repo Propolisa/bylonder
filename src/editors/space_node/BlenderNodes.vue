@@ -54,7 +54,7 @@ const bars = computed(() => {
           :stroke="css([...a.color, a.opacity])" :stroke-width="a.thickness / view.zoom" />
       </svg>
     </div>
-    <div v-if="drawn.path" class="bl-node-path pointer-events-none absolute left-4" :style="{ top: drawn.path.top + 'px' }">
+    <div v-if="drawn.path" class="bl-node-path pointer-events-none absolute" :style="{ top: drawn.path.top + 'px' }">
       <BlockView v-for="(tree, i) in drawn.path.trees" :key="i" :tree="tree" :ui="ui" header />
     </div>
     <template v-if="bars">

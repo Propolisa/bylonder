@@ -601,6 +601,7 @@ EXPORT(bpy_param_numbers_set) void bpy_param_numbers_set(ParameterList *parms, i
 {
   void *data;
   PropertyRNA *parm = parameter(parms, index, &data);
+  PointerRNA funcptr = function_pointer(parms);
   const PropertyType kind = RNA_property_type(parm);
   const size_t size = kind == PROP_BOOLEAN ? sizeof(bool) : kind == PROP_INT ? sizeof(int) : sizeof(float);
   if (RNA_property_array_check(parm) && (RNA_property_flag(parm) & PROP_DYNAMIC)) {
@@ -614,11 +615,17 @@ EXPORT(bpy_param_numbers_set) void bpy_param_numbers_set(ParameterList *parms, i
     if (kind == PROP_BOOLEAN) {
       static_cast<bool *>(data)[i] = values[i] != 0.0;
     }
-    else if (kind == PROP_INT || kind == PROP_ENUM) {
+    else if (kind == PROP_ENUM) {
       static_cast<int *>(data)[i] = int(values[i]);
+    }
+    /* In the parameter's range, as pyrna_py_to_prop sets it. */
+    else if (kind == PROP_INT) {
+      static_cast<int *>(data)[i] = int(values[i]);
+      RNA_property_int_clamp(&funcptr, parm, static_cast<int *>(data) + i);
     }
     else {
       static_cast<float *>(data)[i] = float(values[i]);
+      RNA_property_float_clamp(&funcptr, parm, static_cast<float *>(data) + i);
     }
   }
 }

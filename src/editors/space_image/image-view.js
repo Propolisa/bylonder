@@ -24,7 +24,7 @@ void main() {
   vec4 color = texture(image, vUV);
   if (imagePremultiplied && !(color.a == 0.0 || color.a == 1.0)) color.rgb /= color.a;
   vec2 cell = floor(gl_FragCoord.xy / checkerSize);
-  vec3 checker = mod(cell.x + cell.y, 2.0) < 1.0 ? checkerA : checkerB;
+  vec3 checker = mod(cell.x + cell.y, 2.0) < 1.0 ? checkerB : checkerA;
   gl_FragColor = vec4(mix(checker, max(color.rgb, 0.0), clamp(color.a, 0.0, 1.0)), 1.0);
 }`;
 // The Standard view transform, until the display transform is OpenColorIO's.
