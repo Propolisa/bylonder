@@ -106,7 +106,7 @@ onRegister((idname, { description }) => {
       ...(description && { bl_description: description }),
       poll: () => pollOperator(idname, {}),
       execute: () => set([runOperator(idname, {}) ?? 'FINISHED']),
-    }));
+    }), { addition: false }); // describeOperators tells which are additions
   } catch (error) {
     console.error(`register_class(${idname}):`, error.__args__?.[0] ?? error);
   }
