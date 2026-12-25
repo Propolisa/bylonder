@@ -435,9 +435,14 @@ const structHandler = {
 
 // The struct's own RNA, as `bl_rna` and `rna_type` give it.
 export const structRna = (type) => struct(structFind('Struct'), 0, type);
+const itemValues = new Map();
 setEnumValue((name, property, identifier) => {
-  const type = structFind(name), prop = type ? structRna(type).properties.get(property) : null;
-  return [...(prop?.enum_items ?? [])].find((item) => item.identifier === identifier)?.value ?? null;
+  const key = `${name}.${property}`;
+  if (!itemValues.has(key)) {
+    const type = structFind(name), prop = type ? structRna(type).properties.get(property) : null;
+    itemValues.set(key, new Map([...(prop?.enum_items ?? [])].map((item) => [item.identifier, item.value])));
+  }
+  return itemValues.get(key).get(identifier) ?? null;
 });
 
 // ---- Properties (pyrna_prop_to_py, pyrna_py_to_prop).
