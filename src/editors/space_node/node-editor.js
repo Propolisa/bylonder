@@ -112,7 +112,7 @@ export function mountNodeEditor({ world, host, header, contexts, backdrop, stora
     view = rounded(region.cur);
     const [x, y] = editor.toWorld(editor.state.pointer);
     space.cursor_location = [x, -y];
-    const place = (id, { x, y, width, height }) => blenderModule.exports.node_draw_bounds_set(id, x * k, (x + width) * k, -(y + height) * k, -y * k);
+    const place = (id, { x, y, width, height }) => blenderModule.exports.node_draw_bounds_set(pointerOf(space)[2], id, x * k, (x + width) * k, -(y + height) * k, -y * k);
     for (const { node, width, height } of editor.layouts()) place(node.id, { x: node.x, y: node.y, width, height });
     for (const frame of editor.frames()) place(pointerOf(frame.frame.rna)[2], frame);
   }

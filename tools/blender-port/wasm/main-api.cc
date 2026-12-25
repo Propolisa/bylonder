@@ -86,6 +86,7 @@
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_space_types.h"
 #include "DNA_windowmanager_types.h"
 #include "DNA_userdef_types.h"
 #include "DNA_workspace_types.h"
@@ -1928,10 +1929,12 @@ EXPORT(node_tree_clear) void node_tree_clear(BlenderMain *ctx, ID *owner)
 }
 
 /* Where the page draws a node, in its region's View2D: Blender keeps it as it draws (node_update_basis), and its view
- * operators frame nodes by it (space_node_view_flag). */
-EXPORT(node_draw_bounds_set) void node_draw_bounds_set(bNode *node, float xmin, float xmax, float ymin, float ymax)
+ * operators frame nodes by it (space_node_view_flag). Nothing for a node the editor's tree no longer has. */
+EXPORT(node_draw_bounds_set) void node_draw_bounds_set(SpaceNode *snode, bNode *node, float xmin, float xmax, float ymin, float ymax)
 {
-  node->runtime->draw_bounds = {xmin, xmax, ymin, ymax};
+  if (snode->edittree && snode->edittree->all_nodes().contains(node)) {
+    node->runtime->draw_bounds = {xmin, xmax, ymin, ymax};
+  }
 }
 
 EXPORT(node_add) bNode *node_add(ID *owner, const char *idname, const char *name, float x, float y, float width)
