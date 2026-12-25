@@ -6,7 +6,7 @@ import { displayExponent, displayedViewSettings } from '../src/render/view-setti
 import { outputSpec, encodeSize, containers } from '../src/render/formats.js';
 import { installVirtualClock, seededRandom } from '../src/render/clock.js';
 import { halton, jitter, sampleTimes, jitterProjection, createAccumulator } from '../src/render/sampling.js';
-import { createFilm, filmJitter } from '../src/render/film.js';
+import { createFilm, filmJitter, filmWeights } from '../src/render/film.js';
 import { ditherOffset } from '../src/render/dither.js';
 import { setEeveeParity } from '../src/draw/eevee-parity.js';
 
@@ -107,20 +107,25 @@ assert.ok(Array.from({ length: 64 }, (_, i) => filmJitter(i)).every(([x, y]) => 
   // A view's first sample (each frame of a moving view) is drawn as the camera sees it, unjittered; the next ones are
   // jittered within the pixel.
   const view = Object.assign(createFilm(filmScene, camera), { samples: () => 4 }), jittered = () => !!camera._doNotComputeProjectionMatrix;
-  const drawn = [];
-  for (let i = 0; i < 2; i++) {
+  const drawn = [], passes = { setFloat() {}, setFloat2() {} };
+  const frame = (compiled = true) => {
     filmScene.onBeforeCameraRenderObservable.notifyObservers(camera);
     drawn.push(jittered());
+    if (compiled) for (const pass of camera._postProcesses) pass?.onApplyObservable.notifyObservers(passes);
     filmScene.onAfterCameraRenderObservable.notifyObservers(camera);
-  }
+  };
+  for (let i = 0; i < 6; i++) frame(false);
+  assert.ok(!view.converged && !view.history().weights, 'frames before its own shaders have compiled add nothing');
+  drawn.length = 0;
+  for (let i = 0; i < 2; i++) frame();
   assert.deepEqual(drawn, [false, true], 'the first sample unjittered, the second jittered');
+  assert.ok(Math.abs(view.history().weights - 1 - filmWeights(filmJitter(1))) < 1e-9, 'each with its weight');
   // It starts again when a mesh it draws draws with another shader (one compiled and swapped in), not for the shaders
   // of other passes (shadows, overlays), nor while that shader still compiles and draws nothing.
   const effect = (uniqueId, ready = true) => ({ uniqueId, isReady: () => ready });
   const mesh = MeshBuilder.CreateBox('Drawn', {}, filmScene), wrapper = { effect: effect(1), dispose() {} };
   mesh.subMeshes[0]._drawWrappers[camera.renderPassId] = wrapper;
   filmScene.getActiveMeshes().push(mesh);
-  const frame = () => { filmScene.onBeforeCameraRenderObservable.notifyObservers(camera); filmScene.onAfterCameraRenderObservable.notifyObservers(camera); };
   for (let i = 0; i < 6; i++) frame();
   assert.ok(view.converged, 'converged');
   engine._compiledEffects = { ...engine._compiledEffects, shadowDepth: {} };
@@ -192,7 +197,6 @@ acc.reset(); assert.equal(acc.count, 0);
 // The film keeps coverage in its alpha (a Material Preview's background is the view's own, as EEVEE's film with the
 // world's opacity 0), dividing by the filter's weights, which are the same for every pixel of a sample.
 {
-  const { filmWeights } = await import('../src/render/film.js');
   const weights = filmWeights([0, 0]);
   assert.ok(weights > 1 && weights < 4, `a centered sample's weights: ${weights}`);
   assert.ok(Math.abs(filmWeights([0.3, -0.2]) - filmWeights([-0.3, 0.2])) < 1e-9, 'mirrored jitters weigh the same');

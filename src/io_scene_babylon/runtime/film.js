@@ -129,17 +129,21 @@ export function createFilm(scene, camera) {
       Object.assign(state, { clear: false, size, weights: 0 });
       engine.clear({ r: 0, g: 0, b: 0, a: 0 }, true, false, false);
     }
-    if (state.adding) state.weights += state.single ? 1 : filmWeights(state.jitter);
   });
-  resolve.onApply = (effect) => effect.setFloat('weights', state.weights);
+  // Neither pass draws until its shader has compiled: a sample's weights go in with its colors, and it counts once shown.
+  let count = 0, signature = '', sampled = false, drawn = 0, shaders = 0;
+  resolve.onApply = (effect) => {
+    effect.setFloat('weights', state.weights);
+    sampled = state.adding && state.weights > 0;
+  };
   film.onApply = (effect) => {
+    if (state.adding) state.weights += state.single ? 1 : filmWeights(state.jitter);
     effect.setFloat2('texelSize', 1 / film.width, 1 / film.height);
     effect.setFloat2('jitter', state.jitter[0], state.jitter[1]);
     effect.setFloat('radius', FILTER_RADIUS);
     effect.setFloat('weightScale', state.adding ? 1 : 0);
     effect.setFloat('single', state.single ? 1 : 0);
   };
-  let count = 0, signature = '', sampled = false, drawn = 0, shaders = 0;
   /** @type {Matrix | null} */
   let jittered = null;
   const viewOf = () => {
@@ -164,10 +168,9 @@ export function createFilm(scene, camera) {
   const before = scene.onBeforeCameraRenderObservable.add((rendering) => {
     if (rendering !== camera || controls.manual) return;
     const now = viewOf();
-    if (now !== signature) { signature = now; count = 0; state.clear = true; }
+    if (now !== signature) { signature = now; count = 0; }
     if (count >= controls.samples()) { controls.sample(null); return; }
-    sampled = true;
-    if (!count) { controls.sample([0, 0], 0, true); return; }
+    if (!count) { state.clear = true; controls.sample([0, 0], 0, true); return; }
     const jitter = filmJitter(count), width = engine.getRenderWidth() * camera.viewport.width, height = engine.getRenderHeight() * camera.viewport.height;
     jittered = Matrix.FromArray(jitterProjection(Array.from(camera.getProjectionMatrix(true).m), jitter, width, height, camera.mode === Camera.ORTHOGRAPHIC_CAMERA));
     camera.freezeProjectionMatrix(jittered);
@@ -180,7 +183,7 @@ export function createFilm(scene, camera) {
     shaders = drawnShaders();
     sampling.delete(scene);
     if (jittered) camera.unfreezeProjectionMatrix();
-    if (sampled) count++;
+    if (sampled && !controls.manual) count++;
     sampled = false;
     jittered = null;
   });
