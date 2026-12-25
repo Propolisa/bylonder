@@ -38,7 +38,10 @@ async function work(state, log, only) {
     printed ??= message ?? null;
   };
   Object.assign(console, { log: say, warn: say, error: say });
-  provided.fileselect_open = () => { browsed = true; };
+  // What only the running page does for an operator: its file browser, an editor of its screen, starting Python. The meshes
+  // Babylon built, which the 3D View's depth takes from the page, are none here.
+  for (const name of ['fileselect_open', 'wm_page_editor', 'python_requested']) provided[name] = () => { browsed = true; };
+  provided.view3d_standins_fill = () => {};
   const failure = (error) => (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' ? 'does not end' : String(error.__args__?.[0] ?? error.message ?? error).split('\n')[0]);
 
   // JS keeps what it reads of an operator with its addresses, so all of it is read before the memory put back is copied.

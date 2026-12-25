@@ -92,13 +92,13 @@
   "example_title": "Basic Character",
   "coverage": {
    "operators": {
-    "supported": 26,
-    "own": 19,
+    "supported": 27,
+    "own": 1,
     "total": 32
    },
    "ui": {
     "supported": 9,
-    "own": 2,
+    "own": 0,
     "total": 9
    }
   }
@@ -190,7 +190,7 @@
   "example_title": "Akari Noodle House",
   "coverage": {
    "operators": {
-    "supported": 168,
+    "supported": 169,
     "own": 2,
     "total": 172
    },
@@ -269,8 +269,8 @@
   "example_title": "Neon Sign",
   "coverage": {
    "operators": {
-    "supported": 138,
-    "own": 60,
+    "supported": 140,
+    "own": 59,
     "total": 140
    },
    "ui": {
@@ -402,7 +402,8 @@
    "ed.undo"
   ],
   "code": [
-   "src/editors/animation/anim-area.js",
+   "src/editors/screen/blender-area.js",
+   "src/editors/screen/editors.js",
    "src/blenkernel/animation/anim-blender.js",
    "src/blenkernel/main-sync.js"
   ],
@@ -421,12 +422,12 @@
   "coverage": {
    "operators": {
     "supported": 99,
-    "own": 105,
+    "own": 9,
     "total": 106
    },
    "ui": {
     "supported": 21,
-    "own": 6,
+    "own": 0,
     "total": 21
    }
   }
@@ -717,7 +718,7 @@
   "example_title": "Sunflowers",
   "coverage": {
    "operators": {
-    "supported": 388,
+    "supported": 392,
     "own": 6,
     "total": 401
    },
@@ -796,7 +797,7 @@
   "example_title": "Geometry Nodes Planet",
   "coverage": {
    "operators": {
-    "supported": 403,
+    "supported": 405,
     "own": 0,
     "total": 406
    },
@@ -903,7 +904,7 @@
     "total": 115
    },
    "ui": {
-    "supported": 102,
+    "supported": 103,
     "own": 0,
     "total": 103
    }
@@ -965,7 +966,7 @@
   "coverage": {
    "operators": {
     "supported": 60,
-    "own": 9,
+    "own": 6,
     "total": 66
    },
    "ui": {
@@ -1109,7 +1110,7 @@
   "coverage": {
    "operators": {
     "supported": 14,
-    "own": 7,
+    "own": 5,
     "total": 19
    },
    "ui": {
@@ -1307,8 +1308,8 @@
   "example_title": "Import and Export",
   "coverage": {
    "operators": {
-    "supported": 33,
-    "own": 9,
+    "supported": 34,
+    "own": 7,
     "total": 50
    },
    "ui": {
@@ -1322,7 +1323,7 @@
   "id": "keyframe-animation",
   "title": "Keyframe Animation",
   "summary": "Key an object's rotation with I at two frames, shape the motion between them with an F-curve's interpolation and easing in the Graph Editor, and play it.",
-  "expect": "Keying with I, the Timeline, the Graph Editor's interpolation and easing modes and playback work as in Blender, evaluated by Blender's animation code; the Graph Editor's Frame All does not frame the curves yet.",
+  "expect": "Keying with I, the Timeline, the Graph Editor's interpolation and easing modes and playback work as in Blender, evaluated by Blender's animation code; an object turned on more than one axis by XYZ rotation keys plays them in another order.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/animation/keyframes/introduction.html",
@@ -1376,20 +1377,20 @@
    "tests/animatable.test.js"
   ],
   "limits": [
-   "The Graph Editor's View > Frame All (Home) and Frame Selected (Numpad .) do nothing: pan with a middle drag and zoom with Ctrl middle drag instead."
+   "Bylonder keeps an object's rotation in Euler YXZ; keys on an XYZ rotation of an object turned on more than one axis play in the wrong order (the file's warning says so)."
   ],
   "page": "docs/features/keyframe-animation.md",
   "open": "https://propolisa.github.io/bylonder/#example=newtons-cradle",
   "example_title": "Newton's Cradle",
   "coverage": {
    "operators": {
-    "supported": 102,
-    "own": 93,
+    "supported": 105,
+    "own": 7,
     "total": 112
    },
    "ui": {
     "supported": 25,
-    "own": 6,
+    "own": 0,
     "total": 25
    }
   }
@@ -1550,8 +1551,8 @@
   "example_title": "Meditation",
   "coverage": {
    "operators": {
-    "supported": 9,
-    "own": 1,
+    "supported": 10,
+    "own": 0,
     "total": 14
    },
    "ui": {
@@ -1620,8 +1621,8 @@
   "example_title": "Link and Append",
   "coverage": {
    "operators": {
-    "supported": 40,
-    "own": 9,
+    "supported": 41,
+    "own": 7,
     "total": 57
    },
    "ui": {
@@ -1701,7 +1702,7 @@
   "coverage": {
    "operators": {
     "supported": 193,
-    "own": 0,
+    "own": 2,
     "total": 199
    },
    "ui": {
@@ -1771,6 +1772,83 @@
   }
  },
  {
+  "id": "motion-tracking",
+  "title": "Motion Tracking",
+  "summary": "Find where footage was filmed from in Blender's Movie Clip Editor, with Blender's own trackers and camera solver (libmv and Ceres), and stand 3D objects in the shot; also plane tracks and 2D stabilization.",
+  "expect": "Detecting, tracking, solving, plane tracks and stabilization run Blender's own code with its settings; footage is an image sequence (JPEG, PNG, OpenEXR and the others Blender reads), not a movie file.",
+  "blender_version": "5.2.3",
+  "blender_manual": [
+   "https://docs.blender.org/manual/en/5.2/movie_clip/index.html",
+   "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/index.html",
+   "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/clip/toolbar/track.html",
+   "https://docs.blender.org/manual/en/5.2/movie_clip/tracking/clip/toolbar/solve.html"
+  ],
+  "example": "motion-tracking",
+  "thumbnail": "motion-tracking/thumbnail.png",
+  "media": [
+   "motion-tracking/opened.png",
+   "motion-tracking/detected.png",
+   "motion-tracking/tracked.gif",
+   "motion-tracking/solved.png",
+   "motion-tracking/scene.png"
+  ],
+  "ui": [
+   "CLIP_EDITOR",
+   "CLIP_HT_header",
+   "CLIP_MT*",
+   "CLIP_PT*"
+  ],
+  "operators": [
+   "clip.open",
+   "clip.detect_features",
+   "clip.add_marker",
+   "clip.track_markers",
+   "clip.refine_markers",
+   "clip.clean_tracks",
+   "clip.solve_camera",
+   "clip.set_plane",
+   "clip.set_origin",
+   "clip.set_axis",
+   "clip.set_scale",
+   "clip.create_plane_track",
+   "clip.track_to_empty",
+   "clip.bundles_to_mesh",
+   "clip.setup_tracking_scene"
+  ],
+  "code": [
+   "src/editors/screen/blender-area.js",
+   "src/blenkernel/bpath.js",
+   "tools/blender-port/wasm/undo-api.cc",
+   "tools/blender-port/deps/ceres.sh",
+   "tools/blender-port/blender_build.py"
+  ],
+  "tests": [
+   "tests/wm-jobs-wasm.test.js",
+   "tests/external-files-wasm.test.js",
+   "tests/project-state.test.js"
+  ],
+  "limits": [
+   "A clip is an image sequence; movie files (MP4, MOV) do not open, as the module has no FFmpeg. Save the footage as images first.",
+   "The footage does not show behind the scene in the 3D View or a render, as cameras' background images are not drawn yet; the Movie Clip Editor shows it.",
+   "Tracking and solving use the page's processors, and one thread where the page is not cross-origin isolated, which takes longer."
+  ],
+  "page": "docs/features/motion-tracking.md",
+  "open": "https://propolisa.github.io/bylonder/#example=motion-tracking",
+  "example_title": "Motion Tracking",
+  "coverage": {
+   "operators": {
+    "supported": 15,
+    "own": 0,
+    "total": 15
+   },
+   "ui": {
+    "supported": 74,
+    "own": 0,
+    "total": 74
+   }
+  }
+ },
+ {
   "id": "nla",
   "title": "Nonlinear Animation",
   "summary": "Layer and mix actions as strips on tracks in Blender's Nonlinear Animation editor, with push down, tweak mode, strip blending, influence and repeats, evaluated by Blender's animation system.",
@@ -1821,8 +1899,8 @@
    "screen.animation_play"
   ],
   "code": [
-   "src/editors/animation/anim-editor.js",
-   "src/editors/animation/anim-area.js",
+   "src/editors/screen/blender-area.js",
+   "src/editors/screen/editors.js",
    "src/editors/interface/region-draw.js",
    "tools/blender-port/wasm/region-draw.cc",
    "tools/blender-port/wasm/anim-api.cc"
@@ -1840,13 +1918,13 @@
   "example_title": "Carousel",
   "coverage": {
    "operators": {
-    "supported": 64,
-    "own": 67,
+    "supported": 65,
+    "own": 7,
     "total": 72
    },
    "ui": {
     "supported": 22,
-    "own": 3,
+    "own": 0,
     "total": 22
    }
   }
@@ -1901,7 +1979,7 @@
   "example_title": "Grass Hill",
   "coverage": {
    "operators": {
-    "supported": 10,
+    "supported": 11,
     "own": 2,
     "total": 11
    },
@@ -1933,11 +2011,13 @@
    "preferences/input.png",
    "preferences/keymap.png",
    "preferences/themes.png",
-   "preferences/bylonder.png"
+   "preferences/bylonder.png",
+   "preferences/blender-only.png"
   ],
   "ui": [
    "PREFERENCES",
    "VIEW_3D",
+   "TOPBAR_MT_blender",
    "TOPBAR_MT_edit",
    "USERPREF_*"
   ],
@@ -1966,6 +2046,7 @@
    "src/editors/space_view3d/navigation.js",
    "src/editors/interface/theme-tokens.js",
    "src/workspace/preferences.js",
+   "src/windowmanager/blender-only.js",
    "tools/blender-port/wasm/wm-api.cc",
    "tools/blender-port/wasm/ghost-paths.cc"
   ],
@@ -1976,7 +2057,6 @@
   ],
   "limits": [
    "NDOF devices are greyed out: Bylonder is built without NDOF input, so the Gamepad API is not read.",
-   "Auto Depth has no depth buffer to read in the module; navigation centers as without it.",
    "Interface settings the page draws itself (Line Width, fonts, pie menu timing, tooltips' Python) are greyed out until the page's interface follows them.",
    "Viewport quality settings (Anti-Aliasing, Texture Limit, Anisotropic Filtering, Clip Alpha) and Studio Lights are shown greyed out; Babylon's drawing does not take them yet.",
    "Theme colors that no design token stands for are greyed out. Reset to Default Theme gives Blender Dark; the theme presets menu (Blender Light) does not load its XML yet.",
@@ -1991,14 +2071,14 @@
   "example_title": "Chess Endgame",
   "coverage": {
    "operators": {
-    "supported": 13,
-    "own": 8,
-    "total": 20
+    "supported": 17,
+    "own": 10,
+    "total": 35
    },
    "ui": {
-    "supported": 161,
+    "supported": 187,
     "own": 0,
-    "total": 187
+    "total": 190
    }
   }
  },
@@ -2086,8 +2166,8 @@
   "example_title": "Project Files",
   "coverage": {
    "operators": {
-    "supported": 32,
-    "own": 9,
+    "supported": 33,
+    "own": 7,
     "total": 49
    },
    "ui": {
@@ -2164,8 +2244,8 @@
   "example_title": "Python Scripts and Add-ons",
   "coverage": {
    "operators": {
-    "supported": 276,
-    "own": 20,
+    "supported": 288,
+    "own": 16,
     "total": 292
    },
    "ui": {
@@ -2397,7 +2477,7 @@
   "example_title": "Desk Lamp",
   "coverage": {
    "operators": {
-    "supported": 147,
+    "supported": 149,
     "own": 20,
     "total": 167
    },
@@ -2590,8 +2670,8 @@
   "example_title": "Blue Planet",
   "coverage": {
    "operators": {
-    "supported": 169,
-    "own": 17,
+    "supported": 172,
+    "own": 16,
     "total": 173
    },
    "ui": {
@@ -2802,7 +2882,7 @@
   "example_title": "Texture Paint",
   "coverage": {
    "operators": {
-    "supported": 13,
+    "supported": 14,
     "own": 1,
     "total": 16
    },
@@ -2980,7 +3060,7 @@
   "coverage": {
    "operators": {
     "supported": 16,
-    "own": 0,
+    "own": 1,
     "total": 17
    },
    "ui": {
@@ -3047,7 +3127,7 @@
   "example_title": "Koi Pond",
   "coverage": {
    "operators": {
-    "supported": 13,
+    "supported": 14,
     "own": 2,
     "total": 16
    },
@@ -3055,6 +3135,70 @@
     "supported": 5,
     "own": 0,
     "total": 5
+   }
+  }
+ },
+ {
+  "id": "video-sequencer",
+  "title": "Video Sequencer",
+  "summary": "Blender's own Video Sequencer, with its strips, their settings and its preview, beside KubeezCut, the editor Bylonder renders videos from.",
+  "expect": "Strips, their handles, menus, sidebar and the preview are Blender's; movies and sounds cannot be added to it, the waveform and vectorscope draw no samples, and Bylonder's video renders use KubeezCut's timeline, not these strips.",
+  "blender_version": "5.2.3",
+  "blender_manual": [
+   "https://docs.blender.org/manual/en/5.2/video_editing/index.html",
+   "https://docs.blender.org/manual/en/5.2/editors/video_sequencer/index.html"
+  ],
+  "example": "video-sequencer",
+  "thumbnail": "video-sequencer/thumbnail.png",
+  "media": [
+   "video-sequencer/open.gif",
+   "video-sequencer/color.png",
+   "video-sequencer/picture.png",
+   "video-sequencer/cross.png",
+   "video-sequencer/preview.gif"
+  ],
+  "ui": [
+   "SEQUENCE_EDITOR",
+   "SEQUENCER_*"
+  ],
+  "operators": [
+   "sequencer.effect_strip_add",
+   "sequencer.image_strip_add",
+   "sequencer.sample",
+   "sequencer.select_all",
+   "sequencer.split",
+   "sequencer.view_all"
+  ],
+  "code": [
+   "src/editors/screen/editors.js",
+   "src/editors/screen/blender-area.js",
+   "src/editors/interface/region-draw.js",
+   "tools/blender-port/wasm/region-draw.cc",
+   "tools/blender-port/wasm/gpu-record.cc"
+  ],
+  "tests": [
+   "tests/wm-wasm.test.js"
+  ],
+  "limits": [
+   "Render Animation and Export use KubeezCut's timeline, which holds clips of its own; the two editors do not share strips.",
+   "The preview's Waveform, RGB Parade and Vectorscope show their scales without the image's samples, and Show Overexposed marks nothing, as they run on the GPU in Blender; the Histogram works.",
+   "Sound and movie strips do not work, as the module has neither Blender's audio library nor FFmpeg; use an image sequence for footage, or KubeezCut.",
+   "Frames are rendered as they are shown, not ahead (Prefetch Frames does nothing), and where the browser gives the page one thread (Safari) strips show no thumbnails.",
+   "The preview's tools draw no gizmos; G, S and R move, scale and rotate the selected strips there."
+  ],
+  "page": "docs/features/video-sequencer.md",
+  "open": "https://propolisa.github.io/bylonder/#example=video-sequencer",
+  "example_title": "Video Sequencer",
+  "coverage": {
+   "operators": {
+    "supported": 80,
+    "own": 6,
+    "total": 87
+   },
+   "ui": {
+    "supported": 74,
+    "own": 0,
+    "total": 75
    }
   }
  },
