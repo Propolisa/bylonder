@@ -208,6 +208,7 @@ EXPORT(main_C) bContext *main_C(BlenderMain *ctx) { return ctx->C; }
 void view3d_region_set(ScrArea &area, View3D &v3d, ARegion &region, RegionView3D &rv3d, const float *viewmat, const float *winmat, int winx,
                        int winy, bool is_persp);
 void view3d_navigation_set(View3D &v3d, RegionView3D &rv3d, Scene *scene, const float *ofs, float dist, bool camera_view);
+void view3d_edit_object_set(bContext *C, RegionView3D &rv3d);
 /* The 3D View the editor shows, as edit_context_view_set gives Edit Mode's: Object Mode's operators (transforms, view
  * operators) then act in its window region. */
 EXPORT(main_view_set)
@@ -223,6 +224,7 @@ void main_view_set(BlenderMain *ctx, const float *viewmat, const float *winmat, 
   CTX_wm_window_set(ctx->C, &ctx->window);
   CTX_wm_area_set(ctx->C, &area);
   CTX_wm_region_set(ctx->C, &ctx->region);
+  view3d_edit_object_set(ctx->C, ctx->rv3d);
 }
 /* The view's projection after an operator (RV3D_CAMOB after Align Active Camera to View). */
 EXPORT(main_view_persp) int main_view_persp(BlenderMain *ctx) { return ctx->rv3d.persp; }

@@ -70,6 +70,7 @@ GHOST_TKey ghost_key_from_browser(const char *code, const char *key);
 extern "C" __attribute__((import_module("env"), import_name("wm_keyconfig_reload"))) void wm_keyconfig_reload(blender::bContext *C);
 void view3d_navigation_set(blender::View3D &v3d, blender::RegionView3D &rv3d, blender::Scene *scene, const float *ofs, float dist, bool camera_view);
 void view3d_matrices_set(blender::RegionView3D &rv3d, const float *viewmat, const float *winmat, int winx, int winy, bool is_persp);
+void view3d_edit_object_set(blender::bContext *C, blender::RegionView3D &rv3d);
 
 namespace blender {
 
@@ -468,6 +469,7 @@ void wm_view3d_set(bContext *C, ScrArea *area, const float *viewmat, const float
   RegionView3D &rv3d = *static_cast<RegionView3D *>(region->regiondata);
   view3d_matrices_set(rv3d, viewmat, winmat, region->winx, region->winy, is_persp);
   view3d_navigation_set(*static_cast<View3D *>(area->spacedata.first), rv3d, WM_window_get_active_scene(CTX_wm_window(C)), ofs, dist, camera_view);
+  view3d_edit_object_set(C, rv3d);
 }
 /* The 3D View as Blender's navigation left it, for the page's camera to follow: its offset (3), view rotation (4) and
  * distance, its projection (RV3D_ORTHO, RV3D_PERSP or RV3D_CAMOB) and its axis view (RV3D_VIEW_*). */

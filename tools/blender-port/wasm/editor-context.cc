@@ -168,6 +168,15 @@ void view3d_region_set(ScrArea &area, View3D &v3d, ARegion &region, RegionView3D
   }
 }
 
+/* A view's projection of the edited object, as Blender's drawing leaves it (draw_context.cc), which operators read that do
+ * not set it themselves (curve.pen finding the point under the pointer). */
+void view3d_edit_object_set(bContext *C, RegionView3D &rv3d)
+{
+  if (const Object *obedit = CTX_data_edit_object(C)) {
+    ED_view3d_init_mats_rv3d(obedit, &rv3d);
+  }
+}
+
 /* An empty map, so that Blender's code reading it (the window's event handling, wm_event_system.cc) finds no groups. */
 static wmGizmoMap *gizmo_map_standin()
 {

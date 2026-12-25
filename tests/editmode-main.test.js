@@ -150,10 +150,10 @@ let commits = 0;
 setOperatorScene({ sync, ...host, commit: () => { commits++; history.commit(); } });
 const modes = createMainModes({ sync, selection, options: host }), rna = createRNA({ world, selection }), overlay = createMainEditOverlay({ scene, sync: () => sync, wake: () => {} });
 const area = blenderWindow().area(SPACE_VIEW3D), rect = { x: 0, y: 0, width: 1000, height: 1000 };
-// The page's layout, as it gives it before each event: Blender's redo panel pads the area it shows in.
-const layout = () => area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+// The page's layout and view, as it gives them before each event: Blender's redo panel pads the area it shows in.
+const shown = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
+const layout = () => { area.layout(rect, { [RGN_TYPE_WINDOW]: rect }); area.view3d = shown; };
 layout();
-area.view3d = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
 const send = (kind, data, strings) => (layout(), runWindow((w) => w.event(kind, data, strings), { area: { space: {} }, acting: kind !== 'pointermove' }));
 const key = (code) => [send('keydown', [0], { code }), send('keyup', [0], { code })].flatMap(({ finished }) => finished.map(({ idname }) => idname));
 const move = (x) => send('pointermove', [x, 300]), confirm = () => [send('buttondown', [0]), send('buttonup', [0])].flatMap(({ finished }) => finished.map(({ idname }) => idname));
@@ -235,6 +235,13 @@ for (const type of TYPES) {
     sync.flush();
     sync.objectChanged(node);
     assert.deepEqual([data().splines[0].bezier_points[0].co, data().targets.taper_object], [co, 'Renamed']);
+    // The Pen tool finds the point under the pointer in the object's place, without a selection before it: 100 pixels a unit.
+    sync.run(() => { idStruct(sync.objectOf(node)).location = [1, -5, 0]; });
+    area.inContext(RGN_TYPE_WINDOW, () => run('wm.tool_set_by_id', { name: 'builtin.pen' }));
+    send('pointermove', [600 + 100 * co[0], 500]);
+    assert.deepEqual(confirm(), ['CURVE_OT_pen']);
+    assert.deepEqual(data().splines[0].bezier_points.map((p) => p.select_control_point), [true, false], 'the point is selected, none is added');
+    area.inContext(RGN_TYPE_WINDOW, () => run('wm.tool_set_by_id', { name: 'builtin.select' }));
     run('object.mode_set', { mode: 'OBJECT' });
     set();
     sync.run(() => { idStruct(sync.objectOf(node)).data.bevel_depth = 0; });
