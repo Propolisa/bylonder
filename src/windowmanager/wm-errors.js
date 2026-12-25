@@ -11,8 +11,12 @@ export function errorText(error) {
 }
 
 // { kind: 'trap' | 'error', message, stack }: a trap or abort of Blender's module, which may answer no further calls, or
-// another error. By name, as an error may come from another window.
+// another error, a trap the window went on from among them (`recovered`: its operator, or ''). By name, as an error may
+// come from another window.
 export function errorEntry(error) {
+  if (typeof error?.recovered === 'string') {
+    return { kind: 'error', message: `${error.recovered || 'A part of an editor'} stopped in Blender's code (${error.message}). The rest goes on.`, stack: error.stack };
+  }
   const trap = error?.name === 'RuntimeError' || /^Aborted\(/.test(errorText(error));
   const message = typeof error?.message === 'string' && error.name ? `${error.name}: ${error.message}` : errorText(error);
   return { kind: trap ? 'trap' : 'error', message, stack: error?.stack };

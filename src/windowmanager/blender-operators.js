@@ -106,6 +106,8 @@ function openPopup({ menu, ...popup }, idname, values = {}, area = null, event =
 }
 
 const TEMPLATE_BUTTON = /\.(new|open|new_\w+)$/;
+// The 3D View's operators that run by the window's timers, so in it alone.
+const TIMED = /^view3d\.(fly|walk|navigate)$/;
 const in3DView = (idname, event) => scene && spaceOf(contextArea()) === 'VIEW_3D' && !(event?.button && TEMPLATE_BUTTON.test(idname));
 // Whether the module has a type of its name: an add-on's in its CPython is known to the module alone.
 function found(idname) {
@@ -134,6 +136,7 @@ function blenderOperator(idname) {
     // `context`: bpy.ops's call context, whose errors are Python's.
     run: (props, event, context) => {
       if (context === undefined && in3DView(idname, event)) {
+        if (event && TIMED.test(idname)) return void scene.options.inWindow(idname, props, event);
         const result = guard(idname, () => runBlenderOperator(scene.sync, idname, props, { ...scene.options, event }));
         return result.status ?? result;
       }

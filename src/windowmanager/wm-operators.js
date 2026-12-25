@@ -69,6 +69,7 @@ export const operatorFailures = [];
 export function operatorFailed(id, error, space = contextSpace()) {
   const kind = error instanceof WebAssembly.RuntimeError ? 'trap' : /is not in this WebAssembly module$/.test(error.message) ? 'gap' : 'error';
   const message = String(error.message ?? error);
+  if (kind === 'trap') error.recovered = id ?? '';
   if (operatorFailures.some((known) => known.id === id && known.space === space && known.message === message)) return false;
   operatorFailures.push({ id, space, kind, message });
   if (!id || kind === 'error') return true;

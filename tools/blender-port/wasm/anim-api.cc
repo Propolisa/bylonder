@@ -1197,6 +1197,11 @@ ARegionType *ui::ED_area_type_hud(int /*space_type*/)
 {
   ARegionType *art = MEM_new_zeroed<ARegionType>(__func__);
   art->regionid = RGN_TYPE_HUD;
+  art->free = [](ARegion *region) {
+    if (region->regiondata) {
+      MEM_delete_void(std::exchange(region->regiondata, nullptr));
+    }
+  };
   return art;
 }
 
