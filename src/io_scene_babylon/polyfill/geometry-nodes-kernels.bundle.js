@@ -115,7 +115,21 @@ var shown = (() => {
 var bootStep = (text, fraction) => shown?.(text, fraction);
 
 // src/port/wasm.js
-var files = /* @__PURE__ */ new Map();
+var userFileChanged = () => {
+};
+var Files = class extends Map {
+  set(path, data) {
+    super.set(path, data);
+    if (path.startsWith("/user/")) userFileChanged();
+    return this;
+  }
+  delete(path) {
+    const had = super.delete(path);
+    if (had && path.startsWith("/user/")) userFileChanged();
+    return had;
+  }
+};
+var files = new Files();
 var fileTimes = /* @__PURE__ */ new Map();
 var started = Date.now();
 var written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));

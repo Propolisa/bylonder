@@ -17,7 +17,7 @@ const MAX_REGIONS = 64;
 
 // The image's buffer as it is drawn: its float buffer when it has one (scene linear, premultiplied as Blender keeps
 // it, which its samplers handle: imagePremultiplied), else its byte buffer (sRGB unless its color space is data or linear); null while it has none.
-function imageBuffer(image) {
+export function imageBuffer(image) {
   const p = x.image_buffer(image, 0) >>> 0;
   if (!p) return null;
   const [width, height, bytes, floats, byteKind, floatKind] = new Int32Array(x.memory.buffer, p >>> 0, 6);

@@ -3,7 +3,7 @@
 // the page's file system, port/thread-files.js) and returns at once, showing Loading Asset Libraries; the menu lists the
 // catalogs once the window, handled until no job runs (wm_jobs_running), has ended the job. On one thread
 // (Preferences > System > Bylonder > Threads Off, a page that is not cross-origin isolated) the same job runs to its end
-// where it starts instead of never running. Then motion tracking on those threads (Blender's libmv, with Ceres): the
+// where it starts instead of never running. An asset shelf's previews load both ways. Then motion tracking on those threads (Blender's libmv, with Ceres): the
 // features of a made shot detected, tracked over its frames, and its camera solved; an undo
 // ends the job.
 import assert from 'node:assert/strict';
@@ -17,6 +17,8 @@ await import('../src/python/bpy_interface.js');
 const { blendData, contextStruct, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { files } = await import('../src/port/wasm.js');
 const { blenderWindow } = await import('../src/windowmanager/wm-areas.js');
+const { SPACE_VIEW3D, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } = await import('../src/windowmanager/wm-window.js');
+const { regionLayout } = await import('../src/editors/interface/ui-tree.js');
 
 await datafiles;
 const { exports: x } = blenderModule;
@@ -39,6 +41,25 @@ for (; x.wm_jobs_running(main.C) || x.wm_pending(main.C); ticks++) {
 const loaded = performance.now() - start, after = catalogs();
 assert.ok(after > before, `the menu lists the library's catalogs once the job ended: ${before} before, ${after} after`);
 const times = `menu drawn in ${drawn.toFixed(0)} ms, catalogs listed after ${loaded.toFixed(0)} ms (${ticks} window ticks)`;
+
+// An asset shelf's tiles get the previews saved with its brushes, a job's work; on one thread, where that job would end
+// before it is asked for any and start again at every redraw, a redraw loads one.
+const tick = async () => { blenderWindow().tick(); await new Promise((resolve) => setTimeout(resolve, 5)); };
+const view = blenderWindow().area(SPACE_VIEW3D), SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], narrow = { x: 0, y: 0, width: 200, height: 600 };
+view.layout(narrow, { 0: narrow });
+view.inContext(0, () => main.run('object.mode_set', { mode: 'SCULPT' }));
+const heights = view.regionsShown(SHELF);
+view.layout(narrow, { 0: narrow, ...Object.fromEntries(SHELF.map((type) => [type, { ...narrow, height: heights[type] }])) });
+const tilesOf = (node) => (node?.type === 'PREVIEW_TILE' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(tilesOf) : []);
+let tiles = [];
+for (const from = performance.now(); (!tiles.length || !tiles.every((tile) => tile.icon_pixels)) && performance.now() - from < 30000; await tick()) {
+  tiles = tilesOf(view.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)));
+}
+assert.ok(tiles.length && tiles.every((tile) => tile.icon_pixels), `${tiles.filter((tile) => tile.icon_pixels).length} of the asset shelf's ${tiles.length} tiles have their previews`);
+for (let i = 0; i < 200 && x.wm_jobs_running(main.C); i++) await tick();
+assert.ok(!x.wm_jobs_running(main.C), 'and nothing goes on loading');
+view.inContext(0, () => main.run('object.mode_set', { mode: 'OBJECT' }));
+view.free();
 
 // A shot of 24 marks in space, 5 frames of a camera that passes them turning, as BMP files (rows bottom up).
 const [WIDTH, HEIGHT, FOCAL, FRAMES] = [320, 180, 350, 5];

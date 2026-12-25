@@ -256,6 +256,9 @@ static void rect_json(std::ostringstream &out, const rctf &rect)
 /* A number JSON can hold: an infinite range (a property without bounds) as the largest double, NaN as 0. */
 static double json_number(const double value) { return std::isnan(value) ? 0.0 : std::clamp(value, -DBL_MAX, DBL_MAX); }
 
+/* An icon made at run time (their ids start at BIFICONID_LAST_STATIC), or null for one of Blender's own. */
+static const Icon *dynamic_icon(const int icon) { return icon >= BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr; }
+
 /* An icon's own pixels: an ID's or asset's preview loaded from its file, or an image, `big` for the size a tile shows
  * it at, else an icon's, or the other where only that is loaded (icon_draw_size). */
 struct IconPixels {
@@ -282,7 +285,7 @@ static IconPixels icon_pixels_get(const Icon &icon, const bool big)
 EXPORT(icon_pixels) const uchar *icon_pixels(const int icon, const bool big, int r_size[2])
 {
   static std::vector<uchar> straight;
-  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  const Icon *data = dynamic_icon(icon);
   const IconPixels pixels = data ? icon_pixels_get(*data, big) : IconPixels{};
   if (!pixels.rect) {
     return nullptr;
@@ -302,7 +305,7 @@ EXPORT(icon_pixels) const uchar *icon_pixels(const int icon, const bool big, int
  * studiolight_icon_pixels); or another icon with pixels of its own (icon_pixels), with their version. */
 static void icon_id_json(std::ostringstream &out, const int icon, const bool big)
 {
-  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  const Icon *data = dynamic_icon(icon);
   const bool rendered = data && data->obj_type == ICON_DATA_ID && ELEM(data->id_type, ID_MA, ID_WO, ID_LA, ID_TE, ID_IM);
   if (const IconPixels pixels = data && !rendered ? icon_pixels_get(*data, big) : IconPixels{}; pixels.rect) {
     out << ",\"icon_pixels\":[" << icon << ',' << big << ',' << pixels.version << ']';
@@ -323,7 +326,7 @@ static void icon_id_json(std::ostringstream &out, const int icon, const bool big
 EXPORT(studiolight_icon_pixels) const uint *studiolight_icon_pixels(const int icon)
 {
   static std::vector<uint> pixels(STUDIOLIGHT_ICON_SIZE * STUDIOLIGHT_ICON_SIZE);
-  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  const Icon *data = dynamic_icon(icon);
   if (!data || data->obj_type != ICON_DATA_STUDIOLIGHT) {
     return nullptr;
   }

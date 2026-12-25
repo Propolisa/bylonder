@@ -102,7 +102,7 @@ export function treeSearch(tree, ui) {
   if (!search) return null;
   return (query) => ui.inContext((C) => buttonSearch(C, search, query)).map((item, index) => ({
     label: item.name.split('|')[0], icon: item.icon && item.icon !== 'NONE' ? item.icon : undefined, active: item.active,
-    imageEl: item.icon_id && (() => previewIconElement({ preview: item.icon_id })),
+    imageEl: isRendered(iconSource(item)) && (() => previewIconElement(iconSource(item))),
     enabled: () => !item.disabled,
     run: () => {
       ui.inContext((C) => buttonSearchApply(C, search, query, index));

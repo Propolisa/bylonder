@@ -304,8 +304,8 @@ function widgetNode(b, env) {
     // template_preview's preview of its ID (ED_preview_draw).
     case 'EXTRA': return b.preview ? h('div', { class: 'bl-preview min-w-0 overflow-hidden rounded-md', style: { ...style, height: `calc(var(--bl-row) * ${b.h})` }, 'data-blender': 'template_preview' },
       h(PreviewImage, { source: { preview: b.preview } })) : null;
-    // A preview the module cannot render (no GPU) shows its item's name in its place.
-    case 'PREVIEW_TILE': return previewTile(b, shown || (b.icon === 'NONE' ? env.tileLabel : ''), style);
+    // An item without a preview shows its name in its place.
+    case 'PREVIEW_TILE': return previewTile(b, iconName, shown || (iconName === 'NONE' ? env.tileLabel : ''), style);
     case 'TAB': {
       const item = enumItem(b), name = shown || item?.name || b.tip;
       return h('button', { type: 'button', class: 'bl-tab', role: 'tab', 'aria-selected': String(!!b.selected), 'aria-label': name, title: buttonTip(b) || name,
@@ -359,8 +359,8 @@ function gridTile(b, ui) {
 }
 
 // A grid tile's preview (PreviewGridItem): its icon over its label.
-const previewTile = (b, shown, style) => h('div', { class: 'bl-preview-tile pointer-events-none flex min-w-0 flex-col items-center justify-center', style: { ...style, ...unitSize(b) } }, [
-  icon(b.icon, 'bl-preview-icon'), shown ? h('span', { class: 'w-full truncate text-center text-xs' }, shown) : null,
+const previewTile = (b, preview, shown, style) => h('div', { class: 'bl-preview-tile pointer-events-none flex min-w-0 flex-col items-center justify-center', style: { ...style, ...unitSize(b) } }, [
+  icon(preview, 'bl-preview-icon'), shown ? h('span', { class: 'w-full truncate text-center text-xs' }, shown) : null,
 ]);
 
 const LAYOUT_CLASS = {

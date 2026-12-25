@@ -9,7 +9,11 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include "BKE_preview_image.hh"
 #include "BLI_task.hh"
+#include "ED_render.hh"
+#include "WM_api.hh"
+#include "WM_types.hh"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
@@ -244,4 +248,28 @@ extern "C" void *WRAP(__real_, THUMBNAIL_CACHE_GET)(const void *C, void *scene, 
 extern "C" void *WRAP(__wrap_, THUMBNAIL_CACHE_GET)(const void *C, void *scene, const void *strip, float timeline_frame)
 {
   return hardware_threads() > 1 ? WRAP(__real_, THUMBNAIL_CACHE_GET)(C, scene, strip, timeline_frame) : nullptr;
+}
+
+#define PREVIEW_ICON_JOB _ZN7blender19ED_preview_icon_jobEPKNS_8bContextEPNS_12PreviewImageEPNS_2IDENS_10eIconSizesEb
+extern "C" void WRAP(__real_, PREVIEW_ICON_JOB)(const blender::bContext *C, blender::PreviewImage *preview, blender::ID *id, blender::eIconSizes size, bool delay);
+/* port-override: previews saved in files load in a job that waits for requests as they come. On the page's thread, where a
+ * job runs to its end as it starts, it ended with none, and the next redraw started it again, without end: there a redraw
+ * loads one preview (the calls of one redraw follow each other closely) and asks for the next while some are left. */
+extern "C" void WRAP(__wrap_, PREVIEW_ICON_JOB)(const blender::bContext *C, blender::PreviewImage *preview, blender::ID *id, blender::eIconSizes size, bool delay)
+{
+  if (hardware_threads() > 1 || !preview->runtime->deferred_loading_data) {
+    WRAP(__real_, PREVIEW_ICON_JOB)(C, preview, id, size, delay);
+    return;
+  }
+  constexpr int64_t REDRAW_NS = 5000000;
+  static int64_t loaded_at = -REDRAW_NS;
+  if (now() - loaded_at >= REDRAW_NS) {
+    blender::ED_preview_icon_render(C, nullptr, preview, id, size);
+    loaded_at = now();
+  }
+  else {
+    /* Asked for again while it has no pixels. */
+    blender::BKE_previewimg_clear_single(preview, size);
+  }
+  blender::WM_event_add_notifier(C, NC_WINDOW, nullptr);
 }

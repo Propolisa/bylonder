@@ -1,4 +1,4 @@
-﻿// Previews of materials, lights and worlds as Blender renders them (render_preview.cc ED_preview_shader_job for a
+﻿// Previews of materials, lights, worlds, textures and images as Blender renders them (render_preview.cc ED_preview_shader_job for a
 // panel's preview, ED_preview_icon_job for an ID's icon): Blender's preview scene (preview-scene.js) with the ID's
 // material, light or world, drawn by Babylon on the app's engine into a small target after the views' frame, cached
 // and scheduled by preview-cache.js. A material is built in the preview scene as the views' was, so a preview matches
@@ -17,6 +17,7 @@ import { setDitherOffset } from '../../render/dither.js';
 import { createPreviewCache } from './preview-cache.js';
 import { studioLights } from '../../bmesh/bmesh-wasm.js';
 import { textureValue } from '../../blenkernel/texture/texture.js';
+import { imageBuffer } from '../../imbuf/image-textures.js';
 
 // A panel's preview at most this size (an icon is drawn at the size it shows).
 const MAX_SIZE = 512;
@@ -49,7 +50,7 @@ export function contentOf(serialized) {
   return JSON.stringify(serialized, (name, value) => (/^(id|uniqueId|targetBlockId|outputNodeId)$/.test(name) && value != null ? id(value) : value));
 }
 
-const ID_KINDS = { Material: 'MATERIAL', Light: 'LIGHT', World: 'WORLD' };
+const ID_KINDS = { Material: 'MATERIAL', Light: 'LIGHT', World: 'WORLD', Image: 'IMAGE' };
 // A texture's type (Blender's Texture subtypes: CloudsTexture, ...) is a texture.
 const kindOfStruct = (identifier) => ID_KINDS[identifier] ?? (identifier.endsWith('Texture') ? 'TEXTURE' : null);
 // blender-port: render_preview.cc shader_preview_texture: the texture evaluated at each pixel, x and y from -1 by the
@@ -64,6 +65,28 @@ function textureImage(tex, width, height) {
 }
 // What a texture shows, for its preview's key: its values on a coarse grid (any setting that changes it shows there).
 const textureKey = (tex) => hash(JSON.stringify(textureImage(tex, 8, 8).rgb.map((v) => Math.round(v * 1e4))));
+const toSRGB = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+// blender-port: render_preview.cc icon_copy_rect: the image (by address) scaled to fit a size and centered in it, as
+// display RGB and alpha (0 to 1), top row first; null while it has no pixels.
+function imageFitted(address, width, height) {
+  const buffer = imageBuffer(address);
+  if (!buffer) return null;
+  const { width: w, height: h, float, data, pixels } = buffer, scale = Math.min(width / w, height / h);
+  const ex = Math.max(1, Math.floor(w * scale)), ey = Math.max(1, Math.floor(h * scale)), dx = (width - ex) >> 1, dy = (height - ey) >> 1;
+  const rgb = new Float32Array(width * height * 3), alpha = new Float32Array(width * height);
+  for (let y = 0; y < ey; y++) {
+    for (let x = 0; x < ex; x++) {
+      const from = (Math.floor(((ey - 1 - y + 0.5) * h) / ey) * w + Math.floor(((x + 0.5) * w) / ex)) * 4, to = (dy + y) * width + dx + x;
+      const a = float ? pixels[from + 3] : pixels[from + 3] / 255;
+      for (let c = 0; c < 3; c++) {
+        const value = pixels[from + c];
+        rgb[to * 3 + c] = !float ? value / 255 : data ? value : toSRGB(a ? value / a : value);
+      }
+      alpha[to] = a;
+    }
+  }
+  return { rgb, alpha };
+}
 const plain = (value) => (value && typeof value === 'object' && Symbol.iterator in value ? Array.from(value) : value);
 const lightOf = (rna) => ({ type: rna.type, settings: Object.fromEntries(lightFields(rna.type).map((name) => [name, plain(rna[name])])) });
 
@@ -72,7 +95,7 @@ export function createPreviewRenderer({ engine, world }) {
   const stats = { renders: 0, lastMs: 0, totalMs: 0 };
   let preview = null, loading = null;
 
-  // What an ID shows, as a key; null while it cannot be drawn (a material no view has yet).
+  // What an ID shows, as a key; null while it cannot be drawn (a material no view has yet, an image without pixels).
   function contentKey(record) {
     const [, address] = record.pointer, rna = pointerStruct(...record.pointer);
     const main = JSON.stringify(sync()?.shadingTree(address) ?? null);
@@ -82,6 +105,10 @@ export function createPreviewRenderer({ engine, world }) {
     }
     if (record.kind === 'LIGHT') return hash(JSON.stringify(lightOf(rna).settings));
     if (record.kind === 'TEXTURE') return textureKey(address);
+    if (record.kind === 'IMAGE') {
+      const image = imageFitted(address, 16, 16);
+      return image && hash(JSON.stringify(image));
+    }
     return hash(main + JSON.stringify(plain(rna.color)));
   }
   const settingsKey = () => {
@@ -108,11 +135,13 @@ export function createPreviewRenderer({ engine, world }) {
   // A preview's job: the preview scene set up, its shaders compiled over frames (never blocking one), then drawn into
   // the target, a sample a frame, and its samples' mean read back as an image.
   function startJob(slot, done) {
-    // A texture is evaluated, not rendered (shader_preview_texture).
-    if (slot.record.kind === 'TEXTURE') {
+    // A texture's is evaluated (shader_preview_texture) and an image's its own pixels: neither is rendered.
+    if (slot.record.kind === 'TEXTURE' || slot.record.kind === 'IMAGE') {
       return { step() {
-        const { rgb, alpha } = textureImage(slot.record.pointer[1], slot.width, slot.height);
-        imageURL(sync().blender.displayTransform(rgb), alpha, slot).then(done, (error) => { console.error(error); done(null); });
+        const shown = (slot.record.kind === 'IMAGE' ? imageFitted : textureImage)(slot.record.pointer[1], slot.width, slot.height);
+        if (!shown) return void done(null);
+        const rgb = slot.record.kind === 'IMAGE' ? shown.rgb : sync().blender.displayTransform(shown.rgb);
+        imageURL(rgb, shown.alpha, slot).then(done, (error) => { console.error(error); done(null); });
         this.step = () => {};
       } };
     }
