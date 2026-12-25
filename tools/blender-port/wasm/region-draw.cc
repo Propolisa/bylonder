@@ -853,7 +853,8 @@ static struct Font {
 static Font &font(int fontid) { return fonts[clamp_i(fontid, 0, ARRAY_SIZE(fonts) - 1)]; }
 
 int BLF_load_default(bool /*unique*/) { return 0; }
-int BLF_load_mono_default(bool unique) { return unique ? RENDER_FONT : 1; }
+/* The interface's style asks for its own monospace font (blf_mono_font) first, then for the images'. */
+int BLF_load_mono_default(bool /*unique*/) { return blf_mono_font == -1 ? 1 : RENDER_FONT; }
 /* The interface's own font chosen in the Preferences stays the page's. */
 int BLF_load(const char *filepath)
 {

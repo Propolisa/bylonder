@@ -124,7 +124,9 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
     if (result.finished.length || result.modal) native.preventDefault?.();
     return true;
   }
-  const keyEvent = (e) => ({ code: e.code, key: e.key, text: e.key?.length === 1 ? e.key : '' });
+  // Ctrl and Cmd type no text, as GHOST gives none with them, but AltGr, which some layouts give as Ctrl Alt, does.
+  const typed = (e) => e.key?.length === 1 && (!(e.ctrlKey || e.metaKey) || !!e.getModifierState?.('AltGraph'));
+  const keyEvent = (e) => ({ code: e.code, key: e.key, text: typed(e) ? e.key : '' });
 
   const keyPress = (e) => {
     if (toBlender(e, 'keydown', [e.repeat ? 1 : 0], keyEvent(e))) return;

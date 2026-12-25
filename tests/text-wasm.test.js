@@ -68,6 +68,8 @@ assert.equal(text.as_string(), '', 'Ctrl A then Backspace clears');
 setClipboardText('pasted');
 key('KeyV', 'v', ['ctrl']);
 assert.equal(text.as_string(), 'pasted', 'Ctrl V pastes the clipboard');
+const letters = area.draw(RGN_TYPE_WINDOW).draw.filter(({ op, text: drawn }) => op === 'text' && 'pasted'.includes(drawn)).map(({ at }) => at[0]);
+assert.ok(letters.length === 6 && letters.every((x, i) => !i || x > letters[i - 1]), `its letters are drawn side by side (${letters})`);
 let requested = false;
 provided.python_requested = () => { requested = true; };
 key('KeyP', 'p', ['alt']);
