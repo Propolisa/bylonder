@@ -81,7 +81,8 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     const data = space(false);
     for (const [key, path, , back = (v) => v] of SPACE_STATE) {
       const raw = path.reduce((o, name) => o[name], data), value = back(raw);
-      if (raw === synced[key]) continue;
+      // An enum whose items are not there yet (the studio lights, before their files are) reads as ''.
+      if (raw === '' || raw === synced[key]) continue;
       synced[key] = raw;
       if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value)
         : key.startsWith('use_scene_') ? view.setSceneLighting(key, value) : (view.state[key] = value));

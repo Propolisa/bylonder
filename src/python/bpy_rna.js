@@ -477,8 +477,8 @@ function writeProperty([type, id, data], prop, kind, flags, value, index) {
     case ENUM:
       // A custom enum is set by its item value too, as Python's subscript sets its IDProperty.
       if (typeof value === 'number') value = enumItemsOf([type, id, data], prop).find((item) => item[4] === value)?.[0] ?? String(value);
-      // Items made for a context are found with it only.
-      if (!withText([enumText(value)], (p) => x.bpy_enum_set(updates, type, id, data, prop, p) || (!updates && x.bpy_enum_set(C, type, id, data, prop, p)))) {
+      // Items made for a context are found with it only. No item is a value of a flag's set alone.
+      if ((!enumText(value) && !(flags & INFO_ENUM_FLAG)) || !withText([enumText(value)], (p) => x.bpy_enum_set(updates, type, id, data, prop, p) || (!updates && x.bpy_enum_set(C, type, id, data, prop, p)))) {
         throw py_TypeError(`bpy_struct: item.attr = val: enum "${value}" not found in ${cString(x.bpy_property_identifier(prop))}`);
       }
       return;

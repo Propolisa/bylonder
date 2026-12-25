@@ -134,6 +134,9 @@ near(ob.rotation_euler, [0, 0, 0], 'Euler.rotate');
 assert.equal(ob.bound_box.__len__(), 8, 'a two-dimensional array by rows');
 assert.equal(ob.bound_box.__getitem__(-1).length, 3);
 
+// No identifier is an enum's value only where it holds a set of them.
+assert.throws(() => { ob.rotation_mode = ''; }, (error) => /enum "" not found/.test(error.__args__[0]));
+
 // Custom properties: made, read, given limits, taken away; a float stays one whatever its value.
 ob.__setitem__('size', 3);
 ob.__setitem__('label', 'box');
