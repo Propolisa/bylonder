@@ -4,7 +4,8 @@
  *   a little in front of their faces), so a click picks what is in view and X-ray, which skips the buffer
  *   (XRAY_ENABLED), picks through.
  * - The view's depth (ED_view3d_depth_override, view3d_depths_rect_create), which the operators that act on the surface
- *   under the pointer read: the evaluated meshes of the depsgraph's visible objects and instances. */
+ *   under the pointer read: the evaluated meshes of the depsgraph's visible objects and instances, those Main holds a
+ *   stand-in of (geometry Babylon built) filled by the page as it is asked. */
 
 #include "BKE_attribute.hh"
 #include "BKE_editmesh.hh"
@@ -12,6 +13,7 @@
 #include "BKE_mesh.hh"
 #include "BKE_mesh_wrapper.hh"
 #include "BKE_object.hh"
+#include "BKE_scene.hh"
 #include "BLI_array.hh"
 #include "BLI_math_matrix.hh"
 #include "DEG_depsgraph_query.hh"
@@ -31,6 +33,9 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+
+/* Fills the Meshes standing in for the geometry Babylon built and draws (main-sync.js): whether there were any. */
+extern "C" __attribute__((import_module("env"), import_name("view3d_standins_fill"))) bool view3d_standins_fill();
 
 namespace blender {
 
@@ -334,6 +339,9 @@ extern "C" void WRAP(24ED_view3d_depth_overrideEPNS_9DepsgraphEPNS_7ARegionEPNS_
 {
   if ((v3d->runtime.flag & V3D_RUNTIME_DEPTHBUF_OVERRIDDEN) && (!r_depths || *r_depths)) {
     return;
+  }
+  if (view3d_standins_fill()) {
+    BKE_scene_graph_update_tagged(depsgraph, DEG_get_bmain(depsgraph));
   }
   depth_draw(depsgraph, *region, *v3d, mode);
   v3d->runtime.flag |= V3D_RUNTIME_DEPTHBUF_OVERRIDDEN;

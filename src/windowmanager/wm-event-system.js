@@ -69,7 +69,8 @@ export function trackpadGesture(e) {
 // `layers()` returns the handlers below the modal ones, top first; `viewAt(event)` the 3D View a pointer event is
 // over (or null); `accepts(event)` filters out keys meant for text fields and other editors; `hover(event)` gets the
 // pointer's motion while no modal handler runs (the gizmo map's highlighting); `blender` is Blender's window
-// ({ takes(native, view): whether it handles the event, send(kind, data, strings, view): the event's result,
+// ({ takes(native, view): whether it handles the event, yields(native, view): whether a press it would take is the
+// page's (a gizmo's), send(kind, data, strings, view): the event's result,
 // keeps(native): whether what it leaves unhandled stays its own, from a window of its own }).
 export function createEventSystem({ layers, viewAt, accepts = () => true, hover = () => {}, blender = null, input = () => ({}) }) {
   const modal = [], emulation = { emulating: false };
@@ -108,10 +109,11 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
       view: viewAt(native.clientX === undefined ? null : native) ?? viewAt(null), pageOnly: true,
     };
   };
-  // Sends a DOM event to Blender's window; true when it took it. Its unhandled events go down the page's stack.
+  // Sends a DOM event to Blender's window; true when it took it. Its unhandled events go down the page's stack. The
+  // pointer is the page's while a press Blender's window yielded is held, for its click or drag.
   function toBlender(native, kind, data, strings = {}) {
     const view = viewAt(native.clientX === undefined ? null : native);
-    if (modal.length || !blender?.takes(native, view)) return false;
+    if (modal.length || (press?.yielded && native.type?.startsWith('pointer')) || !blender?.takes(native, view)) return false;
     const result = blender.send(kind, data, strings, view, native);
     blenderModal = result.modal;
     if (blender.keeps?.(native)) return true;
@@ -140,19 +142,21 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
   const keyup = (e) => accepts(e) && keyRelease(e);
   const pointerdown = (e) => {
     if (isTouchControl(e)) return;
-    if (toBlender(e, 'buttondown', [ghostButton(e), 0, ...pen(e)])) { buttons++; return; }
-    const view = viewAt(e);
+    const view = viewAt(e), yielded = !modal.length && !!blender?.yields?.(e, view);
+    if (!yielded && toBlender(e, 'buttondown', [ghostButton(e), 0, ...pen(e)])) { buttons++; return; }
     if (!view && !modal.length) return;
     const type = BUTTONS[e.button];
     const event = wmEvent(e, type, 'PRESS', { view }), handled = dispatch(event);
     // An operator that finished and passed the press through (FINISHED | PASS_THROUGH, WM_HANDLER_HANDLED) leaves no
     // click, but a drag.
-    press = { type, x: e.clientX, y: e.clientY, view, native: e, handled, clicked: handled || !!event.handled, dragged: false };
+    press = { type, x: e.clientX, y: e.clientY, view, native: e, handled, clicked: handled || !!event.handled, dragged: false, yielded };
     if (handled) e.preventDefault();
   };
   const pointermove = (e) => {
     if (isTouchControl(e)) return;
     mouse = { x: e.clientX, y: e.clientY };
+    // A release the page never saw.
+    if (press?.yielded && e.buttons === 0) press = null;
     // A pen's moves between frames reach Blender each, for smooth strokes.
     if (e.pointerType === 'pen') for (const c of e.getCoalescedEvents?.().slice(0, -1) ?? []) toBlender(e, 'pointermove', [c.clientX, c.clientY, ...pen(c)]);
     const sent = toBlender(e, 'pointermove', [e.clientX, e.clientY, ...pen(e)]);

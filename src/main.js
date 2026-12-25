@@ -485,9 +485,10 @@ const overOtherEditor = (native) => !!native?.type?.startsWith("key") && !world.
 let view3dWindow = null;
 // The editors that are Blender's own (editors/screen/blender-area.js) take theirs.
 const blenderWindow = {
-  // A left press on a transform gizmo is the gizmo's (view3d-gizmo-xform.js).
-  takes: (native, view) => blenderAreas.takes(native) || (!overOtherEditor(native) && !!view3dWindow?.takes(native, view) &&
-    !(native.type === "pointerdown" && native.button === 0 && !world.wm.modal && tools.grabs({ view, type: "leftmouse", value: "PRESS", x: native.clientX, y: native.clientY }))),
+  takes: (native, view) => blenderAreas.takes(native) || (!overOtherEditor(native) && !!view3dWindow?.takes(native, view)),
+  // A left press on a transform gizmo is the page's (view3d-gizmo-xform.js), but with Alt, which its keymap leaves out.
+  yields: (native, view) => !!view && native.button === 0 && !native.altKey && !world.wm.modal && !blenderAreas.takes(native) &&
+    tools.grabs({ view, type: "leftmouse", value: "PRESS", x: native.clientX, y: native.clientY }),
   send: (kind, data, strings, view, native) => (blenderAreas.takes(native) ? blenderAreas.send(native, kind, data, strings) : view3dWindow.send(kind, data, strings, view)),
   pressHandled: () => blenderAreas.blenderWindow().pressHandled(),
   keeps: (native) => blenderAreas.keeps(native),
@@ -529,6 +530,7 @@ world.editMode = createEditModes(createMeshEditMode({ world, selection: editor.s
 world.onModeChange = () => {
   if (world.editMode?.active) creator.finish();
   applyTool();
+  tagRedraw();
   viewports().forEach((view) => view.sync());
 };
 world.beforeSelection = () => creator.finish();
@@ -619,6 +621,8 @@ const sendNames = () => {
   sentNames = text;
 };
 world.mainSync.onEvaluated(sendNames);
+// A mode's gizmos follow what is selected and edited, whatever changed it.
+world.mainSync.onEvaluated(() => { if (contextMode() !== "OBJECT") tagRedraw(); });
 sendNames();
 // Object properties > Behaviors, over the project's game code (the Export editor's Game mode's, space_export/game-code.js).
 registerBehaviorTypes({

@@ -69,7 +69,7 @@ const track = (idname, props = {}) => area.inContext(0, () => assert.equal(main.
 track('clip.detect_features', { min_distance: 12, margin: 12, threshold: 0.05 });
 assert.ok(tracking.tracks.length >= 16, `${tracking.tracks.length} features of the shot's marks are detected`);
 track('clip.track_markers', { backwards: false, sequence: true });
-const whole = [...tracking.tracks].filter((each) => each.markers.length === FRAMES && !each.markers[FRAMES - 1].mute).length;
+const whole = [...tracking.tracks].filter(({ markers }) => markers.find_frame(FRAMES)?.mute === false).length;
 assert.ok(whole >= 12, `${whole} tracks follow their marks through every frame`);
 tracking.camera.focal_length_pixels = FOCAL;
 Object.assign(tracking.objects[0], { keyframe_a: 1, keyframe_b: FRAMES });

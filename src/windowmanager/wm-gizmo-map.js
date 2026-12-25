@@ -6,7 +6,7 @@
 // A gizmo group type is { poll(), test_select(event) -> part or null, handle(event, part) -> handled, draw(ctx,
 // region, highlight) }: test_select finds the part under a pointer event (in its view), handle runs the gizmo's
 // keymap for the highlighted part (its operator, or the tool's keymap for a tool's handle), draw draws in pixel space
-// (draw/overlay-tool.js). `grabs`: a press on it is its own before Blender's window has it.
+// (draw/overlay-tool.js). `grabs`: a press on it, with its click or drag, is the page's before Blender's window's.
 import { drawCallbackAdd, tagRedraw } from '../draw/overlay-tool.js';
 import { dragStart } from './wm-event-system.js';
 

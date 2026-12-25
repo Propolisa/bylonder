@@ -9,6 +9,7 @@ import { openModulePopup, runBlenderOperator } from '../editors/object/object-op
 import { contextArea, defaultOperator, inArea, invokeOperator, operatorFailed, setDefaultOperator, spaceOf } from './wm-operators.js';
 import { buttonOperator } from '../editors/interface/ui-tree.js';
 import { setWindowHost, tick } from './wm-areas.js';
+import { provided } from '../port/wasm.js';
 
 const { exports: x, withString, cString } = blenderModule;
 const OPTYPE_UNDO = 1 << 1, OPTYPE_UNDO_GROUPED = 1 << 10;
@@ -32,6 +33,8 @@ export function setOperatorScene({ sync, before = () => {}, ...options }) {
     popup: ({ type, idname, values, ...popup }, area) => openPopup({ type: POPUPS[type], ...popup }, idname, values, area),
   });
 }
+// The view's depth (select-buffer.cc) is drawn of what Main holds.
+provided.view3d_standins_fill = () => !!scene?.sync.fillStandins();
 
 onOperatorError(operatorFailed);
 // Runs an operator, or its poll, recording its failure (operatorFailed), which withholds one the module cannot run.

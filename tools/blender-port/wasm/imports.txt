@@ -109,6 +109,7 @@ serve_files
 side_modules_sync
 thread-spawn
 threads_died
+view3d_standins_fill
 waitpid
 wm_keyconfig_reload
 wm_page_color

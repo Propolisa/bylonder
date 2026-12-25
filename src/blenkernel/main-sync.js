@@ -708,6 +708,12 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       if (entry?.type === 'MESH' && !entry.owned) blender.setMesh(entry.ob, objectMesh(node));
     }
   }
+  // The stand-ins of all meshes the views draw, filled: whether there are any.
+  function fillStandins() {
+    const nodes = [...objects].filter(([node, { type, owned }]) => type === 'MESH' && !owned && node.isEnabled() && node.isVisible && node.getTotalVertices());
+    fill(nodes.map(([node]) => node));
+    return nodes.length > 0;
+  }
 
   // Runs Blender's code on Main made current, with the stand-ins of `meshes` filled for it, and draws what it changed;
   // returns what fn returns. Run inside the undo step the change makes.
@@ -852,6 +858,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // A run over several events (a modal operator's): Main made current with the meshes' stand-ins filled, until end
     // draws what it changed.
     begin({ meshes = [] } = {}) { flush(); fill(meshes); },
+    fillStandins,
     end: (options) => api.view(options),
     // The scene at a frame: Main evaluated for it as the depsgraph evaluates a new frame (animation and drivers, then
     // matrices), and what it updated drawn (main-view.js drawEvaluated).

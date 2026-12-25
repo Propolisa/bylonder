@@ -1399,6 +1399,8 @@ extern "C" void region_draw_begin(int winx, int winy)
   rec = {};
   rec.winx = winx;
   rec.winy = winy;
+  /* On still where a gizmo's drawing stopped as it was picked. */
+  pick.on = false;
   gpu::region_begin(winx, winy);
   wmOrtho2(0.0f, winx, 0.0f, winy);
   /* A region draws from the interface's text size, as Blender's regions find the fonts after its widgets' text: a

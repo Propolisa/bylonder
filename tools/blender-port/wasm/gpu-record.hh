@@ -10,6 +10,11 @@
 #include "BLI_span.hh"
 #include "GPU_primitive.hh"
 #include "GPU_vertex_format.hh"
+#include "BLI_map.hh"
+
+namespace blender {
+struct RegionView3D;
+}
 
 namespace blender::gpu {
 
@@ -74,5 +79,10 @@ void region_end();
 /* What the region's recording makes of a draw call and a clear (region-draw.cc). */
 void region_draw(const RegionDraw &draw);
 void region_clear(const float4 &color);
+
+/* What a 3D View's gizmos draw, in its space (view3d-gizmos.cc): as a region's recording lists it, or, within a circle, the
+ * select ids drawn (GPU_select_load_id), each with its nearest distance from the view. */
+std::string view3d_record(const RegionView3D &rv3d, int winx, int winy, FunctionRef<void()> draw);
+Map<int, float> view3d_pick(const RegionView3D &rv3d, int winx, int winy, const float2 &center, float radius, FunctionRef<void()> draw);
 
 }  // namespace blender::gpu

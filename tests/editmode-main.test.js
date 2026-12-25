@@ -1,7 +1,7 @@
 // Edit Mode as Blender's mode on Main's object: Blender's operators enter it (the Mesh's BMEditMesh), edit it and leave
 // it; the view draws the edit mesh and its overlay; undo and redo load Blender's edit-mode steps.
 import assert from 'node:assert/strict';
-import { NullEngine, Scene } from '@babylonjs/core';
+import { MeshBuilder, NullEngine, Scene } from '@babylonjs/core';
 import { createCollections } from '../src/blenkernel/scene/collections.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
@@ -197,6 +197,18 @@ run('object.mode_set', { mode: 'EDIT' });
 run('object.mode_set', { mode: 'OBJECT' });
 assert.equal(told, 2, "the page hears of an armature's mode too");
 overlay.dispose();
+// A mesh Babylon built, whose Mesh in Main is empty until Blender's code needs it, has depth under the pointer too and
+// stays Babylon's.
+const built = MeshBuilder.CreateBox('Built', { size: 2 }, scene);
+built.metadata = {};
+built.position.y = 5;
+objects.push(built);
+sync.flush();
+assert.equal(cursorAt(VIEW, 510).toFixed(3), '6.000');
+assert(!built.metadata.wbCreation);
+idStruct(blender.scene).cursor.location = [0, 0, 0];
+objects.splice(objects.indexOf(built), 1);
+sync.flush();
 
 // The browser's input through Blender's window: DOM events become Blender's, a modal transform runs on Blender's
 // handlers, and what Blender leaves unhandled reaches the page's keymaps with Blender's values (a press, then Blender's
@@ -206,11 +218,11 @@ run('object.empty_add');
 const listeners = {}, view = { id: 'view' }, page = [], empty = sync.objectOf(selection.active);
 globalThis.addEventListener = (name, fn) => { listeners[name] = fn; };
 globalThis.removeEventListener = () => {};
-const dom = (name, fields) => listeners[name]({ isTrusted: true, preventDefault() {}, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...fields });
+const dom = (name, fields) => listeners[name]({ type: name, isTrusted: true, preventDefault() {}, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...fields });
 const wm = createEventSystem({
   layers: () => [(event) => { page.push(`${event.type} ${event.value}`); return event.type === 'j'; }],
   viewAt: () => view,
-  blender: { takes: () => true, send: (kind, data, strings) => blenderWindow().event(kind, data, strings), pressHandled: () => blenderWindow().pressHandled() },
+  blender: { takes: () => true, yields: (e) => !!e.gizmo, send: (kind, data, strings) => blenderWindow().event(kind, data, strings), pressHandled: () => blenderWindow().pressHandled() },
 });
 const press = (code, k) => { dom('keydown', { code, key: k }); dom('keyup', { code, key: k }); };
 const click = () => { for (const name of ['pointerdown', 'pointerup']) dom(name, { button: 0, clientX: 600, clientY: 500, target: view }); };
@@ -228,4 +240,12 @@ press('KeyJ', 'j');
 click();
 assert.deepEqual(page.filter((e) => !e.endsWith('RELEASE')), ['j PRESS', 'leftmouse PRESS', 'leftmouse CLICK'],
   "the page gets what Blender leaves: no click of a press it used, Blender's click of one it did not");
+// A press Blender's window yields (on a gizmo) is the page's until its release: a click, or a drag.
+for (const [x, expected] of [[601, 'CLICK'], [640, 'CLICK_DRAG']]) {
+  page.length = 0;
+  dom('pointerdown', { button: 0, buttons: 1, clientX: 600, clientY: 500, target: view, gizmo: true });
+  dom('pointermove', { buttons: 1, clientX: x, clientY: 500, target: view });
+  dom('pointerup', { button: 0, buttons: 0, clientX: x, clientY: 500, target: view });
+  assert.deepEqual(page.filter((e) => !e.endsWith('RELEASE')), ['leftmouse PRESS', `leftmouse ${expected}`]);
+}
 console.log("Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo; lattices, metaballs, surfaces and Curves have theirs; the browser's input runs through Blender's window");

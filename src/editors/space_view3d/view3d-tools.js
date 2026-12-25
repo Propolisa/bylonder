@@ -71,7 +71,8 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
       { TRANSFORM_OT_translate: [['release_confirm', true], ...(normal ? [['orient_type', 'NORMAL']] : [])] }, event),
   });
   // Object Mode's transform gizmos are Babylon's (object/editor.js).
-  registerXformGizmos({ blender: () => world.mainSync.blender, active: (gizmo) => mode() !== 'OBJECT' && toolActive(gizmo)(), run: invokeOperator, wm: world.wm });
+  registerXformGizmos({ blender: () => world.mainSync.blender, active: (gizmo) => mode() !== 'OBJECT' && toolActive(gizmo)(), run: invokeOperator,
+    modal: () => !!world.wm.modal && !world.wm.modal.blender });
   registerMeshGizmos({
     region, wm: world.wm, active: (gizmo) => world.editMode.active && toolActive(gizmo)(), toolKeymap,
     preselect: { edgeRing: (event, cuts) => world.editMode.preselectEdgeRing(event, cuts), elem: (event) => world.editMode.preselectElem(event) },

@@ -92,10 +92,9 @@ static const bool logging = (CLG_init(), true);
  * and window matrices (Blender's axes, column-major), its size in pixels and whether it is a perspective view. Operators
  * then act in it as in Blender's window region, projecting the mouse as it does. */
 /* The window matrix and size each view was last given, which view3d_matrices_restore gives back after Blender's code
- * set up a view of its own (view3d_gpu_select_ex picking in a rectangle, gpu-select.cc; the depth of the view,
- * select-buffer.cc). */
+ * set up a view of its own (view3d_gpu_select_ex picking in a rectangle, gpu-select.cc). */
 struct GivenView {
-  float4x4 viewmat, winmat;
+  float4x4 winmat;
   int winx, winy;
   bool is_persp;
 };
@@ -106,7 +105,7 @@ static Map<const RegionView3D *, GivenView> &given_views()
 }
 void view3d_matrices_set(RegionView3D &rv3d, const float *viewmat, const float *winmat, int winx, int winy, bool is_persp)
 {
-  given_views().add_overwrite(&rv3d, {float4x4(viewmat), float4x4(winmat), winx, winy, is_persp});
+  given_views().add_overwrite(&rv3d, {float4x4(winmat), winx, winy, is_persp});
   std::copy_n(viewmat, 16, &rv3d.viewmat[0][0]);
   std::copy_n(winmat, 16, &rv3d.winmat[0][0]);
   mul_m4_m4m4(rv3d.persmat, rv3d.winmat, rv3d.viewmat);
@@ -140,9 +139,7 @@ void view3d_matrices_restore(RegionView3D &rv3d)
 {
   if (const GivenView *given = given_views().lookup_ptr(&rv3d)) {
     const GivenView view = *given;
-    const auto persp = rv3d.persp;
-    view3d_matrices_set(rv3d, view.viewmat.base_ptr(), view.winmat.base_ptr(), view.winx, view.winy, view.is_persp);
-    rv3d.persp = persp;
+    view3d_matrices_set(rv3d, &rv3d.viewmat[0][0], view.winmat.base_ptr(), view.winx, view.winy, view.is_persp);
   }
 }
 static wmGizmoMap *gizmo_map_standin();
