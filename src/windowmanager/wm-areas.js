@@ -5,6 +5,7 @@
 import { Window, configureWindow } from './wm-window.js';
 import { blenderMain, blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
 import { drawGestures } from './wm-gestures.js';
+import { provided } from '../port/wasm.js';
 import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
@@ -116,6 +117,20 @@ const hostOf = (native) => [...hosts].find((host) => host.element.contains(nativ
 export const takes = (native) => !!hostOf(native);
 // Whether an event is over an area in a window of its own (the File Browser's), whose events the page never gets.
 export const keeps = (native) => !!hostOf(native)?.window;
+
+// The color the page shows at a pixel, for Blender's eyedropper: a canvas's there, else the first background.
+provided.wm_page_color = (px, py, out) => {
+  const ctx = new OffscreenCanvas(1, 1).getContext('2d'), shown = document.elementsFromPoint(px, py);
+  const canvas = shown.find((element) => element instanceof HTMLCanvasElement);
+  if (canvas) {
+    const { left, top, width, height } = canvas.getBoundingClientRect(), scale = [canvas.width / width, canvas.height / height];
+    ctx.drawImage(canvas, (px - left) * scale[0], (py - top) * scale[1], 1, 1, 0, 0, 1, 1);
+  } else {
+    ctx.fillStyle = shown.map((element) => getComputedStyle(element).backgroundColor).find((color) => !/, 0\)$/.test(color)) ?? 'black';
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  new Float32Array(blenderModule.exports.memory.buffer, out >>> 0, 3).set([...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((value) => value / 255));
+};
 
 // Every area where the page shows it now, before an event: one left at its place on another screen would take it.
 export function layoutAreas() {

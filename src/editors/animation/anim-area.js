@@ -57,14 +57,12 @@ export class AnimArea {
   // A space made for a sub-type (a SpaceAction's mode), as an area asks for one; -1 for its default.
   constructor(main, spacetype, subtype = -1) {
     this.main = main;
-    this.spacetype = spacetype;
-    this.made = subtype;
     this.pointer = areaNew(main.C, spacetype, subtype);
     this.modal = null;
   }
   dispose() {
     this.cancelModal();
-    areaClose(this.main.C, this.pointer, this.spacetype, this.made);
+    areaClose(this.main.C, this.pointer);
   }
   region(type) { return x.anim_area_region(this.pointer, type) >>> 0; }
   v2d(type = RGN_TYPE_WINDOW) { return new View2D(x.anim_region_v2d(this.region(type)) >>> 0); }

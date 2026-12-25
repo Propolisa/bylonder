@@ -523,63 +523,8 @@ EXPORT(view3d_region_attach) void view3d_region_attach(bContext *C, View3DRegion
 
 namespace blender {
 
-/* The window has no capabilities (no primary clipboard): Bylonder's text clipboard is the browser's. */
-eWM_CapabilitiesFlag WM_capabilities_flag() { return eWM_CapabilitiesFlag(0); }
-
 /* As screen_ops.cc answers it with no screen playing: the module's window plays no animation (Bylonder's timeline
  * does, outside it). */
 bScreen *ED_screen_animation_playing(const wmWindowManager * /*wm*/) { return nullptr; }
-
-/* As screen_ops.cc defines them; screen_ops.cc comes with Blender's screens. */
-bool ED_operator_editsurfcurve(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  if (obedit && ELEM(obedit->type, OB_CURVES_LEGACY, OB_SURF)) {
-    return nullptr != (id_cast<Curve *>(obedit->data))->editnurb;
-  }
-  return false;
-}
-bool ED_operator_editsurfcurve_region_view3d(bContext *C)
-{
-  if (ED_operator_editsurfcurve(C) && CTX_wm_region_view3d(C)) {
-    return true;
-  }
-  CTX_wm_operator_poll_msg_set(C, "Expected a view3d region & editcurve");
-  return false;
-}
-bool ED_operator_editcurve(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  if (obedit && obedit->type == OB_CURVES_LEGACY) {
-    return nullptr != (id_cast<Curve *>(obedit->data))->editnurb;
-  }
-  return false;
-}
-bool ED_operator_editcurve_3d(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  if (obedit && obedit->type == OB_CURVES_LEGACY) {
-    Curve *cu = id_cast<Curve *>(obedit->data);
-    return (cu->flag & CU_3D) && (nullptr != cu->editnurb);
-  }
-  return false;
-}
-bool ED_operator_editsurf(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  if (obedit && obedit->type == OB_SURF) {
-    return nullptr != (id_cast<Curve *>(obedit->data))->editnurb;
-  }
-  return false;
-}
-bool ED_operator_editfont(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  if (obedit && obedit->type == OB_FONT && id_cast<Curve *>(obedit->data)->editfont) {
-    return true;
-  }
-  CTX_wm_operator_poll_msg_set(C, "Expected an active edit-font object");
-  return false;
-}
 
 }  // namespace blender

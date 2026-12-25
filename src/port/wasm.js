@@ -272,14 +272,13 @@ const unsigned = (call) => (...args) => call(...args.map((a) => (typeof a === 'n
 // What a module's own API files import from JS (IMPORT in region-draw.cc), by name. Any other import is a Blender
 // symbol the module still lacks (tools/blender-port/wasm_module.py lists them): reaching one is a gap to port. With
 // BLENDER_WASM_MISSING=log (Node), each gap is logged once and returns 0 instead, to list a path's gaps in one run.
-// While Blender's window handles an event (lenient), a gap is listed and returns 0 too: an exception would leave the event
-// in the window's queue, and every later event would throw again.
+// While Blender's window handles an event (lenient), a gap is told and returns 0 too, so the event ends as Blender ends it.
 export const provided = {};
 const logMissing = globalThis.process?.env?.BLENDER_WASM_MISSING === 'log', logged = new Set();
 let reached = null;
 const gap = (name) => {
   if (reached) {
-    reached.add(name);
+    reached(name);
     return 0;
   }
   if (!logMissing) throw new Error(`Blender's ${name} is not in this WebAssembly module`);
@@ -287,14 +286,14 @@ const gap = (name) => {
   logged.add(name);
   return 0;
 };
-// Runs fn with gaps returning 0; `gaps(names)` gets those it reached, if any.
-export function lenient(fn, gaps) {
-  const outer = reached, names = (reached = new Set());
+// Runs fn with gaps returning 0; onGap(name) gets each as it is reached.
+export function lenient(fn, onGap) {
+  const outer = reached;
+  reached = onGap;
   try {
     return fn();
   } finally {
     reached = outer;
-    if (names.size) gaps([...names]);
   }
 }
 export const missing = new Proxy({}, { get: (_, name) => (...args) => (provided[name] ? provided[name](...args) : gap(name)) });

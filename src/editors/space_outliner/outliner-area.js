@@ -5,6 +5,7 @@
 import { blenderModule, newOperator, setOperatorProperties } from '../../bmesh/bmesh-wasm.js';
 import { dnaStruct } from '../../makesrna/dna-struct.js';
 import '../interface/region-draw.js';
+import { areaNew } from '../../windowmanager/wm-window.js';
 
 const { exports: x, withString, cString } = blenderModule;
 
@@ -30,7 +31,7 @@ export const RGN_TYPE_HEADER = 1;
 export class OutlinerArea {
   constructor(main) {
     this.main = main;
-    this.pointer = x.wm_area_new(main.C, SPACE_OUTLINER, -1) >>> 0;
+    this.pointer = areaNew(main.C, SPACE_OUTLINER);
     x.outliner_area_init(this.pointer);
     this.space = dnaStruct('SpaceOutliner', x.outliner_space(this.pointer) >>> 0);
     this.size = [0, 0];

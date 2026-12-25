@@ -7,8 +7,7 @@ import { contextStruct, inPythonContext, pointerOf, registerClass } from '../pyt
 import { lenient, provided } from '../port/wasm.js';
 import { parseRecording } from '../editors/interface/region-draw.js';
 import { moduleOperators } from '../python/bpy_interface.js';
-import { setKeyconfigSource, setModalKeymaps, keymapsChanged, matchesKey } from './keyconfig.js';
-import { keyType } from './input/keymap.js';
+import { setKeyconfigSource, setModalKeymaps, keymapsChanged } from './keyconfig.js';
 import { operatorFailed, operatorsRevision, pageTakes, windowRuns } from './wm-operators.js';
 
 const { exports: x, withArrays, withString, cString } = blenderModule;
@@ -23,10 +22,6 @@ export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_CHANNELS = 2, RG
 export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15, RGN_TYPE_SCRUBBING = 16;
 // The browser's input as wm_event takes it (BrowserEvent in wm-api.cc).
 const KINDS = { pointermove: 0, buttondown: 1, buttonup: 2, wheel: 3, trackpad: 4, keydown: 5, keyup: 6 };
-// The values of a press an event may be handled with: a click comes of the release, a drag of the pointer's move.
-const PRESS_VALUES = Object.fromEntries(Object.entries({ pointermove: ['CLICK_DRAG'], buttondown: ['PRESS', 'DOUBLE_CLICK'], buttonup: ['RELEASE', 'CLICK'],
-  keydown: ['PRESS', 'DOUBLE_CLICK'], keyup: ['RELEASE', 'CLICK'] }).map(([kind, values]) => [kind, ['ANY', ...values]]));
-const BUTTONS = ['leftmouse', 'middlemouse', 'rightmouse', 'button4mouse', 'button5mouse'];
 
 // A key configuration preset (presets/keyconfig) loaded as bpy.utils.keyconfig_set executes its file: as __main__,
 // its Prefs class registered (Blender.py's), then its load(), which makes the key configuration of its name from its
@@ -80,24 +75,6 @@ export function keyconfigUpdated(C) {
   x.wm_keyconfig_update(C);
   keymapsChanged();
 }
-const userKeymaps = (C) => [...contextStruct(C).window_manager.keyconfigs.user.keymaps];
-// The keymap items a trap switched off for this session (Window.#drain); the Preferences are saved with them on.
-const switchedOff = [];
-export function saveKeymaps(C, save) {
-  const turn = (active) => {
-    for (const { keymap, id } of switchedOff) {
-      const item = [...userKeymaps(C).find(({ name }) => name === keymap).keymap_items].find((kmi) => kmi.id === id);
-      if (item) item.active = active;
-    }
-    if (switchedOff.length) keyconfigUpdated(C);
-  };
-  turn(true);
-  try {
-    save();
-  } finally {
-    turn(false);
-  }
-}
 // The active key configuration's preferences (Preferences > Keymap, its Prefs), its keymaps made again with them.
 export function setKeyconfigPreferences(C, values) {
   const name = inContext(C, (context) => {
@@ -116,24 +93,17 @@ const withStrings = (strings, fn, pointers = []) => (strings.length
   ? withString(strings[0], (p) => withStrings(strings.slice(1), fn, [...pointers, p]))
   : fn(pointers));
 
-// The spaces whose regions have a gizmo map, which the module cannot free (wm_init_exit.cc sets the callback that does):
-// their closed areas wait for the next one of their kind.
-const GIZMO_SPACES = new Set([SPACE_VIEW3D, SPACE_IMAGE, SPACE_SEQ, SPACE_ACTION, SPACE_NODE, SPACE_CLIP]), closed = new Map();
-const closedOf = (C, spacetype, subtype) => {
-  const kind = [C, spacetype, subtype].join();
-  return closed.get(kind) ?? closed.set(kind, []).get(kind);
-};
+// The areas of the window's screen by pointer, as they were made ({ spacetype, subtype }).
+const areas = new Map();
 // An area of a space type in the window's screen, made for a sub-type (a SpaceImage's mode) or its default (-1).
 export function areaNew(C, spacetype, subtype = -1) {
-  const area = closedOf(C, spacetype, subtype).pop();
-  if (area && subtype >= 0) x.anim_area_subtype_set(area, subtype);
-  return area ?? x.wm_area_new(C, spacetype, subtype) >>> 0;
+  const area = x.wm_area_new(C, spacetype, subtype) >>> 0;
+  areas.set(area, { spacetype, subtype });
+  return area;
 }
-export function areaClose(C, area, spacetype, subtype = -1) {
-  if (!GIZMO_SPACES.has(spacetype)) return x.wm_area_free(C, area);
-  // With no region shown, no event finds it.
-  withArrays([new Int32Array([-1, 0, 0, 1, 1])], ([p]) => x.wm_area_layout(C, area, p, 1));
-  closedOf(C, spacetype, subtype).push(area);
+export function areaClose(C, area) {
+  areas.delete(area);
+  x.wm_area_free(C, area);
 }
 // An area's sub-type (a SpaceAction's mode), and a region of it hidden (RGN_FLAG_HIDDEN).
 export const areaSubtype = (area, subtype) => x.anim_area_subtype_set(area, subtype);
@@ -141,14 +111,29 @@ export function areaRegionHide(area, type) {
   const region = x.anim_area_region(area, type) >>> 0;
   if (region) x.anim_region_flag_set(region, x.anim_region_flag(region) | 1);
 }
+// The area made last for a space type and sub-type, or 0.
+export const areaOf = (spacetype, subtype) => [...areas].findLast(([, made]) => made.spacetype === spacetype && Math.max(made.subtype, 0) === subtype)?.[0] ?? 0;
+// fn() with the context's area and region given back after it, and the module's stack where it throws: a trap unwinds
+// nothing, and what it left of a drawing or a layout goes with the next one.
+function contained(C, fn) {
+  const area = x.wm_context_area(C), region = x.wm_context_region(C), stack = x.__stack_pointer.value;
+  try {
+    return fn();
+  } catch (error) {
+    x.__stack_pointer.value = stack;
+    if (error instanceof WebAssembly.RuntimeError) error.recovered ??= '';
+    throw error;
+  } finally {
+    x.wm_context_restore(C, area, region);
+  }
+}
 export class Area {
   constructor(window, spacetype, subtype = -1) {
-    Object.assign(this, { window, spacetype, subtype, pointer: areaNew(window.C, spacetype, subtype) });
+    Object.assign(this, { window, pointer: areaNew(window.C, spacetype, subtype) });
   }
   // Its rectangle and those of the regions it shows ({ [regiontype]: rect }), in page pixels ({ x, y, width, height }
   // from the page's top left); the regions left out are hidden.
   layout(rect, regions = {}) {
-    this.rect = rect;
     const entries = [[-1, rect], ...Object.entries(regions).map(([type, r]) => [Number(type), r])];
     const rects = Int32Array.from(entries.flatMap(([type, r]) => [type, r.x, r.y, r.width, r.height].map(Math.round)));
     withArrays([rects], ([p]) => x.wm_area_layout(this.window.C, this.pointer, p, entries.length));
@@ -178,23 +163,16 @@ export class Area {
   }
   // A region drawn by its type (or its overlay), as region-draw.cc records it.
   draw(regiontype, overlay = false) {
-    const stack = x.__stack_pointer.value;
-    try {
-      return parseRecording(cString(x.wm_region_draw(this.window.C, this.pointer, regiontype, overlay)));
-    } catch (error) {
-      x.__stack_pointer.value = stack;
-      throw error;
-    }
+    const { C } = this.window;
+    return contained(C, () => parseRecording(cString(x.wm_region_draw(C, this.pointer, regiontype, overlay))));
   }
   // Runs fn(C) with this area's region as the context's, then gives back the context's own.
   inContext(regiontype, fn) {
-    const { C } = this.window, area = x.wm_context_area(C), region = x.wm_context_region(C);
-    x.wm_area_context_set(C, this.pointer, regiontype);
-    try {
+    const { C } = this.window;
+    return contained(C, () => {
+      x.wm_area_context_set(C, this.pointer, regiontype);
       return fn(C);
-    } finally {
-      x.wm_context_restore(C, area, region);
-    }
+    });
   }
   // What its operator shows in its header (ED_area_status_text), or ''.
   get status() { return cString(x.wm_area_status(this.pointer)); }
@@ -202,10 +180,7 @@ export class Area {
   // needs once it is laid out: the File Browser's parameters and directory. After that the window's events run it when
   // Blender tags the area.
   refresh() { this.inContext(RGN_TYPE_WINDOW, (C) => x.anim_area_refresh(C, this.pointer)); }
-  free() {
-    this.rect = null;
-    areaClose(this.window.C, this.pointer, this.spacetype, this.subtype);
-  }
+  free() { areaClose(this.window.C, this.pointer); }
 }
 
 // Main's window (a BlenderMain's context).
@@ -232,86 +207,27 @@ export class Window {
     this.allowed = allowed;
   }
   // The window handled by run(), which returns event_result's JSON; `idname`: the operator it runs, where that is known.
-  // What fails ends this event only: a gap returns 0 and is recorded; a trap's operator is found and withheld, and the
-  // module is then only probably sound, which the error tray says (its Reload).
+  // What fails ends this event only: a gap returns 0 and is recorded; a trap drops its event with the operator it ran
+  // (wm_event_drop), which is withheld.
   handle(run, idname = null) {
     const stack = x.__stack_pointer.value;
     try {
-      const result = JSON.parse(cString(lenient(run, (names) => this.#gaps(names, idname))));
-      this.#running = result.modal ? this.modalOperator : null;
-      return { ...result, modal: !!this.#running };
+      const result = JSON.parse(cString(lenient(run, (name) => this.#gap(name, cString(x.wm_event_operator()) || idname))));
+      return { ...result, modal: !!result.modal && !!this.modalOperator };
     } catch (error) {
       x.__stack_pointer.value = stack;
-      operatorFailed(this.#drain() ?? idname ?? this.#running, error, eventSpace);
+      operatorFailed(cString(x.wm_event_drop(this.C)) || idname, error, eventSpace);
       throw error;
     }
   }
-  // Functions the module lacks that an event reached, told to the error tray. Their operator is the one the event left
-  // running, else the only one its keymap items could run. One already running may only have been in the way: unnamed.
-  #gaps(names, idname) {
-    const id = idname ?? (this.#running ? null : this.modalOperator ?? this.#pressedOperator());
-    for (const name of names) {
-      const error = new Error(`Blender's ${name} is not in this WebAssembly module`);
-      if (operatorFailed(id, error, eventSpace)) globalThis.reportError?.(error);
-    }
+  // A function the module lacks that an event reached, told to the error tray with the operator that ran.
+  #gap(name, idname) {
+    const error = new Error(`Blender's ${name} is not in this WebAssembly module`);
+    if (operatorFailed(idname, error, eventSpace)) globalThis.reportError?.(error);
   }
-  #pressedOperator() {
-    const { values, at: [px, py] } = this.#pressed;
-    const area = this.#areas.find(({ rect: r }) => r && px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height);
-    const idnames = new Set(this.#pressedItems().filter(({ keymap, item }) => ['EMPTY', eventSpace].includes(keymap.space_type) && item.active && values.includes(item.value))
-      .map(({ item }) => item.idname).filter((idname) => windowRuns(idname, eventSpace)));
-    const polled = [...idnames].filter((idname) => area?.inContext(RGN_TYPE_WINDOW, (C) => withString(idname, (p) => x.bpy_operator_poll(C, p, 0))));
-    return polled.length === 1 ? polled[0] : null;
-  }
-  // The items of the user key configuration that match the last press, with their keymaps.
-  #pressedItems() {
-    const { type, held } = this.#pressed;
-    const event = { type, shift: held.has('shift'), ctrl: held.has('ctrl') || held.has('oskey'), alt: held.has('alt') };
-    return userKeymaps(this.C).filter((keymap) => !keymap.is_modal).flatMap((keymap) => [...keymap.keymap_items].map((item) => ({ keymap, item })))
-      .filter(({ item }) => matchesKey(item, event));
-  }
-  // A trap leaves its event at the head of Blender's queue, so every later event would trap again: the event's keymap
-  // items are switched off one at a time until the queue runs. Returns the operator of the one that stopped it, which
-  // stays off this session (a trap leaves the module's own gate open), or null.
-  #drain() {
-    const stack = x.__stack_pointer.value;
-    const runs = () => {
-      try {
-        x.wm_tick(this.C);
-        return true;
-      } catch {
-        x.__stack_pointer.value = stack;
-        return false;
-      }
-    };
-    if (runs()) return null;
-    // Read anew each time: a tick makes the user key configuration again when an item changed.
-    for (let i = 0; i < this.#pressedItems().length; i++) {
-      const { keymap, item } = this.#pressedItems()[i], { idname, active, id } = item, { name } = keymap;
-      if (!active) continue;
-      item.active = false;
-      if (runs()) {
-        switchedOff.push({ keymap: name, id });
-        keymapsChanged();
-        return idname;
-      }
-      this.#pressedItems()[i].item.active = true;
-    }
-    return null;
-  }
-  // The last press's event type, the modifiers held and the values the last event may have, which keymap items match, and
-  // where the pointer is; the areas made.
-  #pressed = { type: '', held: new Set(), values: [], at: [0, 0] };
-  #areas = [];
-  // The operator that ran modally after the last event.
-  #running = null;
   // The page's keymaps used an unhandled press: no click or drag of it follows.
   pressHandled() { x.wm_event_press_handled(this.C); }
-  area(spacetype, subtype) {
-    const area = new Area(this, spacetype, subtype);
-    this.#areas.push(area);
-    return area;
-  }
+  area(spacetype, subtype) { return new Area(this, spacetype, subtype); }
   // An operator invoked in an area's window region as a gizmo invokes it (wm_area_operator_invoke): returns what
   // event() does.
   invoke(area, idname, props = {}) {
@@ -329,26 +245,13 @@ export class Window {
   // undo }], popup: { type, title, text, idname, values } or { menu } or null, unhandled: [{ type, value, modifier,
   // xy, press, direction, repeat }] } with page coordinates.
   event(kind, data, { code = '', key = '', text = '' } = {}, time = performance.now()) {
-    this.#press(kind, data, code);
     const numbers = Int32Array.from({ length: 6 }, (_, i) => Math.round(data[i] ?? 0));
     return this.handle(() => withArrays([numbers], ([p]) => withStrings([code, key, text], ([c, k, t]) => x.wm_event(this.C, KINDS[kind], p, c, k, t, time))));
-  }
-  #press(kind, data, code) {
-    this.#pressed.values = PRESS_VALUES[kind] ?? [];
-    if (kind === 'pointermove') this.#pressed.at = data;
-    if (kind === 'buttondown') this.#pressed.type = BUTTONS[data[0]] ?? '';
-    if (kind !== 'keydown' && kind !== 'keyup') return;
-    const type = keyType({ code }), modifier = type.replace(/^(left|right)_/, '');
-    if (['shift', 'ctrl', 'alt', 'oskey'].includes(modifier)) this.#pressed.held[kind === 'keydown' ? 'add' : 'delete'](modifier);
-    else if (kind === 'keydown') this.#pressed.type = type;
   }
   // Whether the window has work without input (timers: panel animations, operators' timers, jobs; queued notifiers):
   // then tick() each animation frame, which handles it and returns what event() does.
   get pending() { return !!x.wm_pending(this.C); }
-  tick() {
-    this.#pressed.values = [];
-    return this.handle(() => x.wm_tick(this.C));
-  }
+  tick() { return this.handle(() => x.wm_tick(this.C)); }
   // The gestures running (box, circle, lasso) as wm-gesture.cc's wm_gestures gives them, to draw, in page pixels.
   // What the operator the window runs modally takes now (Window.modal_operators, by its modal keymap), which the touch
   // bar shows as shortcut bubbles: { name, takes(identifier) }, or null.

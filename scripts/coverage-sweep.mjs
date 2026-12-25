@@ -24,7 +24,7 @@ async function work(state, log, only) {
   const { blenderModule, operatorEnded, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } = await import('../src/bmesh/bmesh-wasm.js');
   const { moduleOperators } = await import('../src/python/bpy_interface.js');
   const { files, provided } = await import('../src/port/wasm.js');
-  const { build, growScratch, main, operatorType, STATES } = await import('./coverage-world.mjs');
+  const { build, growScratch, main, operatorValues, STATES } = await import('./coverage-world.mjs');
   const { operatorOf, places } = await import('../src/coverage/coverage.js');
   const { exports: x, withString } = blenderModule;
   const surface = JSON.parse(readFileSync(new URL('../src/coverage/blender-surface.json', import.meta.url), 'utf8'));
@@ -42,11 +42,11 @@ async function work(state, log, only) {
   const failure = (error) => (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' ? 'does not end' : String(error.__args__?.[0] ?? error.message ?? error).split('\n')[0]);
 
   // JS keeps what it reads of an operator with its addresses, so all of it is read before the memory put back is copied.
-  const types = new Map([...operators].map((idname) => [idname, operatorType(idname)]));
+  const types = new Map([...operators].map((idname) => [idname, operatorValues(idname)]));
   // The operators, and those of the surface's entries with a value (object.modifier_add:ARRAY) with it set.
   const TEXTS = ['type', 'name', 'mode', 'action', 'direction', 'axis'];
   function valueOf(id, idname) {
-    const value = id.slice(idname.length + 1), values = [...types.get(idname).values];
+    const value = id.slice(idname.length + 1), values = [...types.get(idname)];
     const [prop] = values.find(([, items]) => items?.has(value)) ?? values.find(([name, items]) => !items && TEXTS.includes(name)) ?? [];
     return prop && { [prop]: value };
   }
@@ -58,8 +58,7 @@ async function work(state, log, only) {
     if (props) entries.set(id, props);
   }
 
-  // Blender's own poll of a macro asks its steps (WM_operator_poll), the module's does not.
-  const poll = (idname) => types.get(idname).steps.every(poll) && !!withString(idname, (p) => x.bpy_operator_poll(main.C, p, 6));
+  const poll = (idname) => !!withString(idname, (p) => x.bpy_operator_poll(main.C, p, 6));
   const HOW = {
     exec: (idname, props) => main.run(idname, props).status,
     invoke(idname, props) {

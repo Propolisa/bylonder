@@ -52,6 +52,8 @@ const event = (type, value, region, modifier = 0) => ({ type, value, region, mod
   assert.equal(main.base(cube).active, true);
   area.run('outliner.item_activate', { extend: true, deselect_all: true }, event('LEFTMOUSE', 'CLICK', at(area, 'Camera')));
   assert.deepEqual([main.base(cube).selected, main.base(camera).selected], [true, true], 'Ctrl click extends');
+  area.run('outliner.select_walk', { direction: 'DOWN' }, event('DOWN_ARROW', 'PRESS', [0, 0]));
+  assert.equal(main.base(cube).active, true, 'the Down key goes to the next row');
 }
 
 {

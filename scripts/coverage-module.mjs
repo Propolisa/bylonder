@@ -9,7 +9,7 @@ import { buttonMenu, categorySet, menuTree, panelClosedSet, regionPanels } from 
 import { keyconfig, modalKeymapItems } from '../src/windowmanager/keyconfig.js';
 import { operatorOf, places } from '../src/coverage/coverage.js';
 import ADDON_MENUS from '../src/editors/io/addon-menus.json' with { type: 'json' };
-import { build, leave, operatorType, STATES } from './coverage-world.mjs';
+import { build, leave, operatorValues, STATES } from './coverage-world.mjs';
 
 const WINDOW = 0, HEADER = 1, UI = 4;
 const operators = new Set(moduleOperators());
@@ -98,8 +98,8 @@ function drawTabs(context, area) {
 const itemIds = (items) => items.map(([idname, , extra]) => (/^wm\.call_(menu|menu_pie|panel)$/.test(idname) ? Object.fromEntries(extra?.properties ?? []).name : idname));
 // Whether an operator has an enum property with a value: its menu may leave the value out in one state only (a select
 // mode's Select Similar).
-const types = new Map(), typeOf = (idname) => types.get(idname) ?? types.set(idname, operatorType(idname)).get(idname);
-const hasValue = (id) => [...typeOf(operatorOf(id)).values.values()].some((items) => items?.has(id.slice(id.indexOf(':') + 1)));
+const types = new Map(), valuesOf = (idname) => types.get(idname) ?? types.set(idname, operatorValues(idname)).get(idname);
+const hasValue = (id) => [...valuesOf(operatorOf(id)).values()].some((items) => items?.has(id.slice(id.indexOf(':') + 1)));
 
 export function moduleLayer(surface) {
   const rows = {}, keymaps = new Map(), whole = new Map();

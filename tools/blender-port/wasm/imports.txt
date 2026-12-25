@@ -5,8 +5,6 @@ TIFFCvtIEEEDoubleToNative
 TIFFCvtIEEEFloatToNative
 TIFFCvtNativeToIEEEDouble
 TIFFCvtNativeToIEEEFloat
-_ZN13GHOST_ISystem13disposeSystemEv
-_ZN13GHOST_ISystem9getSystemEv
 _ZN7blender10BLF_aspectEifff
 _ZN7blender10BLF_bufferEiPfPhiiiPKNS_4ocio10ColorSpaceE
 _ZN7blender10BLF_unloadEPKc
@@ -194,6 +192,10 @@ bpy_class_validate
 bpy_enum_itemf
 bpy_instance_free
 chown
+clipboard_image_height
+clipboard_image_read
+clipboard_image_width
+clipboard_image_write
 clipboard_text_length
 clipboard_text_read
 clipboard_text_write
@@ -262,4 +264,6 @@ thread-spawn
 threads_died
 waitpid
 wm_keyconfig_reload
+wm_page_color
+wm_page_editor
 wm_page_operator

@@ -159,7 +159,7 @@ const STATE = {
     act('clip.add_marker', { location: [0.5, 0.5] });
     selectAll('clip');
   }],
-  text: ['TEXT_EDITOR', () => { const text = data.texts.new('Text'); text.from_string('import bpy\nprint(1)\n'); open('TEXT_EDITOR', { settings: (space) => { space.text = text; } }); }],
+  text: ['TEXT_EDITOR', () => { const text = data.texts.new('Text'); text.from_string('import bpy\nprint(1)\n'); open('TEXT_EDITOR', { settings: (space) => { space.text = text; } }); attempt('draw', () => area.draw(WINDOW)); }],
   console: ['CONSOLE', () => open('CONSOLE')],
   // Without any editor's own data: what polls here polls everywhere.
   info: ['INFO', () => open('INFO')],
@@ -182,16 +182,12 @@ const STATE = {
 };
 export const STATES = Object.fromEntries(Object.entries(STATE).map(([name, [of]]) => [name, of]));
 
-/** What an operator's type tells: a macro's `steps`, and by name its enum and text properties (`values`: an enum's items,
- * whatever the context, or null for a text). One with a property of its own called `properties` hides them: it has none. */
-export function operatorType(idname) {
-  const op = newOperator(idname), { macros, properties } = pointerStruct(structFind('Operator'), 0, op);
+/** An operator's enum and text properties by name: an enum's items, whatever the context, or null for a text. One with a property of its own called `properties` hides them: it has none. */
+export function operatorValues(idname) {
+  const op = newOperator(idname), { properties } = pointerStruct(structFind('Operator'), 0, op);
   try {
-    return {
-      steps: [...(macros ?? [])].map((step) => step.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.')),
-      values: new Map([...(properties?.bl_rna?.properties ?? [])].filter((p) => ['ENUM', 'STRING'].includes(p.type))
-        .map((p) => [p.identifier, p.type === 'ENUM' ? new Set([...p.enum_items_static].map((item) => item.identifier)) : null])),
-    };
+    return new Map([...(properties?.bl_rna?.properties ?? [])].filter((p) => ['ENUM', 'STRING'].includes(p.type))
+      .map((p) => [p.identifier, p.type === 'ENUM' ? new Set([...p.enum_items_static].map((item) => item.identifier)) : null]));
   } finally {
     x.operator_free(op);
   }

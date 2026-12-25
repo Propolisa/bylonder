@@ -495,13 +495,11 @@ function pythonArguments(args) {
 }
 const keyword = (keywords, name) => keywords[name] ?? keywords['py_' + name] ?? (name === 'type' ? keywords.py_metatype : undefined);
 
-function setParameter(parms, index, [, kind, flags, , length], value) {
+function setParameter(parms, index, [, kind, , , length], value) {
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       // A boolean is Python's truth of the value (poll returning the object it found).
       const list = kind === BOOLEAN && !length ? [Number(bool(value))] : numberList(value);
-      // An empty array stays unset (null): the module would allocate one element, which Blender reads as an item for each.
-      if (!list.length && flags & INFO_DYNAMIC) return;
       ensureNumbers(list.length);
       numbers().set(list);
       x.bpy_param_numbers_set(parms, index, numbersPointer, list.length);

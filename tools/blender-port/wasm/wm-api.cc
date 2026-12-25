@@ -44,6 +44,8 @@
 #include "WM_types.hh"
 #include "wm.hh"
 #include "wm_event_system.hh"
+#include "gizmo/WM_gizmo_api.hh"
+#include "gizmo/wm_gizmo_wmapi.hh"
 #include "wm_window.hh"
 
 #include "GHOST_IWindow.hh"
@@ -148,6 +150,10 @@ void wm_init(bContext *C)
   wm->runtime->message_bus = WM_msgbus_create();
   BKE_library_callback_remap_editor_id_reference_set(editor_id_remap);
   BKE_library_callback_free_notifier_reference_set(WM_main_remove_notifier_reference);
+  /* As WM_init: a freed region frees its gizmo map. */
+  BKE_region_callback_free_gizmomap_set(wm_gizmomap_remove);
+  BKE_region_callback_refresh_tag_gizmomap_set(WM_gizmomap_tag_refresh);
+  wm_ghost_init_background();
   CTX_wm_window(C)->runtime->ghostwin = ghost_window_new(1, 1);
 }
 
@@ -221,6 +227,13 @@ EXPORT(wm_area_free) void wm_area_free(bContext *C, ScrArea *area)
     region_draw_free(C, &region);
   }
   ED_area_exit(C, area);
+  if (BLI_findindex(&area->regionbase, screen->active_region) != -1) {
+    screen->active_region = nullptr;
+  }
+  if (CTX_wm_area(C) == area) {
+    CTX_wm_area_set(C, nullptr);
+    CTX_wm_region_set(C, nullptr);
+  }
   BLI_remlink(&screen->areabase, area);
   BKE_screen_area_free(area);
   /* Its own vertices only: the page's areas have no edges, so BKE_screen_remove_unused_scrverts would free all theirs. */
@@ -543,31 +556,46 @@ static Vector<std::pair<std::string, bool>> &finished_unregistered()
   static Vector<std::pair<std::string, bool>> finished;
   return finished;
 }
-/* The allowed operators running: what one runs (a script's bpy.ops in console.execute or text.run_script) is its own,
- * as in Blender. Raised only around a call, so it is back to zero after every return, whatever the status. */
-static int allowed_running = 0;
+/* The allowed operators running, the event's first: what one runs (a script's bpy.ops in console.execute or
+ * text.run_script) is its own, as in Blender. A trap unwinds nothing here, so it leaves them for wm_event_drop. */
+static Vector<const wmOperator *> &running_operators()
+{
+  static Vector<const wmOperator *> running;
+  return running;
+}
 template<typename Call> static wmOperatorStatus allowed_call(const wmOperator *op, Call call)
 {
-  allowed_running++;
+  const wmOperatorType *ot = op->type;
+  running_operators().append(op);
   const wmOperatorStatus status = call();
-  allowed_running--;
-  if (!allowed_running && (status & OPERATOR_FINISHED) && !(op->type->flag & OPTYPE_REGISTER) &&
-      (op->type->flag & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)))
+  running_operators().remove_last();
+  if (running_operators().is_empty() && (status & OPERATOR_FINISHED) && !(ot->flag & OPTYPE_REGISTER) &&
+      (ot->flag & (OPTYPE_UNDO | OPTYPE_UNDO_GROUPED)))
   {
-    finished_unregistered().append({op->type->idname, true});
+    finished_unregistered().append({ot->idname, true});
   }
   return status;
 }
+/* The operator the window's event runs, by Python idname, or ''. */
+EXPORT(wm_event_operator) const char *wm_event_operator()
+{
+  static char idname[OP_MAX_TYPENAME];
+  idname[0] = '\0';
+  if (!running_operators().is_empty()) {
+    WM_operator_py_idname(idname, running_operators().first()->type->idname);
+  }
+  return idname;
+}
 static wmOperatorStatus page_invoke(bContext *C, wmOperator *op, const wmEvent *event)
 {
-  if (!allowed_running && !operator_allowed(op)) {
+  if (running_operators().is_empty() && !operator_allowed(op)) {
     return page_gated(C, op, event);
   }
   return allowed_call(op, [&]() { return operator_calls().lookup(op->type).invoke(C, op, event); });
 }
 static wmOperatorStatus page_exec(bContext *C, wmOperator *op)
 {
-  if (!allowed_running && !operator_allowed(op)) {
+  if (running_operators().is_empty() && !operator_allowed(op)) {
     return page_gated(C, op, CTX_wm_window(C)->runtime->eventstate);
   }
   return allowed_call(op, [&]() { return operator_calls().lookup(op->type).exec(C, op); });
@@ -577,14 +605,11 @@ static wmOperatorStatus page_modal(bContext *C, wmOperator *op, const wmEvent *e
 {
   return allowed_call(op, [&]() { return operator_calls().lookup(op->type).modal(C, op, event); });
 }
-static void operator_calls_unwrap();
 static bool handling = false;
 /* Whether the page's window is handling an event (anim-api.cc's gestures are Blender's then). */
 bool wm_window_handling() { return handling; }
-/* Unwrapped first, in case an exception left the last event's wrapping in place. */
 static void operator_calls_wrap()
 {
-  operator_calls_unwrap();
   handling = true;
   for (wmOperatorType *ot : WM_operatortypes_registered_get()) {
     operator_calls().add_new(ot, {ot->invoke, ot->exec, ot->modal});
@@ -721,6 +746,39 @@ static bContext *handling_context = nullptr;
 /* The context of the event the window handles, for the module's gizmo map (editor-context.cc), or null. */
 bContext *wm_handling_context() { return handling_context; }
 
+/* Whether the window's events are handled now, each at the head of its queue. */
+static bool in_handlers = false;
+/* After a trap in the window's work, which unwinds no C++: what it left behind is put back as before the event, which is
+ * dropped, with the operator it ran, that operator's modal handler and the gestures. What a dropped one had allocated
+ * stays, as it may be half made. Returns that operator's Python idname, or ''. */
+EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C)
+{
+  const char *idname = wm_event_operator();
+  const Vector<const wmOperator *> running = std::exchange(running_operators(), {});
+  wmWindowManager *wm = CTX_wm_manager(C);
+  wmWindow *win = static_cast<wmWindow *>(wm->windows.first);
+  handling_context = nullptr;
+  operator_calls_unwrap();
+  finished_unregistered().clear();
+  wm->op_undo_depth = 0;
+  CTX_wm_window_set(C, win);
+  for (wmEventHandler &handler : win->runtime->modalhandlers.items_mutable()) {
+    if (handler.type == WM_HANDLER_TYPE_OP && running.contains(reinterpret_cast<wmEventHandler_Op *>(&handler)->op)) {
+      BLI_remlink(&win->runtime->modalhandlers, &handler);
+    }
+  }
+  WM_gestures_remove(win);
+  WM_cursor_grab_disable(win, nullptr);
+  if (std::exchange(in_handlers, false)) {
+    BLI_pophead(&win->runtime->event_queue);
+  }
+  if (const wmNotifier *note = std::exchange(wm->runtime->notifier_current, nullptr)) {
+    wm->runtime->notifier_queue_set.remove(note);
+    BLI_remlink(&wm->runtime->notifier_queue, const_cast<wmNotifier *>(note));
+  }
+  return idname;
+}
+
 /* The file calls of the module's threads, made by the page's thread (src/port/thread-files.js). */
 extern "C" __attribute__((import_module("env"), import_name("serve_files"))) void serve_files();
 
@@ -742,7 +800,9 @@ static const char *wm_window_handle(bContext *C, FunctionRef<void(wmWindowManage
   wm_window_timers_process(wm);
   add_events(wm, win);
   operator_calls_wrap();
+  in_handlers = true;
   wm_event_do_handlers(C);
+  in_handlers = false;
   wm_event_do_notifiers(C);
   operator_calls_unwrap();
   CTX_wm_window_set(C, win);
@@ -882,6 +942,8 @@ EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, in
   ARegion *region_prev = CTX_wm_region(C);
   CTX_wm_area_set(C, area);
   CTX_wm_region_set(C, region);
+  /* The page draws a region when it needs to, whatever Blender tagged, so its tree (the Outliner's) is built each time. */
+  region->runtime->do_draw &= ~RGN_DRAW_NO_REBUILD;
   region_draw_begin(region->winx, region->winy);
   ui::theme::theme_set(area->spacetype, regiontype);
   (overlay ? region->runtime->type->draw_overlay : region->runtime->type->draw)(C, region);
@@ -890,7 +952,28 @@ EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, in
   return region_draw_end();
 }
 
-/* port-override: the page's title is the page's; the window has no GHOST system to give a title or path to. */
-void WM_window_title_refresh(wmWindowManager * /*wm*/, wmWindow * /*win*/) {}
+/* port-override: the window's pixels are the page's, so a color picked outside an image, node or clip editor (which
+ * Blender reads from the image) is what the page shows there: its display color, by page pixel. */
+IMPORT(wm_page_color) void wm_page_color(int x, int y, float *color);
+bool WM_window_pixels_read_sample(bContext * /*C*/, wmWindow *win, const int pos[2], float r_col[3])
+{
+  wm_page_color(pos[0], win->sizey - 1 - pos[1], r_col);
+  return true;
+}
+
+/* port-override: the page has one window, so an editor Blender opens in a temporary window of its own (the Drivers
+ * Editor, the Info log, the Outliner's unused data) the page opens beside the others: its area is the context's, as
+ * Blender leaves it. Null where the page has none of that space to open. */
+IMPORT(wm_page_editor) ScrArea *wm_page_editor(int space_type);
+wmWindow *WM_window_open_temp(bContext *C, const char * /*title*/, int space_type, bool /*dialog*/)
+{
+  ScrArea *area = wm_page_editor(space_type);
+  if (!area) {
+    return nullptr;
+  }
+  CTX_wm_area_set(C, area);
+  CTX_wm_region_set(C, BKE_area_find_region_type(area, RGN_TYPE_WINDOW));
+  return CTX_wm_window(C);
+}
 
 }  // namespace blender

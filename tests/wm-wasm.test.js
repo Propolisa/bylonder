@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
+import { provided } from '../src/port/wasm.js';
 import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
@@ -103,6 +104,24 @@ window.event('buttonup', [1]);
 window.event('keyup', [0], { code: 'AltLeft', key: 'Alt' });
 assert.deepEqual([...new Set(operatorFailures.map(({ id, space, kind }) => `${id} ${space} ${kind}`))], ['view3d.view_center_pick VIEW_3D gap'], 'the gap names its operator');
 assert.equal(windowRuns('view3d.view_center_pick', 'VIEW_3D'), false, 'which is withheld');
+
+// Code of Blender's that stops (Zoom Region, at the end of its box, where that depth would be read) ends its event only:
+// the operator is named and withheld, its box and handler are gone, and the next key runs as ever.
+delete policy['view3d.zoom_border'];
+provided._ZN7blender19GPU_viewport_createEv = () => { throw new WebAssembly.RuntimeError('unreachable'); };
+window.allow([]);
+window.space = 'VIEW_3D';
+window.event('keydown', [0], { code: 'ShiftLeft', key: 'Shift' });
+key('KeyB', 'B');
+window.event('keyup', [0], { code: 'ShiftLeft', key: 'Shift' });
+window.event('buttondown', [0]);
+move(800, 600);
+assert.throws(() => window.event('buttonup', [0]), /unreachable/, 'the page is told');
+delete provided._ZN7blender19GPU_viewport_createEv;
+assert.deepEqual([operatorFailures.at(-1).id, operatorFailures.at(-1).kind], ['view3d.zoom_border', 'trap'], 'the trap names its operator');
+assert.deepEqual([window.modalOperator, window.gestures, windowRuns('view3d.zoom_border', 'VIEW_3D')], [null, [], false], 'which is over and withheld');
+assert.equal(key('KeyG', 'g').modal, true, 'the window goes on');
+key('Escape', 'Escape');
 
 // An operator Bylonder owns in one space is Blender's in the others: G is the page's in the 3D View here, and moves keys
 // in the Graph Editor below.
@@ -205,7 +224,7 @@ click();
 assert.equal(objects(), before + 1, 'one duplicate');
 
 // Every editor type of Blender's opens as an area with each of its regions drawing or laying out, but those the page
-// draws itself, and closes; so does the next one of its type, which a space with gizmos reuses.
+// draws itself, and closes; so does the next one of its type.
 const DRAWN_BY_PAGE = { VIEW_3D: [RGN_TYPE_WINDOW], OUTLINER: [RGN_TYPE_WINDOW], ShaderNodeTree: [RGN_TYPE_WINDOW] };
 const LAID_OUT = { [RGN_TYPE_HEADER]: regionHeader, [RGN_TYPE_TOOLS]: regionPanels, [RGN_TYPE_UI]: regionPanels };
 const full = { x: 0, y: 0, width: 1600, height: 900 };

@@ -7,7 +7,6 @@
 #include "BLI_listbase.h"
 #include "DNA_screen_types.h"
 #include "DNA_windowmanager_types.h"
-#include "ED_screen.hh"
 #include "WM_api.hh"
 #include "WM_types.hh"
 #include "../windowmanager/wm_event_system.hh"
@@ -19,126 +18,48 @@ using namespace blender;
 
 namespace blender {
 
-/* As wm_event_system.cc defines them, for operators run in the context's area and region. */
-bool WM_operator_poll(bContext *C, wmOperatorType *ot) { return !ot->poll || ot->poll(C); }
-/* As wm_operator_call_internal polls in a call context: a region context in that region of the context's area (a
- * header menu's INVOKE_REGION_WIN items in its main region), an area context without a region, a screen context
- * without either. */
-bool WM_operator_poll_context(bContext *C, wmOperatorType *ot, wm::OpCallContext context)
-{
-  ScrArea *area = CTX_wm_area(C);
-  ARegion *region = CTX_wm_region(C);
-  ScrArea *poll_area = area;
-  ARegion *poll_region = region;
-  auto region_of_type = [&](int type) {
-    ARegion *found = !area ? nullptr :
-                     type == RGN_TYPE_WINDOW ? BKE_area_find_region_active_win(area) :
-                                               BKE_area_find_region_type(area, type);
-    poll_region = found ? found : (area ? region : nullptr);
-  };
-  switch (context) {
-    case wm::OpCallContext::InvokeRegionWin:
-    case wm::OpCallContext::ExecRegionWin:
-      region_of_type(RGN_TYPE_WINDOW);
-      break;
-    case wm::OpCallContext::InvokeRegionChannels:
-    case wm::OpCallContext::ExecRegionChannels:
-      region_of_type(RGN_TYPE_CHANNELS);
-      break;
-    case wm::OpCallContext::InvokeRegionPreview:
-    case wm::OpCallContext::ExecRegionPreview:
-      region_of_type(RGN_TYPE_PREVIEW);
-      break;
-    case wm::OpCallContext::InvokeArea:
-    case wm::OpCallContext::ExecArea:
-      poll_region = nullptr;
-      break;
-    case wm::OpCallContext::InvokeScreen:
-    case wm::OpCallContext::ExecScreen:
-      poll_area = nullptr;
-      poll_region = nullptr;
-      break;
-    default:
-      break;
-  }
-  CTX_wm_area_set(C, poll_area);
-  CTX_wm_region_set(C, poll_region);
-  const bool polls = WM_operator_poll(C, ot);
-  CTX_wm_area_set(C, area);
-  CTX_wm_region_set(C, region);
-  return polls;
-}
-wmEventHandler_Dropbox *WM_event_add_dropbox_handler(ListBaseT<wmEventHandler> *handlers, ListBaseT<wmDropBox> *dropboxes)
-{
-  for (wmEventHandler &handler_base : *handlers) {
-    if (handler_base.type == WM_HANDLER_TYPE_DROPBOX &&
-        reinterpret_cast<wmEventHandler_Dropbox *>(&handler_base)->dropboxes == dropboxes)
-    {
-      return reinterpret_cast<wmEventHandler_Dropbox *>(&handler_base);
-    }
-  }
-  wmEventHandler_Dropbox *handler = MEM_new_zeroed<wmEventHandler_Dropbox>(__func__);
-  handler->head.type = WM_HANDLER_TYPE_DROPBOX;
-  handler->dropboxes = dropboxes;
-  BLI_addhead(handlers, handler);
-  return handler;
-}
-
 /* What takes the operator calls Blender's code makes while it is set, to invoke them from the page (ui-tree.cc's view
  * item drag: an asset shelf's drag operator). */
 void (*operator_call_handover)(wmOperatorType *ot, PointerRNA *properties) = nullptr;
 
-/* port-override: Bylonder's window manager runs one modal operator at a time (operator_modal_added), so an operator
- * another one calls runs only when it has an exec (the Outliner's drag calls the modal VIEW2D_OT_edge_pan), or is handed
- * over to the page (operator_call_handover). */
-wmOperatorStatus WM_operator_name_call_ptr(bContext *C, wmOperatorType *ot, wm::OpCallContext /*context*/,
-                                           PointerRNA *properties, const wmEvent * /*event*/)
+bool operator_run_by_page();
+}  // namespace blender
+
+/* port-override: Blender's own (__real_), but an operator the page runs itself (editor-context.cc operator_invoke) is
+ * followed as the only modal one (operator_modal_added): a modal one it calls runs its exec, if it has one (the
+ * Outliner's drag calls VIEW2D_OT_edge_pan, which has none), and none it calls makes an undo step of its own. */
+#define NAME_CALL(prefix) prefix##_ZN7blender25WM_operator_name_call_ptrEPNS_8bContextEPNS_14wmOperatorTypeENS_2wm13OpCallContextEPNS_10PointerRNAEPKNS_7wmEventE
+extern "C" wmOperatorStatus NAME_CALL(__real_)(bContext *C, wmOperatorType *ot, wm::OpCallContext context, PointerRNA *properties,
+                                               const wmEvent *event);
+extern "C" wmOperatorStatus NAME_CALL(__wrap_)(bContext *C, wmOperatorType *ot, wm::OpCallContext context, PointerRNA *properties,
+                                               const wmEvent *event)
 {
   if (operator_call_handover) {
     operator_call_handover(ot, properties);
     return OPERATOR_RUNNING_MODAL;
   }
-  if (!ot->exec || !WM_operator_poll(C, ot)) {
-    return OPERATOR_CANCELLED;
+  if (!operator_run_by_page()) {
+    return NAME_CALL(__real_)(C, ot, context, properties, event);
   }
-  wmOperator *op = operator_create(ot, properties ? static_cast<IDProperty *>(properties->data) : nullptr);
-  const wmOperatorStatus status = ot->exec(C, op);
-  WM_operator_free(op);
+  if (ot->modal || !ot->macro.is_empty()) {
+    if (!ot->exec) {
+      return OPERATOR_CANCELLED;
+    }
+    context = wm::OpCallContext::ExecDefault;
+  }
+  wmWindowManager *wm = CTX_wm_manager(C);
+  wm->op_undo_depth++;
+  const wmOperatorStatus status = NAME_CALL(__real_)(C, ot, context, properties, event);
+  wm->op_undo_depth--;
   return status;
 }
-
-/* As area.cc defines them. */
-ScrArea *ED_screen_areas_iter_first(const wmWindow *win, const bScreen *screen)
+/* As Blender's, which calls the function above in its own file, where no wrapping reaches. */
+extern "C" wmOperatorStatus __wrap__ZN7blender21WM_operator_name_callEPNS_8bContextEPKcNS_2wm13OpCallContextEPNS_10PointerRNAEPKNS_7wmEventE(
+    bContext *C, const char *opstring, wm::OpCallContext context, PointerRNA *properties, const wmEvent *event)
 {
-  ScrArea *global_area = static_cast<ScrArea *>(win->global_areas.areabase.first);
-  if (!global_area) {
-    return static_cast<ScrArea *>(screen->areabase.first);
-  }
-  if ((global_area->global->flag & GLOBAL_AREA_IS_HIDDEN) == 0) {
-    return global_area;
-  }
-  return ED_screen_areas_iter_next(screen, global_area);
+  wmOperatorType *ot = WM_operatortype_find(opstring, false);
+  return ot ? NAME_CALL(__wrap_)(C, ot, context, properties, event) : wmOperatorStatus(0);
 }
-ScrArea *ED_screen_areas_iter_next(const bScreen *screen, const ScrArea *area)
-{
-  if (area->global == nullptr) {
-    return area->next;
-  }
-  for (ScrArea *area_iter = area->next; area_iter; area_iter = area_iter->next) {
-    if ((area_iter->global->flag & GLOBAL_AREA_IS_HIDDEN) == 0) {
-      return area_iter;
-    }
-  }
-  return static_cast<ScrArea *>(screen->areabase.first);
-}
-
-/* port-override: Bylonder's window manager redraws its areas. */
-wmWindow *WM_window_find_under_cursor(wmWindow * /*win*/, const int /*event_xy*/[2], int /*r_event_xy_other*/[2])
-{
-  return nullptr;
-}
-
-}  // namespace blender
 
 static ListBaseT<wmDrag> &drags(bContext *C) { return CTX_wm_manager(C)->runtime->drags; }
 template<typename Fn> static void region_dropboxes(bContext *C, Fn fn)

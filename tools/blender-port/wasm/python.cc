@@ -145,17 +145,24 @@ extern "C" bool WRAP(__wrap_, BPY_RUN_STRING_EVAL)(bContext *C, const char *impo
   return started() && WRAP(__real_, BPY_RUN_STRING_EVAL)(C, imports, expr);
 }
 
-#define BPY_RUN_TEXT _ZN7blender12BPY_run_textEPNS_8bContextEPNS_4TextEPNS_10ReportListEb
 /* port-override: a script run before Python starts asks for it and reports that it is starting. */
-extern "C" bool WRAP(__real_, BPY_RUN_TEXT)(bContext *C, Text *text, ReportList *reports, bool do_jump);
-extern "C" bool WRAP(__wrap_, BPY_RUN_TEXT)(bContext *C, Text *text, ReportList *reports, bool do_jump)
+static bool python_awaited(ReportList *reports)
 {
-  if (started()) {
-    return WRAP(__real_, BPY_RUN_TEXT)(C, text, reports, do_jump);
-  }
   python_requested();
   BKE_report(reports, RPT_ERROR, "Python is starting, run the script again once it has");
   return false;
+}
+#define BPY_RUN_TEXT _ZN7blender12BPY_run_textEPNS_8bContextEPNS_4TextEPNS_10ReportListEb
+extern "C" bool WRAP(__real_, BPY_RUN_TEXT)(bContext *C, Text *text, ReportList *reports, bool do_jump);
+extern "C" bool WRAP(__wrap_, BPY_RUN_TEXT)(bContext *C, Text *text, ReportList *reports, bool do_jump)
+{
+  return started() ? WRAP(__real_, BPY_RUN_TEXT)(C, text, reports, do_jump) : python_awaited(reports);
+}
+#define BPY_RUN_FILEPATH _ZN7blender16BPY_run_filepathEPNS_8bContextEPKcPNS_10ReportListE
+extern "C" bool WRAP(__real_, BPY_RUN_FILEPATH)(bContext *C, const char *filepath, ReportList *reports);
+extern "C" bool WRAP(__wrap_, BPY_RUN_FILEPATH)(bContext *C, const char *filepath, ReportList *reports)
+{
+  return started() ? WRAP(__real_, BPY_RUN_FILEPATH)(C, filepath, reports) : python_awaited(reports);
 }
 
 /* port-override: a file read before Python starts whose texts register as modules (Text.use_module) starts it where

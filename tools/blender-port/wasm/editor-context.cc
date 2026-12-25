@@ -49,6 +49,7 @@
 #include "DNA_key_types.h"
 #include "DNA_modifier_types.h"
 #include "ED_mesh.hh"
+#include "ED_grease_pencil.hh"
 #include "ED_object.hh"
 #include "ED_screen.hh"
 #include "ED_view3d.hh"
@@ -271,6 +272,12 @@ static Vector<wmOperatorType *> &operators()
     ED_spacetypes_init();
     ED_node_init_butfuncs();
     ED_spacemacros_init();
+    /* port-override: Blender's pen reads its Grease Pencil and its rotation of normals the 3D View without asking for
+     * them, which its own keymaps never let show, but F3 and scripts do. */
+    WM_operatortype_find("GREASE_PENCIL_OT_pen", false)->poll = ed::greasepencil::editable_grease_pencil_with_region_view3d_poll;
+    WM_operatortype_find("TRANSFORM_OT_rotate_normal", false)->poll = [](bContext *C) {
+      return ED_operator_editmesh(C) && !CTX_wm_space_image(C);
+    };
     ed::transform::keymap_transform(nullptr);
     knifetool_modal_keymap(nullptr);
     gesture_straightline_modal_keymap(nullptr);
@@ -356,16 +363,30 @@ EXPORT(operator_enum_items) const char *operator_enum_items(bContext *C, int typ
 EXPORT(operator_poll) bool operator_poll(bContext *C, int type)
 {
   wmOperatorType *ot = operator_type(type);
-  return !ot->poll || ot->poll(C);
+  return WM_operator_poll(C, ot);
+}
+
+/* Whether the page runs an operator itself, outside the window's event handling (drag-drop.cc). A trap leaves it set
+ * until the next one ends. */
+static bool run_by_page = false;
+namespace blender {
+bool operator_run_by_page() { return run_by_page; }
+}  // namespace blender
+template<typename Call> static int page_run(Call call)
+{
+  run_by_page = true;
+  const wmOperatorStatus status = call();
+  run_by_page = false;
+  return int(status);
 }
 
 /* Polls and runs an operator's exec: its wmOperatorStatus flags, or 0 when it does not poll or has no exec. */
 EXPORT(operator_exec) int operator_exec(bContext *C, wmOperator *op)
 {
-  if (!op->type->exec || (op->type->poll && !op->type->poll(C))) {
+  if (!op->type->exec || !WM_operator_poll(C, op->type)) {
     return 0;
   }
-  return int(op->type->exec(C, op));
+  return page_run([&]() { return op->type->exec(C, op); });
 }
 
 /* The event an operator's invoke or modal gets (wmEvent): its type and value (wmEventType, KM_PRESS...), where it is in
@@ -429,11 +450,13 @@ EXPORT(operator_modal_added) wmOperator *operator_modal_added(bContext *C)
  * when it does not poll. One that returns OPERATOR_RUNNING_MODAL gets the following events through operator_modal. */
 EXPORT(operator_invoke) int operator_invoke(bContext *C, wmOperator *op, const wmEvent *event)
 {
-  if (op->type->poll && !op->type->poll(C)) {
+  if (!WM_operator_poll(C, op->type)) {
     return 0;
   }
   op->flag |= OP_IS_INVOKE;
-  return int(op->type->invoke ? op->type->invoke(C, op, event) : op->type->exec ? op->type->exec(C, op) : 0);
+  return page_run([&]() {
+    return op->type->invoke ? op->type->invoke(C, op, event) : op->type->exec ? op->type->exec(C, op) : wmOperatorStatus(0);
+  });
 }
 
 /* The name of an operator's modal keymap ("Transform Modal Map"), whose items Bylonder's window manager matches events
@@ -451,7 +474,7 @@ EXPORT(operator_type_flag) int operator_type_flag(wmOperator *op) { return op->t
 
 EXPORT(operator_modal) int operator_modal(bContext *C, wmOperator *op, const wmEvent *event)
 {
-  return int(op->type->modal(C, op, event));
+  return page_run([&]() { return op->type->modal(C, op, event); });
 }
 
 /* Whether a modal operator's modal keymap lets an item through now (wmKeyMap.poll_modal_item), and the value of its
@@ -524,13 +547,6 @@ void WM_modalkeymap_assign(wmKeyMap *km, const char *opname)
   }
 }
 
-/* port-override: Blender's poll (screen_ops.cc), which comes with Blender's screens. */
-bool ED_operator_editmesh(bContext *C)
-{
-  Object *obedit = CTX_data_edit_object(C);
-  return obedit && obedit->type == OB_MESH && BKE_editmesh_from_object(obedit);
-}
-bool ED_operator_editable_mesh(bContext *C) { return ED_operator_editmesh(C); }
 /* As wm_operators.cc defines it, for operators run by their exec, which is how the editor runs them: the grid scale
  * applies to an invoked operator's distances only. */
 void WM_operator_view3d_unit_defaults(bContext * /*C*/, wmOperator *op) { BLI_assert(!(op->flag & OP_IS_INVOKE)); }
@@ -543,46 +559,6 @@ void WorkspaceStatus::item_bool(std::string /*text*/, bool /*inverted*/, int /*i
 void WorkspaceStatus::range(std::string /*text*/, int /*icon1*/, int /*icon2*/) {}
 void WorkspaceStatus::opmodal(std::string /*text*/, const wmOperatorType * /*ot*/, int /*propvalue*/, bool /*inverted*/) {}
 
-/* As screen_ops.cc defines them: until the editor gives its view the context has no window, screen or area, so
- * operators that need one do not run, as in Blender's background mode. */
-bool ED_operator_screenactive(bContext *C) { return CTX_wm_window(C) && CTX_wm_screen(C); }
-bool ED_operator_regionactive(bContext *C) { return ED_operator_screenactive(C) && CTX_wm_region(C); }
-bool ED_operator_areaactive(bContext *C) { return ED_operator_screenactive(C) && CTX_wm_area(C); }
-bool ED_operator_active_screen_and_scene(bContext *C)
-{
-  if (!ED_operator_screenactive(C)) {
-    return false;
-  }
-  if (CTX_wm_space_seq(C) != nullptr) {
-    return CTX_data_sequencer_scene(C) != nullptr;
-  }
-  return CTX_data_scene(C) != nullptr;
-}
-static bool ed_spacetype_test(bContext *C, int type)
-{
-  const ScrArea *area = CTX_wm_area(C);
-  return area && area->spacetype == type;
-}
-bool ED_operator_view3d_active(bContext *C) { return ed_spacetype_test(C, SPACE_VIEW3D); }
-bool ED_operator_editmesh_view3d(bContext *C) { return ED_operator_editmesh(C) && ED_operator_view3d_active(C); }
-bool ED_operator_sequencer_active(bContext *C) { return ed_spacetype_test(C, SPACE_SEQ) && CTX_data_sequencer_scene(C) != nullptr; }
-bool ED_operator_region_view3d_active(bContext *C)
-{
-  if (CTX_wm_region_view3d(C)) {
-    return true;
-  }
-  CTX_wm_operator_poll_msg_set(C, "Expected a view3d region");
-  return false;
-}
-bool ED_operator_object_active_only_from_view_layer(bContext *C)
-{
-  Main &bmain = *CTX_data_main(C);
-  Scene *scene = CTX_data_scene(C);
-  ViewLayer *view_layer = CTX_data_view_layer(C);
-  BKE_view_layer_synced_ensure(bmain, scene, view_layer);
-  return BKE_view_layer_active_object_get(view_layer) != nullptr;
-}
-
 /* port-override: as screen_edit.cc's, for Bylonder's window, whose area under the pointer is the context's: active while
  * the pointer (the window's event state) is in the context's region. */
 int ED_screen_area_active(const bContext *C)
@@ -592,12 +568,6 @@ int ED_screen_area_active(const bContext *C)
   return win && win->runtime && region && CTX_wm_area(C) && BLI_rcti_isect_pt_v(&region->winrct, win->runtime->eventstate->xy);
 }
 
-/* As screen_ops.cc defines it. */
-bool ED_operator_scene_editable(bContext *C)
-{
-  Scene *scene = CTX_data_scene(C);
-  return scene && BKE_id_is_editable(CTX_data_main(C), &scene->id);
-}
 /* port-override: the 3D View the operator needs is the editor's own, whose picking runs in JS. */
 bool ED_operator_editmesh_region_view3d(bContext *C) { return ED_operator_editmesh(C); }
 

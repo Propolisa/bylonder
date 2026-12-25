@@ -8,7 +8,6 @@
 import { mountConsole } from '../space_console/console.js';
 import { mountImageEditor } from '../space_image/image-editor.js';
 import { mountInfo } from '../space_info/info.js';
-import { withStripBodies } from '../space_sequencer/strip-bodies.js';
 import { mountSpreadsheet } from '../space_spreadsheet/spreadsheet.js';
 import { mountTextEditor } from '../space_text/text-editor.js';
 import { mountPreferences } from '../space_userpref/editor.js';
@@ -16,7 +15,8 @@ import { createContext } from '../../blenkernel/context.js';
 import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import { mountBlenderArea } from './blender-area.js';
 import { editorType, editorTypes } from './editor-types.js';
-import { RGN_TYPE_UI, areaRegionHide, areaSubtype } from '../../windowmanager/wm-window.js';
+import { provided } from '../../port/wasm.js';
+import { RGN_TYPE_UI, areaOf, areaRegionHide, areaSubtype } from '../../windowmanager/wm-window.js';
 
 // A Dope Sheet's space is made as the startup file's Timeline area's, whose Dope Sheet it becomes, keeping its regions
 // (the sidebar hidden), as Blender switches an area's sub-type.
@@ -77,7 +77,7 @@ const sequencerScene = (area) => area.inContext(0, (C) => inPythonContext(C, () 
 
 export const EDITOR_ADDITIONS = {
   sequencerBlender: { item: blenderItem('SEQUENCE_EDITOR'), label: 'Blender Sequencer', icon: 'SEQUENCE', by: 'blender', reason: 'The Video Sequencer entry opens KubeezCut; this one edits the scene\'s own strips',
-    mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene, recorded: withStripBodies }) },
+    mount: mountBlender('SEQUENCE_EDITOR', { init: sequencerScene }) },
   files: { item: 'files', label: 'Media Pool', icon: 'BYLONDER', by: 'bylonder', reason: 'The Video Sequencer\'s footage, sounds and images' },
   export: { item: 'export', label: 'Export', icon: 'BYLONDER', by: 'bylonder', reason: 'The exported page and the playing game' },
 };
@@ -110,5 +110,12 @@ export function mountEditors(dock, app) {
   }
   const own = editorTypes().filter(({ uiType }) => !EDITOR_OVERRIDES[uiType]).map(({ uiType }) => ({ item: blenderItem(uiType), mount: mountBlender(uiType) }));
   for (const { item, mount } of [...own, ...Object.values(EDITOR_ADDITIONS)]) if (mount) dock.setFactory(item, (host, id, place) => mount(host, id, app, place));
+  // An editor Blender opens in a window of its own (wm-api.cc WM_window_open_temp) shows in the screen: returns its area.
+  provided.wm_page_editor = (spacetype) => {
+    const uiType = ['DRIVERS', 'OUTLINER', 'INFO'].find((type) => editorType(type).spacetype === spacetype);
+    if (!uiType) return 0;
+    dock.show(editorOf(uiType));
+    return areaOf(spacetype, editorType(uiType).subtype);
+  };
   return mounted;
 }

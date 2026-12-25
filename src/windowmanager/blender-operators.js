@@ -3,7 +3,7 @@
 // Blender's buttons, menus and bpy.ops call them (WM_operator_call_py), in the area's context.
 import { blenderMain, blenderModule, hasExec, hasOperator, newOperator, POPUPS, takeOperatorPopup, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } from '../bmesh/bmesh-wasm.js';
 import { moduleOperators, registered } from '../python/bpy_interface.js';
-import { onOperatorError, pointerStruct, structFind } from '../python/bpy_rna.js';
+import { onOperatorError } from '../python/bpy_rna.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { openModulePopup, runBlenderOperator } from '../editors/object/object-operators.js';
 import { contextArea, defaultOperator, inArea, invokeOperator, operatorFailed, setDefaultOperator, spaceOf } from './wm-operators.js';
@@ -46,21 +46,7 @@ function guard(idname, run) {
   }
 }
 
-// An operator's macro steps, by idname: Blender's own poll of a macro asks each (WM_operator_poll), the module's does not
-// (drag-drop.cc).
-const macros = new Map();
-function stepsOf(idname) {
-  if (!macros.has(idname)) {
-    const op = newOperator(idname);
-    try {
-      macros.set(idname, [...pointerStruct(structFind('Operator'), 0, op).macros].map((step) => step.bl_idname.replace(/^(\w+?)_OT_/, (_, prefix) => prefix.toLowerCase() + '.')));
-    } finally {
-      x.operator_free(op);
-    }
-  }
-  return macros.get(idname);
-}
-const polls = (C, idname, context) => stepsOf(idname).every((step) => polls(C, step, context)) && !!withString(idname, (p) => x.bpy_operator_poll(C, p, context));
+const polls = (C, idname, context) => !!withString(idname, (p) => x.bpy_operator_poll(C, p, context));
 
 // Blender's context for a call: a layout tree's (`at.C`: tree-menu.js runs its buttons' operators in their region), else
 // the context area's.

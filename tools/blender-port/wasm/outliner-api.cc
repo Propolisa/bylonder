@@ -130,27 +130,3 @@ EXPORT(outliner_select_sync_from_objects) void outliner_select_sync_from_objects
 {
   space(area)->sync_select_dirty |= WM_OUTLINER_SYNC_SELECT_FROM_OBJECT;
 }
-
-namespace blender {
-
-/* As screen_ops.cc defines them. */
-bool ED_operator_outliner_active(bContext *C)
-{
-  const SpaceLink *sl = static_cast<SpaceLink *>(CTX_wm_space_data(C));
-  return ED_operator_areaactive(C) && sl && sl->spacetype == SPACE_OUTLINER;
-}
-bool ED_operator_region_outliner_active(bContext *C)
-{
-  if (!ED_operator_outliner_active(C)) {
-    CTX_wm_operator_poll_msg_set(C, "Expected an active Outliner");
-    return false;
-  }
-  const ARegion *region = CTX_wm_region(C);
-  if (!(region && region->regiontype == RGN_TYPE_WINDOW)) {
-    CTX_wm_operator_poll_msg_set(C, "Expected an Outliner region");
-    return false;
-  }
-  return true;
-}
-
-}  // namespace blender

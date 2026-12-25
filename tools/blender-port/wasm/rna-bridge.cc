@@ -599,7 +599,8 @@ EXPORT(bpy_param_numbers_set) void bpy_param_numbers_set(ParameterList *parms, i
   if (RNA_property_array_check(parm) && (RNA_property_flag(parm) & PROP_DYNAMIC)) {
     ParameterDynAlloc *alloc = static_cast<ParameterDynAlloc *>(data);
     alloc->array_tot = len;
-    alloc->array = MEM_new_array_zeroed(size_t(std::max(len, 1)), size, __func__);
+    /* None for an empty one, as Blender's functions read an array given as an item for each. */
+    alloc->array = len ? MEM_new_array_zeroed(size_t(len), size, __func__) : nullptr;
     data = alloc->array;
   }
   for (int i = 0; i < len; i++) {

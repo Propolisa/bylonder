@@ -363,7 +363,7 @@ Blender's nanosvg, `BLF_string_wrap`, the cursor, selection and width-to-length 
 reaches yet: text drawn into image buffers (`BLF_buffer`, `BLF_draw_buffer`, render stamps), font previews
 (`BLF_thumb_preview`, `BLF_display_name_from_file`), GPU draw calls of code drawn elsewhere (`GPU_*`, `imm*`), GPU
 selection (`gpu_select_*`), EEVEE light baking, OpenVDB file IO, motion tracking (`libmv_*`), TIFF and OpenEXR
-helpers, GHOST's system and process calls (`fork`, `execvp`).
+helpers, process calls (`fork`, `execvp`).
 
 ### Animation
 
@@ -395,9 +395,14 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   it has no `blend_write`, so files have none, and opening a file keeps it (`BlendFileReadWMSetupData`). `wm_init` sets
   it up as `WM_keyconfig_init` does: the default, add-on and user key configurations, the keymaps Blender's C defines
   (`wm_window_keymap`, `ED_spacetypes_keymap`) and the window's handlers (Window, Screen, Screen Editing, drop boxes).
-- **GHOST for the browser** (`ghost-window.cc`): the window's GHOST window is GHOST's headless one (`GHOST_WindowNULL`),
-  and the browser's keys become GHOST keys from a DOM event's `code` (a letter from its `key`, as X11 and Wayland take
-  letters from the layout).
+- **GHOST for the browser** (`ghost-window.cc`): Blender's GHOST system is its headless one (`GHOST_SystemHeadless`,
+  `wm_ghost_init_background`) with the browser's clipboard, text and images, and the window's its headless window
+  (`GHOST_WindowNULL`). The browser's keys become GHOST keys from a DOM event's `code` (a letter from its `key`, as X11
+  and Wayland take letters from the layout).
+- **One window.** An editor Blender opens in a temporary window (`WM_window_open_temp`: the Drivers Editor, the
+  Outliner's unused data) opens as an editor of the screen, whose area Blender's operator then sets up
+  (`wm_page_editor`). A color picked from the window (`WM_window_pixels_read_sample`) is what the page shows there
+  (`wm_page_color`).
 - **Keymaps** are Blender's keyconfig data (`blender_default.py`'s `generate_keymaps`, transpiled) loaded into the
   default configuration as Python's `keyconfig_init_from_data` loads it through `KeyMaps.new` and `KeyMapItems.new`
   (`loadKeyconfig`, `wm_keymap_new`, `wm_keymap_item_new`). Interim: they load through the generic RNA bridge once it
@@ -425,10 +430,11 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
 - **In an event** the window runs every operator but those Bylonder owns in the event's space and those withheld
   (`Window.space`, sent with `wm_operators_allow` when they change). A keymap item of one the page owns gives the page the
   event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the
-  window does not have. A missing function returns 0 during an event and is recorded with the operator the event ran, if only one
-  can have run; one that a running modal operator's event reaches names none, as it may be another's. A trap leaves its
-  event at the head of Blender's queue: the page switches off the keymap item that ran it for the session (saved
-  Preferences keep it on), so later events go on, and the error tray offers a reload.
+  window does not have. A missing function returns 0 during an event and is recorded with the operator that reached it
+  (`wm_event_operator`). A trap unwinds none of Blender's C++, so `wm_event_drop` puts the window back as before the
+  event: the event, the operator it ran, that operator's modal handler and the gestures are dropped, the operator types
+  are their own again, and its name is returned. The operator is withheld and later events go on; the error tray offers
+  a reload, as what the operator had half changed stays.
 - **Every editor runs the window alike** (`windowmanager/wm-areas.js` `runWindow`): the scene flushed into Main before an
   operator may start and viewed after, one undo step when a finished operator makes one, and the popup it opened. An
   operator waiting for its File Browser is not one running modally.
@@ -626,7 +632,7 @@ The app opens in the Layout workspace: the window is Blender's (topbar, editors,
 
 Decided 2026-10-28. The Scripting screen is startup.blend's: the 3D Viewport over the Python Console and Info, the Text Editor, and the Outliner over a second one (Data API) over the Properties editor, split at its area vertices as Layout is; Info has no header there, as in Blender. The three editors are Blender's spaces in the scene window, where `bpy.context` and RNA live.
 
-- The Text Editor is Blender's own `space_text` in the module: an area of Blender's window (`editors/screen/blender-area.js`) whose header Blender's uiLayout lays out and whose main region `text_draw.cc` draws, monospaced through `BLF_draw_mono`. Its input goes to Blender's window (`windowmanager/wm-areas.js`), which runs Blender's text operators with the Text keymaps; Blender's clipboard is the browser's (`clipboard.cc`, `windowmanager/wm-clipboard.js`). The page registers only what reaches outside Blender: `text.open`, `text.save`, `text.save_as`, `text.unlink` (which keeps `index.js`) and `text.run_script`, which starts Python and then runs Blender's own. Any editor that is Blender's own mounts the same way. An event Blender leaves unhandled in one goes to the page's operators in that region's keymaps, then in the screen's and window's, never to the 3D View's. An edit of its space's settings makes no undo step, as in Blender (`ID_CHECK_UNDO`).
+- The Text Editor is Blender's own `space_text` in the module: an area of Blender's window (`editors/screen/blender-area.js`) whose header Blender's uiLayout lays out and whose main region `text_draw.cc` draws, monospaced through `BLF_draw_mono`. Its input goes to Blender's window (`windowmanager/wm-areas.js`), which runs Blender's text operators with the Text keymaps; Blender's clipboard is the browser's (`ghost-window.cc`, `windowmanager/wm-clipboard.js`). The page registers only what reaches outside Blender: `text.open`, `text.save`, `text.save_as`, `text.unlink` (which keeps `index.js`) and `text.run_script`, which starts Python and then runs Blender's own. Any editor that is Blender's own mounts the same way. An event Blender leaves unhandled in one goes to the page's operators in that region's keymaps, then in the screen's and window's, never to the 3D View's. An edit of its space's settings makes no undo step, as in Blender (`ID_CHECK_UNDO`).
 - The Python Console and Info are Blender's own spaces too (`space_console`, `space_info`), mounted the same way; the console's Python operators run in CPython (Python, below).
 - Texts are Blender's Texts in Main and the project's text files (`blenkernel/text-files.js`): `bpy.data.texts` lists them (`index.js` too), and after edits the files follow Main's Texts (written, renamed, removed), as a .blend holds its texts. All are internal (`filepath` empty): Save needs a file, so it is Save As, which downloads the text; Open reads a local file into a new text.
 - Reports: a finished operator with Blender's REGISTER option (`windowmanager/operator-register.json`, from `tools/blender-reference/operator-register.py`) reports its call as Python, Python operators report through `self.report`, and Run Script reports a failed script's traceback and moves the cursor to its line. Info lists them (`windowmanager/wm-reports.js`). `print` goes to the system console, the browser's, which the project's workbench shows.

@@ -14,7 +14,7 @@ export function editorTypes() {
   if (types) return types;
   const { C } = blenderMain(), area = areaNew(C, SPACE_INFO);
   types = enumItems(areaStruct(area), 'ui_type').map(([uiType, label, , icon, value]) => ({ uiType, label, icon, spacetype: value >> 16, subtype: value & 0xffff }));
-  areaClose(C, area, SPACE_INFO);
+  areaClose(C, area);
   return types;
 }
 export const editorType = (uiType) => editorTypes().find((type) => type.uiType === uiType);

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { files } from '../src/port/wasm.js';
-import { blendData, setContextPointer } from '../src/python/bpy_rna.js';
+import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
+import { Window, RGN_TYPE_WINDOW, SPACE_IMAGE } from '../src/windowmanager/wm-window.js';
+import '../src/windowmanager/wm-clipboard.js';
 
 
 const dir = new URL('./fixtures/images/', import.meta.url);
@@ -45,4 +47,14 @@ for (const [format, [extension, float_buffer]] of Object.entries(WRITTEN)) {
   const error = Math.max(...[...reread.pixels].map((v, i) => Math.abs(v - source[i])));
   assert.ok(error < 0.01, `${format}: its pixels survive within ${error}`);
 }
+// Copy and Paste in the Image Editor go through the page's clipboard, which holds an image from its top row.
+const copied = blendData().images.get('PNG'), editor = new Window(main).area(SPACE_IMAGE), rect = { x: 0, y: 0, width: 400, height: 300 };
+editor.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+const space = pointerStruct(structFind('Area'), 0, editor.pointer).spaces.active;
+copied.pixels = Array.from({ length: 16 * 8 * 4 }, (_, i) => (i < 16 * 4 || i % 4 === 3 ? 1 : 0));
+space.image = copied;
+const inEditor = (idname) => editor.inContext(RGN_TYPE_WINDOW, () => main.run(idname).status);
+assert.deepEqual([inEditor('image.clipboard_copy'), inEditor('image.clipboard_paste')], [4, 4]);
+assert.deepEqual([space.image.name, [...space.image.size], [...space.image.pixels]], ['Clipboard', [16, 8], [...copied.pixels]], 'the pasted image is the copied one');
+editor.free();
 console.log(`images: ${Object.keys(expected).join(', ')} open with Blender's readers and give Blender's pixels; ${Object.keys(WRITTEN).join(', ')} written and read back`);

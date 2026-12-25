@@ -5,7 +5,7 @@
 import { files } from '../port/wasm.js';
 import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
 import { contextStruct } from '../python/bpy_rna.js';
-import { keyconfigUpdated, saveKeymaps } from './wm-window.js';
+import { keyconfigUpdated } from './wm-window.js';
 
 const USER_DIR = '/user/', DB = 'bylonder-userdef', STORE = 'files';
 const stored = new Map();
@@ -94,7 +94,7 @@ export function preferencesChanged() {
 // Save Preferences: Blender's userpref.blend written, then kept in the browser.
 // Resolves once the browser keeps them.
 export function savePreferences() {
-  saveKeymaps(blenderMain().C, () => blenderMain().run('wm.save_userpref'));
+  blenderMain().run('wm.save_userpref');
   return storePreferences();
 }
 // As WM_exit: unsaved changes are saved when the preferences auto-save.
