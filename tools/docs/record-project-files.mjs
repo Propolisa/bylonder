@@ -50,7 +50,9 @@ await record("project-files", { example: "project-files", node: "Counter", size:
   await page.evaluate((name) => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }); }, PICKED);
   await page.click("[data-place]");
   await page.getByRole("menuitem", { name: "Where to Keep Files..." }).click();
-  await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Choose Folder..." }).click();
+  await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Folder...", exact: true }).click();
+  // Blender's File Browser names the .blend the folder gets.
+  await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
   await page.locator(`[data-place=folder][aria-label="Local Folder: ${PICKED}"]`).waitFor();
   await page.waitForFunction(async (name) => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);

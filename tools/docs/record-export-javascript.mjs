@@ -13,7 +13,8 @@ await record("import-export", { example: "rigged-character", node: null }, async
   await r.pause(300);
   await r.shot("export-javascript", dialog);
   await choose("Runtime", "Babylon (native)");
-  await row("Rig").locator("> div").first().click({ button: "right" });
+  // The rig under Runtime > Armature deform: its animation has a row of the same name.
+  await dialog.locator('[role="treeitem"][aria-label="Rig"]').last().locator("> div").first().click({ button: "right" });
   await app.frame().getByRole("menuitem", { name: "Blender" }).click();
   await r.pause(300);
   await r.shot("export-javascript-override", dialog);

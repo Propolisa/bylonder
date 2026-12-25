@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { recorder } from "./record.mjs";
 
 const IMAGE = '#image-section', VIEW = '[data-section="viewport"]';
-const NODES = '.dock-leaf:has(> .dock-heading > button.dock-editor-type[title*="Node Editor"])';
+const NODES = '.dock-content[data-section="nodes"]';
 const SIZE = { width: 1600, height: 950 };
 const only = process.argv.slice(2);
 
@@ -132,6 +132,8 @@ await session("image-textures", { example: "framed-print", node: "Print" }, asyn
   await r.page.mouse.move(1450, 120);
   await r.shot("image-editor", IMAGE);
   await workspace(r, "uv-editing");
+  await r.app.page.mouse.move(...(await at(r, IMAGE, 0.3, 0.5)));
+  await r.keys("N", "n");
   await r.app.locator(`${IMAGE} .bl-region-tab`).filter({ hasText: /^Image$/ }).click();
   await r.app.settled();
   await r.shot("runtime", IMAGE, { part: [0.55, 0, 1, 0.5] });

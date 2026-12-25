@@ -22,6 +22,8 @@ await record("grease-pencil", { example: "grease-pencil", node: "Dusk Lake" }, a
   await app.locator(outliner).hover();
   await r.keys("Ctrl Space", "Control+Space");
   // Drawing starts from Blender's 2D Animation template: File > New > 2D Animation, its Stroke object in Draw Mode.
+  // Playing changed the file: its unsaved changes are discarded.
+  app.page.once("dialog", (dialog) => dialog.accept());
   await app.page.click('[data-blender="TOPBAR_MT_file"]');
   await app.page.getByRole("menuitem", { name: /^New/ }).first().hover();
   await app.page.getByRole("menuitem", { name: "2D Animation" }).first().click();

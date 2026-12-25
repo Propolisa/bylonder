@@ -181,7 +181,7 @@ export async function recorder(feature, { example, node, size = SIZE, scale = 1,
       const named = { name: new RegExp(`^${label}`) }, button = scope.getByRole("button", named).or(scope.getByRole("spinbutton", named)).first();
       if (await button.count()) {
         await button.click();
-        await scope.locator("input:not([type])").first().fill(String(value));
+        await scope.locator("input:focus").fill(String(value));
       } else {
         await scope.locator(`xpath=.//*[normalize-space(text())="${label}"]/following::*[@role="spinbutton"][1]`).nth(nth).click();
         // Keys before the text field has focus reach the panel: Ctrl A over a modifier applies it.

@@ -7,7 +7,6 @@ import { record } from "./record.mjs";
 
 const VIEW = '[data-section="viewport"]';
 const GLB = fileURLToPath(new URL("../../examples/import-export/bust.glb", import.meta.url));
-const DIALOG = (title) => `[role="dialog"][aria-label="${title}"]`;
 
 await record("import-export", { example: "import-export", node: null }, async (r) => {
   const { app } = r;
@@ -49,7 +48,7 @@ await record("import-export", { example: "import-export", node: null }, async (r
   await fileMenu("Export");
   await r.shot("export-menu", null, { part: [0, 0, 0.45, 0.72] });
   await app.page.getByRole("menuitem", { name: "STL (.stl)" }).click();
-  const exportOptions = app.frame().locator(DIALOG("Export STL"));
+  const exportOptions = app.frame().locator('[role="dialog"]').last();
   await exportOptions.waitFor();
   await r.shot("export-options", exportOptions);
 });

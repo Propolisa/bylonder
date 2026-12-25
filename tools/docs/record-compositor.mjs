@@ -26,6 +26,13 @@ const frameAll = async (r) => {
   await r.keys("Home");
   await r.pause(500);
 };
+// View > Asset Shelf, off: the shelf covers the lower nodes in an area this low.
+const hideShelf = async (r) => {
+  await r.app.locator('.dock-heading [data-blender="NODE_MT_view"]').click();
+  await r.app.frame().locator(".bl-menu").getByText("Asset Shelf", { exact: true }).click();
+  await r.page.keyboard.press("Escape");
+  await r.app.settled();
+};
 // Render > Render Image, until the Render window shows the result; returns it as a PNG data URL.
 async function renderImage(r) {
   const { app, page } = r;
@@ -40,6 +47,7 @@ const ffmpegRun = (...args) => execFileSync(ffmpeg, ["-y", "-loglevel", "error",
 if (wanted("steps")) await record("compositor", { size: SIZE }, async (r) => {
   const { app, page } = r;
   await workspace(r, "compositing");
+  await hideShelf(r);
   // New: Blender's new compositing node group, Render Layers into the Group Output; Backdrop: the render behind it.
   await r.gif("new", AREA, async () => {
     await app.locator(`.dock-heading [data-blender="node.new_compositing_node_group"]`).click();
@@ -70,13 +78,14 @@ if (wanted("steps")) await record("compositor", { size: SIZE }, async (r) => {
   }, { hold: 2500, part: [0.22, 0, 0.78, 1] });
 });
 
-if (wanted("example")) await record("compositor", { example: "compositor", node: "Akari Noodle House", size: SIZE }, async (r) => {
+if (wanted("example")) await record("compositor", { example: "compositor", node: "Menya Akari", size: SIZE }, async (r) => {
   const { app, page } = r;
   await workspace(r, "compositing");
+  await hideShelf(r);
   await nodes(r, "CompositorNodeGlare").waitFor();
   await frameAll(r);
   await page.mouse.move(5, 60);
-  await r.shot("tree", EDITOR, { part: [0.27, 0, 0.73, 1] });
+  await r.shot("tree", EDITOR, { part: [0.17, 0, 0.83, 1] });
   // Render Image's result at the output size; then Glare muted (M) and rendered again, the two side by side.
   const composited = await renderImage(r);
   await app.locator(".render-result [data-close]").click();
@@ -94,7 +103,7 @@ if (wanted("example")) await record("compositor", { example: "compositor", node:
 });
 // The loop through the camera in Rendered shading, the camera's frame filling the view (Home): every third frame of the
 // timeline drawn by the viewport, a GIF at 8 fps that runs into its own start, made smaller until it is under 1 MB.
-if (wanted("loop")) await record("compositor", { example: "compositor", node: "Akari Noodle House", size: SIZE }, async (r) => {
+if (wanted("loop")) await record("compositor", { example: "compositor", node: "Menya Akari", size: SIZE }, async (r) => {
   const { app, page } = r;
   await app.bylonder((b) => { b.views.input.enterCameraView(); b.views.input.state.overlays = false; });
   // Rendered straight after opening draws washed out until the shading changes once: Material Preview first.
