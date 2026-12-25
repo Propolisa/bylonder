@@ -398,14 +398,14 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     blender.evaluate();
     armatureChanged(entry.node);
   }
-  // A curve or text object's Curve data, live in Main as in Babylon (the edit data in Edit Mode), with the objects its
-  // data and modifiers follow, which Main's depsgraph evaluates it with.
-  const curveData = (node) => world.curves?.data(node) ?? node.metadata?.wbCreation?.curve;
+  const curveData = (node) => node.metadata?.wbCreation?.curve;
   const objectNamed = (name) => (name ? [...objects.values()].find((e) => e.node.name === name) ?? null : null);
+  // A curve or text object's Curve data the code set (its recipe) goes into Main (its edit data in Edit Mode), with the
+  // objects its data and modifiers follow, which Main's depsgraph evaluates it with; the recipe Main's view made of what
+  // Main holds (main-view.js drawData) does not go back.
   function pushCurve(entry) {
     const data = CURVE_TYPES.includes(entry.type) && curveData(entry.node);
-    // In Edit Mode its edit data is Main's own, which Blender's editors change.
-    if (!data || entry.node.metadata?.editing) return;
+    if (!data || data === entry.curveRecipe) return;
     const followed = [...CURVE_TARGETS.map((name) => data.targets?.[name]), ...(data.modifiers ?? []).flatMap((m) => Object.values(m.targets ?? {}))];
     const signature = JSON.stringify([data, followed.map((name) => objectNamed(name)?.ob)]);
     if (signature === entry.curve) return;
@@ -782,10 +782,11 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       const base = blender.base(entry.ob);
       if (base && base.selected !== selection.has(node)) diffs.push(`${label}: selected ${selection.has(node)}, Main ${base.selected}`);
       if (base && base.active !== (node === active) && base.selected) diffs.push(`${label}: active differs`);
-      if (CURVE_TYPES.includes(entry.type) && !holdsAll(curveObject(entry).data, curveData(node))) diffs.push(`${label}: curve data differs`);
+      // In Edit Mode the edit data is ahead of the recipe until the mode is left.
+      const edited = blender.mode(entry.ob) === 'EDIT';
+      if (CURVE_TYPES.includes(entry.type) && !edited && !holdsAll(curveObject(entry).data, curveData(node))) diffs.push(`${label}: curve data differs`);
       if (entry.type === 'ARMATURE' && !holdsAll(armatureData(entry.ob), node.metadata?.wbCreation?.armature)) diffs.push(`${label}: armature data differs`);
-      // In Edit Mode the edit mesh is ahead of the recipe until the mode is left.
-      if (entry.owned && blender.mode(entry.ob) !== 'EDIT') {
+      if (entry.owned && !edited) {
         const mesh = blender.mesh(entry.ob), own = objectMesh(node);
         if (!same(Array.from(mesh.vert_positions), Array.from(own.vert_positions)) || !same(Array.from(mesh.corner_verts), Array.from(own.corner_verts)))
           diffs.push(`${label}: geometry differs`);

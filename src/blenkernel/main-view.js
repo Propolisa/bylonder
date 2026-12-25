@@ -154,7 +154,8 @@ export function createMainView(state) {
     }
     else if (CURVE_TYPES.includes(type)) {
       // Its recipe; the depsgraph's evaluation draws it.
-      node.metadata = { ...node.metadata, wbCreation: { curve: { ...curveObject(entry).data, modifiers: node.metadata?.wbCreation?.curve?.modifiers } } };
+      entry.curveRecipe = { ...curveObject(entry).data, modifiers: node.metadata?.wbCreation?.curve?.modifiers };
+      node.metadata = { ...node.metadata, wbCreation: { curve: entry.curveRecipe } };
       entry.drawn = false;
     } else if (type === 'ARMATURE') pullArmature(entry, true);
   }
@@ -582,7 +583,7 @@ export function createMainView(state) {
         const name = blender.name(ob);
         if (name !== entry.name) [node.name, entry.name, entry.babylonName] = [name, name, name];
         // Its mode is Main's (an armature's, with its record, pullArmature's).
-        const mode = blender.mode(ob);
+        const mode = blender.mode(ob), left = node.metadata?.wbMode === 'EDIT' && mode !== 'EDIT';
         if (entry.type !== 'ARMATURE' && mode !== node.metadata?.wbMode) {
           node.metadata = { ...node.metadata, wbMode: mode };
           modeChanged = true;
@@ -599,7 +600,8 @@ export function createMainView(state) {
         const changed = ((tags.object | tags.data) & ID_RECALC_GEOMETRY) || (entry.owned && tags.data & ID_RECALC_SYNC_TO_EVAL) || sculpted(entry, tags.object);
         if (entry.type === 'MESH' && drawEditMode(entry)) continue;
         if (changed && entry.type === 'MESH') keepMesh(entry, blender);
-        else if (changed && entry.type !== 'ARMATURE') drawData(entry);
+        // A curve's or text's edit data is ahead of its recipe until the mode is left.
+        else if ((changed || left) && entry.type !== 'ARMATURE' && mode !== 'EDIT') drawData(entry);
       }
       const { nodes: added, revived } = adopt();
       world.objects.push(...added);
@@ -892,10 +894,11 @@ function redrawProbesDrawnOnce(scene) {
   // Blender draws it from its edit mesh, instead of drawing its evaluated mesh again.
   const movedInPlace = (entry) => !!(moving && entry.overlay && entry.editSurface?.move(entry.editMesh)) || (entry.editSurface = null);
   function drawGeometry(entry) {
-    const evaluated = blender.evaluatedMesh(entry.ob), mesh = evaluated ?? (entry.type === 'MESH' ? unevaluated(entry) : null);
+    const mode = blender.mode(entry.ob);
+    // A curve whose points were all deleted has none.
+    const evaluated = blender.evaluatedMesh(entry.ob), mesh = evaluated ?? (entry.type === 'MESH' ? unevaluated(entry) : mode === 'EDIT' ? emptyMesh() : null);
     if (!mesh) return;
     // Paint weights and colors are of the mesh evaluatedMesh last gave.
-    const mode = blender.mode(entry.ob);
     const weights = evaluated && mode === 'WEIGHT_PAINT' ? blender.paintWeights(entry.ob, mesh.verts_num) : null;
     const colors = evaluated ? blender.paintColors(mesh.corners_num) : null;
     const modifiers = blender.modifiers(entry.ob);

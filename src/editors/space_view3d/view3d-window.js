@@ -1,6 +1,6 @@
 // The 3D Views as areas of Blender's window (windowmanager/wm-window.js): their window regions are their canvases, their
-// views Babylon's cameras, and in Object Mode their input runs Blender's keymaps and modal operators on Main, which the
-// scene sync keeps equal to the scene: flushed before Blender's code runs, viewed after, with the selected meshes'
+// views Babylon's cameras, and their input runs Blender's keymaps and modal operators on Main, which the scene sync
+// keeps equal to the scene: flushed before Blender's code runs, viewed after, with the selected meshes'
 // geometry given to it while an operator runs, an undo step when one finishes, and the popups it opens drawn by the
 // page. What Blender leaves unhandled goes to the page's keymaps (wm-event-system.js).
 import { configureWindow, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
@@ -13,9 +13,9 @@ import { blenderWindow, layoutAreas, runWindow, watchLayout, watchRedraws, windo
 const REGIONS = [RGN_TYPE_HEADER, RGN_TYPE_TOOL_HEADER, RGN_TYPE_UI, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 const pageRect = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 
-//   views(): the 3D Views; takes(): whether Blender's window takes input now (Object Mode); context: the 3D View as the
-//   context area (wm-operators.js inArea); wake(): the views draw again.
-export function createView3DWindow({ views, takes, context, wake }) {
+//   views(): the 3D Views; context: the 3D View as the context area (wm-operators.js inArea); wake(): the views draw
+//   again; acted(): an operator may have run.
+export function createView3DWindow({ views, context, wake, acted }) {
   const window = blenderWindow();
   const areas = new Map();
   // A view's asset shelf draws again when Blender tags it (its asset list read, a hover); a view Blender tagged (its
@@ -51,9 +51,10 @@ export function createView3DWindow({ views, takes, context, wake }) {
     return a;
   }
 
-  function run(fn, view, acting) {
+  function run(fn, view, acting = true) {
     const ran = windowModal(), result = runWindow(fn, { area: context, acting, status: () => areas.get(view)?.status ?? '' });
     if (acting || ran || result.modal) tagRedraw();
+    if ((acting || ran) && !result.modal) acted();
     return result;
   }
 
@@ -67,11 +68,11 @@ export function createView3DWindow({ views, takes, context, wake }) {
   function invoke(view, idname, props = {}, native = null) {
     if (native) send('pointermove', [native.clientX, native.clientY], {}, view);
     const a = area(view);
-    return run((w) => w.invoke(a, idname, props), view, false);
+    return run((w) => w.invoke(a, idname, props), view);
   }
 
   return {
-    takes: (native, view) => !!windowModal() || (takes() && !!view),
+    takes: (native, view) => !!windowModal() || !!view,
     modalKeymap: () => (windowModal() ? window.modalKeymap() : null),
     // The operator it runs modally (transform.translate), or null.
     modalOperator: () => windowModal()?.idname ?? null,

@@ -1,21 +1,25 @@
 // Edit Mode as Blender's mode on Main's object: Blender's operators enter it (the Mesh's BMEditMesh), edit it and leave
 // it; the view draws the edit mesh and its overlay; undo and redo load Blender's edit-mode steps.
 import assert from 'node:assert/strict';
-import { ArcRotateCamera, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
+import { ArcRotateCamera, FreeCamera, Matrix, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { createCollections } from '../src/blenkernel/scene/collections.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createHistory } from '../src/editors/undo/storage.js';
-import { blenderModule, OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
+import { blenderModule, datafiles, OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 import { buttonTextSet } from '../src/editors/interface/ui-tree.js';
 import { sceneMain } from './scene-main.js';
 import { createMeshEditMode } from '../src/editors/mesh/editmesh-mode.js';
-import '../src/python/bpy_interface.js';
+import { moduleOperators } from '../src/python/bpy_interface.js';
+import { replayCurveEdits } from './curve-edits.js';
 import { createContext } from '../src/blenkernel/context.js';
 import { createRNA } from '../src/makesrna/rna-bylonder.js';
+import { createCurveObjects } from '../src/editors/curve/curve-objects.js';
 import { createMainModes } from '../src/editors/object/main-modes.js';
 import { createMainEditOverlay } from '../src/draw/overlay-main-edit.js';
+import { polygonOffsetFactor } from '../src/draw/overlay-edit-mesh.js';
+import { createWorkbench } from '../src/draw/workbench.js';
 import { setOperatorScene } from '../src/windowmanager/blender-operators.js';
 import { defaultOperator, operatorFailures, registerOperator } from '../src/windowmanager/wm-operators.js';
 import { provided } from '../src/port/wasm.js';
@@ -59,6 +63,32 @@ assert(!scene.meshes.some((mesh) => mesh.parent === cube && mesh.metadata?.overl
 assert.equal(blender.mesh(sync.objectOf(cube)).faces_num, 24, "leaving Edit Mode writes the edit mesh to Main's Mesh");
 assert.deepEqual(sync.check(), []);
 
+// Edit Mode's overlay is pulled toward the eye by Blender's ndc offset (overlay_edit_mesh_vert.glsl, GPU_polygon_offset_calc):
+// an offset in clip space, so in depth it shrinks with distance as depth precision does. A fixed offset in window depth
+// showed Impact Fracture's back edges through its cube from afar.
+{
+  // Blender's default 3D Viewport: 50 mm lens, clip 0.01 to 1000.
+  const near = 0.01, far = 1000, projection = Matrix.PerspectiveFovLH(0.69, 16 / 9, near, far);
+  const factor = polygonOffsetFactor(projection);
+  assert.ok(Math.abs(factor - (2 * far * near / (far - near)) * 0.0025 * 0.5) < 1e-9, "Blender's unit: its share of the perspective's depth term");
+
+  // A point's window depth at view distance z, pulled by `offset` units as the overlay's vertex shader pulls it.
+  const depth = (z, offset = 0) => {
+    const clip = Vector3.TransformCoordinates(new Vector3(0, 0, z), projection);
+    const w = z, zc = clip.z * w - factor * offset;
+    return (zc / w) * 0.5 + 0.5;
+  };
+  // The cube's front face 30 m away, its back 2 m behind: an edge (offset 1) wins against the face it lies on and stays
+  // behind the face in front of it.
+  for (const z of [3, 30, 300]) {
+    assert.ok(depth(z, 1) < depth(z), `an edge on its face draws over it at ${z} m`);
+    assert.ok(depth(z + 2, 1) > depth(z), `a back edge stays hidden behind a face 2 m in front at ${z} m`);
+  }
+  assert.ok(depth(302) - depth(300) < 4e-5, 'where a fixed window-depth bias (the old 4e-5 for edges) showed the back edge');
+  const ortho = Matrix.OrthoLH(20, 10, -100, 100);
+  assert.ok(Math.abs(polygonOffsetFactor(ortho) - 0.00001 * 0.5 * 5) < 1e-12, 'orthographic: a share of its smaller half extent');
+}
+
 // Blender's operators read the depth under the pointer from the evaluated meshes: the 3D cursor lands on the cube's top,
 // in an orthographic and a perspective view, and keeps its depth beside the cube.
 const VIEW = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false, winx: 1000, winy: 1000 };
@@ -71,20 +101,24 @@ idStruct(blender.scene).cursor.location = [0, 0, -0.5];
 assert.deepEqual([[VIEW, 990], [VIEW, 510], [CLOSE_VIEW, 510]].map((at) => cursorAt(...at).toFixed(3)), ['-0.500', '1.000', '1.000']);
 idStruct(blender.scene).cursor.location = [0, 0, 0];
 
-// The editor's Edit Mode (editmesh-mode.js) is that one: it enters and leaves it with object.mode_set, runs Blender's
-// operators on it as undo steps and reads its select mode and statistics.
+// The editor's Edit Mode (editmesh-mode.js) is that one: it runs Blender's operators on it as undo steps and reads its
+// select mode and statistics.
 world.mainSync = sync;
+world.curves = createCurveObjects(world);
 const host = { transaction: (fn) => { fn(); history.commit(); }, notify: (text) => assert(!text, text), keying: (fn) => fn(), commit: () => history.commit(),
   wm: () => null, pointer: () => null, view: () => null };
 const mode = createMeshEditMode({ world, selection, host: () => host });
-assert(mode.editable() && !mode.active);
-assert(mode.enter() && mode.active && mode.object === cube);
+assert(!mode.active);
+run('object.mode_set', { mode: 'EDIT' });
+history.commit();
+assert(mode.active && mode.object === cube);
+const edit = (idname, props) => host.transaction(() => run(idname, props));
 assert.deepEqual(mode.stats.faces, [24, 24], 'the selection the Mesh kept');
-mode.module('mesh.select_all', { action: 'DESELECT' });
+edit('mesh.select_all', { action: 'DESELECT' });
 assert.deepEqual(mode.stats.faces, [0, 24]);
 mode.setSelectMode('FACE');
 assert.equal(mode.selectmode, 4, 'face select mode');
-mode.module('mesh.select_all', { action: 'SELECT' });
+edit('mesh.select_all', { action: 'SELECT' });
 assert.deepEqual(mode.stats.faces, [24, 24]);
 assert(mode.gizmoStats(), 'the tools gizmo has a selection');
 // Blender's Scale Cage around the selected cube: drawn, picked by its corner and naming the operator that scales from it.
@@ -99,7 +133,8 @@ mode.addPrimitive('mesh.primitive_cube_add', { size: 0.5, location: [3, 0, 0] })
 assert.equal(mode.stats.faces[1], 30, 'a primitive joins the edit mesh');
 history.undo();
 assert.equal(mode.stats.faces[1], 24);
-assert(mode.exit() && !mode.active);
+run('object.mode_set', { mode: 'OBJECT' });
+assert(!mode.active);
 assert.equal(blender.mesh(sync.objectOf(cube)).faces_num, 24);
 // A Bezier curve in Edit Mode draws its evaluated wire, not hair: only Curves objects' curves are drawn as curves.
 assert.equal(run('curve.primitive_bezier_curve_add').status, OPERATOR_FINISHED);
@@ -107,26 +142,39 @@ assert.equal(run('object.editmode_toggle').status, OPERATOR_FINISHED);
 assert.deepEqual(blender.curves(), [], 'a curve in Edit Mode draws no curves');
 assert.equal(run('object.editmode_toggle').status, OPERATOR_FINISHED);
 
-// Lattices, metaballs, surfaces and Curves: Edit Mode with Blender's keymaps in Blender's window, their points drawn, each
-// finished operator one undo step. The page's own curve operators, there while it edits a curve, leave a surface's to Blender.
+// Curves, lattices, metaballs, surfaces and Curves objects: Edit Mode with Blender's keymaps in Blender's window, their points
+// drawn, each finished operator one undo step.
 globalThis.innerWidth = globalThis.innerHeight = 1000;
-registerOperator('curve.select_all', { when: () => false, run: () => assert.fail('the page edits no curve') });
 let commits = 0;
 setOperatorScene({ sync, ...host, commit: () => { commits++; history.commit(); } });
 const modes = createMainModes({ sync, selection, options: host }), rna = createRNA({ world, selection }), overlay = createMainEditOverlay({ scene, sync: () => sync, wake: () => {} });
 const area = blenderWindow().area(SPACE_VIEW3D), rect = { x: 0, y: 0, width: 1000, height: 1000 };
-area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+// The page's layout, as it gives it before each event: Blender's redo panel pads the area it shows in.
+const layout = () => area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+layout();
 area.view3d = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false };
-const send = (kind, data, strings) => runWindow((w) => w.event(kind, data, strings), { area: { space: {} }, acting: kind !== 'pointermove' });
+const send = (kind, data, strings) => (layout(), runWindow((w) => w.event(kind, data, strings), { area: { space: {} }, acting: kind !== 'pointermove' }));
 const key = (code) => [send('keydown', [0], { code }), send('keyup', [0], { code })].flatMap(({ finished }) => finished.map(({ idname }) => idname));
 const move = (x) => send('pointermove', [x, 300]), confirm = () => [send('buttondown', [0]), send('buttonup', [0])].flatMap(({ finished }) => finished.map(({ idname }) => idname));
 const shift = (run) => { send('keydown', [0], { code: 'ShiftLeft' }); const result = run(); send('keyup', [0], { code: 'ShiftLeft' }); return result; };
 const TYPES = [
+  { add: ['curve.primitive_bezier_curve_add'], mode: 'EDIT_CURVE', keymap: 'Curve', select: 'CURVE_OT_select_all', points: 2, duplicate: 'CURVE_OT_duplicate_move', stats: [2, 2] },
   { add: ['object.add', { type: 'LATTICE' }], mode: 'EDIT_LATTICE', keymap: 'Lattice', select: 'LATTICE_OT_select_all', points: 8 },
   { add: ['object.metaball_add', { type: 'BALL' }], mode: 'EDIT_METABALL', keymap: 'Metaball', select: 'MBALL_OT_select_all', points: 2, duplicate: 'MBALL_OT_duplicate_move', x: 'Delete selected metaball elements?' },
   { add: ['surface.primitive_nurbs_surface_sphere_add'], mode: 'EDIT_SURFACE', select: 'CURVE_OT_select_all', points: 40, duplicate: 'CURVE_OT_duplicate_move' },
   { add: ['object.curves_random_add'], mode: 'EDIT_CURVES', keymap: 'Curves', select: 'CURVES_OT_select_all', points: 4000, duplicate: 'CURVES_OT_duplicate_move', x: 'CURVES_OT_delete' },
 ];
+// Solid shading's Workbench, which gives the view's objects its lit material, leaves overlays their own, so a curve's handle
+// lines do not fill as dark triangles.
+const workbench = createWorkbench(scene);
+function keepsOverlay(node) {
+  const view = new FreeCamera('Solid view', Vector3.Zero(), scene);
+  workbench.setShading(view, 'solid');
+  const parts = scene.meshes.filter((mesh) => mesh.parent === node && mesh.metadata?.overlay);
+  assert.ok(parts.some((mesh) => mesh.getTotalVertices()), `${node.name}: the overlay is drawn`);
+  for (const mesh of parts) assert.equal(mesh.getMaterialForRenderPass(view.renderPassId), undefined, `${mesh.name} keeps its own material`);
+  return node.getMaterialForRenderPass(view.renderPassId)?.name;
+}
 for (const type of TYPES) {
   run('object.select_all', { action: 'DESELECT' });
   run(...type.add);
@@ -135,10 +183,12 @@ for (const type of TYPES) {
     scene.getEngine().onBeginFrameObservable.notifyObservers(scene.getEngine());
     return scene.meshes.find((mesh) => mesh.parent === node && mesh.metadata?.overlay && mesh.forcedInstanceCount)?.forcedInstanceCount;
   };
-  assert(!mode.editable() && points() === undefined, `${type.mode}: not the page's mesh Edit Mode`);
+  assert.equal(points(), undefined);
   run('object.mode_set', { mode: 'EDIT' });
   history.commit();
   assert.deepEqual([modes.contextMode, modes.mode(), createContext(rna).mode], [type.mode, 'EDIT', type.mode]);
+  assert(!mode.active, `${type.mode}: not the page's mesh Edit Mode`);
+  assert.deepEqual(modes.stats?.verts, type.stats, 'the selected control points the status bar counts');
   assert(!modes.keymapActive('Object Mode') && (!type.keymap || modes.keymapActive(type.keymap)));
   if (type.mode === 'EDIT_METABALL') {
     // A click on an element's circle and a box over it pick it.
@@ -151,7 +201,8 @@ for (const type of TYPES) {
   }
   const drawn = points();
   assert.equal(drawn, type.points, type.mode);
-  assert.equal(overlay.gizmoStats(node)?.center.length, type.mode === 'EDIT_CURVES' ? 3 : undefined, "where Curves' tools show their gizmo");
+  if (type.mode === 'EDIT_CURVE') keepsOverlay(node);
+  assert.equal(overlay.gizmoStats(node)?.center.length, /CURVE|SURFACE/.test(type.mode) ? 3 : undefined, "where a curve's tools show their gizmo");
   commits = 0;
   move(300);
   assert.deepEqual(key('KeyA'), [type.select]);
@@ -172,14 +223,46 @@ for (const type of TYPES) {
     assert.deepEqual(popup?.title ?? finished[0]?.idname, type.x);
     blenderWindow().event('keyup', [0], { code: 'KeyX' });
   }
+  if (type.mode === 'EDIT_CURVE') {
+    run('curve.select_all', { action: 'SELECT' });
+    run('curve.delete', { type: 'VERT' });
+    assert.equal(node.getTotalVertices(), 0, 'a curve without points draws nothing');
+  }
   run('object.mode_set', { mode: 'OBJECT' });
   assert.deepEqual([modes.mode(), points()], [null, undefined]);
   assert.deepEqual(sync.check(), [], type.mode);
 }
-// The dialog Blender's code makes with popup_block_invoke: its text field types a character in and closes it.
+// A text in Edit Mode: typed into and selected by the Font keymap, its cursor and selection drawn, one undo step per operator.
 const curves = selection.active;
 run('object.text_add');
 run('object.mode_set', { mode: 'EDIT' });
+history.commit();
+const text = selection.active, body = () => world.curves.data(text).text.body;
+const quads = () => {
+  scene.getEngine().onBeginFrameObservable.notifyObservers(scene.getEngine());
+  return scene.meshes.find((mesh) => mesh.parent === text && mesh.metadata?.overlay && mesh.isEnabled())?.getTotalVertices() / 6;
+};
+assert.deepEqual([modes.contextMode, modes.keymapActive('Font'), quads()], ['EDIT_TEXT', true, 1]);
+assert.equal(keepsOverlay(text), '__workbenchSolid', 'the text itself is Solid');
+move(300);
+for (const [code, letter] of [['KeyA', 'a'], ['KeyB', 'B']]) { send('keydown', [0], { code, key: letter, text: letter }); send('keyup', [0], { code, key: letter }); }
+assert.deepEqual(shift(() => key('ArrowLeft')), ['FONT_OT_move_select']);
+assert.deepEqual([body(), quads()], ['TextaB', 2], 'the selected letter and the cursor');
+assert.deepEqual(key('Backspace'), ['FONT_OT_delete']);
+history.undo();
+assert.equal(body(), 'TextaB');
+history.redo();
+assert.equal(body(), 'Texta');
+key('Backspace');
+send('keydown', [0], { code: 'ControlLeft' });
+key('KeyA');
+send('keyup', [0], { code: 'ControlLeft' });
+key('Backspace');
+assert.deepEqual([body(), text.getTotalVertices()], ['', 0], 'an empty text draws nothing');
+history.undo();
+history.undo();
+assert.deepEqual([body(), text.getTotalVertices() > 0, quads()], ['Text', true, 1], 'the deletion and the selection undone');
+// The dialog Blender's code makes with popup_block_invoke: its text field types a character in and closes it.
 const { popup: dialog } = blender.invoke('font.text_insert_unicode', {}, {});
 const buttons = (tree) => (tree.kind === 'button' ? [tree] : tree.children.flatMap(buttons));
 sync.run(() => buttonTextSet(blender.C, buttons(JSON.parse(dialog.text)).find(({ type }) => type === 'TEXT'), '3a9'));
@@ -227,8 +310,7 @@ const wm = createEventSystem({
 });
 const press = (code, k) => { dom('keydown', { code, key: k }); dom('keyup', { code, key: k }); };
 const click = () => { for (const name of ['pointerdown', 'pointerup']) dom(name, { button: 0, clientX: 600, clientY: 500, target: view }); };
-// The page's layout, as it gives it before each event: Blender's redo panel pads the area it shows in.
-area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
+layout();
 dom('pointermove', { clientX: 500, clientY: 500, target: view });
 press('KeyG', 'g');
 assert.ok(wm.modal?.blender, "G runs a modal operator of Blender's");
@@ -271,4 +353,10 @@ dom('pointermove', { clientX: 500, clientY: 500, target: view });
 press('KeyG', 'g');
 assert.ok(wm.modal?.blender, 'the next one runs');
 press('Escape', 'Escape');
-console.log("Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo; lattices, metaballs, surfaces and Curves have theirs; the browser's input runs through Blender's window");
+
+// Every curve, surface and font operator, and clicks, drags, keys and typing in Curve and Text Edit Mode, as Blender has them.
+blenderWindow().allow(moduleOperators());
+await datafiles;
+const { ran, failed } = replayCurveEdits({ main: blender, window: blenderWindow(), area });
+assert.deepEqual(failed, [], 'curves and texts edited as in Blender 5.2');
+console.log(`Edit Mode on Main: Blender's operators enter, edit and leave it, the view draws it, undo is Blender's edit-mode undo; curves, texts, lattices, metaballs, surfaces and Curves have theirs; ${ran} edits of curves and texts match Blender 5.2; the browser's input runs through Blender's window`);

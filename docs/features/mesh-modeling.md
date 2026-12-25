@@ -46,7 +46,6 @@ operators:
 code:
   - src/editors/mesh/editmesh-mode.js
   - src/editors/mesh/editmesh-preselect-edgering.js
-  - src/editors/object/edit-modes.js
 tests:
   - tests/editmesh-wasm.test.js
   - tests/editmode-main.test.js

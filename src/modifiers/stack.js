@@ -201,8 +201,7 @@ export function createModifierSystem(world,{commit=()=>{},notify=console.warn}={
       for(const node of world.objects){
         // Files saved before Blender's Array came keep Bylonder's as ARRAY.
         for(const m of node.metadata?.wbModifiers||[])if(m.type==='ARRAY'&&'shape' in m.values)m.type='GN_ARRAY';
-        // Edit Mode draws the object itself, with Blender's modifiers evaluated on the edit mesh.
-        if(node.isDisposed()||deleted(node)||!hasMesh(node)||node.metadata?.editing)continue;
+        if(node.isDisposed()||deleted(node)||!hasMesh(node))continue;
         const own=ownModifiers(modifierStack(node)),prior=cache.get(node);
         for(const modifier of mainChanged?stack(node):modifierStack(node))registerChannels(node,modifier);
         if(!own.length){

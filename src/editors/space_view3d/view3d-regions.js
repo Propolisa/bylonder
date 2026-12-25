@@ -30,7 +30,8 @@ const SPACE_STATE = [
   ...['studio_light', 'studiolight_intensity', 'studiolight_background_alpha', 'studiolight_background_blur', 'studiolight_rotate_z',
     'use_studiolight_view_rotation', 'use_world_space_lighting', 'light', 'use_scene_world', 'use_scene_lights', 'use_scene_world_render',
     'use_scene_lights_render'].map((name) => [name, ['shading', name]]),
-  ['show_wpaint_contours', ['overlay', 'show_wpaint_contours']],
+  // Weight Paint's contours, and Edit Mode's curve handles and normals.
+  ...['show_wpaint_contours', 'display_handle', 'show_curve_normals', 'normals_length'].map((name) => [name, ['overlay', name]]),
 ];
 // A value Blender's enum does not list now is left as the space has it, as Python's `except TypeError` would: Rendered
 // shading is listed only for engines that draw the viewport (rna_3DViewShading_type_itemf), which Cycles here does not.

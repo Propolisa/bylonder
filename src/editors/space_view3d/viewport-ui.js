@@ -66,7 +66,7 @@ export function createViewportStatus({ world, editor, views, send }) {
       ? [[['mouse_lmb'], 'Confirm'], [['mouse_rmb'], 'Cancel'], [['X', 'Y', 'Z'], 'Axis'], [['Shift'], 'Precision'], [['Ctrl'], 'Snap']]
       : [[['mouse_lmb'], 'Select'], [['mouse_mmb'], 'Rotate View'], [['mouse_rmb'], 'Object Context Menu']];
     const fps = views.idle ? 'Idle' : Math.round(world.engine.getFps()) + ' FPS';
-    const edit = world.editMode?.stats, count = (n) => n.toLocaleString(), ratio = ([sel, total]) => `${count(sel)}/${count(total)}`;
+    const edit = world.editMode?.stats ?? world.mainModes?.stats, count = (n) => n.toLocaleString(), ratio = ([sel, total]) => `${count(sel)}/${count(total)}`;
     // An armature's Edit and Pose Modes count its joints and bones, as Blender's status bar does (info_stats.cc).
     const armatureMode = active?.metadata?.wbCreation?.armature && ['EDIT', 'POSE'].includes(active.metadata.wbMode);
     // stats_object_edit: a curve counts its control points only.

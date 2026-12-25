@@ -1088,9 +1088,11 @@ wmOperatorStatus WM_generic_select_invoke(bContext *C, wmOperator *op, const wmE
 
 /* A circle gesture runs its exec once, when it ends: it has no wmGesture, so wm_gesture.cc's
  * WM_gesture_is_modal_first answers that it is the first call. */
+/* The path a gesture of Blender's window left in the operator, else the page's. */
 Array<int2> WM_gesture_lasso_path_to_array(bContext *C, wmOperator *op)
 {
-  return op->customdata ? wmg_WM_gesture_lasso_path_to_array(C, op) : Array<int2>(lasso_path.as_span());
+  Array<int2> path = wmg_WM_gesture_lasso_path_to_array(C, op);
+  return path.is_empty() ? Array<int2>(lasso_path.as_span()) : path;
 }
 
 /* port-override: the pointer's shape is Bylonder's window manager's. */

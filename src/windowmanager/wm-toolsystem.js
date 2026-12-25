@@ -5,7 +5,7 @@
 import { module, registered } from '../python/bpy_interface.js';
 import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { contextStruct, inPythonContext, pointerOf } from '../python/bpy_rna.js';
-import { registerOperators, kw } from './wm-operators.js';
+import { kw } from './wm-operators.js';
 
 const { exports: x, cString } = blenderModule;
 // WM_toolsystem_default_tool for the 3D View's modes Bylonder has, and whether Blender's startup file also has it as the
@@ -17,7 +17,7 @@ const defaultTool = (mode) => (DEFAULT_TOOLS[mode] ? [DEFAULT_TOOLS[mode], [fals
 // (wm_toolsystem.cc keeps a fallback keymap only for those, by the flag editor-context.cc gives them).
 const FALLBACK_GIZMOS = new Set(['VIEW3D_GGT_xform_gizmo', 'VIEW3D_GGT_xform_gizmo_context', 'VIEW3D_GGT_xform_cage', 'VIEW3D_GGT_xform_shear', 'VIEW3D_GGT_xform_extrude', 'MESH_GGT_spin', 'MESH_GGT_spin_redo',
   'VIEW3D_GGT_mesh_preselect_elem', 'VIEW3D_GGT_mesh_preselect_edgering', 'VIEW3D_GGT_tool_generic_handle_normal', 'VIEW3D_GGT_tool_generic_handle_free']);
-const { activate_by_id, activate_by_id_or_cycle, item_from_flat_index, item_from_index_active, ToolSelectPanelHelper } = module('bl_ui.space_toolsystem_common');
+const { activate_by_id, ToolSelectPanelHelper } = module('bl_ui.space_toolsystem_common');
 const { VIEW3D_PT_tools_active } = registered;
 
 // A struct's set properties as RNA reads them (a tool's stored operator settings: enums by identifier), nested groups
@@ -26,13 +26,12 @@ const plain = (value) => (pointerOf(value) && typeof value.keys === 'function' ?
   : value?.__class__?.__name__ === 'set' ? [...value] : value);
 
 //   inContext(fn(C), view): fn in the context of a 3D View's window region (the given view's toolbar region with one);
-//   mode(): the mode Bylonder edits in (context.mode, which Main has once Edit Mode is Main's); changed(ref): a tool was
-//   set.
-export function createToolSystem({ inContext, mode: editMode, changed = () => {} }) {
-  // The context the scripts read the tools in: the window's, in the mode Bylonder edits in (or `mode`).
-  const python = (fn, view, mode = editMode()) => inContext((C) => inPythonContext(C, () => {
+//   changed(): a mode's default tool was set.
+export function createToolSystem({ inContext, changed = () => {} }) {
+  // The context the scripts read the tools in: the window's (in another `mode` than its own where one is given).
+  const python = (fn, view, mode) => inContext((C) => inPythonContext(C, () => {
     const context = contextStruct();
-    return fn(new Proxy(context, { get: (target, key) => (key === 'mode' ? mode : Reflect.get(target, key)) }));
+    return fn(mode ? new Proxy(context, { get: (target, key) => (key === 'mode' ? mode : Reflect.get(target, key)) }) : context);
   }), view);
   // A mode's tool as its setup left it (bToolRef_Runtime), or null.
   const ref = (mode) => python((context) => {
@@ -81,22 +80,5 @@ export function createToolSystem({ inContext, mode: editMode, changed = () => {}
     python,
   };
 
-  // Blender's operators setting tools (bl_operators/wm.py's WM_OT_tool_set_by_id and _by_index) in the 3D View, in the mode Bylonder
-  // edits in: a tool set as the fallback makes drags use it.
-  const space = ({ space_type }) => space_type ?? 'VIEW_3D';
-  const activate = (context, props, idname) => {
-    if (!(props.cycle ? activate_by_id_or_cycle : activate_by_id)(context, space(props), idname, kw({ as_fallback: !!props.as_fallback }))) return false;
-    if (props.as_fallback) context.scene.tool_settings.workspace_tool_type = 'FALLBACK';
-    return true;
-  };
-  const set = (find) => (props) => {
-    const done = python((context) => { const idname = find(context, props); return !!idname && activate(context, props, idname); });
-    if (done) changed();
-    return done ? 'FINISHED' : 'CANCELLED';
-  };
-  registerOperators({
-    'wm.tool_set_by_id': { run: set((context, props) => props.name) },
-    'wm.tool_set_by_index': { run: set((context, props) => ((props.expand ?? true) ? item_from_flat_index : item_from_index_active)(context, space(props), props.index ?? 0)?.idname) },
-  }, 'VIEW_3D', 'The page keeps the mode of its Curve and Text Edit Mode, whose tools these set');
   return system;
 }

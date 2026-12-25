@@ -22,7 +22,6 @@ export function createMeshEditMode({ world, selection, host }) {
   // The edit mesh as the view last extracted it to draw it (main-view.js), which is what changed since refilled.
   const edit = () => { const node = object(); return node && blender().editMesh(sync().objectOf(node), 0); };
   const run = (idname, props = {}, event = null, options = host()) => runBlenderOperator(sync(), idname, props, { ...options, event });
-  const modeSet = (mode) => { run('object.mode_set', { mode }); return mode === 'EDIT' ? !!object() : !object(); };
   let selectmode = SCE_SELECT_VERTEX;
 
   // calc_gizmo_stats for the tools' gizmos: the selected vertices' median point and the normal of the selected faces
@@ -47,12 +46,6 @@ export function createMeshEditMode({ world, selection, host }) {
     get active() { return !!object(); },
     get object() { return object(); },
     get mesh() { return edit()?.mesh ?? null; },
-    editable: () => isMesh(activeNode()) && !!sync()?.objectOf(activeNode()),
-    enter: () => modeSet('EDIT'),
-    exit: () => modeSet('OBJECT'),
-    toggle() { return object() ? modeSet('OBJECT') : modeSet('EDIT'); },
-    // One of Blender's operators run in the 3D View from an event, as its window manager runs it.
-    module: (idname, props, event) => run(idname, props, event),
     addPrimitive: (idname, props) => run(idname, props),
     // The select mode (SCE_SELECT_*): the edit mesh's, kept for the next Edit Mode as the scene's tool settings keep it.
     get selectmode() { const current = edit(); if (current) selectmode = current.selectmode; return selectmode; },
@@ -70,16 +63,10 @@ export function createMeshEditMode({ world, selection, host }) {
     // view3d.select and the region selections in Edit Mode: Blender's.
     selectOperator(event, props) { run('view3d.select', props, event, host()); return 'FINISHED'; },
     ...createGestureSelect(sync, host),
-    // Blender's window runs the Mesh keymap; the page's has nothing of Edit Mode's.
-    keymap: () => false,
-    // Blender's menus run Blender's operators on Main; the tools' previews of a loop or element are not drawn yet.
-    menus: null,
+    // The tools' previews of a loop or element are not drawn yet.
     preselectEdgeRing: () => null,
     preselectElem: () => null,
     set toolGizmoGroup(idname) {},
     lastOperation: null,
-    modifiersChanged() {},
-    reload() {},
-    dispose() {},
   };
 }

@@ -1,6 +1,6 @@
-// The object modes Blender runs on Main without an editor of Bylonder's: Edit Mode of armatures (blenkernel/main-sync.js
-// keeps the armature equal on both sides), lattices, metaballs, surfaces, Curves and Grease Pencil, Pose Mode, and the
-// sculpt and paint modes. Their operators are Blender's own, as everywhere (windowmanager/blender-operators.js). A click
+// The object modes Blender runs on Main without an editor of Bylonder's: Edit Mode of curves, texts, surfaces, armatures
+// (blenkernel/main-sync.js keeps the armature equal on both sides), lattices, metaballs, Curves and Grease Pencil, Pose Mode,
+// and the sculpt and paint modes. Their operators are Blender's own, as everywhere (windowmanager/blender-operators.js). A click
 // and the box, circle and lasso selections are Blender's view3d operators, which pick bones by Blender's GPU selection
 // (gpu-select.cc answers it from the bones the overlay draws, not yet from a metaball's elements); Bylonder's window
 // manager runs the gestures, then their operator's exec. Transforms in these modes are Object Mode's, Blender's in Main.
@@ -10,15 +10,16 @@ import { OPERATOR_PASS_THROUGH } from '../../bmesh/bmesh-wasm.js';
 import { contextStruct } from '../../python/bpy_rna.js';
 import { contextMode } from '../../blenkernel/context.js';
 import { objectType } from '../../makesrna/rna-bylonder.js';
+import { CurveObject } from '../../blenkernel/curve/curve.js';
 import { createGestureSelect } from '../space_view3d/view3d-gesture-select.js';
 
 // The keymap of each mode, by context.mode (space_view3d.cc's view3d_main_region_init).
-const KEYMAPS = { EDIT_ARMATURE: 'Armature', EDIT_LATTICE: 'Lattice', EDIT_METABALL: 'Metaball', EDIT_SURFACE: 'Curve', EDIT_CURVES: 'Curves', EDIT_GREASE_PENCIL: 'Grease Pencil Edit Mode',
+const KEYMAPS = { EDIT_CURVE: 'Curve', EDIT_TEXT: 'Font', EDIT_ARMATURE: 'Armature', EDIT_LATTICE: 'Lattice', EDIT_METABALL: 'Metaball', EDIT_SURFACE: 'Curve',
+  EDIT_CURVES: 'Curves', EDIT_GREASE_PENCIL: 'Grease Pencil Edit Mode',
   POSE: 'Pose', PARTICLE: 'Particle', SCULPT: 'Sculpt', SCULPT_CURVES: 'Sculpt Curves', PAINT_WEIGHT: 'Weight Paint', PAINT_VERTEX: 'Vertex Paint', PAINT_TEXTURE: 'Image Paint',
   PAINT_GREASE_PENCIL: 'Grease Pencil Draw Mode', SCULPT_GREASE_PENCIL: 'Grease Pencil Sculpt Mode', WEIGHT_GREASE_PENCIL: 'Grease Pencil Weight Paint',
   VERTEX_GREASE_PENCIL: 'Grease Pencil Vertex Paint' };
-// Theirs alone: the page's curve Edit Mode has the Curve keymap too (main.js).
-const OWN_KEYMAPS = Object.values(KEYMAPS).filter((name) => name !== 'Curve');
+const OWN_KEYMAPS = [...new Set(Object.values(KEYMAPS))];
 // Object.mode of them, one of which a workspace asks for.
 const OBJECT_MODES = ['EDIT', 'POSE', 'PARTICLE_EDIT', 'SCULPT', 'SCULPT_CURVES', 'WEIGHT_PAINT', 'VERTEX_PAINT', 'TEXTURE_PAINT',
   'PAINT_GREASE_PENCIL', 'SCULPT_GREASE_PENCIL', 'WEIGHT_GREASE_PENCIL', 'VERTEX_GREASE_PENCIL'];
@@ -44,6 +45,12 @@ export function createMainModes({ sync, selection, options }) {
     // Object.mode of the active object while it is one of these, else null.
     mode: () => (current() ? selection.active.metadata.wbMode : null),
     get contextMode() { return current(); },
+    // Selected and total control points of a curve in Edit Mode, which Blender's status bar leaves at 0; else null.
+    get stats() {
+      if (current() !== 'EDIT_CURVE') return null;
+      const { splines } = new CurveObject('CURVE', '', sync.objectOf(selection.active), sync.blender).splines, points = splines.flatMap((s) => s.bezier_points ?? s.points);
+      return { verts: [points.filter((p) => p.select ?? p.select_control_point).length, points.length] };
+    },
     // Whether a keymap of Blender's runs now: Object Mode's outside these modes, a mode's own in it.
     keymapActive: (name) => (name === 'Object Mode' ? !current() : OWN_KEYMAPS.includes(name) ? KEYMAPS[current()] === name : true),
     keymaps: OWN_KEYMAPS,

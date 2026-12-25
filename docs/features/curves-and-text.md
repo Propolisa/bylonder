@@ -2,7 +2,7 @@
 id: curves-and-text
 title: Curves and Text
 summary: Add a text object, type into it in Edit Mode, give it depth with Extrude and Bevel, and bevel a Bézier curve into a tube, here the letters and tubes of a neon sign.
-expect: Text and Bezier curves are typed, edited, extruded and beveled as in Blender; in a curve's Edit Mode, View Selected does not frame the selected points.
+expect: Text and curves are typed, drawn, edited, extruded and beveled as in Blender, by Blender's own Edit Mode, tools and undo.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/modeling/texts/index.html
@@ -35,14 +35,20 @@ operators:
   - object.text_add
   - font.text_insert
   - font.delete
+  - font.move_select
+  - font.style_toggle
   - curve.primitive_bezier_curve_add
   - curve.primitive_bezier_circle_add
   - transform.resize
   - curve.extrude_move
+  - curve.draw
+  - curve.pen
+  - transform.tilt
   - object.editmode_toggle
 code:
   - src/blenkernel/curve/curve.js
-  - src/editors/curve/editcurve.js
+  - src/editors/object/main-modes.js
+  - src/draw/overlay-main-edit.js
   - src/draw/overlay-edit-curve.js
   - src/draw/overlay-edit-text.js
   - tools/blender-port/wasm/curve-api.cc
@@ -50,16 +56,15 @@ tests:
   - tests/curves-wasm.test.js
   - tests/text-wasm.test.js
   - tests/text.test.js
+  - tests/editmode-main.test.js
 limits:
-  - In a curve's Edit Mode, View Selected (Numpad .) does not frame the selected points.
-  - In Solid shading, a beveled Bézier curve in Edit Mode can draw a black fill between its points and handles.
   - The 3D Text example builds its text from code with a Google Fonts family and needs network access; a text object added with Shift A uses Blender's built-in font.
 ---
 # Curves and Text
 
 Blender's Curve and Text objects are Blender's own data in the module: the text layout, the curve evaluation with
-bevel and extrude, and Edit Mode on both (`docs/curves-and-text.md`). Tab enters Edit Mode, where a text takes typed
-characters and a curve's points are selected, moved and extruded with Blender's operators and keymaps.
+bevel and extrude, and Edit Mode on both with its tools and undo (`docs/curves-and-text.md`). Tab enters Edit Mode, where a text takes
+typed characters and a curve's points are selected, moved, extruded and drawn with Blender's operators and keymaps.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=neon-sign)
 

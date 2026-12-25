@@ -1,54 +1,33 @@
 /* Blender's Curve and Text objects in the module's Main (main-api.cc makes them with main_object_add, OB_CURVES_LEGACY
- * or OB_FONT): their splines and text in and out, which Main's depsgraph evaluates to the mesh Blender draws
- * (main-api.cc object_mesh_eval), and Edit Mode with Blender's own curve and font editors
- * (editcurve.cc, editfont.cc), whose operators run on the Main's context. Settings are written by JS at their DNA
- * offsets (dna-curves.json). Fonts are VFont IDs in the Main, Blender's built-in font (bfont.pfb, embedded as
- * Blender's datatoc embeds it) or a font file's bytes packed into one. */
+ * or OB_FONT): their splines and text in and out (the edit data in Edit Mode, which the overlay draws), which Main's
+ * depsgraph evaluates to the mesh Blender draws (main-api.cc object_mesh_eval). Settings are written by JS at their DNA
+ * offsets (dna-curves.json). Fonts are VFont IDs in the Main, or Blender's built-in font (bfont.pfb, embedded as
+ * Blender's datatoc embeds it). */
 #include "BKE_context.hh"
-#include "ED_screen.hh"
 #include "BKE_curve.hh"
-#include "BKE_curve_to_mesh.hh"
 #include "BKE_curveprofile.h"
-#include "DNA_curveprofile_types.h"
-#include "BKE_curves.hh"
-#include "BKE_displist.h"
-#include "BKE_geometry_set.hh"
 #include "BKE_global.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_main.hh"
-#include "BKE_mesh.hh"
-#include "BKE_object.hh"
 #include "BKE_object_types.hh"
-#include "BKE_packedFile.hh"
-#include "BLI_implicit_sharing.hh"
-#include "DNA_packedFile_types.h"
-#include "BKE_screen.hh"
 #include "BKE_vfont.hh"
 #include "BKE_vfontdata.hh"
 #include "BLI_listbase.h"
-#include "BLI_math_matrix.h"
-#include "BLI_path_utils.hh"
-#include "BLI_string.h"
+#include "BLI_math_rotation.h"
 #include "BLI_string_utf8.h"
+#include "BLI_vector.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
 #include "DEG_depsgraph_query.hh"
 #include "DNA_curve_types.h"
+#include "DNA_curveprofile_types.h"
 #include "DNA_object_types.h"
-#include "DNA_scene_types.h"
-#include "DNA_screen_types.h"
-#include "DNA_space_types.h"
 #include "DNA_vfont_types.h"
-#include "DNA_view3d_types.h"
 #include "ED_curve.hh"
-#include "ED_select_utils.hh"
-#include "ED_view3d.hh"
+#include "ED_screen.hh"
 #include "MEM_guardedalloc.h"
-#include "RNA_access.hh"
-#include "WM_api.hh"
-#include "WM_types.hh"
 
-#include "extraction.hh"
+#include <string>
 
 using namespace blender;
 
@@ -189,15 +168,6 @@ EXPORT(curve_nurbs_set) void curve_nurbs_set(Object *ob, int nurbs_num, const in
   data_changed(ob);
 }
 
-/* What RNA's update does after a point of a spline changes (rna_Curve_update_points): its handles calculated again. */
-EXPORT(curve_nurb_handles_calc) void curve_nurb_handles_calc(Object *ob, int index)
-{
-  if (Nurb *nu = static_cast<Nurb *>(BLI_findlink(&nurbs_of(ob), index))) {
-    BKE_nurb_handles_calc(nu);
-  }
-  data_changed(ob);
-}
-
 /* Text: its body (UTF-8; the edit text in Edit Mode), each character's format, the cursor and selection, the text
  * boxes, and in Edit Mode where the evaluated layout put the cursor and the selection boxes. */
 struct TextHeader {
@@ -216,9 +186,11 @@ EXPORT(curve_text_get) const TextHeader *curve_text_get(Object *ob)
 {
   static TextHeader header;
   Curve &cu = curve_of(ob);
-  if (EditFont *ef = cu.editfont) {
-    ED_curve_editfont_load(ob);
-    header = {cu.str, cu.len_char32, ef->textbufinfo, ef->pos, ef->selstart, ef->selend, &ef->textcurs[0][0], ef->selboxes,
+  if (const EditFont *ef = cu.editfont) {
+    static std::string body;
+    body.resize(BLI_str_utf32_as_utf8_len(ef->textbuf) + 1);
+    BLI_str_utf32_as_utf8(body.data(), ef->textbuf, body.size());
+    header = {body.c_str(), ef->len, ef->textbufinfo, ef->pos, ef->selstart, ef->selend, &ef->textcurs[0][0], ef->selboxes,
               ef->selboxes_len, cu.tb, cu.totbox, cu.actbox};
   }
   else {
@@ -254,7 +226,6 @@ EXPORT(curve_text_set) void curve_text_set(Object *ob, const char *body, const C
   data_changed(ob);
 }
 
-/* Sets the text boxes (x, y, width and height each) and the active one. */
 /* What RNA's bevel_mode setter and update do (rna_Curve_bevel_mode_set, rna_Curve_bevel_resolution_update): the
  * Profile mode's profile made when there is none, and fitted to the bevel resolution. */
 EXPORT(curve_bevel_profile_update) void curve_bevel_profile_update(Object *ob)
@@ -270,6 +241,7 @@ EXPORT(curve_bevel_profile_update) void curve_bevel_profile_update(Object *ob)
   data_changed(ob);
 }
 
+/* Sets the text boxes (x, y, width and height each) and the active one. */
 EXPORT(curve_text_boxes_set) void curve_text_boxes_set(Object *ob, const float *boxes, int totbox, int actbox)
 {
   Curve &cu = curve_of(ob);
@@ -279,30 +251,8 @@ EXPORT(curve_text_boxes_set) void curve_text_boxes_set(Object *ob, const float *
   data_changed(ob);
 }
 
-/* A font in the Main from a TrueType, OpenType or Type 1 file's bytes, packed as Blender packs a font file; null when
- * FreeType cannot read it. */
-EXPORT(curve_vfont_new) VFont *curve_vfont_new(Main *bmain, const void *data, int size, const char *filepath)
-{
-  VFont *vfont = static_cast<VFont *>(BKE_id_new(bmain, ID_VF, BLI_path_basename(filepath)));
-  BKE_vfont_data_free(vfont);
-  void *copy = MEM_new_uninitialized(size, __func__);
-  memcpy(copy, data, size);
-  vfont->packedfile = BKE_packedfile_new_from_memory(copy, size);
-  STRNCPY(vfont->filepath, filepath);
-  BKE_vfont_data_ensure(vfont);
-  if (!vfont->data) {
-    BKE_id_free(bmain, vfont);
-    return nullptr;
-  }
-  id_us_min(&vfont->id);
-  return vfont;
-}
-
 /* Blender's built-in font, in G_MAIN as BKE_vfont_builtin_ensure keeps it. */
 EXPORT(curve_vfont_builtin) VFont *curve_vfont_builtin() { return BKE_vfont_builtin_ensure(); }
-
-/* The font's name as its file names it. */
-EXPORT(curve_vfont_name) const char *curve_vfont_name(const VFont *vfont) { return vfont->data ? vfont->data->name : vfont->id.name + 2; }
 
 /* Sets the regular, bold, italic or bold italic font (0 to 3), as RNA's font setters do. */
 EXPORT(curve_text_font_set) void curve_text_font_set(Object *ob, int slot, VFont *vfont)
@@ -326,197 +276,36 @@ EXPORT(curve_object_pointer_set) void curve_object_pointer_set(Object *ob, int o
   DEG_relations_tag_update(G_MAIN);
 }
 
-/* Edit Mode data, as object.editmode_toggle makes it (ED_curve_editnurb_make, ED_curve_editfont_make) and loads it
- * back; the object's mode and base are the caller's (object_mode_set, main_base_set). */
-EXPORT(curve_edit_make) void curve_edit_make(Object *ob)
-{
-  if (ob->type == OB_FONT) {
-    ED_curve_editfont_make(ob);
-  }
-  else {
-    ED_curve_editnurb_make(ob);
-  }
-  /* The evaluated copy takes the edit data's pointers (update_edit_mode_pointers), which View Selected reads. */
-  data_changed(ob);
-}
-
-static ListBaseT<Nurb> snapshot = {nullptr, nullptr};
-
-EXPORT(curve_edit_load_free) void curve_edit_load_free(Main *bmain, Object *ob)
-{
-  if (ob->type == OB_FONT) {
-    ED_curve_editfont_load(ob);
-    ED_curve_editfont_free(ob);
-  }
-  else {
-    ED_curve_editnurb_load(bmain, ob);
-    ED_curve_editnurb_free(ob);
-  }
-  BKE_nurbList_free(&snapshot);
-  data_changed(ob);
-}
-
-/* A transform's steps each start from the edit splines as they were when it began, as Blender's transform restores
- * its TransData; each step then runs Blender's transform operator with the step's values. */
-EXPORT(curve_edit_snapshot) void curve_edit_snapshot(Object *ob)
-{
-  BKE_nurbList_free(&snapshot);
-  BKE_nurbList_duplicate(&snapshot, &nurbs_of(ob));
-}
-EXPORT(curve_edit_restore) void curve_edit_restore(Object *ob)
-{
-  ListBaseT<Nurb> &nurbs = nurbs_of(ob);
-  BKE_nurbList_free(&nurbs);
-  BKE_nurbList_duplicate(&nurbs, &snapshot);
-  data_changed(ob);
-}
-
-/* view3d.select in Edit Mode: Blender's pick at a region pixel within dist_px (ED_view3d_select_dist_px, which reads
- * the UI scale), as ED_curve_editnurb_select_pick picks, in a context with a 3D View (view3d_region_attach). */
-EXPORT(curve_select_pick)
-bool curve_select_pick(bContext *C, int x, int y, int dist_px, int sel_op, bool deselect_all, bool select_passthrough)
-{
-  const int mval[2] = {x, y};
-  SelectPick_Params params{};
-  params.sel_op = eSelectOp(sel_op);
-  params.deselect_all = deselect_all;
-  params.select_passthrough = select_passthrough;
-  return ED_curve_editnurb_select_pick(C, mval, dist_px, params);
-}
-
-/* Box, lasso and circle select in Edit Mode (do_nurbs_box_select, do_lasso_select_curve, nurbscurve_circle_select in
- * view3d_select.cc), in two steps: curve_screen_verts gives the points nurbs_foreachScreenVert visits (region pixels,
- * x then y), JS tests them against its gesture's shape, and curve_select_region selects by those results in the same
- * order. */
-static void curve_foreach_screen_vert(bContext *C,
-                                      void (*fn)(void *, Nurb *, BPoint *, BezTriple *, int, bool, const float[2]),
-                                      void *user_data)
-{
-  ViewContext vc = ED_view3d_viewcontext_init(C, CTX_data_depsgraph_pointer(C));
-  ED_view3d_init_mats_rv3d(vc.obedit, vc.rv3d);
-  nurbs_foreachScreenVert(&vc, fn, user_data, V3D_PROJ_TEST_CLIP_DEFAULT);
-}
-
-struct ScreenVerts {
-  float *co;
-  int len, max;
+struct CurveNormals {
+  int floats_num;
+  const float *floats;
 };
-EXPORT(curve_screen_verts) int curve_screen_verts(bContext *C, float *r_co, int max)
-{
-  ScreenVerts verts{r_co, 0, max};
-  curve_foreach_screen_vert(
-      C,
-      [](void *user_data, Nurb *, BPoint *, BezTriple *, int, bool, const float screen_co[2]) {
-        ScreenVerts &v = *static_cast<ScreenVerts *>(user_data);
-        if (v.len < v.max) {
-          copy_v2_v2(v.co + 2 * v.len, screen_co);
-        }
-        v.len++;
-      },
-      &verts);
-  return verts.len;
-}
 
-struct RegionSelect {
-  const uint8_t *inside;
-  int index;
-  eSelectOp sel_op;
-  bool circle;
-  short select_flag;
-  bool is_changed;
-};
-/* port-override: do_nurbs_box_select__doSelect and nurbscurve_circle_doSelect with the inside test made in JS. */
-static void region_select_vert(
-    void *user_data, Nurb *, BPoint *bp, BezTriple *bezt, int beztindex, bool handles_visible, const float[2])
+/* blender-port: draw_cache_impl_curve.cc curve_create_edit_curves_nor, as floats: per evaluated point its position,
+ * radius, normal and tangent, for a 3D curve. */
+EXPORT(curve_edit_normals) const CurveNormals *curve_edit_normals(bContext *C, Object *ob)
 {
-  RegionSelect &data = *static_cast<RegionSelect *>(user_data);
-  const bool is_inside = data.inside[data.index++];
-  uint8_t *flag_p = bp ? &bp->f1 : reinterpret_cast<uint8_t *>(&bezt->f1) + (data.circle || handles_visible ? beztindex : 1);
-  if (data.circle) {
-    if (is_inside) {
-      SET_FLAG_FROM_TEST(*flag_p, data.sel_op != SEL_OP_SUB, data.select_flag);
-      data.is_changed = true;
+  static CurveNormals header;
+  static Vector<float> floats;
+  floats.clear();
+  const Object *evaluated = DEG_get_evaluated(CTX_data_depsgraph_pointer(C), ob);
+  const CurveCache *cache = evaluated->runtime->curve_cache;
+  if (cache && curve_of(ob).flag & CU_3D) {
+    const Nurb *nu = static_cast<const Nurb *>(nurbs_of(ob).first);
+    for (const BevList *bl = static_cast<const BevList *>(cache->bev.first); nu && bl; bl = bl->next, nu = nu->next) {
+      for (int i = 0; i < bl->nr; i += nu->resolu / 16 + 1) {
+        const BevPoint &point = bl->bevpoints[i];
+        float normal[3] = {1.0f, 0.0f, 0.0f};
+        mul_qt_v3(point.quat, normal);
+        floats.extend(Span(point.vec, 3));
+        floats.append(point.radius);
+        floats.extend(Span(normal, 3));
+        floats.extend(Span(point.dir, 3));
+      }
     }
-    return;
   }
-  const int sel_op_result = ED_select_op_action_deselected(data.sel_op, *flag_p & SELECT, is_inside);
-  if (sel_op_result != -1) {
-    SET_FLAG_FROM_TEST(*flag_p, sel_op_result, data.select_flag);
-    data.is_changed = true;
-  }
-  if (bezt && !handles_visible) {
-    bezt->f1 = bezt->f3 = bezt->f2;
-  }
-}
-EXPORT(curve_select_region) bool curve_select_region(bContext *C, int sel_op, bool circle, const uint8_t *inside)
-{
-  Curve *curve = id_cast<Curve *>(CTX_data_edit_object(C)->data);
-  ListBaseT<Nurb> *nurbs = BKE_curve_editNurbs_get(curve);
-  RegionSelect data{inside, 0, eSelectOp(sel_op), circle, SELECT, false};
-  const bool deselect_all = data.sel_op == SEL_OP_SET;
-  if (deselect_all) {
-    BKE_nurbList_flag_set(nurbs, BEZT_FLAG_TEMP_TAG, false);
-    data.select_flag = BEZT_FLAG_TEMP_TAG;
-  }
-  curve_foreach_screen_vert(C, region_select_vert, &data);
-  if (deselect_all) {
-    data.is_changed |= BKE_nurbList_flag_set_from_flag(nurbs, BEZT_FLAG_TEMP_TAG, BEZT_FLAG_SELECT);
-  }
-  BKE_curve_nurb_vert_active_validate(curve);
-  return data.is_changed;
-}
-
-/* The enum property an operator's invoke offers as a menu (WM_menu_invoke on ot->prop: curve.handle_type_set's
- * type), or null when its invoke is not a menu. */
-EXPORT(operator_menu_property) const char *operator_menu_property(wmOperator *op)
-{
-  return op->type->invoke == WM_menu_invoke && op->type->prop ? RNA_property_identifier(op->type->prop) : nullptr;
-}
-
-/* A 3D View's area and window region, for operators that pick or project (curve picking, transform): the region's size
- * and the view's matrices (column-major, Blender's axes) as ED_view3d_update_viewmat sets them, and the overlay's
- * handle display. */
-struct View3DRegion {
-  ScrArea area = {};
-  ARegion region = {};
-  RegionView3D rv3d = {};
-  View3D v3d = {};
-};
-
-EXPORT(view3d_region_new) View3DRegion *view3d_region_new()
-{
-  View3DRegion *r = MEM_new<View3DRegion>(__func__);
-  r->region.runtime = MEM_new<bke::ARegionRuntime>(__func__);
-  r->region.regiontype = RGN_TYPE_WINDOW;
-  r->region.regiondata = &r->rv3d;
-  r->v3d.spacetype = SPACE_VIEW3D;
-  r->v3d.overlay.handle_display = CURVE_HANDLE_SELECTED;
-  r->area.spacetype = SPACE_VIEW3D;
-  BLI_addtail(&r->area.spacedata, &r->v3d);
-  BLI_addtail(&r->area.regionbase, &r->region);
-  return r;
-}
-
-EXPORT(view3d_region_set) void view3d_region_set(View3DRegion *r, int winx, int winy, const float *viewmat, const float *winmat, int handle_display)
-{
-  RegionView3D &rv3d = r->rv3d;
-  r->region.winx = short(winx);
-  r->region.winy = short(winy);
-  r->region.winrct = {0, winx - 1, 0, winy - 1};
-  std::copy_n(viewmat, 16, &rv3d.viewmat[0][0]);
-  std::copy_n(winmat, 16, &rv3d.winmat[0][0]);
-  invert_m4_m4(rv3d.viewinv, rv3d.viewmat);
-  mul_m4_m4m4(rv3d.persmat, rv3d.winmat, rv3d.viewmat);
-  invert_m4_m4(rv3d.persinv, rv3d.persmat);
-  rv3d.is_persp = winmat[11] != 0.0f;
-  r->v3d.overlay.handle_display = eHandleDisplay(handle_display);
-}
-
-/* Makes the region the context's area and region (or none), as Blender's handlers set them around an operator. */
-EXPORT(view3d_region_attach) void view3d_region_attach(bContext *C, View3DRegion *r)
-{
-  CTX_wm_area_set(C, r ? &r->area : nullptr);
-  CTX_wm_region_set(C, r ? &r->region : nullptr);
+  header = {int(floats.size()), floats.data()};
+  return &header;
 }
 
 /* What curve evaluation reaches of Blender beyond the module. */

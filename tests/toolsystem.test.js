@@ -3,12 +3,12 @@
 // workspace's tools in Main (WorkSpace.tools, wm_toolsystem.cc), W cycles the select tools, and the active tool's keymap
 // runs before the 3D View's with the settings the tool stores.
 import assert from 'node:assert/strict';
-import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
+import { BlenderMain, OPERATOR_CANCELLED } from '../src/bmesh/bmesh-wasm.js';
 import { setContextPointer } from '../src/python/bpy_rna.js';
 import { Window, SPACE_VIEW3D, RGN_TYPE_WINDOW, loadKeyconfig } from '../src/windowmanager/wm-window.js';
 import { createToolSystem } from '../src/windowmanager/wm-toolsystem.js';
 import { keymapHandler } from '../src/windowmanager/keyconfig.js';
-import { registerOperator, invokeOperator, kw } from '../src/windowmanager/wm-operators.js';
+import { registerOperator, kw } from '../src/windowmanager/wm-operators.js';
 import { boxRegion, lassoRegion, circleRegion } from '../src/editors/space_view3d/view3d-select.js';
 import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
 
@@ -19,13 +19,14 @@ const blender = new BlenderMain();
 setContextPointer(blender.C);
 const area = new Window(blender).area(SPACE_VIEW3D);
 area.layout({ x: 0, y: 0, width: 800, height: 600 }, { [RGN_TYPE_WINDOW]: { x: 0, y: 0, width: 800, height: 600 } });
-let editMode = 'OBJECT';
+blender.run('mesh.primitive_cube_add');
+const contextMode = () => toolsystem.python((context) => context.mode), modeSet = (mode) => blender.run('object.mode_set', { mode });
 const changes = [];
-const toolsystem = createToolSystem({ inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), mode: () => editMode, changed: () => changes.push(editMode) });
+const toolsystem = createToolSystem({ inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), changed: () => changes.push(contextMode()) });
 const world = { toolsystem };
 const { panel } = toolsystem;
 // The mode's tool in Main's workspace, as the scripts read it.
-const workspaceTool = (mode = editMode) => toolsystem.python((context) => context.workspace.tools.from_space_view3d_mode(mode, kw({ create: false })));
+const workspaceTool = (mode = contextMode()) => toolsystem.python((context) => context.workspace.tools.from_space_view3d_mode(mode, kw({ create: false })));
 
 // Blender's toolbar per mode: groups in parentheses, separators as -.
 const listing = (mode) => [...panel.tools_from_context({ mode })]
@@ -50,7 +51,7 @@ const layout = { column: () => layout, row: () => layout, label() {}, operator: 
 const drawToolbar = () => toolsystem.python((context) => panel.draw_cls(layout, context));
 // wm.tool_set_by_id, as the toolbar's buttons and Blender's keymap run it: W cycles the select group.
 // Blender redraws the toolbar after each change; a cycle goes on from the tool it shows.
-const set = (props) => { const result = invokeOperator('wm.tool_set_by_id', props, {}); drawToolbar(); return result; };
+const set = (props) => { const { status } = area.inContext(RGN_TYPE_WINDOW, () => blender.run('wm.tool_set_by_id', props)); drawToolbar(); return status; };
 drawToolbar();
 for (const expected of ['builtin.select_circle', 'builtin.select_lasso', 'builtin.select', 'builtin.select_box']) {
   set({ name: 'builtin.select_box', cycle: true });
@@ -62,27 +63,28 @@ assert.equal(world.toolsystem.active('OBJECT').gizmo_group, 'VIEW3D_GGT_xform_gi
 // Off its gizmo the Move tool drags with the fallback tool, the select tool the toolbar shows.
 assert.deepEqual(world.toolsystem.keymaps('OBJECT', { visible: true }), ['3D View Tool: Select Box (fallback)', '3D View Tool: Move']);
 assert.deepEqual(world.toolsystem.keymaps('OBJECT', { visible: true, highlight: true }), ['3D View Tool: Move', '3D View Tool: Select Box (fallback)']);
-assert.equal(set({ name: 'builtin.no_such_tool' }), 'CANCELLED');
+assert.equal(set({ name: 'builtin.no_such_tool' }), OPERATOR_CANCELLED);
 // A mode keeps its own tool.
-editMode = 'EDIT_MESH';
+modeSet('EDIT');
 assert.equal(world.toolsystem.active('EDIT_MESH').idname, 'builtin.select_box');
 set({ name: 'builtin.extrude_region' });
 assert.equal(world.toolsystem.active('EDIT_MESH').keymap, '3D View Tool: Edit Mesh, Extrude Region');
 assert.equal(world.toolsystem.active('OBJECT').idname, 'builtin.move');
-editMode = 'OBJECT';
+modeSet('OBJECT');
 // A mode's default tool is set in that mode, whatever mode the file opened in (a file saved in Pose Mode asks for
 // Object Mode's tool first).
-editMode = 'POSE';
+blender.run('object.armature_add');
+modeSet('POSE');
 assert.equal(world.toolsystem.active('SCULPT')?.idname, 'builtin.brush');
 assert.equal(world.toolsystem.active('POSE').idname, 'builtin.select_box');
-editMode = 'OBJECT';
+modeSet('OBJECT');
 
 // The active tool's keymap runs first, with the settings the tool stores (the Select Box mode in the tool header).
 const ran = [];
 registerOperator('view3d.select_box', { run: (props) => { ran.push(['box', props.mode ?? 'SET']); } });
 registerOperator('view3d.select', { run: (props) => { ran.push(['select', !!props.deselect_all]); return props.select_passthrough ? 'PASS_THROUGH' : 'FINISHED'; } });
 registerOperator('transform.translate', { run: (props) => { ran.push(['move', !!props.release_confirm]); } });
-const mode = () => editMode;
+const mode = contextMode;
 const keys = keymapHandler(() => [...world.toolsystem.keymaps(mode()), 'Object Mode', '3D View'], () => true,
   (name, idname) => world.toolsystem.keymapProperties(mode(), name, idname));
 const event = (value, modifiers = {}) => ({ type: 'leftmouse', value, shift: false, ctrl: false, alt: false, ...modifiers });
@@ -111,6 +113,6 @@ const box = boxRegion({ xmin: 0, xmax: 10, ymin: 0, ymax: 10 }), lasso = lassoRe
 assert.ok(box.point([5, 5]) && !box.point([11, 5]) && box.edge([-5, 5], [15, 5]) && !box.edge([-5, -5], [-1, 20]));
 assert.ok(lasso.point([2, 2]) && !lasso.point([8, 8]) && lasso.edge([-5, 2], [20, 2]));
 assert.ok(circle.point([3, 4]) && !circle.point([4, 4]) && circle.edge([-10, 1], [10, 1]) && !circle.edge([-10, 6], [10, 6]) && !circle.edgesInsideFirst);
-assert.ok(changes.length >= 8);
+assert.deepEqual(changes, ['OBJECT', 'POSE'], "the page hears of a default tool it set: Object Mode's, and Sculpt Mode's in Pose Mode");
 
 console.log('Tool system: Blender\'s toolbar lists for Object and Edit Mode, default and cycled tools, and the active tool\'s keymap with its settings passed');

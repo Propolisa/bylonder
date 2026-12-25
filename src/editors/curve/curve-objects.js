@@ -5,34 +5,26 @@
 import { CurveObject } from '../../blenkernel/curve/curve.js';
 
 export const curveData = (node) => node?.metadata?.wbCreation?.curve ?? null;
-export const isCurveObject = (node) => !!curveData(node);
 
 export function createCurveObjects(world) {
-  // The object in Edit Mode, whose data is its edit data: { node, data(), update(fn) } (editcurve.js).
-  let editing = null;
-
   return {
-    // A curve object's data as it is now (the edit data in Edit Mode).
-    data: (node) => (editing?.node === node ? editing.data() : curveData(node)),
+    // A curve object's data as it is now (the edit data in Edit Mode, whose selection no recipe follows).
+    data(node) { return node.metadata?.wbMode === 'EDIT' ? { ...this.object(node).data, modifiers: curveData(node).modifiers } : curveData(node); },
     // Changes a copy of its data with fn and sets it, as an RNA write does.
     update(node, fn) {
-      if (editing?.node === node) return editing.update(fn);
-      const data = structuredClone(curveData(node));
+      const data = structuredClone(this.data(node));
       fn(data);
       this.set(node, data);
     },
-    set editing(session) { editing = session; },
     // Sets a curve object's data: Main takes it, evaluates and draws it.
     set(node, data) {
       node.metadata = { ...node.metadata, wbCreation: { curve: data } };
       world.mainSync?.objectChanged(node);
     },
-    // Main's curve or text object of the node, for Edit Mode and operators.
+    // Main's curve or text object of the node.
     object(node) {
       world.mainSync.flush(false);
       return new CurveObject(curveData(node).type, node.name, world.mainSync.objectOf(node), world.mainSync.blender);
     },
   };
 }
-
-export { CurveObject };

@@ -1018,8 +1018,10 @@ const checks = {
   },
 
   // Edit Mode on a curve or a text object is Blender's on Main's own object, whose evaluation the view draws: a Bézier
-  // curve's points extrude, and a text takes typed characters.
-  async "Edit Curve extrudes a Bézier curve's points, Edit Text types into a text object"() {
+  // curve's points extrude, undo and redo, a box selects them and Numpad . (view3d.view_selected) frames them, and a text
+  // takes typed characters.
+  async "Edit Curve extrudes, undoes, box selects and frames a Bézier curve's points, Edit Text types into a text object"() {
+    const editing = (on) => app.until((b, on) => (b.editor.selection.active?.metadata.wbMode === "EDIT") === on, on);
     const named = (prefix) => app.bylonder((b, prefix) => {
       const node = b.world.objects.find((n) => n.name.startsWith(prefix) && !n.metadata?.wbDeleted);
       return node && { points: node.metadata.wbCreation.curve.splines?.flatMap((s) => s.bezier_points ?? s.points).length, body: node.metadata.wbCreation.curve.text?.body,
@@ -1029,7 +1031,7 @@ const checks = {
     await app.until((b) => b.world.objects.some((n) => n.name.startsWith("BézierCurve")));
     await app.hover();
     await app.page.keyboard.press("Tab");
-    await app.until((b) => b.world.editMode.active);
+    await editing(true);
     await app.page.keyboard.press("a");
     await expectStats(({ Verts }) => Verts?.[0] === 2 && Verts[1] === 2);
     await app.page.keyboard.press("e");
@@ -1037,22 +1039,37 @@ const checks = {
     await app.click(0.6, 0.3);
     // Both selected ends extrude, as in Blender.
     await expectStats(({ Verts }) => Verts?.[1] === 4);
+    await app.page.keyboard.press("Control+z");
+    await expectStats(({ Verts }) => Verts?.[1] === 2);
+    await app.page.keyboard.press("Control+Shift+z");
+    await expectStats(({ Verts }) => Verts?.[1] === 4);
+    await app.page.keyboard.press("Alt+a");
+    await expectStats(({ Verts }) => Verts?.[0] === 0);
+    await app.page.keyboard.press("b");
+    await app.hover(0.1, 0.1);
+    await app.page.mouse.down();
+    await app.hover(0.9, 0.9);
+    await app.page.mouse.up();
+    await expectStats(({ Verts }) => Verts?.[0] === 4);
+    const eye = () => app.bylonder((b) => b.views.input.camera.position.asArray()), before = await eye();
+    await app.page.keyboard.press("NumpadDecimal");
+    await app.until((b, p) => b.views.input.camera.position.asArray().some((v, i) => Math.abs(v - p[i]) > 0.1), before);
     await app.page.keyboard.press("Tab");
-    await app.until((b) => !b.world.editMode.active);
+    await editing(false);
     const curve = await named("BézierCurve");
     assert.equal(curve.points, 4, "the extruded points are the curve's");
     assert.ok(curve.drawn > 0, "the curve is drawn");
     await app.bylonder((b) => b.runOperator("object.text_add"));
     await app.until((b) => b.world.objects.some((n) => n.name.startsWith("Text")));
-    const before = (await named("Text")).drawn;
+    const { drawn } = await named("Text");
     await app.page.keyboard.press("Tab");
-    await app.until((b) => b.world.editMode.active);
+    await editing(true);
     await app.page.keyboard.type("X");
     await app.page.keyboard.press("Tab");
-    await app.until((b) => !b.world.editMode.active);
+    await editing(false);
     const text = await named("Text");
     assert.equal(text.body, "TextX");
-    assert.ok(text.drawn > before, `the new letter is drawn: ${before} to ${text.drawn}`);
+    assert.ok(text.drawn > drawn, `the new letter is drawn: ${drawn} to ${text.drawn}`);
   },
 
   // Blender's Add Light makes an Area light Babylon draws as its rectangular area light, of Blender's size.
@@ -1962,20 +1979,6 @@ const checks = {
     await app.page.keyboard.press("Control+z");
     await app.settled();
     assert.deepEqual(await state(), before);
-  } },
-
-  // Frame Selected (Numpad .) in curve Edit Mode frames the selected points with Blender's view3d.view_selected.
-  "Curve Edit Mode: Numpad . frames the selected points": { open: { link: "neon-sign", node: "Swoosh" }, async run() {
-    await app.bylonder((b) => b.editor.selection.replace([b.world.scene.getNodeByName("Swoosh")]));
-    await app.hover(0.5, 0.5);
-    await app.page.keyboard.press("Tab");
-    await app.settled();
-    await app.page.keyboard.press("a");
-    await app.settled();
-    const eye = () => app.bylonder((b) => b.views.input.camera.position.asArray());
-    const before = await eye();
-    await app.page.keyboard.press("NumpadDecimal");
-    await app.until((b, p) => b.views.input.camera.position.asArray().some((v, i) => Math.abs(v - p[i]) > 0.1), before);
   } },
 
   // The UV Editor shows its toolbar and tool settings, not its Sidebar, as Blender's UV Editing does, and N shows and

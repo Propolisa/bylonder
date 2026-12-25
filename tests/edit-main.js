@@ -46,3 +46,12 @@ export function editOnMain(mesh, selectmode = 1, transform = {}) {
   edit.selectClear(selectmode);
   return edit;
 }
+
+// A curve's points selected with their handles: [spline, point] pairs.
+export function selectPoints(ob, pairs) {
+  for (const [s, p] of pairs) {
+    const spline = ob.data.splines[s];
+    if (spline.type === 'BEZIER') Object.assign(spline.bezier_points[p], { select_control_point: true, select_left_handle: true, select_right_handle: true });
+    else spline.points[p].select = true;
+  }
+}

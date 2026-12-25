@@ -1,6 +1,7 @@
 // The Edit Mode overlay of the types Blender edits on Main without an editor of Bylonder's (object/main-modes.js), drawn
 // in the 3D Views from Main's data in the theme's colors: a lattice's points (its lines are the extras'), a metaball's
-// elements, a surface's control points and a Curves object's points and handles.
+// elements, a curve's or surface's control points, handles and normals, a text's cursor and selection and a Curves
+// object's points and handles.
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { Camera } from '@babylonjs/core/Cameras/camera.js';
 import { Material } from '@babylonjs/core/Materials/material.js';
@@ -12,6 +13,7 @@ import { CurveObject } from '../blenkernel/curve/curve.js';
 import { curves as curveTheme, view_3d as theme } from '../editors/interface/userdef-default-theme.js';
 import { toBlender } from '../editors/space_view3d/view3d-project.js';
 import { createControlPoints, createEditCurveOverlay, handleColor, vertexList } from './overlay-edit-curve.js';
+import { createEditTextOverlay } from './overlay-edit-text.js';
 import { setPoints } from './point-sprites.js';
 
 const pointColor = (selected) => (selected ? theme.vertex_select : theme.vertex);
@@ -28,9 +30,19 @@ function createLatticeOverlay(node) {
   };
 }
 
-const createSurfaceOverlay = (node, main) => {
-  const overlay = createEditCurveOverlay(node);
-  return { update: ({ ob }) => overlay.update(new CurveObject('CURVE', node.name, ob, main).data), dispose: overlay.dispose };
+const createCurveOverlay = (node, main) => {
+  const overlay = createEditCurveOverlay(node, { inFront: editedType(node) === 'CURVE' });
+  return {
+    ...overlay,
+    update({ ob }, { display_handle, show_curve_normals, normals_length }) {
+      const curve = new CurveObject('CURVE', node.name, ob, main);
+      overlay.update(curve.splines, { handles: display_handle, normals: show_curve_normals ? curve.normals : null, normalSize: normals_length });
+    },
+  };
+};
+const createTextOverlay = (node, main) => {
+  const overlay = createEditTextOverlay(node);
+  return { ...overlay, update: ({ ob }) => overlay.update(new CurveObject('FONT', node.name, ob, main).text) };
 };
 
 // CurveType and HandleType (BKE_curves.hh).
@@ -139,12 +151,17 @@ function createMetaballOverlay(node) {
   };
 }
 
-const OVERLAYS = { LATTICE: createLatticeOverlay, META: createMetaballOverlay, SURFACE: createSurfaceOverlay, CURVES: createCurvesOverlay };
+const OVERLAYS = { LATTICE: createLatticeOverlay, META: createMetaballOverlay, CURVE: createCurveOverlay, SURFACE: createCurveOverlay, FONT: createTextOverlay,
+  CURVES: createCurvesOverlay };
+const editedType = ({ metadata }) => (metadata?.wbMode === 'EDIT' ? metadata.wbType ?? metadata.wbCreation?.curve?.type : null);
 
-//   scene: Babylon's; sync(): the scene's (createMainSync); wake(): the views draw again.
-export function createMainEditOverlay({ scene, sync, wake }) {
+const SETTINGS = ['display_handle', 'show_curve_normals', 'normals_length'];
+
+//   scene: Babylon's; sync(): the scene's (createMainSync); settings(): the 3D View's overlay settings (view3d.js state);
+//   wake(): the views draw again.
+export function createMainEditOverlay({ scene, sync, settings = () => ({}), wake }) {
   const overlays = new Map();
-  let subscribed = null, unsubscribe = null, changed = true;
+  let subscribed = null, unsubscribe = null, changed = true, shown = {};
   // Main evaluates every change of the edit data, its selection and an object's mode.
   function follow(main) {
     if (main === subscribed) return;
@@ -153,25 +170,27 @@ export function createMainEditOverlay({ scene, sync, wake }) {
     unsubscribe = main?.onEvaluated(() => { changed = true; });
   }
   function redraw(main) {
-    const editing = new Set([...scene.transformNodes, ...scene.meshes].filter(({ metadata }) => metadata?.wbMode === 'EDIT' && OVERLAYS[metadata.wbType]));
+    const editing = new Set([...scene.transformNodes, ...scene.meshes].filter((node) => OVERLAYS[editedType(node)]));
     for (const [node, overlay] of overlays) if (!editing.has(node)) { overlay.dispose(); overlays.delete(node); }
     for (const node of editing) {
       const ob = main.objectOf(node);
       if (!ob) continue;
-      if (!overlays.has(node)) overlays.set(node, OVERLAYS[node.metadata.wbType](node, main.blender));
-      overlays.get(node).update({ ob, data: idStruct(ob).data });
+      if (!overlays.has(node)) overlays.set(node, OVERLAYS[editedType(node)](node, main.blender));
+      overlays.get(node).update({ ob, data: idStruct(ob).data }, shown);
     }
     if (editing.size) wake();
   }
   const frame = scene.getEngine().onBeginFrameObservable.add(() => {
     const main = sync();
     follow(main);
+    const view = settings();
+    if (SETTINGS.some((name) => view[name] !== shown[name])) [shown, changed] = [Object.fromEntries(SETTINGS.map((name) => [name, view[name]])), true];
     if (!main || !changed) return;
     changed = false;
     redraw(main);
   });
   return {
-    // Where the tools' gizmos of a mode show (Curves' Radius and Tilt), as Mesh Edit Mode's gizmoStats; null without a selection.
+    // Where the tools' gizmos of a mode show (a curve's Radius and Tilt), as Mesh Edit Mode's gizmoStats; null without a selection.
     gizmoStats(node) {
       const center = overlays.get(node)?.center?.();
       return center ? { center: toBlender(Vector3.TransformCoordinates(center, node.computeWorldMatrix(true))), normal: [0, 0, 1] } : null;

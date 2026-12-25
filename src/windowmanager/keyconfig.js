@@ -80,7 +80,9 @@ const EVENT_TYPES = { SPACEBAR: 'SPACE' };
 // Blender's wheel in and out are wheel up and down with the default zoom direction (wm_eventmatch).
 const KEYMAP_TYPES = { WHEELINMOUSE: 'WHEELUPMOUSE', WHEELOUTMOUSE: 'WHEELDOWNMOUSE' };
 const KM_ANY = -1;
-const TOOL_KEYMAP = / Tool: /;
+// The keymaps whose operators of Blender's the page runs too for events Blender's window left: the tools' (it has none), and
+// a mode's Tab, which the page takes over the 3D View's header as well, where its menus leave the pointer.
+const PAGE_KEYMAPS = / Tool: |^Object Non-modal$/;
 
 // wm_eventmatch for what Bylonder's events carry: no key modifiers yet, and Cmd counted as Ctrl.
 // A repeated key matches only items that take repeats; text input is any key press that types a character (`text`).
@@ -117,13 +119,12 @@ export function binding(names, event) {
 // them, those `active(name)` allows: the first item whose event matches and whose operator Bylonder runs with its
 // properties, and polls, is invoked; one that cancels or passes through lets the event go on. `defaults(name, idname)`
 // gives properties an item's own override (a tool's settings for its keymap). A `pageOnly` event runs only Bylonder's operators:
-// one Blender's window left unhandled, as Blender's own had their turn there. The window has no tool keymaps, so all of
-// theirs run.
+// one Blender's window left unhandled, as Blender's own had their turn there, but in PAGE_KEYMAPS.
 export function keymapHandler(names, active = () => true, defaults = () => ({})) {
   return (event) => {
     for (const name of (typeof names === 'function' ? names(event) : names).filter(active)) {
       for (const [idname, kmi, data] of keyconfig().get(name) ?? []) {
-        if (!matches(kmi, event) || (event.pageOnly && !TOOL_KEYMAP.test(name) && !ownsOperator(idname))) continue;
+        if (!matches(kmi, event) || (event.pageOnly && !PAGE_KEYMAPS.test(name) && !ownsOperator(idname))) continue;
         const result = invokeOperator(idname, { ...defaults(name, idname), ...Object.fromEntries(data?.properties ?? []) }, event);
         if (result === 'FINISHED|PASS_THROUGH') event.handled = true;
         if (!result || result === 'CANCELLED' || result === 'PASS_THROUGH' || result === 'FINISHED|PASS_THROUGH') continue;

@@ -84,16 +84,6 @@ export const takeOperatorPopup = () => {
 };
 export const pollOperator = (C, idname) => !!x.operator_poll(C, operatorTypes.get(idname));
 export const operatorNames = () => [...operatorTypes.keys()];
-// The enum property an operator's invoke offers as a menu (WM_menu_invoke), or null.
-function operatorMenuProperty(idname) {
-  const op = x.operator_new(operatorTypes.get(idname));
-  try {
-    const name = x.operator_menu_property(op);
-    return name ? cString(name) : null;
-  } finally {
-    x.operator_free(op);
-  }
-}
 // An enum property's items as the operator's UI lists them in a context (its item function, as Blender's menus call
 // it): [identifier, name] pairs.
 function operatorEnumItems(C, idname, prop) {
@@ -779,4 +769,4 @@ export const workbenchObjectColor = (ob, random) => withArrays([new Float32Array
 });
 
 // What subsystems with exports of their own (blenkernel/curve) reach the module through.
-export const moduleAccess = { x, withArrays, withString, cString, extractedMesh, ownedMesh, runOperator, pollOperator, operatorEnumItems, operatorMenuProperty };
+export const moduleAccess = { x, withArrays, withString, cString, extractedMesh, ownedMesh, runOperator, pollOperator, operatorEnumItems };

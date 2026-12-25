@@ -84,7 +84,7 @@ Babylon was the truth and Main a second model kept equal both ways. Where the co
 - **What still crosses from Babylon to Main**, until every editor writes Main: what code writes on Babylon's objects
   directly (`main-sync.js`, by setter hooks and a flush before Blender's code runs and before every undo push), the
   slices' state (scene settings, which materials and worlds exist and their names, other view layers' flags),
-  Bylonder's modifier stack, curve data while a curve is edited, and an armature's record.
+  Bylonder's modifier stack, and an armature's and a curve's record.
 - **Undo between pushes.** Bylonder can change Main after the last step without a push of its own; loading a step from
   the last one pushes Main as it is first (`undo-api.cc`), so the memfile step reuses only the data-blocks unchanged
   from it, as Blender's editors make sure by pushing after every change. What a running job's operator changed
@@ -97,9 +97,8 @@ Babylon was the truth and Main a second model kept equal both ways. Where the co
   `src/editors/mesh/editmesh-mode.js` is the editor's mode over it. A click and the region selections run Blender's
   `view3d.select`, `select_box`, `select_lasso` and `select_circle` from the page, picking as in X-ray
   (`view_xray_picking`: the module has no GPU select buffer, so there is no occlusion).
-  Lattices, metaballs, surfaces and Curves are the same (`src/editors/object/main-modes.js`), their points drawn from
-  Main's data (`src/draw/overlay-main-edit.js`). Only curves and texts have an Edit Mode of the page's
-  (`src/editors/curve/editcurve.js`), whose operators are Bylonder's while it runs (`when`).
+  Curves, texts, surfaces, lattices, metaballs and Curves objects are the same (`src/editors/object/main-modes.js`),
+  their points, handles, normals, text cursor and selection drawn from Main's data (`src/draw/overlay-main-edit.js`).
 - **GPU selection.** Blender's `view3d_gpu_select_ex` (a click, box select and the picks of objects' parts) runs on
   Blender's `gpu_select.cc` and `gpu_select_next.cc`, compiled in `gpu-select.cc`; the draw loop that would render
   select ids into the selection rectangle is that file's seam, answered for armatures in Edit and Pose Mode from the

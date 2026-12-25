@@ -39,7 +39,7 @@ const curve = (type) => ({
   splines,
   bevel_object: target('bevel_object'),
   taper_object: target('taper_object'),
-  is_editmode: (node, r) => r.world.editMode?.object === node,
+  is_editmode: (node) => node.metadata?.wbMode === 'EDIT',
 });
 
 export const curveStructs = {

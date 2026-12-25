@@ -62,8 +62,6 @@ import { offerSequencerSetup } from "./editors/space_sequencer/setup.js";
 import { createUI } from "./editors/interface/ui";
 import { createKeymap } from "./windowmanager/input/keymap.js";
 import { createMeshEditMode } from "./editors/mesh/editmesh-mode.js";
-import { createEditModes } from "./editors/object/edit-modes.js";
-import { createEditCurve } from "./editors/curve/editcurve.js";
 import { createCurveObjects } from "./editors/curve/curve-objects.js";
 import { registerObjectOperators, runBlenderOperator } from "./editors/object/object-operators.js";
 import { volumeProbeCaches } from "./draw/light-probes.js";
@@ -526,12 +524,10 @@ creator = createAddMesh(
 );
 commands.setBefore(() => creator.finish());
 world.curves = createCurveObjects(world);
-const editModeOptions = { world, editor, views, history, notify, changed: () => { refreshUI(); tagRedraw(); views.wake(); } };
-const editCurve = createEditCurve({ ...editModeOptions, curves: world.curves });
-world.editMode = createEditModes(createMeshEditMode({ world, selection: editor.selection, host: () => objectOperatorHost }), editCurve);
+world.editMode = createMeshEditMode({ world, selection: editor.selection, host: () => objectOperatorHost });
 // Edit Mode commits a pending Add, as changing mode does in Blender: its panel no longer adjusts the object.
 world.onModeChange = () => {
-  if (world.editMode?.active) creator.finish();
+  if (contextMode() !== "OBJECT") creator.finish();
   applyTool();
   tagRedraw();
   viewports().forEach((view) => view.sync());
@@ -554,7 +550,7 @@ const blenderRNA = createRNA({ world, selection: editor.selection, update: () =>
 // bpy.context for a 3D Viewport (blenkernel/context.js) and one of its regions, for what is drawn from Blender's scripts.
 world.blenderContext = (view, region) => createContext(blenderRNA, { space: view, region });
 // The mode the tool system and Blender's keymaps go by (context.mode).
-const contextMode = () => ({ MESH: "EDIT_MESH", CURVE: "EDIT_CURVE", FONT: "EDIT_TEXT" }[world.editMode.kind] ?? world.mainModes?.contextMode ?? "OBJECT");
+const contextMode = () => (world.editMode.active ? "EDIT_MESH" : world.mainModes?.contextMode ?? "OBJECT");
 // A scene without a camera looks through its first one, which becomes the scene's (view3d.view_camera, BKE_view_layer_camera_find).
 function lookThroughFirstCamera() {
   const [first] = world.sceneSettings?.camera() ? [] : world.sceneSettings?.cameras() ?? [];
@@ -568,14 +564,23 @@ const TOOL_GIZMOS = { "builtin.move": "move", "builtin.rotate": "rotate", "built
 const applyTool = () => {
   if (!world.wm?.modal && contextView()) editor.setMode((contextMode() === "OBJECT" && TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname]) || "select");
 };
+// The active tool changed: its gizmo and its toolbar button show it.
+const toolSet = () => { applyTool(); tagRedraw(); viewports().forEach((view) => view.sync()); };
+// Blender's operators set tools, of which nothing tells but the workspace's tool itself.
+let toolShown = null;
+const toolMayChange = () => {
+  const mode = contextMode(), now = `${mode} ${world.toolsystem.active(mode)?.idname}`;
+  if (now === toolShown) return;
+  toolShown = now;
+  toolSet();
+};
 // The 3D View operators act on: the context area's (wm-operators.js; other editors name their space), else the one under the pointer.
 const contextView = () => (typeof contextArea()?.space === "object" ? contextArea().space : activeView());
 world.toolsystem = createToolSystem({
   // The workspace's tools in Main, read in the context of the 3D View the window manager acts on (a view's toolbar in its
   // own area's toolbar region).
   inContext: (fn, view) => (view ? world.view3dArea(view).inContext(RGN_TYPE_TOOLS, fn) : world.view3dArea(contextView(), false).inContext(0, fn)),
-  mode: contextMode,
-  changed: () => { applyTool(); tagRedraw(); viewports().forEach((view) => view.sync()); },
+  changed: () => toolSet(),
 });
 // The tools' operators and the active tool's gizmos in the 3D View under the pointer.
 const tools = createView3DTools({
@@ -607,7 +612,7 @@ world.mainSync.debug = new URLSearchParams(location.search).has("sync-check");
 history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
-  pointer: () => editor.pointer, view: () => activeView(), inWindow: (idname, props, event) => view3dWindow.invoke(event.view ?? activeView(), idname, props) };
+  pointer: () => editor.pointer, view: () => activeView(), inWindow: (idname, props, event) => view3dWindow.invoke(event?.view ?? contextView(), idname, props) };
 setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, before: () => creator.finish() });
 registerObjectOperators({ editor, commands, creator });
 registerLightProbeOperators(world, () => commit());
@@ -680,12 +685,7 @@ const view3dArea = {
   get space() { return activeView(); },
   get ui() { return activeView()?.regions.blenderUI; },
 };
-view3dWindow = createView3DWindow({ views: viewports, takes: () => !editCurve.active, context: view3dArea, wake: () => views.wake() });
-// Frame Selected (Numpad .) is the page's so Curve Edit Mode, which keeps its input from Blender's window, has it too; in
-// every mode it runs Blender's in the view (Blender's window leaves operators the page registers to the page).
-registerOperators({
-  "view3d.view_selected": { reason: "Curve Edit Mode, which keeps its input from Blender's window, has it too; it runs Blender's own", run: (props, event) => (event?.view ? (view3dWindow.invoke(event.view, "view3d.view_selected", props), "FINISHED") : "CANCELLED") },
-});
+view3dWindow = createView3DWindow({ views: viewports, context: view3dArea, wake: () => views.wake(), acted: toolMayChange });
 // File > Import, Export, Link and Append: Main made current (an export's meshes filled) for the operator the file dialog
 // or File Browser runs in Blender's window, whose run makes the undo step (wm-areas.js), then what it changed drawn and
 // the libraries Main links from kept with the project.
@@ -702,7 +702,7 @@ world.view3dArea = (view, layout) => view3dWindow.area(view, layout);
 world.view3dInvoke = (view, idname, props, native) => view3dWindow.invoke(view, idname, props, native);
 // The modes Blender runs on Main: an armature's Edit and Pose Modes, Particle Edit Mode.
 world.mainModes = createMainModes({ sync: world.mainSync, selection: editor.selection, options: objectOperatorHost });
-const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, wake: () => views.wake() });
+const mainEditOverlay = createMainEditOverlay({ scene, sync: () => world.mainSync, settings: () => activeView()?.state ?? {}, wake: () => views.wake() });
 registerAddOperators(creator);
 world.dock = viewportDock;
 const outliners = new Set();
@@ -748,13 +748,12 @@ viewportDock.setFactory("nodes", (host, id, place) => mountNodes(host, id, place
 const refreshNodes = () => nodeEditors.forEach((each) => each.refresh());
 world.openNodeEditor = (type) => { nodeEditor.setType(type); viewportDock.show("nodes"); };
 for (const source of [documentState, world.particles, world.modifiers]) source.subscribe(refreshNodes);
-world.modifiers.subscribe(() => world.editMode.modifiersChanged());
 viewportDock.setFactory('properties',(host,id)=>ui.create(host,id));
 // The Timeline, Dope Sheet, Graph Editor and Nonlinear Animation: Blender's animation editors, each area its own space (editors/animation).
 const unsubscribeAnimation = animation.subscribe(() => { if (!world.wm?.modal) {editor.selection.sync();refreshUI();} });
 // The object in Edit Mode with its edit mesh, whose UVs the UV Editor shows.
 const editObject = () => {
-  const ob = world.editMode.kind === "MESH" ? world.mainSync.objectOf(world.editMode.object) : null;
+  const ob = world.mainSync.objectOf(world.editMode.object);
   const edit = ob && world.mainSync.blender.editMesh(ob);
   return edit ? { ob, mesh: edit.mesh } : null;
 };
@@ -966,13 +965,12 @@ function undoRedo(redo) {
   creator.finish();
   redo ? history.redo() : history.undo();
   editor.reconcile();
-  world.editMode.reload();
   blenderAreas.redrawAreas();
 }
 // Keys the window manager takes: not those typed into fields, meant for the Video Sequencer (its menu commands
 // run as synthetic key events), for an open dialog or menu, or that a widget takes itself (data-takes-keys). A held key
-// repeats in Blender's own areas, whose keymap items say whether they take it.
-const acceptsKey = (e) => e.isTrusted && (!e.repeat || blenderAreas.takes(e)) && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
+// repeats in Blender's own areas, whose keymap items say whether they take it, and as a text is typed.
+const acceptsKey = (e) => e.isTrusted && (!e.repeat || blenderAreas.takes(e) || contextMode() === "EDIT_TEXT") && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
   // An open popover takes every key, as Blender's popups do (block-view.js).
   !document.querySelector(".bl-popover-block") &&
   !e.target.closest('input,textarea,select,[contenteditable="true"],.bl-outliner,.wm-area,[data-game-input]') &&
@@ -983,8 +981,7 @@ const viewAt = (e) => (e ? views.all.find((v) => v.canvas === e.target) ?? null 
 const inView = (event) => !!event?.view;
 // The page runs every gesture; Mesh Edit Mode (editmesh-mode.js) and the modes Blender runs on Main (main-modes.js)
 // select by Blender's operators, the others in the page.
-const blenderSelect = () => (world.editMode.kind === "MESH" ? world.editMode : !world.editMode.active && world.mainModes.mode() ? world.mainModes : null);
-const selectRegion = (view, region, mode) => (world.editMode.active ? world.editMode : editor).selectRegion(view, region, mode);
+const blenderSelect = () => (world.editMode.active ? world.editMode : world.mainModes.mode() ? world.mainModes : null);
 // The 3D View's and screen's operators Bylonder runs, on the view under the pointer.
 registerOperators({
   "ed.undo": { run: () => undoRedo(false) },
@@ -1006,12 +1003,12 @@ registerOperators({
   "screen.area_swap": { poll: () => !!areaEdge, run: () => viewportDock.swap(...areaEdge.areas) },
   "screen.area_join": { poll: () => !!areaEdge?.keep, run: () => viewportDock.join(areaEdge.keep, areaEdge.remove) },
   // Picks and boxes in the mode's own way; tools' keymaps run them with the tool's settings.
-  "view3d.select": { poll: (props, event) => inView(event), run: (props, event) => (world.editMode.active ? world.editMode : world.mainModes.mode() ? world.mainModes : editor).selectOperator(event, props) },
-  "view3d.select_box": { run: (props, event) => (world.editMode.active ? world.editMode : world.mainModes.mode() ? world.mainModes : editor).selectBox({ ...event, view: event?.view ?? activeView() }, props) },
+  "view3d.select": { poll: (props, event) => inView(event), run: (props, event) => (blenderSelect() ?? editor).selectOperator(event, props) },
+  "view3d.select_box": { run: (props, event) => (blenderSelect() ?? editor).selectBox({ ...event, view: event?.view ?? activeView() }, props) },
   "view3d.select_lasso": {
     poll: (props, event) => inView(event),
     run: ({ mode = "SET" }, event) => {
-      startGestureLasso(world.wm, { begin: event, select: (path) => (blenderSelect() ? blenderSelect().selectLasso(event.view, path, mode) : selectRegion(event.view, lassoRegion(path), mode)) });
+      startGestureLasso(world.wm, { begin: event, select: (path) => (blenderSelect() ? blenderSelect().selectLasso(event.view, path, mode) : editor.selectRegion(event.view, lassoRegion(path), mode)) });
     },
   },
   "view3d.select_circle": {
@@ -1019,7 +1016,7 @@ registerOperators({
     run: ({ mode = "SET", radius = 25, wait_for_input = true }, event) => {
       const view = event.view ?? activeView();
       startGestureCircle(world.wm, { at: event, radius, waitForInput: wait_for_input, mode,
-        select: (center, r, m) => (blenderSelect() ? blenderSelect().selectCircle(view, center, r, m) : selectRegion(view, circleRegion(center, r), m)) });
+        select: (center, r, m) => (blenderSelect() ? blenderSelect().selectCircle(view, center, r, m) : editor.selectRegion(view, circleRegion(center, r), m)) });
     },
   },
   "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
@@ -1033,7 +1030,6 @@ registerOperators({
     poll: (props) => editor.selection.size > 0 || !!props.cursor_transform,
     run: (props, event) => {
       creator.finish();
-      if (world.editMode.active && !props.cursor_transform) return world.editMode.module(idname, props, event);
       return runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event });
     },
   }])),
@@ -1115,15 +1111,14 @@ const bylonderKeys = createKeymap([
   { keys: "ESC", poll: () => renderHost.busy || !world.wm.modal, run: () => renderHost.escape() },
   { keys: "Shift Ctrl I", poll: () => inspectorKey() && !!hoveredScene(), run: () => inspector(hoveredScene()) },
 ]);
-// Blender's keymaps a 3D View runs: the active tool's and its fallback's, the mode's (Object Mode, Mesh, Curve, Font, Armature, Pose or Particle), then the
+// Blender's keymaps a 3D View runs: the active tool's and its fallback's, the mode's (Object Mode, Mesh or main-modes.js's), then the
 // 3D View's and the window's. Tool keymaps run with the tool's settings.
 const view3dKeys = keymapHandler(
-  (event) => [...world.toolsystem.keymaps(contextMode(), gizmoState(event)), "Object Mode", "Mesh", "Curve", "Font", ...world.mainModes.keymaps, "Object Non-modal", "3D View", "3D View Generic", "Frames", "Screen", "Window"],
-  (name) => (({ "Object Mode": !world.editMode.active, Mesh: world.editMode.kind === "MESH", Curve: /^EDIT_(CURVE|SURFACE)$/.test(contextMode()),
-    Font: world.editMode.kind === "FONT" })[name] ?? true) && world.mainModes.keymapActive(name),
+  (event) => [...world.toolsystem.keymaps(contextMode(), gizmoState(event)), "Object Mode", "Mesh", ...world.mainModes.keymaps, "Object Non-modal", "3D View", "3D View Generic", "Frames", "Screen", "Window"],
+  (name) => ({ "Object Mode": !world.editMode.active, Mesh: world.editMode.active }[name] ?? true) && world.mainModes.keymapActive(name),
   (name, idname) => world.toolsystem.keymapProperties(contextMode(), name, idname));
 const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
-// The handler stack below modal handlers: the gizmo map, the mode's own keymaps, then Blender's and Bylonder's.
+// The handler stack below modal handlers: the gizmo map, then Blender's keymaps and Bylonder's.
 // The gizmo map's handler comes first: a press on the tool's gizmo is the gizmo's (Babylon's transform gizmos drag
 // themselves; the tools' gizmos run their keymaps).
 const gizmoState = (event) => (contextMode() !== "OBJECT" || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
@@ -1132,7 +1127,7 @@ const gizmoKeys = (event) => (event.type === "leftmouse" && event.value === "PRE
 const windowKeys = keymapHandler(["Screen", "Window"]);
 const otherEditorKeys = (event) => !event.native?.target?.closest?.(".bl-properties,.bl-preferences") && windowKeys(event);
 const view3dLayer = (keys) => blenderAreas.outsideAreas((event) => (overOtherEditor(event.native) ? keys === blenderKeymaps && otherEditorKeys(event) : keys(event)));
-const keyLayers = () => [blenderAreas.areaKeys, ...(activeView() ? [gizmoKeys, world.editMode.keymap, blenderKeymaps] : [blenderKeymaps]).map(view3dLayer), bylonderKeys];
+const keyLayers = () => [blenderAreas.areaKeys, ...(activeView() ? [gizmoKeys, blenderKeymaps] : [blenderKeymaps]).map(view3dLayer), bylonderKeys];
 
 let last = 0, lastRest = "";
 // Once per animation frame, before views decide whether to render.
@@ -1181,7 +1176,6 @@ function dispose() {
   creator.dispose();
   world.hud.dispose();
   tools.dispose();
-  world.editMode.dispose();
   nodeEditor.dispose();
   documentState.dispose();
   world.particles.dispose();

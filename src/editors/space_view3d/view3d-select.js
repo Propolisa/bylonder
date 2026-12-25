@@ -1,9 +1,5 @@
 // The regions of box, lasso and circle select (view3d_select.cc), for the modes that select in the page.
 
-// eSelectOp: SET replaces, ADD extends (Shift), SUB subtracts (Ctrl), AND intersects, XOR toggles.
-export const SEL_OP_ADD = 1, SEL_OP_SUB = 2, SEL_OP_SET = 3, SEL_OP_AND = 4, SEL_OP_XOR = 5;
-export const SEL_OPS = { ADD: SEL_OP_ADD, SUB: SEL_OP_SUB, SET: SEL_OP_SET, AND: SEL_OP_AND, XOR: SEL_OP_XOR };
-
 const segmentsCross = (p, q, s, t) => {
   const d = (q[0] - p[0]) * (t[1] - s[1]) - (q[1] - p[1]) * (t[0] - s[0]);
   if (!d) return false;

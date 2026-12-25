@@ -1,48 +1,43 @@
+// Blender's Curve and Text objects evaluated, edited and laid out by Blender's code on Main's objects, against Blender
+// 5.2's results (tools/blender-reference/curve-fixtures.py): splines after Edit Mode operators and the evaluated mesh.
+// Every curve and font operator, and input in the 3D View, are curve-edits.js's.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { CurveObject, View3DRegion, evaluateCurve } from '../src/blenkernel/curve/curve.js';
+import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
+import { contextStruct, setContextPointer } from '../src/python/bpy_rna.js';
+import { CurveObject } from '../src/blenkernel/curve/curve.js';
+import { selectPoints } from './edit-main.js';
 
-// Blender's Curve and Text objects evaluated, edited and laid out by Blender's code in the module, against Blender
-// 5.2's results (tools/blender-reference/curve-fixtures.py): splines after Edit Mode operators and the evaluated mesh.
-const dir = new URL('./fixtures/curves/', import.meta.url);
+const dir = new URL('./fixtures/curves/', import.meta.url), read = (file) => JSON.parse(fs.readFileSync(new URL(file, dir)));
 // Results known to differ, with the reason.
 const EDGE_ORDER = "edge order: mesh_calc_edges splits its work by Blender's thread count, one in the module (the same edges)";
 const KNOWN = { 'text-box-scale.json': EDGE_ORDER, 'text-extrude-bevel.json': EDGE_ORDER, 'text-justify-box.json': EDGE_ORDER };
 
-const TYPES = { 'object.text_add': 'FONT' };
-// What an Add operator does for a new object that adding to the edit object does not (curvesurf_prim_add, where every
-// primitive passes `type & CU_PRIM_PATH`).
-const NEW_OBJECT = { use_path: true, dimensions: '3D' };
-
-// An object as a case adds it: a curve primitive by its operator in Edit Mode, then the case's settings and text.
-function add(c, objects) {
-  const object = new CurveObject(TYPES[c.add] ?? 'CURVE');
-  if (!TYPES[c.add]) {
-    object.enter();
-    const { status, report } = object.run(c.add);
-    assert.equal(status, 4, `${c.add}: ${report}`);
-    object.exit();
-    object.settings = NEW_OBJECT;
-  }
-  if (c.body !== undefined) object.text = { ...object.text, body: c.body, format: null };
-  if (c.format) {
-    const text = object.text;
-    object.text = { ...text, format: text.format.map(([flag, mat, kern]) => [flag | (c.format.use_underline ? 4 : 0) | (c.format.use_small_caps ? 16 : 0) | (c.format.use_bold ? 1 : 0), mat, kern]) };
-  }
-  for (const [path, value] of Object.entries(c.set ?? {})) object.setPath(path, value);
-  return object;
+const main = new BlenderMain();
+setContextPointer(main.C);
+const run = (idname, props) => main.run(idname, props);
+const activeObject = () => contextStruct().object;
+const dataOf = (ob) => new CurveObject(ob.type, ob.name, ob.as_pointer(), main);
+function clear() {
+  if (activeObject() && activeObject().mode !== 'OBJECT') run('object.mode_set', { mode: 'OBJECT' });
+  run('object.select_all', { action: 'SELECT' });
+  run('object.delete');
 }
 
-const selectOnly = (object, pairs) => {
-  const data = object.data;
-  data.splines.forEach((s, i) => (s.bezier_points ?? s.points).forEach((p, j) => {
-    const on = pairs.some(([a, b]) => a === i && b === j);
-    if (s.bezier_points) Object.assign(p, { select_left_handle: on, select_control_point: on, select_right_handle: on });
-    else p.select = on;
-  }));
-  object.data = data;
-};
-
+// The struct and property an RNA path (`a.b[1].c`) names, set as Blender's RNA sets it.
+function setPath(owner, path, value) {
+  const parts = [...path.matchAll(/(\w+)(?:\[(\d+)\])?/g)].map(([, name, index]) => [name, index]), [name] = parts.pop();
+  for (const [part, index] of parts) owner = index === undefined ? owner[part] : owner[part][index];
+  owner[name] = value;
+}
+function add(c, targets = {}) {
+  run(c.add);
+  const ob = activeObject();
+  if (c.body !== undefined) ob.data.body = c.body;
+  for (const [key, value] of Object.entries(c.format ?? {})) for (const char of ob.data.body_format) char[key] = value;
+  for (const [path, value] of Object.entries(c.set ?? {})) setPath(ob.data, path, targets[value] ?? value);
+  return ob;
+}
 const close = (a, b) => Math.abs(a - b) <= 1e-4;
 const sameNumbers = (a, b) => a.length === b.length && a.every((v, i) => close(v, b[i]));
 
@@ -78,72 +73,42 @@ function compareMesh(mesh, expected) {
 }
 
 const failed = [], known = [];
-for (const file of fs.readdirSync(dir).sort()) {
-  const { case: c, curve, mesh } = JSON.parse(fs.readFileSync(new URL(file, dir)));
-  const made = [];
+const attempt = (name, fn) => {
   try {
-    const targets = {};
-    if (c.target) {
-      const target = add(c.target, made);
-      made.push(target);
-      targets.TARGET = { data: target.data };
-    }
-    const object = add(c, made);
-    made.push(object);
-    if (c.select || c.edit) {
-      object.enter();
-      if (c.select) selectOnly(object, c.select);
-      // An operator may cancel, as in Blender (style_toggle without a selection); the result is compared after all.
-      for (const [idname, props] of c.edit ?? []) {
-        const { status } = object.run(idname, props);
-        if (!status) throw new Error(`${idname} does not poll`);
-      }
-      object.exit();
-    }
-    const data = object.data;
-    const problem = (curve.body !== undefined && data.text.body !== curve.body && `body is ${JSON.stringify(data.text.body)}`) ||
-      compareSplines(data.splines, curve.splines) ||
-      (data.settings.dimensions !== curve.dimensions && `dimensions ${data.settings.dimensions}`) ||
-      compareMesh(evaluateCurve(data, { targets, modifiers: (c.modifiers ?? []).map(([type, values]) => {
-        const { object: target, ...rest } = values;
-        return { type, values: rest, targets: target ? { object: target } : {} };
-      }) }), mesh);
-    if (problem) (KNOWN[file] ? known : failed).push(`${file}: ${problem}`);
+    const problem = fn();
+    if (problem) (KNOWN[name] ? known : failed).push(`${name}: ${problem}`);
   } catch (error) {
     if (process.env.STACK) console.error(error.stack);
-    failed.push(`${file}: ${error.message}`);
-  } finally {
-    made.forEach((o) => o.free());
+    failed.push(`${name}: ${error.message ?? error}`);
   }
-}
+};
+const cases = fs.readdirSync(dir).filter((file) => !/^(operators|events)\.json$/.test(file)).sort();
+for (const file of cases) attempt(file, () => {
+  const { case: c, curve, mesh } = read(file);
+  clear();
+  const targets = c.target ? { TARGET: add(c.target) } : {};
+  if (c.target) targets.TARGET.select_set(false);
+  const ob = add(c, targets);
+  if (c.select || c.edit) {
+    run('object.mode_set', { mode: 'EDIT' });
+    if (c.select) {
+      run('curve.select_all', { action: 'DESELECT' });
+      selectPoints(ob, c.select);
+    }
+    // An operator may cancel, as in Blender (style_toggle without a selection); the result is compared after all.
+    for (const [idname, props] of c.edit ?? []) if (!run(idname, props).status) throw new Error(`${idname} does not poll`);
+    run('object.mode_set', { mode: 'OBJECT' });
+  }
+  for (const [type, props] of c.modifiers ?? []) {
+    const md = ob.modifiers.new(type, type);
+    for (const [key, value] of Object.entries(props)) md[key] = targets[value] ?? value;
+  }
+  main.evaluate();
+  const data = dataOf(ob).data;
+  return (curve.body !== undefined && data.text.body !== curve.body && `body is ${JSON.stringify(data.text.body)}`) || compareSplines(data.splines, curve.splines) ||
+    (data.settings.dimensions !== curve.dimensions && `dimensions ${data.settings.dimensions}`) || compareMesh(main.evaluatedMesh(ob.as_pointer()), mesh);
+});
+
 assert.deepEqual(failed, [], 'Curve and text results that differ from Blender');
 assert.equal(known.length, Object.keys(KNOWN).length, 'A known difference is gone: remove it from KNOWN');
-// Region selects and the text cursor click in a top orthographic 3D View, 200 pixels across 10 units: Blender's
-// region select (nurbs_foreachScreenVert, eSelectOp) and font.selection_set run in the module.
-const region = new View3DRegion();
-region.set({ width: 200, height: 200, viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 1] });
-const pixel = (x, y) => [100 + 20 * x, 100 + 20 * y];
-const circle = new CurveObject('CURVE');
-circle.enter();
-circle.run('curve.primitive_bezier_circle_add');
-const flags = () => circle.data.splines[0].bezier_points.map((p) => [p.select_left_handle, p.select_control_point, p.select_right_handle].map(Number).join(''));
-const inBox = ([x0, y0], [x1, y1]) => (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-// The right point's center alone: SET deselects its visible handles and every other point.
-assert.ok(circle.selectRegion(region, inBox(pixel(0.5, -0.2), pixel(1.5, 0.2))));
-assert.deepEqual(flags(), ['000', '000', '010', '000'], 'box select (SET) selects the center inside and deselects the rest');
-// Handles are drawn for selected points only (SELECTED), so the top point's handle-free center is tested alone.
-assert.ok(circle.selectRegion(region, inBox(pixel(-0.2, 0.8), pixel(0.8, 1.2)), { sel_op: 1 }));
-assert.deepEqual(flags(), ['000', '111', '010', '000'], 'box select (ADD) of a point whose handles are hidden selects all three');
-assert.ok(circle.selectRegion(region, (x, y) => Math.hypot(x - pixel(0, 1)[0], y - pixel(0, 1)[1]) <= 5, { sel_op: 2, circle: true }));
-assert.deepEqual(flags(), ['000', '101', '010', '000'], 'circle select (SUB) deselects the centers inside the circle');
-circle.free();
-const text = new CurveObject('FONT');
-text.enter();
-const clickAt = (x) => {
-  text.invoke(region, 'font.selection_set', { type: 'LEFTMOUSE', value: 'PRESS', x: pixel(x, 0.2)[0], y: pixel(x, 0.2)[1] });
-  text.modal(region, { type: 'LEFTMOUSE', value: 'RELEASE', x: pixel(x, 0.2)[0], y: pixel(x, 0.2)[1] });
-  return text.text.pos;
-};
-assert.deepEqual([0.1, 0.6, 1.2, 2].map(clickAt), [0, 1, 2, 4], 'a click puts the text cursor at the nearest character boundary');
-text.free();
-console.log(`Curves and text: ${fs.readdirSync(dir).length} cases match Blender 5.2 (splines after Edit Mode operators and transforms, evaluated meshes, text layout, text on a curve and the Curve modifier); ${known.length} known differences; region selects and the text cursor click by Blender's code`);
+console.log(`Curves and text: ${cases.length} cases match Blender 5.2 on Main's objects; ${known.length} known differences`);
