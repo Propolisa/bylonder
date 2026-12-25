@@ -1106,8 +1106,10 @@ EXPORT(ui_button_press) int ui_button_press(bContext *C, Button *but, int value)
     return 0;
   }
   if (is_toggle(but)) {
-    const bool on = value < 0 ? button_value_get(but) == 0.0 : value != 0;
-    button_value_set(but, on ? 1.0 : 0.0);
+    /* A flag's bit (a channel's expander) in its number, as apply_but_TOG sets it. */
+    const int flags = but->bit ? int(button_value_get(but)) : 0;
+    const bool on = value >= 0 ? value != 0 : but->bit ? !UI_BITBUT_TEST(flags, but->bitnr) : button_value_get(but) == 0.0;
+    button_value_set(but, !but->bit ? double(on) : on ? UI_BITBUT_VALUE_ENABLED(flags, but->bitnr) : UI_BITBUT_VALUE_DISABLED(flags, but->bitnr));
   }
   else if (ELEM(but->type, ButtonType::Row, ButtonType::ListRow, ButtonType::Tab)) {
     button_value_set(but, but->hardmax);
