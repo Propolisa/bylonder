@@ -67,10 +67,10 @@ const animationEditor = (title, from = "Timeline") => async (app) => {
 };
 
 // The visible animation editor's sidebar on a tab.
-const sidebarTab = (app, name) => app.frame().locator(".anim-sidebar:visible").getByRole("tab", { name }).click();
+const sidebarTab = (app, name) => app.frame().locator(".bl-area-side:visible").getByRole("tab", { name }).click();
 // The third channel row's centre below the channel region's top, as ui-shots.py clicks it (CHANNEL_ROW_2).
 async function clickChannelRow2(app) {
-  const canvases = await app.frame().locator("canvas.anim-channels:visible").all();
+  const canvases = await app.frame().locator("[data-editor] .shrink-0 > svg:visible").all();
   const boxes = await Promise.all(canvases.map((c) => c.boundingBox()));
   const box = boxes.sort((a, b) => b.height - a.height)[0];
   await app.page.mouse.click(box.x + 80, box.y + 67);
@@ -105,7 +105,7 @@ const SETUP = {
     await animationEditor("Graph Editor", "3D Viewport")(app);
     await sidebarTab(app, "Modifiers");
     for (const type of ["Generator", "Envelope"]) {
-      await app.frame().locator(".anim-sidebar:visible").getByRole("button", { name: "Add Modifier" }).click();
+      await app.frame().locator(".bl-area-side:visible").getByRole("button", { name: "Add Modifier" }).click();
       await app.frame().getByRole("menuitem", { name: type, exact: true }).click();
     }
     await app.page.mouse.move(...rest);
@@ -113,7 +113,7 @@ const SETUP = {
   "action-editor": async (app) => {
     const rest = await app.point(...REST);
     await animationEditor("Dope Sheet", "3D Viewport")(app);
-    await app.frame().locator(".anim-header:visible").first().getByRole("button", { name: "Dope Sheet" }).click();
+    await app.frame().locator(".bl-area-header:visible").getByRole("button", { name: "Dope Sheet" }).first().click();
     await app.frame().getByRole("menuitem", { name: "Action Editor", exact: true }).click();
     await app.page.mouse.move(...rest);
   },

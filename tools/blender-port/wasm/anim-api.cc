@@ -374,23 +374,9 @@ struct AnimArea : BylonderArea {};
 static ARegion *area_region(AnimArea *a, int regiontype) { return BKE_area_find_region_type(&a->area, regiontype); }
 
 
-/* The space's dope sheet filter text (bDopeSheet.searchstr, DopeSheet.filter_text) and flag (ADS_FLAG_*). */
-static bDopeSheet *space_dopesheet(SpaceLink *sl);
-extern "C" SpaceLink *anim_area_space(AnimArea *a);
-EXPORT(anim_dopesheet_search) char *anim_dopesheet_search(AnimArea *a) { return space_dopesheet(anim_area_space(a))->searchstr; }
-EXPORT(anim_dopesheet_flag) int anim_dopesheet_flag(AnimArea *a) { return space_dopesheet(anim_area_space(a))->flag; }
-EXPORT(anim_dopesheet_flag_set) void anim_dopesheet_flag_set(AnimArea *a, int flag)
-{
-  space_dopesheet(anim_area_space(a))->flag = eDopeSheet_Flag(flag);
-}
-
 /* A region's flags (RGN_FLAG_HIDDEN: shown or not), as the screen reads and sets them. */
 EXPORT(anim_region_flag) int anim_region_flag(ARegion *region) { return region ? region->flag : 0; }
 EXPORT(anim_region_flag_set) void anim_region_flag_set(ARegion *region, int flag) { region->flag = eRegion_Flag(flag); }
-
-/* The Graph Editor's 2D cursor value (SpaceGraph.cursorVal), the View panel's Cursor Y. */
-EXPORT(anim_graph_cursor) float anim_graph_cursor(AnimArea *a) { return static_cast<SpaceGraph *>(a->area.spacedata.first)->cursorVal; }
-EXPORT(anim_graph_cursor_set) void anim_graph_cursor_set(AnimArea *a, float value) { static_cast<SpaceGraph *>(a->area.spacedata.first)->cursorVal = value; }
 
 EXPORT(anim_area_space) SpaceLink *anim_area_space(AnimArea *a) { return static_cast<SpaceLink *>(a->area.spacedata.first); }
 
@@ -483,22 +469,6 @@ EXPORT(anim_area_settings) const int *anim_area_settings(AnimArea *a)
   settings[2] = space_dopesheet(sl)->filterflag;
   return settings;
 }
-EXPORT(anim_area_settings_set) void anim_area_settings_set(AnimArea *a, int flag, int filterflag, int around)
-{
-  SpaceLink *sl = anim_area_space(a);
-  if (sl->spacetype == SPACE_GRAPH) {
-    reinterpret_cast<SpaceGraph *>(sl)->flag = eGraphEdit_Flag(flag);
-    reinterpret_cast<SpaceGraph *>(sl)->around = char(around);
-  }
-  else if (sl->spacetype == SPACE_NLA) {
-    reinterpret_cast<SpaceNla *>(sl)->flag = eSpaceNla_Flag(flag);
-  }
-  else {
-    reinterpret_cast<SpaceAction *>(sl)->flag = eSAction_Flag(flag);
-  }
-  space_dopesheet(sl)->filterflag = eDopeSheet_FilterFlag(filterflag);
-}
-
 /* An FCurve's active keyframe (BKE_fcurve_active_keyframe_index), or -1. */
 EXPORT(anim_fcurve_active_key) int anim_fcurve_active_key(FCurve *fcu) { return BKE_fcurve_active_keyframe_index(fcu); }
 
@@ -558,12 +528,6 @@ EXPORT(anim_marker_add) void anim_marker_add(Scene *scene, int frame, int flag, 
   BLI_addtail(&scene->markers, marker);
 }
 
-/* The context's active Action (screen_context.cc's active_action), or null. */
-EXPORT(anim_active_action) bAction *anim_active_action(bContext *C)
-{
-  return static_cast<bAction *>(CTX_data_pointer_get(C, "active_action").data);
-}
-
 /* bAction's fields the Dope Sheet's Action panel shows: flag, frame_start, frame_end, and the ID name. */
 EXPORT(anim_action_layout) const int *anim_action_layout()
 {
@@ -602,30 +566,6 @@ EXPORT(anim_action_slot) const char *anim_action_slot(bAction *dna_action, int *
   *r_icon = ui::icon_from_idcode(slot->idtype);
   name = slot->identifier_without_prefix();
   return name.c_str();
-}
-
-namespace blender {
-/* graph_utils.cc (graph_intern.hh, internal to space_graph). */
-bAnimListElem *get_active_fcurve_channel(bAnimContext *ac);
-}  // namespace blender
-
-/* The context's active F-Curve, as the Graph Editor's sidebar panels find it (graph_panel_context), or null; its name
- * and icon as their Active F-Curve panel shows them (getname_anim_fcurve, else the owner ID type's icon). */
-EXPORT(anim_active_fcurve) FCurve *anim_active_fcurve(bContext *C, char *r_name, int *r_icon)
-{
-  bAnimContext ac;
-  if (!ANIM_animdata_get_context(C, &ac)) {
-    return nullptr;
-  }
-  bAnimListElem *ale = get_active_fcurve_channel(&ac);
-  if (!ale) {
-    return nullptr;
-  }
-  FCurve *fcu = static_cast<FCurve *>(ale->data);
-  const std::optional<int> icon = getname_anim_fcurve(r_name, ale->id, fcu);
-  *r_icon = icon ? *icon : (ale->id ? RNA_struct_ui_icon(ID_code_to_RNA_type(GS(ale->id->name))) : ICON_NONE);
-  MEM_delete(ale);
-  return fcu;
 }
 
 /* The header text an operator shows while it runs (ED_area_status_text), or null. */
@@ -821,36 +761,6 @@ EXPORT(anim_channel_keys) int anim_channel_keys(int index, float xmin, float xma
     out[7] = actkeyblock_get_valid_hold(&ak);
   }
   ED_keylist_free(keylist);
-  return count;
-}
-
-/* The F-Curves the Graph Editor draws (graph_draw_curves' filter), refreshed: written as the FCurve's address and the
- * unit mapping its keys are drawn with (ANIM_unit_mapping_get_factor: scale and offset of values). Returns the count. */
-EXPORT(anim_graph_curves) int anim_graph_curves(bContext *C, float *r_curves, int max)
-{
-  bAnimContext ac;
-  if (!ANIM_animdata_get_context(C, &ac)) {
-    return 0;
-  }
-  ListBaseT<bAnimListElem> elems = {nullptr, nullptr};
-  const int filter = ANIMFILTER_DATA_VISIBLE | ANIMFILTER_CURVE_VISIBLE | ANIMFILTER_FCURVESONLY | ANIMFILTER_NODUPLIS;
-  ANIM_animdata_filter(&ac, &elems, eAnimFilter_Flags(filter), ac.data, eAnimCont_Types(ac.datatype));
-  const short mapping_flag = ANIM_get_normalization_flags(ac.sl);
-  int count = 0;
-  for (bAnimListElem &ale : elems) {
-    if (count == max) {
-      break;
-    }
-    FCurve *fcu = static_cast<FCurve *>(ale.key_data);
-    float offset;
-    const float factor = ANIM_unit_mapping_get_factor(ac.scene, ale.id, fcu, mapping_flag, &offset);
-    float *out = r_curves + count * 3;
-    reinterpret_cast<uint32_t *>(out)[0] = uint32_t(uintptr_t(fcu));
-    out[1] = factor;
-    out[2] = offset;
-    count++;
-  }
-  ANIM_animdata_freelist(&elems);
   return count;
 }
 

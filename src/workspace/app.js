@@ -876,6 +876,7 @@ function unloadParked() {
 function stop() {
   unloadParked();
   runGeneration++;
+  commands.length = 0;
   frame?.remove();
   frame = null;
   if (runData) removeRun(runData.base).catch(console.warn);

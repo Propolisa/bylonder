@@ -105,10 +105,6 @@ export class AnimArea {
     const [flag, mode, filterflag, around] = new Int32Array(x.memory.buffer, x.anim_area_settings(this.pointer) >>> 0, 4);
     return { flag, mode, filterflag, around };
   }
-  set settings({ flag, filterflag, around }) {
-    const now = this.settings;
-    x.anim_area_settings_set(this.pointer, flag ?? now.flag, filterflag ?? now.filterflag, around ?? now.around);
-  }
   // The sizes the region's drawing and layout use (anim_ui_metrics), in pixels or its view's units.
   metrics(type = RGN_TYPE_WINDOW) {
     const m = new Float32Array(x.memory.buffer, x.anim_ui_metrics(x.anim_region_v2d(this.region(type))) >>> 0, 8);

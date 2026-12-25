@@ -1102,7 +1102,7 @@ const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
 // themselves; the tools' gizmos run their keymaps).
 const gizmoState = (event) => (world.editMode.active || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
 const gizmoKeys = (event) => (event.type === "leftmouse" && event.value === "PRESS" && !!editor.gizmoState(event).highlight) || tools.keymap(event);
-// A key over an editor that runs no keymaps of its own (the Export editor) runs the window's (undo, search, playback).
+// A key over an editor that runs no keymaps of its own (the Export editor) runs the window's (undo, search).
 const windowKeys = keymapHandler(["Screen", "Window"]);
 const otherEditorKeys = (event) => !event.native?.target?.closest?.(".bl-properties,.bl-preferences") && windowKeys(event);
 const view3dLayer = (keys) => blenderAreas.outsideAreas((event) => (overOtherEditor(event.native) ? keys === blenderKeymaps && otherEditorKeys(event) : keys(event)));
