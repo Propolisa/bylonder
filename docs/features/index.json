@@ -160,7 +160,7 @@
    "src/nodes/blender/compositor-nodes.js",
    "src/nodes/blender/compositor-io.js",
    "src/nodes/blender/gpu-graph.js",
-   "src/editors/space_node/main-node-tree.js",
+   "src/editors/space_node/node-drawing.js",
    "src/editors/space_node/compositor-backdrop.js",
    "tools/blender-port/wasm/compositor-api.cc",
    "tools/blender-port/wasm/gpu-material-api.cc"
@@ -190,7 +190,7 @@
   "example_title": "Akari Noodle House",
   "coverage": {
    "operators": {
-    "supported": 169,
+    "supported": 170,
     "own": 2,
     "total": 172
    },
@@ -205,7 +205,7 @@
   "id": "curves-and-text",
   "title": "Curves and Text",
   "summary": "Add a text object, type into it in Edit Mode, give it depth with Extrude and Bevel, and bevel a Bézier curve into a tube, here the letters and tubes of a neon sign.",
-  "expect": "Text and Bezier curves are typed, edited, extruded and beveled as in Blender; in a curve's Edit Mode, View Selected does not frame the selected points.",
+  "expect": "Text and curves are typed, drawn, edited, extruded and beveled as in Blender, by Blender's own Edit Mode, tools and undo.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/modeling/texts/index.html",
@@ -241,15 +241,21 @@
    "object.text_add",
    "font.text_insert",
    "font.delete",
+   "font.move_select",
+   "font.style_toggle",
    "curve.primitive_bezier_curve_add",
    "curve.primitive_bezier_circle_add",
    "transform.resize",
    "curve.extrude_move",
+   "curve.draw",
+   "curve.pen",
+   "transform.tilt",
    "object.editmode_toggle"
   ],
   "code": [
    "src/blenkernel/curve/curve.js",
-   "src/editors/curve/editcurve.js",
+   "src/editors/object/main-modes.js",
+   "src/draw/overlay-main-edit.js",
    "src/draw/overlay-edit-curve.js",
    "src/draw/overlay-edit-text.js",
    "tools/blender-port/wasm/curve-api.cc"
@@ -257,25 +263,25 @@
   "tests": [
    "tests/curves-wasm.test.js",
    "tests/text-wasm.test.js",
-   "tests/text.test.js"
+   "tests/text.test.js",
+   "tests/editmode-main.test.js"
   ],
   "limits": [
-   "In a curve's Edit Mode, View Selected (Numpad .) does not frame the selected points.",
-   "In Solid shading, a beveled Bézier curve in Edit Mode can draw a black fill between its points and handles.",
-   "The 3D Text example builds its text from code with a Google Fonts family and needs network access; a text object added with Shift A uses Blender's built-in font."
+   "The 3D Text example builds its text from code with a Google Fonts family and needs network access; a text object added with Shift A uses Blender's built-in font.",
+   "Chinese, Japanese and Korean characters are not composed by an input method in the 3D View and the built-in font has none of them; paste them and open a font that has them."
   ],
   "page": "docs/features/curves-and-text.md",
   "open": "https://propolisa.github.io/bylonder/#example=neon-sign",
   "example_title": "Neon Sign",
   "coverage": {
    "operators": {
-    "supported": 140,
-    "own": 59,
-    "total": 140
+    "supported": 143,
+    "own": 10,
+    "total": 143
    },
    "ui": {
     "supported": 43,
-    "own": 2,
+    "own": 0,
     "total": 43
    }
   }
@@ -699,10 +705,9 @@
    "node.link"
   ],
   "code": [
-   "src/editors/space_node/main-node-tree.js",
+   "src/editors/space_node/node-drawing.js",
    "src/editors/space_node/node-editor-controller.js",
    "src/editors/space_node/node-add-menu.js",
-   "src/editors/space_node/node-buttons.js",
    "src/editors/space_node/node-editor.js",
    "src/editors/space_node/contexts.js"
   ],
@@ -718,7 +723,7 @@
   "example_title": "Sunflowers",
   "coverage": {
    "operators": {
-    "supported": 392,
+    "supported": 395,
     "own": 6,
     "total": 401
    },
@@ -774,7 +779,7 @@
    "node.group_ungroup"
   ],
   "code": [
-   "src/editors/space_node/main-node-tree.js",
+   "src/editors/space_node/node-drawing.js",
    "src/editors/space_node/node-editor-controller.js",
    "src/blenkernel/main-view.js",
    "src/draw/pointcloud.js",
@@ -797,7 +802,7 @@
   "example_title": "Geometry Nodes Planet",
   "coverage": {
    "operators": {
-    "supported": 405,
+    "supported": 406,
     "own": 0,
     "total": 406
    },
@@ -888,7 +893,7 @@
    "Fills draw under their layer's strokes rather than interleaved stroke by stroke.",
    "Shader effects (Blur, Shadow, Rim, ...) and Line Art's evaluation in a render are not drawn.",
    "Line Art objects are added and evaluated in the module but are not checked against Blender's.",
-   "The paint cursor (the brush circle) and Bezier handles in Edit Mode are not drawn.",
+   "Bezier handles in Edit Mode are not drawn.",
    "Drawing a stroke through the camera (Numpad 0), as in Dusk Lake, hides the whole object until it is reopened; draw in a perspective view instead.",
    "Fill does not yet fill a shape drawn in a new 2D Animation file in the viewport.",
    "Properties > Data does not open on Dusk Lake (a page error); the Outliner and the Dope Sheet list its layers.",
@@ -900,7 +905,7 @@
   "coverage": {
    "operators": {
     "supported": 114,
-    "own": 1,
+    "own": 0,
     "total": 115
    },
    "ui": {
@@ -1683,8 +1688,7 @@
   ],
   "code": [
    "src/editors/mesh/editmesh-mode.js",
-   "src/editors/mesh/editmesh-preselect-edgering.js",
-   "src/editors/object/edit-modes.js"
+   "src/editors/mesh/editmesh-preselect-edgering.js"
   ],
   "tests": [
    "tests/editmesh-wasm.test.js",
@@ -1980,7 +1984,7 @@
   "coverage": {
    "operators": {
     "supported": 11,
-    "own": 2,
+    "own": 1,
     "total": 11
    },
    "ui": {
@@ -2072,11 +2076,11 @@
   "coverage": {
    "operators": {
     "supported": 17,
-    "own": 10,
+    "own": 9,
     "total": 35
    },
    "ui": {
-    "supported": 187,
+    "supported": 188,
     "own": 0,
     "total": 190
    }
@@ -2245,7 +2249,7 @@
   "coverage": {
    "operators": {
     "supported": 288,
-    "own": 16,
+    "own": 11,
     "total": 292
    },
    "ui": {
@@ -2478,7 +2482,7 @@
   "coverage": {
    "operators": {
     "supported": 149,
-    "own": 20,
+    "own": 19,
     "total": 167
    },
    "ui": {
@@ -2540,7 +2544,7 @@
   "coverage": {
    "operators": {
     "supported": 52,
-    "own": 7,
+    "own": 1,
     "total": 54
    },
    "ui": {
@@ -2636,10 +2640,10 @@
    "tools/blender-reference/shader-gallery-diff.py"
   ],
   "limits": [
-   "Material Preview's studio light background is less blurred than Blender's at the same Blur.",
+   "Material Preview's studio light background blurs along Babylon's roughness curve: as Blender's at a Blur of 0.5 and 1, more below 0.5.",
    "Material previews (the Preview panel, slot and browse icons) light with preview.blend's area lights as their disks: highlights are the size of EEVEE's (bright pixels in a 256 pixel preview: Glossy 2,093 against 2,011, Principled 439 against 337, Metal 1,628 against 1,615); a glossy surface reflects the floor darker than EEVEE's; Glass refracts once, as EEVEE's Slab thickness mode, so it shows the dark horizon where EEVEE's Sphere mode shows the floor; the Hair preview shows its mesh without hair; the preview floor shows no contact shadow from preview.blend's area lights and its checker sits about a pixel off Blender's; a diffuse sphere's shadow side is lighter than in Blender; the panel's World toggle (shown in Cycles only, as in Blender) lights with the scene's world.",
    "Bump takes the height's screen derivatives (Blender's fast path), not the height again at offset points.",
-   "Principled BSDF's sockets are one list, without Blender's collapsible panels.",
+   "In a graph with Babylon's blocks, Principled BSDF's sockets are one list, without Blender's collapsible panels.",
    "The Texture tab's preview and texture icons sample image textures without color management and show them opaque.",
    "A material's closures are lit as EEVEE's closure bins: the base (diffuse, Principled, refraction) once and up to two Glossy, Metallic or Anisotropic BSDFs each on its own; closures that share a bin are merged into one set of parameters (their colors, roughness, IOR and normals as they weigh), where EEVEE picks one of them per sample.",
    "Glossy, Metallic and Anisotropic BSDF draw without their distribution choice, anisotropy, F82 tint or thin film.",
@@ -2670,8 +2674,8 @@
   "example_title": "Blue Planet",
   "coverage": {
    "operators": {
-    "supported": 172,
-    "own": 16,
+    "supported": 173,
+    "own": 11,
     "total": 173
    },
    "ui": {
@@ -3128,7 +3132,7 @@
   "coverage": {
    "operators": {
     "supported": 14,
-    "own": 2,
+    "own": 1,
     "total": 16
    },
    "ui": {

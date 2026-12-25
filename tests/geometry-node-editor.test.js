@@ -78,7 +78,9 @@ const page = ([x, y]) => { const { cur } = drawing.v2d; return [((x - cur.xmin) 
 const move = (at) => { pointer = at; return window.event('pointermove', at); };
 const settle = () => { for (let i = 0; i < 40 && window.pending; i++) window.tick(); };
 const click = (at) => { move(at); window.event('buttondown', [0]); const { finished } = window.event('buttonup', [0]); settle(); return finished; };
-const drag = (from, to) => { move(from); window.event('buttondown', [0]); for (const t of [0.2, 0.5, 0.8, 1]) { move(from.map((v, i) => Math.round(v + (to[i] - v) * t))); read(); } window.event('buttonup', [0]); settle(); };
+// The undo steps the page makes of what an event finished.
+const steps = (finished) => finished.filter(({ undo }) => undo).map(({ idname }) => idname);
+const drag = (from, to) => { move(from); window.event('buttondown', [0]); for (const t of [0.2, 0.5, 0.8, 1]) { move(from.map((v, i) => Math.round(v + (to[i] - v) * t))); read(); } const { finished } = window.event('buttonup', [0]); settle(); return steps(finished); };
 const CODES = { ' ': 'Space', '-': 'Minus' };
 const key = (k, held = []) => {
   const code = CODES[k] ?? (/^[a-z]$/.test(k) ? `Key${k.toUpperCase()}` : /^\d$/.test(k) ? `Digit${k}` : k);
@@ -105,7 +107,7 @@ frame(from, transform, output);
   const zoom = Math.max((x1 - x0) / WIDTH, (y1 - y0) / HEIGHT);
   drawing.v2d.cur = { xmin: x0, xmax: x0 + WIDTH * zoom, ymin: -y0 - HEIGHT * zoom, ymax: -y0 };
 }
-drag(socketOf(from, fromName), socketOf(transform, 'in:Geometry'));
+assert.deepEqual(drag(socketOf(from, fromName), socketOf(transform, 'in:Geometry')), ['NODE_OT_link'], 'a link dragged is one undo step');
 assert.equal(socket(transform, 'inputs', 'Geometry').is_linked, true, "a link dragged between sockets is Blender's node.link");
 drag(socketOf(transform, 'out:Geometry'), socketOf(output, `in:${geometryIn.identifier}`));
 assert.equal(geometryIn.links[0].from_node.name, transform.name, 'linking to a linked input replaces its link');
@@ -152,18 +154,19 @@ key('m');
     window.event('keydown', [0], { code: `${modifier}Left`, key: modifier });
     window.event('buttondown', [2]);
     for (const dy of [-30, 0, 30, 60]) move([middle[0], middle[1] + dy]);
-    window.event('buttonup', [2]);
+    const { finished } = window.event('buttonup', [2]);
     window.event('keyup', [0], { code: `${modifier}Left`, key: modifier });
     settle();
     read();
+    return steps(finished);
   };
-  across('Shift');
+  assert.deepEqual(across('Shift'), ['NODE_OT_add_reroute'], 'a reroute is one undo step');
   const reroute = [...group.nodes].find((n) => n.bl_idname === 'NodeReroute' && n.select);
   assert(reroute && group.links.length === links + 1, 'a reroute is on the link');
   group.nodes.remove(reroute);
   group.links.new(transform.outputs[0], geometryIn);
   read();
-  across('Control');
+  assert.deepEqual(across('Control'), ['NODE_OT_links_cut'], 'a cut is one undo step');
   assert.equal(group.links.length, links - 1, 'the link is cut');
   group.links.new(transform.outputs[0], geometryIn);
 }

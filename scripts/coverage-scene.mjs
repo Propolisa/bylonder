@@ -5,6 +5,7 @@ import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { registerObjects } from '../src/blenkernel/animation/bindings.js';
 import { createBlenderIDs } from '../src/blenkernel/blender-ids.js';
 import { createMainSync } from '../src/blenkernel/main-sync.js';
+import { provided } from '../src/port/wasm.js';
 import { createMaterialLibrary } from '../src/blenkernel/material/library.js';
 import { createCollections } from '../src/blenkernel/scene/collections.js';
 import { createRenderSettings } from '../src/blenkernel/scene/render.js';
@@ -34,6 +35,7 @@ export function sceneOf(state) {
   registerObjects(world.animation, objects);
   const sync = createMainSync({ rna: createRNA({ world, selection: createSelection(scene, objects) }), ids: world.animation.ids });
   world.mainSync = sync;
+  provided.view3d_standins_fill = () => !!sync.fillStandins();
   const { area } = sync.run(() => build(state)), history = createHistory(objects, () => {}, { main: sync });
   // What already differs says nothing of an operator.
   const before = new Set(sync.check()), difference = () => sync.check().find((message) => !before.has(message));

@@ -135,6 +135,7 @@ var started = Date.now();
 var written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));
 var directories = /* @__PURE__ */ new Set();
 var shownAtRoot = /* @__PURE__ */ new Set();
+var OWN_FOLDERS = /* @__PURE__ */ new Set(["tmp", "user"]);
 var ESUCCESS = 0;
 var EBADF = 8;
 var EEXIST = 20;
@@ -343,7 +344,7 @@ function wasiFor(memory) {
       const name = path(at, length, dir).replace(/\/$/, "");
       if (files.has(name) || isDirectory(name)) return EEXIST;
       directories.add(name);
-      if (shownAtRoot.size && name.lastIndexOf("/") === 0) shownAtRoot.add(name.slice(1));
+      if (shownAtRoot.size && name.lastIndexOf("/") === 0 && !OWN_FOLDERS.has(name.slice(1))) shownAtRoot.add(name.slice(1));
       return ESUCCESS;
     },
     path_remove_directory(dir, at, length) {

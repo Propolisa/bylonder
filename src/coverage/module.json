@@ -1,6 +1,5 @@
 {
 "DOPESHEET||panel|SCENE_PT_gltf2_animation|": {"status":"absent"},
-"PREFERENCES||panel|USERPREF_PT_input_touchpad|": {"status":"fails","reason":"KeyError: 'TRACKPAD_PHYSICAL_DIRECTION'"},
 "PREFERENCES||panel|USERPREF_PT_system_cycles_devices|": {"status":"fails","reason":"AttributeError: 'NoneType' object has no attribute 'draw_impl'"},
 "PROPERTIES||panel|MESH_PT_gltf2_mesh_variants|": {"status":"absent"},
 "SEQUENCE_EDITOR||panel|SEQUENCER_PT_color_tag_picker|": {"status":"absent"},
