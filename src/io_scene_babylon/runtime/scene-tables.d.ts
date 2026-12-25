@@ -53,13 +53,11 @@ export const TABLES: string[];
  */
 export type Tables = Record<string, Record<string, any>>;
 /**
- * what makes a table's entry, by table
- *   name, given what is made so far
+ * what makes a table's entry, by table name, given what is made so far and the scene as it finds that by id (lookupOf)
  */
-export type Parsers = Record<string, (entry: any, key: string, made: Record<string, any>) => any>;
+export type Parsers = Record<string, (entry: any, key: string, made: Record<string, any>, lookup: import("@babylonjs/core").Scene) => any>;
 export type Loading = {
     scene: import("@babylonjs/core").Scene;
-    lookup: import("@babylonjs/core").Scene;
     buffers: import("./buffers.js").Buffers;
     parsers: Parsers;
 };

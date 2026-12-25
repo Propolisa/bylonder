@@ -13,7 +13,11 @@ import { schemaFile, zodFiles } from '../scripts/ir-runtime.mjs';
 import { BLOCK_FILES, CHARACTER_FILES, EVALUATOR_FILES, GAME_FILES, importedOverrides, MATERIAL_FILES, PANEL_FILES, RUNTIME_FILES, SHADING_FILES } from '../src/io_scene_babylon/runtime-files.js';
 
 const runtime = fileURLToPath(new URL('../src/io_scene_babylon/runtime/', import.meta.url));
-const tsc = (args) => execFileSync(process.execPath, [fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)), ...args], { encoding: 'utf8' });
+// `what`: what fails with tsc's errors.
+const tsc = (args, what) => {
+  try { execFileSync(process.execPath, [fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)), ...args], { encoding: 'utf8' }); }
+  catch (error) { assert.fail(`${what}: ${error.stdout}`); }
+};
 
 // zod.js is Zod's (MIT), bundled from the installed package, and ir.schema.json is made from ir.js: both as
 // scripts/ir-runtime.mjs writes them.
@@ -62,13 +66,17 @@ for (const name of shipped.filter((n) => n.endsWith('.js'))) {
   for (const [, specifier] of text.matchAll(/(?:import|from)\s*\(?\s*'([^']+)'/g)) assert.equal(specifier, '@babylonjs/core', `overrides/${name} imports ${specifier}`);
 }
 
-// Types: the JSDoc checks, and the declarations are current.
-tsc(['-p', join(runtime, 'tsconfig.json'), '--noEmit']);
-const out = mkdtempSync(join(tmpdir(), 'bylonder-runtime-types-'));
-tsc(['-p', join(runtime, 'tsconfig.json'), '--outDir', out]);
+// Types: the JSDoc checks, and the declarations are current (UPDATE=1 writes them, before the check that reads them).
+const out = mkdtempSync(join(tmpdir(), 'bylonder-runtime-types-')), emit = ['-p', join(runtime, 'tsconfig.json'), '--outDir', out];
 // The native rig runtime (native/, vendored by scripts/native-rig.mjs) ships without declarations of its own.
-for (const name of readdirSync(out, { recursive: true }).map(String).filter((n) => n.endsWith('.d.ts') && n.split(sep)[0] !== 'native')) {
-  assert.equal(readFileSync(join(out, name), 'utf8'), readFileSync(join(runtime, name), 'utf8'), `${name} is out of date: run npx tsc -p src/io_scene_babylon/runtime/tsconfig.json`);
+const declared = () => readdirSync(out, { recursive: true }).map(String).filter((n) => n.endsWith('.d.ts') && n.split(sep)[0] !== 'native');
+if (process.env.UPDATE) {
+  try { tsc(emit); } catch { /* a declaration still missing */ }
+  for (const name of declared()) copyFileSync(join(out, name), join(runtime, name));
+}
+tsc(emit, "the runtime's types");
+for (const name of declared()) {
+  assert.equal(readFileSync(join(out, name), 'utf8'), readFileSync(join(runtime, name), 'utf8'), `${name} is out of date: run UPDATE=1 node tests/export-runtime.test.js`);
 }
 rmSync(out, { recursive: true });
 
@@ -98,11 +106,6 @@ writeFileSync(join(pkg, 'tsconfig.json'), JSON.stringify({
     baseUrl: '.', paths: { '@babylonjs/core': [fileURLToPath(new URL('../node_modules/@babylonjs/core/index.d.ts', import.meta.url))] } },
   files: ['use.ts'],
 }));
-try {
-  tsc(['-p', join(pkg, 'tsconfig.json')]);
-} catch (error) {
-  assert.fail(`scene.d.ts: ${error.stdout}`);
-} finally {
-  rmSync(pkg, { recursive: true });
-}
+tsc(['-p', join(pkg, 'tsconfig.json')], 'scene.d.ts');
+rmSync(pkg, { recursive: true });
 console.log('Export runtime: MIT OR Apache-2.0 with nothing derived from Blender, typed by its JSDoc, and scene.d.ts types each scene\'s controls');

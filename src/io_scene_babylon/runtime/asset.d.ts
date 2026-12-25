@@ -1,26 +1,25 @@
 /**
- * The scene as a build's Parse calls see it: a lookup by id finds the newest match, the build's own while it runs
- * synchronously, so copies of one asset in one scene do not find each other's objects, nor what a patch makes again the
- * object it replaces.
+ * The scene with some of its members replaced: the others read from the scene, its methods bound to it.
  * @param {Scene} scene
+ * @param {Record<string, any>} own
+ * @returns {Scene}
  */
-export function newestFirst(scene: Scene): import("@babylonjs/core").Scene;
+export function lookups(scene: Scene, own: Record<string, any>): Scene;
 /**
  * What one load added to a scene, as ImportMeshAsync gives a .glb's: meshes[0] is the root.
  * @typedef {Content & { root: import('@babylonjs/core').TransformNode }} Entries
  */
 /**
  * Adds the objects `build` makes into `scene` under "__root__", turned as glTF's loader turns its root, itself under
- * `root` (a node of the page's own) if given. `build` adds them synchronously, finding them by id with the scene it is given;
- * `controller` makes their controller from a view of the scene holding them alone, given what they are and what
- * removes them.
+ * `root` (a node of the page's own) if given. `build` adds them synchronously; `controller` makes their controller from
+ * a view of the scene holding them alone, given what they are and what removes them.
  * @template Controller
  * @param {Scene} scene
- * @param {(scene: Scene, lookup: Scene) => void} build
+ * @param {(scene: Scene) => void} build
  * @param {{ root?: import('@babylonjs/core').TransformNode | null,
  *   controller: (view: Scene, entries: Entries, dispose: () => void) => Controller }} options
  */
-export function addAsset<Controller>(scene: Scene, build: (scene: Scene, lookup: Scene) => void, { root, controller }: {
+export function addAsset<Controller>(scene: Scene, build: (scene: Scene) => void, { root, controller }: {
     root?: import("@babylonjs/core").TransformNode | null;
     controller: (view: Scene, entries: Entries, dispose: () => void) => Controller;
 }): Controller;

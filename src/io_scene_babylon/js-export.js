@@ -531,7 +531,7 @@ import { sharedPackage } from './bylonder/shared-resources.js';
 // A patch that comes from outside the page (a message), read as BlendScene.patch takes it.
 export { readPatch } from './bylonder/ir.js';
 import { mirrored } from './bylonder/skin-skeleton.js';
-import { addAsset, assetContainer, cloneAsset, newestFirst } from './bylonder/asset.js';${shaded ? `
+import { addAsset, assetContainer, cloneAsset } from './bylonder/asset.js';${shaded ? `
 import { shadings } from './bylonder/shading.js';` : ''}${controlPanel ? `
 import { controlPanel } from './bylonder/control-panel.js';` : ''}
 ${webgpu ? `import { derivativeUniformity } from './bylonder/overrides/webgpu/derivative-uniformity.js';
@@ -643,7 +643,7 @@ export async function load(target${game ? ', { game = true, seed } = {}' : ''}) 
     const { ir, buffers } = target.instance ?? await readData(), options = { root: target.root,
       controller: (view, entries, dispose) => new BlendScene(view, ir, { root: ROOT, buffers, entries, dispose, source: target.instance, reload: (old) => { old.dispose(); return load(target); } }) };
     if (target.instance) return cloneAsset(target.instance.entries, options);
-    const added = addAsset(target.scene, (into, lookup) => addObjects(into, { ir, buffers }, lookup), options);
+    const added = addAsset(target.scene, (into) => addObjects(into, { ir, buffers }), options);
     await entitiesRun(target.scene, added);${builtMaterials ? `
     await nodeMaterialsLoaded(target.scene);` : ''}
     await shadersCompiled(target.scene);
@@ -743,7 +743,7 @@ ${settings.environment ? `  const env = SCENE.environment;
   // the other materials are made, as Babylon's PBR block leaves out the light of an environment made after it.
   const world = SCENE.world;
   if (world?.material === null) WORLDS.set(scene, worldColor(scene, world.color));
-  const made = addObjects(scene, data, newestFirst(scene)), materials = made.materialsByKey;
+  const made = addObjects(scene, data), materials = made.materialsByKey;
   TABLES.set(scene, made.state);
   if (SCENE.defaultMaterial !== null) scene.defaultMaterial = materials[SCENE.defaultMaterial];
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
@@ -788,9 +788,9 @@ ${pipelineTypes.length ? `  for (const entry of RENDERING_PIPELINES) {
 
 ${CLIP_KEYS_SOURCE}
 ${MORPH_KEYS_SOURCE}
-// The exported objects added to \`scene\` at once, without awaiting: \`lookup\` finds by id what this call made
-// (bylonder/asset.js). Gives the materials by their exported unique ids.
-function addObjects(scene, { buffers, ir }, lookup) {
+// The exported objects added to \`scene\` at once, without awaiting: a parser's \`lookup\` finds by id what the tables hold
+// (bylonder/scene-tables.js). Gives the materials by their exported unique ids.
+function addObjects(scene, { buffers, ir }) {
   const materials = structuredClone(MATERIALS);
   // A custom block's code is written once for every material that shares it.
   for (const entry of Object.values(materials)) for (const block of entry.blocks ?? []) if (typeof block.options?.code === 'number') block.options.code = CODE[block.options.code];
@@ -816,10 +816,9 @@ ${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
       const multi = MultiMaterial.ParseMultiMaterial(entry, scene);
       multi.subMaterials = (entry.materialsUniqueIds ?? []).map((key) => made.materials[key] ?? null);
       return multi;
-    }`)}${parser(data.skeletons, 'skeletons', '(entry) => (entry.rig ? mirrored(Skeleton.Parse(entry, scene), entry.rig, lookup) : Skeleton.Parse(entry, scene))')}${parser(data.morphTargetManagers, 'morphTargets', '(entry) => Object.assign(MorphTargetManager.Parse(morphKeys(entry, buffers), scene), { optimizeInfluencers: false })')}${parser(data.meshes.filter((m) => m.type === 'LinesMesh'), 'linesMesh', '(entry) => new LinesMesh(entry.name, scene)')}${parser(data.lights, 'lights', `(entry) => ${areaLights ? 'parseLight(entry, scene, AreaLight)' : 'Light.Parse(entry, scene)'}`)}${parser(data.cameras, 'cameras', '(entry) => orthoScaled(parseCamera(entry, scene))')}${parser(data.reflectionProbes, 'reflectionProbes', '(entry) => ReflectionProbe.Parse(entry, scene, ROOT)')}${parser(data.shadowGenerators, 'shadowGenerators', `(entry, key, made) => {
-      // The app's shadow map of the light (runtime/shadow-maps.js): the light its patch made, which the light it replaces
-      // still shares the id of, following the view's film samples as the app's do.
-      const light = made.lights[key.slice(0, -'/shadows'.length)] ?? lookup.getLightById(entry.lightId);
+    }`)}${parser(data.skeletons, 'skeletons', '(entry, key, made, lookup) => (entry.rig ? mirrored(Skeleton.Parse(entry, scene), entry.rig, lookup) : Skeleton.Parse(entry, scene))')}${parser(data.morphTargetManagers, 'morphTargets', '(entry) => Object.assign(MorphTargetManager.Parse(morphKeys(entry, buffers), scene), { optimizeInfluencers: false })')}${parser(data.meshes.filter((m) => m.type === 'LinesMesh'), 'linesMesh', '(entry) => new LinesMesh(entry.name, scene)')}${parser(data.lights, 'lights', `(entry) => ${areaLights ? 'parseLight(entry, scene, AreaLight)' : 'Light.Parse(entry, scene)'}`)}${parser(data.cameras, 'cameras', '(entry) => orthoScaled(parseCamera(entry, scene))')}${parser(data.reflectionProbes, 'reflectionProbes', '(entry) => ReflectionProbe.Parse(entry, scene, ROOT)')}${parser(data.shadowGenerators, 'shadowGenerators', `(entry, key, made, lookup) => {
+      // The app's shadow map of the light (runtime/shadow-maps.js), following the view's film samples as the app's do.
+      const light = lookup.getLightById(entry.lightId);
       const generator = pageShadowMaps(scene, filmSample).add(light, lightType(light));
       setCasters(generator, entry.renderList.map((id) => lookup.getMeshById(id)).filter(Boolean));
       generator.filteringQuality = entry.filteringQuality;
@@ -834,7 +833,7 @@ ${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
       const exact = new Set(${json(clustered)}.map((key) => made.lights[key])), cut = clusterLights(scene, lights, lightBudget(scene.getEngine()), (light) => exact.has(light))?.cutPerTile;
       if (cut?.length) console.warn(\`Clustered with their Custom Distance cut per screen tile: \${cut.map((light) => light.name).join(', ')}\`);` : ''}
       reachLights(scene, lights);
-    },${parser(data.particleSystems, 'particleSystems', '(entry) => ParticleSystem.Parse(entry, scene, ROOT)')}${parser(data.animationGroups, 'animationGroups', `(entry) => {${data.animationGroups.some((g) => g.targetedAnimations.some((t) => t.animation.property === CLOCK)) ? `
+    },${parser(data.particleSystems, 'particleSystems', '(entry) => ParticleSystem.Parse(entry, scene, ROOT)')}${parser(data.animationGroups, 'animationGroups', `(entry, key, made, lookup) => {${data.animationGroups.some((g) => g.targetedAnimations.some((t) => t.animation.property === CLOCK)) ? `
       // The frame Babylon's animation keeps where the page's F-Curves are all that moves.
       for (const { animation, targetId } of entry.targetedAnimations) if (animation.property === '${CLOCK}') lookup.getNodeById(targetId).${CLOCK} = entry.from;` : ''}
       // Started and held: the page's playhead (playhead.js) sets them to its frame; a clip (an action's) waits to be played.
@@ -843,7 +842,7 @@ ${builtMaterials ? `  nodeMaterials(Object.values(materials), ir, scene, ROOT);
       return group;
     }`)}
   };
-  return loadTables({ scene, lookup, buffers, parsers }, { materials, multiMaterials: MULTI_MATERIALS, skeletons: SKELETONS, morphTargets: MORPH_TARGETS, geometries: GEOMETRIES,
+  return loadTables({ scene, buffers, parsers }, { materials, multiMaterials: MULTI_MATERIALS, skeletons: SKELETONS, morphTargets: MORPH_TARGETS, geometries: GEOMETRIES,
     nodes: NODES, lights: LIGHTS, cameras: CAMERAS, reflectionProbes: REFLECTION_PROBES, shadowGenerators: SHADOW_GENERATORS, particleSystems: PARTICLE_SYSTEMS,
     animationGroups: ANIMATION_GROUPS, animations: ANIMATIONS }, TABLES_VERSION);
 }

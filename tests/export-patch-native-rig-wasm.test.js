@@ -57,6 +57,8 @@ const first = await exported();
 assert.ok(Object.keys(Object.values(JSON.parse(first.made.files['scene.ir.json']).entities).find((e) => e.type === 'constraints:POSE')?.inputs.native?.meshes ?? {}).includes('Smooth'),
   'the copy deforms on the runtime');
 const page = await loaded(first);
+// A copy of the package in the page's scene, as a game adds one: what a patch makes again is not taken for the copy's.
+await (await import(page.url)).load({ scene: page.blend.scene });
 await shown(page.blend, 11);
 
 // The Action constraint's evaluation time changed: the rig's entity is made again.

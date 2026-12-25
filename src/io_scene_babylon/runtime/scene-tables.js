@@ -7,14 +7,15 @@
 // (each imported by scene.js only where its scene uses it), and nodes are made here. A patch is all or nothing: its
 // objects are made before any is swapped in, and one that fails leaves the scene as it was.
 import { Color3, Matrix, Mesh, Quaternion, SubMesh, TransformNode, Animation } from '@babylonjs/core';
+import { lookups } from './asset.js';
 import { hangFromBone } from './skin-skeleton.js';
 import { sharedGeometry } from './shared-resources.js';
 
 /**
  * @typedef {Record<string, Record<string, any>>} Tables a table's entries by key, each table by name
- * @typedef {Record<string, (entry: any, key: string, made: Record<string, any>) => any>} Parsers what makes a table's entry, by table
- *   name, given what is made so far
- * @typedef {{ scene: import('@babylonjs/core').Scene, lookup: import('@babylonjs/core').Scene, buffers: import('./buffers.js').Buffers, parsers: Parsers }} Loading
+ * @typedef {Record<string, (entry: any, key: string, made: Record<string, any>, lookup: import('@babylonjs/core').Scene) => any>} Parsers
+ *   what makes a table's entry, by table name, given what is made so far and the scene as it finds that by id (lookupOf)
+ * @typedef {{ scene: import('@babylonjs/core').Scene, buffers: import('./buffers.js').Buffers, parsers: Parsers }} Loading
  * @typedef {{ base?: string | null, version?: string | null, tables: Tables, buffers?: import('./buffers.js').Buffers }} Patch
  */
 
@@ -48,19 +49,53 @@ function place(node, entry, made) {
   if (entry.material !== undefined) node.material = made.materialsByKey[entry.material] ?? null;
 }
 
-/** The skeleton of id `id` these tables made (a patch makes one again under the same id), else the scene's. @param {Record<string, any>} made @param {any} lookup @param {string} id */
-const skeletonOf = (made, lookup, id) => Object.values(made.skeletons ?? {}).find((s) => s.id === id) ?? lookup.getSkeletonById(id);
+/**
+ * The scene as what the tables make finds its objects by id: only what the tables hold now, so neither an object of the
+ * page's own or of another package with the same id, nor one a patch replaces. `forget` once they hold others.
+ * @param {import('@babylonjs/core').Scene} scene @param {Record<string, any>} made
+ */
+function lookupOf(scene, made) {
+  /** @type {Map<string, Map<string, any>>} */
+  const known = new Map();
+  /** @param {string} kind @param {() => any[]} objects @returns {(id: string) => any} */
+  const byId = (kind, objects) => (id) => (known.get(kind) ?? known.set(kind, new Map(objects().map((object) => [object.id, object]))).get(kind))?.get(id) ?? null;
+  const all = (/** @type {string} */ table) => Object.values(made[table]);
+  // A mesh is made with its instances.
+  const meshes = () => all('nodes').filter((node) => node instanceof Mesh).flatMap((mesh) => [mesh, ...mesh.instances]);
+  const lookup = lookups(scene, {
+    // Bones too, as Scene.getNodeById finds them: a skeleton's animation targets its bones by id.
+    getNodeById: byId('nodes', () => [...all('skeletons').flatMap((skeleton) => skeleton.bones), ...all('cameras'), ...all('lights'), ...all('nodes'), ...meshes()]),
+    getMeshById: byId('meshes', meshes), getLightById: byId('lights', () => all('lights')), getSkeletonById: byId('skeletons', () => all('skeletons')),
+    getMorphTargetById: byId('morphTargets', () => all('morphTargets').flatMap((manager) => Array.from({ length: manager.numTargets }, (_, i) => manager.getTarget(i)))),
+  });
+  return { lookup, forget: () => known.clear() };
+}
+
+/**
+ * What the tables made placed first in the scene's lists, as it was when the page loaded it: a patch appends what it makes
+ * again, and a lookup by id (a control's, an evaluator's, a game's) would find a package's added since before it.
+ * @param {import('@babylonjs/core').Scene} scene @param {Record<string, any>} made
+ */
+function ownFirst(scene, made) {
+  const own = new Set(TABLES.flatMap((table) => Object.values(made[table])).flatMap((object) => [object, ...(object instanceof Mesh ? object.instances : [])]));
+  /** @type {(a: any, b: any) => number} */
+  const byOwner = (a, b) => Number(own.has(b)) - Number(own.has(a));
+  for (const list of [scene.meshes, scene.transformNodes, scene.lights, scene.cameras, scene.skeletons, scene.morphTargetManagers]) list.sort(byOwner);
+  // Where Babylon finds a transform node to remove it.
+  scene.transformNodes.forEach((/** @type {any} */ node, i) => { node._indexInSceneTransformNodesArray = i; });
+}
 
 /**
  * A mesh or transform node from its entry (js-export.js nodeEntry).
  * @param {Loading} loading @param {Record<string, any>} entry @param {Record<string, any>} made what the tables made, by table and key
+ * @param {import('@babylonjs/core').Scene} lookup
  */
-function node({ scene, lookup, buffers, parsers }, entry, made) {
+function node({ scene, buffers, parsers }, entry, made, lookup) {
   /** @type {any} */
   let node;
   if (entry.type === 'TransformNode') node = new TransformNode(entry.name, scene);
   else {
-    node = entry.type === 'LinesMesh' ? parsers.linesMesh(entry, entry.name, made) : new Mesh(entry.name, scene);
+    node = entry.type === 'LinesMesh' ? parsers.linesMesh(entry, entry.name, made, lookup) : new Mesh(entry.name, scene);
     if (entry.color) node.color = Color3.FromArray(entry.color);
     if (entry.alpha !== undefined) node.alpha = entry.alpha;
     if (entry.unIndexed) node.isUnIndexed = true;
@@ -71,7 +106,7 @@ function node({ scene, lookup, buffers, parsers }, entry, made) {
     node.subMeshes = [];
     for (const [material, verticesStart, verticesCount, indexStart, indexCount] of entry.subMeshes) new SubMesh(material, verticesStart, verticesCount, indexStart, indexCount, node);
   }
-  if (entry.skeleton !== undefined) Object.assign(node, { skeleton: skeletonOf(made, lookup, entry.skeleton), numBoneInfluencers: entry.numBoneInfluencers });
+  if (entry.skeleton !== undefined) Object.assign(node, { skeleton: lookup.getSkeletonById(entry.skeleton), numBoneInfluencers: entry.numBoneInfluencers });
   if (entry.morphTargets !== undefined) node.morphTargetManager = made.morphTargets[entry.morphTargets];
   if (entry.thinInstances !== undefined) node.thinInstanceSetBuffer('matrix', buffers[entry.thinInstances], 16, true);
   for (const instance of entry.instances ?? []) {
@@ -141,13 +176,14 @@ function missing(tables, buffers, patch) {
  * @param {Loading} loading
  */
 export function sceneTables(loading) {
-  const { scene, lookup, buffers, parsers } = loading;
+  const { scene, buffers, parsers } = loading;
   /** @type {Tables} */
   let tables = {};
   /** @type {string | null} */
   let version = null;
   /** @type {Record<string, any>} */
   const made = { ...Object.fromEntries(TABLES.map((table) => [table, {}])), materialsByKey: {} };
+  const { lookup, forget } = lookupOf(scene, made);
   /** A node, light or camera by its key. @param {string} key */
   const placedAt = (key) => made.nodes[key] ?? made.lights[key] ?? made.cameras[key] ?? null;
 
@@ -170,20 +206,20 @@ export function sceneTables(loading) {
 
   /** @param {string} table @param {string} key @param {any} entry @param {Tables} next */
   const make = (table, key, entry, next) => {
-    if (table === 'nodes') return node(loading, entry, made);
+    if (table === 'nodes') return node(loading, entry, made, lookup);
     if (table === 'geometries') return sharedGeometry(scene, entry, key, buffers);
-    return parsers[table](table === 'animationGroups' ? groupEntry(key, entry, next.animations) : entry, key, made);
+    return parsers[table](table === 'animationGroups' ? groupEntry(key, entry, next.animations) : entry, key, made, lookup);
   };
   /** Each object's own entry in `made`. @param {string} table @param {string} key @param {any} object @param {any} entry */
   const index = (table, key, object, entry) => {
     made[table][key] = object;
     if (table === 'materials' || table === 'multiMaterials') made.materialsByKey[key] = object;
-
+    forget();
   };
   const unindex = (/** @type {string} */ table, /** @type {string} */ key, /** @type {any} */ entry) => {
     delete made[table][key];
     if (table === 'materials' || table === 'multiMaterials') delete made.materialsByKey[key];
-
+    forget();
   };
 
   /** Parents, bones, pose matrices, materials, and the meshes lights leave out or light alone, for what `fresh` holds. @param {Tables} next @param {Set<any>} fresh */
@@ -242,7 +278,7 @@ export function sceneTables(loading) {
           const object = make(table, key, entry, next);
           fresh.add(object);
           index(table, key, object, entry);
-          if (table === 'materials' && key.startsWith('WO:')) parsers.worldMade?.(object, key, made);
+          if (table === 'materials' && key.startsWith('WO:')) parsers.worldMade?.(object, key, made, lookup);
         }
       } catch (error) {
         for (const object of fresh) object.dispose?.();
@@ -259,16 +295,17 @@ export function sceneTables(loading) {
           if (changed.get('geometries')?.has(entry.geometry)) made.geometries[entry.geometry].applyToMesh(object);
           if (entry.morphTargets !== undefined) object.morphTargetManager = made.morphTargets[entry.morphTargets];
           // A skeleton made again skins the meshes kept: they take the new one.
-          if (entry.skeleton !== undefined && changed.get('skeletons')?.size) object.skeleton = skeletonOf(made, loading.lookup, entry.skeleton);
+          if (entry.skeleton !== undefined && changed.get('skeletons')?.size) object.skeleton = lookup.getSkeletonById(entry.skeleton);
         }
         link(next, fresh);
-        if (changed.get('lights')?.size || changed.get('nodes')?.size || version === null) parsers.lightsMade?.(Object.values(made.lights), '', made);
+        if (changed.get('lights')?.size || changed.get('nodes')?.size || version === null) parsers.lightsMade?.(Object.values(made.lights), '', made, lookup);
       } catch (error) {
         // Objects were swapped in and changed: only loading the package again gives a whole scene.
         throw Object.assign(/** @type {Error} */ (error), { reload: true });
       }
       // What was replaced goes once nothing points at it: a node alone, its children having moved to the new one.
       for (const [table, , object] of replaced) if (object) table === 'nodes' ? object.dispose(true) : object.dispose?.();
+      if (version !== null) ownFirst(scene, made);
       tables = next;
       version = patch.version ?? null;
       return changed;

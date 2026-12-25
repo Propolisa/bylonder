@@ -6,7 +6,6 @@
 import { AssetContainer, Mesh, Quaternion } from '@babylonjs/core';
 import { isClip } from './clips.js';
 import { hangFromBone, mirrored } from './skin-skeleton.js';
-import { sceneLights } from '../../overrides/babylon/clustered-lights.js';
 
 /** @typedef {import('@babylonjs/core').Scene} Scene */
 /** @typedef {import('@babylonjs/core').Node} Node */
@@ -22,38 +21,6 @@ const LISTS = /** @type {const} */ (['meshes', 'transformNodes', 'lights', 'came
 
 /** @param {Scene} scene */
 const lists = (scene) => /** @type {Record<string, any[]>} */ (/** @type {unknown} */ (scene));
-/** @param {any[]} list @param {(item: any) => boolean} test */
-const newest = (list, test) => { for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return list[i]; return null; };
-
-/**
- * The scene as a build's Parse calls see it: a lookup by id finds the newest match, the build's own while it runs
- * synchronously, so copies of one asset in one scene do not find each other's objects, nor what a patch makes again the
- * object it replaces.
- * @param {Scene} scene
- */
-export function newestFirst(scene) {
-  /** Bones too, as Scene.getNodeById finds them: a skeleton's animation targets its bones by id. @param {string} id */
-  const node = (id) => {
-    for (const list of [scene.meshes, scene.transformNodes, sceneLights(scene), scene.cameras, ...scene.skeletons.map((s) => s.bones).reverse()]) {
-      const found = newest(list, (n) => n.id === id);
-      if (found) return found;
-    }
-    return null;
-  };
-  /** @param {string} id */
-  const morphTarget = (id) => {
-    for (const manager of [...scene.morphTargetManagers].reverse()) for (let i = 0; i < manager.numTargets; i++) if (manager.getTarget(i).id === id) return manager.getTarget(i);
-    return null;
-  };
-  return lookups(scene, {
-    getNodeById: node,
-    getMeshById: (/** @type {string} */ id) => newest(scene.meshes, (n) => n.id === id),
-    getLightById: (/** @type {string} */ id) => newest(sceneLights(scene), (n) => n.id === id),
-    getCameraById: (/** @type {string} */ id) => newest(scene.cameras, (n) => n.id === id),
-    getSkeletonById: (/** @type {string} */ id) => newest(scene.skeletons, (n) => n.id === id),
-    getMorphTargetById: morphTarget,
-  });
-}
 
 /**
  * The scene with some of its members replaced: the others read from the scene, its methods bound to it.
@@ -61,7 +28,7 @@ export function newestFirst(scene) {
  * @param {Record<string, any>} own
  * @returns {Scene}
  */
-function lookups(scene, own) {
+export function lookups(scene, own) {
   const bound = new Map();
   return new Proxy(scene, {
     get(target, key) {
@@ -112,18 +79,17 @@ const onBone = (/** @type {Node} */ node) => node.parent?.getClassName() === 'Bo
 
 /**
  * Adds the objects `build` makes into `scene` under "__root__", turned as glTF's loader turns its root, itself under
- * `root` (a node of the page's own) if given. `build` adds them synchronously, finding them by id with the scene it is given;
- * `controller` makes their controller from a view of the scene holding them alone, given what they are and what
- * removes them.
+ * `root` (a node of the page's own) if given. `build` adds them synchronously; `controller` makes their controller from
+ * a view of the scene holding them alone, given what they are and what removes them.
  * @template Controller
  * @param {Scene} scene
- * @param {(scene: Scene, lookup: Scene) => void} build
+ * @param {(scene: Scene) => void} build
  * @param {{ root?: import('@babylonjs/core').TransformNode | null,
  *   controller: (view: Scene, entries: Entries, dispose: () => void) => Controller }} options
  */
 export function addAsset(scene, build, { root = null, controller }) {
   const before = new Map(LISTS.map((list) => [list, new Set(lists(scene)[list])]));
-  build(scene, newestFirst(scene));
+  build(scene);
   const content = /** @type {Content} */ (Object.fromEntries(LISTS.map((list) => [list, lists(scene)[list].filter((item) => !before.get(list)?.has(item))])));
   const top = assetRoot(scene);
   for (const node of [...content.meshes, ...content.transformNodes, ...content.lights, ...content.cameras]) if (!node.parent) node.parent = top;

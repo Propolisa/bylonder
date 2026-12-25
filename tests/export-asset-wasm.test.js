@@ -2,7 +2,7 @@
 // cup, loaded into a scene of the page's own as a .glb is: under "__root__", turned as glTF's root, with none of the
 // scene's settings, and as copies each with its own controller.
 import assert from 'node:assert/strict';
-import { NullEngine, Scene, TransformNode } from '@babylonjs/core';
+import { Mesh, NullEngine, Scene, TransformNode } from '@babylonjs/core';
 import { openExample } from './open-example.js';
 import { writePackage } from './export-package.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
@@ -68,6 +68,24 @@ try {
   assert.equal(twin.entries.animationGroups.length, 1);
   assert.equal(cup(twin).parent, rigOf(twin).bones[cup(container.blend).parent.getIndex()], "a copy's cup hangs from its own hand");
   assert.equal(skinOf(twin).rigId, rigOf(twin).id, "and its skin follows its own rig");
+
+  // Ids are Blender's names, which the page's own objects and other packages use too: each build finds what it made.
+  // A page of the package with a copy of it added: each skin follows its own rig.
+  const page = await load(new NullEngine()), [rig, skin] = [false, true].map((skins) => page.scene.skeletons.find((k) => !!k.rigId === skins));
+  const added = await load({ scene: page.scene }), moved = skin.bones[0].name;
+  for (const [i, skeleton] of [rig, rigOf(added)].entries()) skeleton.bones.find((b) => b.name === moved)._matrix.setTranslationFromFloats(i + 7, 0, 0);
+  for (const [i, skeleton] of [skin, skinOf(added)].entries()) {
+    skeleton.prepare(true);
+    assert.equal(skeleton.bones[0]._matrix.m[12], i + 7, `${i ? "the copy's" : "the page's"} skin follows its own rig`);
+  }
+  page.dispose();
+  // A scene with a mesh of the page's own under each id the asset animates: the asset's own objects play.
+  const animated = (blend) => blend.entries.animationGroups.flatMap((group) => group.targetedAnimations.map((t) => t.target));
+  const crowded = new Scene(new NullEngine()), ids = animated(girl).map((target) => target.id);
+  for (const id of new Set(ids)) new Mesh(id, crowded);
+  const among = await load({ scene: crowded });
+  assert.deepEqual(animated(among).map((target) => target.id), ids, 'every track plays');
+  assert.ok(animated(among).every((target) => target.getClassName() !== 'Mesh' || among.entries.meshes.includes(target)), "on the asset's objects, not the page's");
 
   // Her cup alone: it hangs from her rig's hand, but nothing selected is skinned by the rig, so the page has no skeleton
   // to hang it from and plays where Blender places it instead.
