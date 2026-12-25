@@ -43,7 +43,7 @@ class ToolbarLayout {
 // `python(fn(context))` runs Blender's scripts in the toolbar region's context (wm-toolsystem.js), `run(idname, props)`
 // runs an operator, `keys(idname, props, strict)` its shortcut in Blender's keymaps.
 export function createToolbar({ panel, python, run, keys, width = TOOLBAR_SNAP[0], resized = () => {} }) {
-  const el = Object.assign(document.createElement('nav'), { className: 'bl-toolbar' });
+  const el = Object.assign(document.createElement('nav'), { className: 'bl-ui bl-toolbar' });
   el.setAttribute('aria-label', 'Toolbar');
   const tooltip = Object.assign(document.createElement('div'), { className: 'bl-tooltip', hidden: true });
   const edge = Object.assign(document.createElement('div'), { className: 'bl-region-edge' });

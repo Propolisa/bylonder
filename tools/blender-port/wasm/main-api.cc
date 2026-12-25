@@ -124,6 +124,7 @@ using namespace blender;
 void types_ensure();
 namespace blender {
 void wm_init(bContext *C);
+void window_jobs_end(bContext *C);
 int ed_screen_context(const bContext *C, const char *member, bContextDataResult *result);
 }
 
@@ -1890,7 +1891,7 @@ EXPORT(main_open) const char *main_open(BlenderMain *ctx, const char *filepath)
     G.fileflags |= G_FILE_NO_UI;
     /* The Main the file replaces, which setting it up frees, keeping its window manager (wm_file_read_setup_wm_init),
      * whose jobs reading it (an asset list's) end first. */
-    WM_jobs_kill_all(ctx->wm);
+    window_jobs_end(ctx->C);
     const EditorLinks links(ctx->bmain);
     G_MAIN = ctx->bmain;
     BlendFileReadWMSetupData wm_setup_data = {ctx->wm};

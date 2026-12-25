@@ -13,8 +13,8 @@ import { ticking } from '../../windowmanager/wm-areas.js';
 import { redoPanel, redoPlace } from '../interface/hud.js';
 import { regionTabs } from '../screen/region-tabs.js';
 import './view3d-regions.css';
+import { RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER, RGN_TYPE_HEADER, RGN_TYPE_HUD, RGN_TYPE_TOOL_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_UI, RGN_TYPE_WINDOW, shelfHeight } from '../../windowmanager/wm-window.js';
 
-const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_HUD = 8, RGN_TYPE_TOOL_HEADER = 12, RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15;
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 // The regions Blender shows itself.
 const POLLED = [...SHELF, RGN_TYPE_HUD];
@@ -152,6 +152,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
       shelf.hidden = !(RGN_TYPE_ASSET_SHELF in heights);
       shelfHeader.style.height = `${heights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0}px`;
       shelfMain.style.height = `${heights[RGN_TYPE_ASSET_SHELF] ?? 0}px`;
+      sidebar.style.bottom = `${shelfHeight(heights)}px`;
       hud.hidden = !(RGN_TYPE_HUD in heights);
       placeRedo(hud);
     }

@@ -16,7 +16,7 @@ const { blenderMain, blenderModule, datafiles } = await import('../src/bmesh/bme
 await import('../src/python/bpy_interface.js');
 const { blendData, contextStruct, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { files } = await import('../src/port/wasm.js');
-const { blenderWindow } = await import('../src/windowmanager/wm-areas.js');
+const { blenderWindow, essentialsChanged } = await import('../src/windowmanager/wm-areas.js');
 const { SPACE_VIEW3D, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } = await import('../src/windowmanager/wm-window.js');
 const { regionLayout } = await import('../src/editors/interface/ui-tree.js');
 
@@ -66,6 +66,24 @@ assert.ok(view.brushCursor(100, 300).draw.some(({ op }) => op === 'lines'), "the
 view.inContext(0, () => main.run('object.mode_set', { mode: 'OBJECT' }));
 assert.equal(view.brushCursor(100, 300), null, 'none in Object Mode');
 view.free();
+// The files of the Essentials that arrive once something listed the library, no shelf showing, are listed as well.
+if (threads > 1) {
+  const GROUPS = '/blender/datafiles/assets/nodes/geometry_nodes_essentials.blend', bytes = files.get(GROUPS);
+  const listed = async (interrupt = () => {}) => {
+    essentialsChanged();
+    catalogs();
+    interrupt();
+    for (catalogs(); x.wm_jobs_running(main.C) || x.wm_pending(main.C);) await tick();
+    return catalogs();
+  };
+  files.delete(GROUPS);
+  assert.ok(await listed() < after, 'without the file the menu lists fewer');
+  files.set(GROUPS, bytes);
+  assert.equal(await listed(), after, 'and all once it is there');
+  // A file that opens ends the window's jobs: a list it interrupts is read again.
+  const file = main.writeBlend();
+  assert.equal(await listed(() => main.readBlend(file)), after, 'and all after a file opened as it read them');
+}
 
 // A shot of 24 marks in space, 5 frames of a camera that passes them turning, as BMP files (rows bottom up).
 const [WIDTH, HEIGHT, FOCAL, FRAMES] = [320, 180, 350, 5];

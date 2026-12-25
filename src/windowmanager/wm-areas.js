@@ -7,7 +7,7 @@ import { blenderMain, blenderModule, datafiles, newOperator } from '../bmesh/bme
 import { contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { drawGestures } from './wm-gestures.js';
 import { provided } from '../port/wasm.js';
-import { kw, moves, spaceOf } from './wm-operators.js';
+import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
 const hosts = new Set(), watchers = new Set(), layouts = new Set();
@@ -188,19 +188,12 @@ export function ticking() {
     tick();
   });
 }
-// Blender's datafiles are read in as the page starts: an asset library an asset shelf listed before (a file that opens in
-// a paint mode) is listed again.
-datafiles.then(() => {
-  const main = blenderMain(), context = contextStruct();
-  for (const area of context.screen?.areas ?? []) {
-    const region = [...area.regions].find(({ type }) => type === 'ASSET_SHELF');
-    if (!region) continue;
-    const override = context.temp_override(kw({ area, region }));
-    override.__enter__();
-    try { if (main.poll('asset.library_refresh')) main.run('asset.library_refresh'); } finally { override.__exit__(null); }
-  }
+// The Essentials' files arrive after the page starts, and a tree type's as its editor shows: what listed them before does again.
+export const essentialsChanged = () => {
+  x.wm_essentials_changed(blenderWindow().C);
   ticking();
-});
+};
+datafiles.then(essentialsChanged);
 // The keymaps of the area an event Blender's window left unhandled came from.
 // By the event, not its target: a redraw replaces what a region drew, the element under the pointer with it.
 const ofArea = (event) => !!active && event.native === taken;

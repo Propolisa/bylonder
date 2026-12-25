@@ -81,9 +81,9 @@ export function createImageView(main, engine, views) {
   // The edit mesh of the object in Edit Mode as the UV Editor shows it (uvedit_face_visible_test and the flags), what is
   // selected drawn last, as Blender's depths put it on top.
   function editedUVs(edit, theme, { vertices, edgeSelect }, { edge_display_type: style, show_faces: showFaces, uv_opacity: opacity }) {
-    const header = x.view_edit_uv_extract(pointerOf(contextStruct().scene)[2], edit.ob) >>> 0;
+    const header = x.view_edit_uv_extract(pointerOf(contextStruct().scene)[2], edit.ob);
     if (!header) return null;
-    const [corners, faceCount, uvPointer, flagPointer, visiblePointer] = new Uint32Array(x.memory.buffer, header, 5);
+    const [corners, faceCount, uvPointer, flagPointer, visiblePointer] = new Uint32Array(x.memory.buffer, header >>> 0, 5);
     const uvs = new Float32Array(x.memory.buffer, uvPointer >>> 0, corners * 2).slice();
     const flags = new Uint8Array(x.memory.buffer, flagPointer >>> 0, corners).slice(), visible = new Uint8Array(x.memory.buffer, visiblePointer >>> 0, faceCount).slice();
     const offs = edit.mesh.face_offsets, triangles = edit.mesh.corner_tris(), owners = edit.mesh.corner_tri_faces();
@@ -113,9 +113,9 @@ export function createImageView(main, engine, views) {
   }
   // The active object's UVs as a guide (show_wireframe_uv_guide), in the theme's UV shadow color.
   function guideUVs(object, theme, opacity) {
-    const header = object ? x.view_mesh_uv(pointerOf(object)[2]) >>> 0 : 0;
+    const header = object ? x.view_mesh_uv(pointerOf(object)[2]) : 0;
     if (!header) return null;
-    const [corners, faceCount, uvPointer, offsetPointer] = new Uint32Array(x.memory.buffer, header, 4);
+    const [corners, faceCount, uvPointer, offsetPointer] = new Uint32Array(x.memory.buffer, header >>> 0, 4);
     const uvs = new Float32Array(x.memory.buffer, uvPointer >>> 0, corners * 2), offs = new Int32Array(x.memory.buffer, offsetPointer >>> 0, faceCount + 1);
     const color = toLinear(theme.uv_shadow), edges = [];
     color[3] *= opacity;

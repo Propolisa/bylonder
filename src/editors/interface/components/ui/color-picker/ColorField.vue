@@ -4,7 +4,7 @@
 // white (draw_but_HSV_v). Neither is dimmed when it is disabled.
 //   color: its display red, green and blue; model: HSV or HSL (color.js); across, up: 'h', 's' or its third
 import { computed, ref, watchEffect } from "vue";
-import { css } from "../../color.js";
+import { css, cursorStyle, sliderCursorStyle } from "../../color.js";
 import { startDrag } from "../../drag.js";
 
 const props = defineProps({ color: Array, model: Object, across: String, up: String, disabled: Boolean, name: String });
@@ -26,7 +26,11 @@ watchEffect(() => {
     }
   }
 }, { flush: "post" });
-const mark = computed(() => ({ left: (props.across ? parts.value[props.across] * 100 : 50) + "%", top: (props.up ? (1 - parts.value[props.up]) * 100 : 50) + "%" }));
+const mark = computed(() => {
+  const top = (props.up ? (1 - parts.value[props.up]) * 100 : 50) + "%";
+  return isSlider.value ? { top: `clamp(2px, ${top}, 100% - 2px)`, ...sliderCursorStyle(parts.value[props.up]) }
+    : { left: (props.across ? parts.value[props.across] * 100 : 50) + "%", top, ...cursorStyle(props.color, parts.value[props.model.third]) };
+});
 const clamp = (value) => Math.min(1, Math.max(0, value));
 function onPointerDown(event) {
   if (props.disabled) return;
@@ -45,13 +49,14 @@ function onPointerDown(event) {
 
 <template>
   <div
-    role="application" :aria-label="name" data-widget="color-field" class="relative min-w-0 flex-1 cursor-crosshair touch-none select-none overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--bl-wcol-outline)]"
+    role="application" :aria-label="name" data-widget="color-field" class="relative min-w-0 flex-1 cursor-crosshair touch-none select-none"
+    :class="isSlider || 'overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--bl-wcol-outline)]'"
     @pointerdown="onPointerDown"
   >
-    <canvas ref="canvas" :width="CELLS" :height="CELLS" class="absolute inset-0 size-full" />
+    <canvas ref="canvas" :width="CELLS" :height="CELLS" class="absolute inset-0 size-full" :class="isSlider && 'border border-black'" />
     <span
-      class="pointer-events-none absolute ring-1 ring-text-sel outline-1 outline-wcol-outline" :class="isSlider ? 'inset-x-0.5 h-2' : 'size-2 -translate-1/2 rounded-full'"
-      :style="isSlider ? { top: `clamp(2px, ${mark.top} - 4px, 100% - 10px)`, background: css([0, 0, 0].map(() => parts[up])) } : mark"
+      class="pointer-events-none absolute" :class="isSlider ? 'inset-x-0 h-[calc(var(--bl-row)*.4)] -translate-y-1/2' : 'size-[calc(var(--bl-row)*.6)] -translate-1/2 rounded-full'"
+      :style="mark"
     />
   </div>
 </template>

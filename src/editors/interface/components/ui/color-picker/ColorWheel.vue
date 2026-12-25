@@ -4,8 +4,9 @@
 // disabled.
 //   color: its display red, green and blue; model: HSV or HSL (color.js)
 import { computed, ref } from "vue";
-import { css } from "../../color.js";
+import { css, cursorStyle } from "../../color.js";
 import { startDrag } from "../../drag.js";
+import { blenderOnly } from "../../../../../windowmanager/blender-only.js";
 
 const props = defineProps({ color: Array, model: Object, disabled: Boolean, name: String });
 const emit = defineEmits(["change"]);
@@ -13,8 +14,9 @@ const emit = defineEmits(["change"]);
 // A gray's hue is the last one picked, as Blender's color picker keeps it.
 const hue = ref(0);
 const parts = computed(() => props.model.from(props.color, hue.value));
-// A black color (in HSL a white one too) shows and picks the hues in full: at its own value every place is that color.
-const third = computed(() => (props.model.hides(parts.value[props.model.third]) ? props.model.vivid : parts.value[props.model.third]));
+// A black color (in HSL a white one too) shows and picks the hues in full: at its own value, as Blender draws it, every
+// place is that color.
+const third = computed(() => (!blenderOnly() && props.model.hides(parts.value[props.model.third]) ? props.model.vivid : parts.value[props.model.third]));
 const at = (h, s) => props.model.to({ h, s, [props.model.third]: third.value });
 const wheel = computed(() => {
   const gray = at(0, 0), hues = Array.from({ length: 7 }, (_, i) => css(at(i / 6, 1)));
@@ -22,7 +24,7 @@ const wheel = computed(() => {
 });
 const mark = computed(() => {
   const angle = (parts.value.h - 0.5) * 2 * Math.PI;
-  return { left: 50 + 50 * parts.value.s * Math.sin(angle) + "%", top: 50 - 50 * parts.value.s * Math.cos(angle) + "%", background: css(props.color) };
+  return { left: 50 + 50 * parts.value.s * Math.sin(angle) + "%", top: 50 - 50 * parts.value.s * Math.cos(angle) + "%", ...cursorStyle(props.color, parts.value[props.model.third]) };
 });
 function onPointerDown(event) {
   if (props.disabled) return;
@@ -45,7 +47,7 @@ function onPointerDown(event) {
       role="application" :aria-label="name" data-widget="color-wheel" class="relative aspect-square h-full cursor-crosshair touch-none select-none rounded-full shadow-[0_0_0_1px_var(--bl-wcol-outline)]"
       :style="{ background: wheel }" @pointerdown="onPointerDown"
     >
-      <span class="pointer-events-none absolute size-2 -translate-1/2 rounded-full ring-1 ring-text-sel outline-1 outline-wcol-outline" :style="mark" />
+      <span class="pointer-events-none absolute size-[calc(var(--bl-row)*.6)] -translate-1/2 rounded-full" :style="mark" />
     </div>
   </div>
 </template>

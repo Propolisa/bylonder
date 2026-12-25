@@ -277,7 +277,7 @@ function buttonNode(b, env) {
 function widgetNode(b, env) {
   const { ui } = env, text = b.text ?? '', shown = b.display ?? text, iconName = iconSource(b);
   // A scaled layout's buttons (scale_y), those that draw data and a tree view's spacer labels keep the height Blender gave them.
-  const style = { ...(b.type !== 'GRIP' && alignedShape(b.aligned)), ...((b.h > 1 || (b.type === 'TOGGLE' && b.h < 0.9) || DATA_BUTTONS.has(b.type) || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
+  const style = { ...(b.type !== 'GRIP' && alignedShape(b.aligned)), ...((b.h > 1 || (b.type.includes('TOGGLE') && b.h < 0.9) || DATA_BUTTONS.has(b.type) || (b.type === 'LABEL' && b.h < 1)) && { height: `calc(var(--bl-row) * ${b.h})` }) };
   const common = { disabled: b.disabled || !env.enabled, inactive: b.inactive || !env.active || !!unavailableOf(b), title: buttonTip(b) };
   const flat = b.emboss === 'NONE' || b.emboss === 'NONE_OR_STATUS' || env.emboss === 'NONE';
   const withStyle = (vnode) => { if (vnode) vnode.props = { ...vnode.props, style: { ...vnode.props?.style, ...style }, 'data-blender': b.operator ?? b.rna?.prop ?? b.menu ?? b.popover }; return vnode; };

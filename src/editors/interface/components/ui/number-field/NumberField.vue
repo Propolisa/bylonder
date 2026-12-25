@@ -217,7 +217,7 @@ const arrows = computed(() => !props.slider && hovered.value && mode.value === "
       @blur="accept"
     />
     <template v-else>
-      <span v-if="slider" class="bl-slider-fill absolute inset-y-0 left-0 bg-wcol-num-item" :style="{ width: fraction * 100 + '%' }" />
+      <span v-if="slider" class="bl-slider-fill absolute inset-y-px left-px rounded-l-[inherit] bg-wcol-num-item" :style="{ width: `calc(${fraction * 100}% - 2px)` }" />
       <span v-if="arrows" class="absolute left-1 size-0 border-y-[4px] border-r-[4px] border-y-transparent border-r-current opacity-70" />
       <span v-if="arrows" class="absolute right-1 size-0 border-y-[4px] border-l-[4px] border-y-transparent border-l-current opacity-70" />
       <span v-if="label" class="relative min-w-0 flex-1 truncate pl-[calc(var(--bl-row)*.825)] pr-1">{{ label }}</span>

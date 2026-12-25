@@ -5,7 +5,7 @@
 // keymaps; the page only gives the regions their rectangles, from the editor's elements.
 import { createApp, h, reactive, markRaw, Teleport } from 'vue';
 import { RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_CHANNELS, RGN_TYPE_UI, RGN_TYPE_TOOLS, RGN_TYPE_PREVIEW, RGN_TYPE_SCRUBBING, RGN_TYPE_FOOTER, RGN_TYPE_TOOL_HEADER,
-  RGN_TYPE_HUD, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } from '../../windowmanager/wm-window.js';
+  RGN_TYPE_HUD, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER, shelfHeight } from '../../windowmanager/wm-window.js';
 import { blenderWindow, edited, registerArea, runWindow, tick, ticking, windowModal } from '../../windowmanager/wm-areas.js';
 import { inArea, invokeOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { report as windowReport } from '../../windowmanager/wm-reports.js';
@@ -363,7 +363,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
               canvas(RGN_TYPE_WINDOW, ['bl-area-main absolute inset-0', !shown(RGN_TYPE_WINDOW) && 'invisible']),
               preview() ? canvas(RGN_TYPE_PREVIEW, 'bl-area-main absolute inset-0') : null,
               over(RGN_TYPE_TOOL_HEADER) ? region(RGN_TYPE_TOOL_HEADER, 'bl-ui bl-tool-header', () => headerTrees(RGN_TYPE_TOOL_HEADER, 'top')) : null,
-              over(RGN_TYPE_UI) ? region(RGN_TYPE_UI, 'bl-ui bl-sidebar', () => sidebarView(regionUI(RGN_TYPE_UI)), wide(regionOf(RGN_TYPE_UI))) : null,
+              over(RGN_TYPE_UI) ? region(RGN_TYPE_UI, 'bl-ui bl-sidebar', () => sidebarView(regionUI(RGN_TYPE_UI)), { ...wide(regionOf(RGN_TYPE_UI)), bottom: `${shelfHeight(heights)}px` }) : null,
               shelf() || null,
               shown(RGN_TYPE_HUD) ? region(RGN_TYPE_HUD, 'bl-area-layout bl-hud', () => [redoPanel(regionUI(RGN_TYPE_HUD))], redoPlace({ toolbar: regionOf(RGN_TYPE_TOOLS)?.overlap && toolbar?.el, shelf: elements[RGN_TYPE_ASSET_SHELF]?.parentElement })) : null,
             ]),

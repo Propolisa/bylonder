@@ -9,9 +9,8 @@ import './node-editor.css';
 import { installEditorTheme } from './editor-theme.js';
 import { module, registered, registerNodeTree } from '../../python/bpy_interface.js';
 import { mountBlenderArea } from '../screen/blender-area.js';
-import { tick, windowModal } from '../../windowmanager/wm-areas.js';
-import { defaultOperator, inArea, kw } from '../../windowmanager/wm-operators.js';
-import { RGN_TYPE_ASSET_SHELF } from '../../windowmanager/wm-window.js';
+import { essentialsChanged, tick, windowModal } from '../../windowmanager/wm-areas.js';
+import { inArea, kw } from '../../windowmanager/wm-operators.js';
 import { nodeAssets } from '../../bmesh/bmesh-wasm.js';
 import { keymapHandler } from '../../windowmanager/keyconfig.js';
 import { blenderOnly } from '../../windowmanager/blender-only.js';
@@ -148,8 +147,7 @@ export function mountNodeEditor({ world, host, header, place, contexts, backdrop
   // The tree type's own asset library, read in once its editor shows, and listed: the shelf's list is made anew.
   const listAssets = async (idname) => {
     if (!(await nodeAssets(idname))) return;
-    const refresh = defaultOperator('asset.library_refresh', 'NODE_EDITOR');
-    area.area.inContext(RGN_TYPE_ASSET_SHELF, () => refresh?.poll({}) && refresh.run({}));
+    essentialsChanged();
     area.refresh();
   };
   // Blender's tree, on the canvas kept for it: Blender finds it and draws it.

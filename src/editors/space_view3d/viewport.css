@@ -61,7 +61,7 @@ dialog{background:var(--bl-header);color:var(--bl-text);border:1px solid var(--b
 .bl-toolbar-item:hover{background:color-mix(in srgb,var(--bl-toolbar-item) 90%,var(--bl-toolbar-item-text))}
 .bl-toolbar-item[aria-pressed=true]{background:var(--bl-toolbar-item-sel);color:var(--bl-text-sel)}
 .bl-toolbar-item img{width:calc(var(--u)*1.6);height:calc(var(--u)*1.6);flex-shrink:0;pointer-events:none}
-.bl-toolbar-item:not(:hover,[aria-pressed=true]) img{filter:saturate(var(--bl-icon-saturation))}
+.bl-toolbar-item:not(:hover,[aria-pressed=true]) img{filter:url(#bl-icon-desaturate)}
 .bl-tool-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .bl-toolbar-text .bl-toolbar-item{justify-content:flex-start;padding-left:calc(var(--u)*.15)}
 .bl-tool-blank{flex:1}

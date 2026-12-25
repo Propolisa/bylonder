@@ -14,6 +14,15 @@
       <div id="toast" role="status"></div>
       <div id="redo-panel" class="bl-hud" hidden></div>
     </main>
+    <!-- A tool's icon in the theme's saturation: its colors toward their average (gpu_shader_image_desaturate_frag.glsl), where CSS's saturate weighs them. -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="bl-icon-desaturate" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+        <feFlood style="flood-opacity:calc(100% - var(--bl-icon-saturation))" result="share" />
+        <feColorMatrix in="SourceGraphic" values=".3333 .3333 .3333 0 0  .3333 .3333 .3333 0 0  .3333 .3333 .3333 0 0  0 0 0 1 0" />
+        <feComposite in2="share" operator="in" />
+        <feComposite in2="SourceGraphic" operator="atop" />
+      </filter>
+    </svg>
     <!-- Until main.js reports for itself: a failure while its modules load (Blender's module, a chunk) is the run's error. -->
     <script>
       window.startupError = (e) => parent.postMessage({ channel: new URLSearchParams(location.search).get("channel"), type: "run-error",

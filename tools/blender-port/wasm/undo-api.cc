@@ -35,6 +35,9 @@ using namespace blender;
 extern "C" __attribute__((import_module("env"), import_name("page_operator_repeat"))) void page_operator_repeat();
 extern "C" void __wrap__ZN7blender30ED_undo_operator_repeat_cb_evtEPNS_8bContextEPvi(bContext * /*C*/, void * /*op*/, int /*retval*/) { page_operator_repeat(); }
 
+namespace blender {
+void window_jobs_end(bContext *C);
+}
 static UndoStack *stack_of(bContext *C) { return CTX_wm_manager(C)->runtime->undo_stack; }
 
 /* A new undo stack from Main as it is, as reading a file starts one (wm_file_read_post). */
@@ -160,7 +163,7 @@ EXPORT(undo_load) bool undo_load(bContext *C, UndoStep *step)
   }
   /* As ed_undo_step_pre: jobs reading the data an undo frees (an asset list's of Main) end first. */
   const bool edited = WM_jobs_has_running(CTX_wm_manager(C)) && job_operators_end(C);
-  WM_jobs_kill_all(CTX_wm_manager(C));
+  window_jobs_end(C);
   /* Main as the editor left it after the last step, which may have changed since (between pushes), pushed first: the
    * step loaded then keeps only the data-blocks unchanged from it (memfile steps reuse them). A push after an undo
    * drops the steps ahead, as an edit does. */

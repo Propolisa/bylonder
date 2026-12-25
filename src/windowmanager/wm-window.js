@@ -20,6 +20,8 @@ provided.wm_page_operator = (idname) => pageTakes(cString(idname), eventSpace);
 export const SPACE_VIEW3D = 1, SPACE_IMAGE = 6, SPACE_INFO = 7, SPACE_SEQ = 8, SPACE_ACTION = 12, SPACE_NODE = 16, SPACE_CLIP = 20;
 export const RGN_TYPE_WINDOW = 0, RGN_TYPE_HEADER = 1, RGN_TYPE_CHANNELS = 2, RGN_TYPE_UI = 4, RGN_TYPE_TOOLS = 5, RGN_TYPE_TOOL_PROPS = 6, RGN_TYPE_PREVIEW = 7, RGN_TYPE_HUD = 8, RGN_TYPE_EXECUTE = 10, RGN_TYPE_FOOTER = 11, RGN_TYPE_TOOL_HEADER = 12;
 export const RGN_TYPE_ASSET_SHELF = 14, RGN_TYPE_ASSET_SHELF_HEADER = 15, RGN_TYPE_SCRUBBING = 16;
+// What the asset shelf takes of an area's height, of its regions' (Area.regionsShown).
+export const shelfHeight = (heights) => (heights[RGN_TYPE_ASSET_SHELF] ?? 0) + (heights[RGN_TYPE_ASSET_SHELF_HEADER] ?? 0);
 // The browser's input as wm_event takes it (BrowserEvent in wm-api.cc).
 const KINDS = { pointermove: 0, buttondown: 1, buttonup: 2, wheel: 3, trackpad: 4, keydown: 5, keyup: 6 };
 

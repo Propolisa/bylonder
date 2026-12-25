@@ -32,6 +32,7 @@
 #include "DNA_userdef_types.h"
 #include "DNA_view3d_types.h"
 #include "DNA_windowmanager_types.h"
+#include "ED_asset.hh"
 #include "ED_screen.hh"
 #include "ED_view3d.hh"
 #include "ED_space_api.hh"
@@ -1098,6 +1099,24 @@ EXPORT(wm_operator_repeat) const char *wm_operator_repeat(bContext *C, ScrArea *
 }
 /* The redo panels put away, as they go when the page undoes the operator they show. */
 EXPORT(wm_operator_redo_clear) void wm_operator_redo_clear(bContext *C) { ui::ED_area_type_hud_clear(CTX_wm_manager(C), nullptr); }
+
+/* The Essentials' files changed (the page read some in): their list and the one of all libraries are made anew where shown,
+ * also one being read. */
+EXPORT(wm_essentials_changed) void wm_essentials_changed(bContext *C)
+{
+  const AssetLibraryReference essentials = asset_system::essentials_library_reference();
+  ed::asset::list::clear(&essentials, C);
+  WM_event_add_notifier(C, NC_ASSET | ND_ASSET_LIST_READING, nullptr);
+}
+/* The window's jobs ended. An asset list whose reading that ends keeps what it had read as if it were all, so it is read again. */
+void window_jobs_end(bContext *C)
+{
+  const bool listing = WM_jobs_has_running_type(CTX_wm_manager(C), WM_JOB_TYPE_ASSET_LIBRARY_GLOBAL_LISTING_LOAD);
+  WM_jobs_kill_all(CTX_wm_manager(C));
+  if (listing) {
+    wm_essentials_changed(C);
+  }
+}
 
 /* The window handled with no input, for its timers and notifiers (each animation frame while it has some, wm_pending). */
 EXPORT(wm_tick) const char *wm_tick(bContext *C)
