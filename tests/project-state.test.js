@@ -12,6 +12,9 @@ import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createHistory } from '../src/editors/undo/storage.js';
 import { projectState, openProject } from '../src/runtime/project-state.js';
 import { addModifier } from '../src/modifiers/stack.js';
+import { blendData, pointerStruct, structFind } from '../src/python/bpy_rna.js';
+import { files } from '../src/port/wasm.js';
+import { Window } from '../src/windowmanager/wm-window.js';
 
 // The project's code: a Blender primitive, a mesh Babylon builds and an empty.
 function build() {
@@ -54,6 +57,10 @@ first.mainSync.run(() => first.mainSync.blender.run('object.transform_apply', { 
 first.mainSync.run(() => first.mainSync.blender.run('object.empty_add', { location: [0, 0, 4] }));
 cube.name = 'Box';
 history.commit();
+// A movie clip only an editor uses, which the project's .blend does not hold.
+files.set('/shot.bmp', new Uint8Array(4));
+const { blender } = first.mainSync, clipEditor = new Window(blender).area(20);
+pointerStruct(structFind('Area'), 0, clipEditor.pointer).spaces.active.clip = blendData(blender.C).movieclips.load('/shot.bmp');
 const saved = JSON.parse(JSON.stringify(projectState(first)));
 assert(saved.blend.length < 200000, `the .blend is ${saved.blend.length} characters`);
 
@@ -70,6 +77,8 @@ assert.equal(named('Knot').getTotalVertices(), knotDrawn, 'the knot keeps its ge
 assert.deepEqual(second.mainSync.modifiers.of(named('Knot')).map((m) => m.type), ['SUBSURF'], 'its modifier stack');
 assert(!named('Ball'), 'the deleted ball stays deleted');
 assert(named('Empty'), "the object Blender's code added");
+const { blender: opened } = second.mainSync;
+assert.deepEqual(opened.ids(0x434d).map((id) => [opened.name(id), opened.fakeUser(id)]), [['shot.bmp', true]], "the editor's clip, kept through the next save too");
 assert.deepEqual(second.mainSync.check(), []);
 assert.equal(second.mainSync.blender.ids(0x424f).length, 3, 'Main holds the objects once');
 console.log('Project state: a saved .blend over the code-built scene keeps names, transforms, geometry, deletions and added objects');
