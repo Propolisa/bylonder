@@ -10,6 +10,13 @@ def dumps(value, indent=None, **kwargs):
 
 
 def loads(text, **kwargs):
+    try:
+        return _parsed(text)
+    except ValueError as ex:
+        raise JSONDecodeError(str(ex))
+
+
+def _parsed(text):
     __pragma__('js', '{}', 'return JSON.parse(text, (key, value) => (value && typeof value == "object" && !Array.isArray(value) ? dict(value) : value));')
 
 

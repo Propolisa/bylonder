@@ -54,6 +54,8 @@ class Numbers extends Array {
   }
   __eq__(other) { return other?.length === this.length && this.every((number, i) => number === other[i]); }
   __ne__(other) { return !this.__eq__(other); }
+  // += changes the value itself, over the list's.
+  __iadd__(other) { this.assign(this.__add__(other)); return this; }
   __neg__() { return this.like(this.map((number) => -number)); }
   __repr__() { return `${this.__class__.__name__}((${Array.from(this, (number) => +number.toPrecision(6)).join(', ')}))`; }
   __str__() { return this.__repr__(); }

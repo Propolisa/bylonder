@@ -25,6 +25,8 @@ const BUILD_OPTIONS = { freestyle: 'mesh.mark_freestyle_edge', input_ndof: 'view
   pugixml: 'wm.grease_pencil_export_svg', haru: 'wm.grease_pencil_export_pdf', xr_openxr: 'wm.xr_session_toggle' };
 const { build_options } = globalThis.__py_modules['_bpy.app'];
 for (const [option, idname] of Object.entries(BUILD_OPTIONS)) build_options[option] = blenderHasOperator(idname);
+// Mantaflow is not in the module, though the operators that bake with it register.
+build_options.fluid = false;
 
 // An RNA function without self, which Python also calls on the class.
 globalThis.__py_modules['_bpy.types'].WindowManager.operator_properties_last = (idname) => contextStruct().window_manager.operator_properties_last(idname);

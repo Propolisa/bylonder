@@ -87,6 +87,7 @@ const CASES = Array.from({ length: 60 }, (_, i) => ({
 }));
 const METHODS = Object.entries({
   'V(v) + V(w)': ({ v, w }) => v.__add__(w), 'V(v) - V(w)': ({ v, w }) => v.__sub__(w), 'V(v) * f': ({ v, f }) => v.__mul__(f), 'V(v) * V(w)': ({ v, w }) => v.__mul__(w), 'V(v) / f': ({ v, f }) => v.__truediv__(f), '-V(v)': ({ v }) => v.__neg__(),
+  'plus(V(v), V(w))': ({ v, w }) => plus(v, w), 'plus(M(m), M(m))': ({ m }) => plus(m, m), 'V(v) == V(w)': ({ v, w }) => v.__eq__(w),
   'V(v) @ V(w)': ({ v, w }) => v.__matmul__(w), 'V(v) @ M(n)': ({ v, n }) => v.__matmul__(n), 'V(v).dot(V(w))': ({ v, w }) => v.dot(w), 'V(v).cross(V(w))': ({ v, w }) => v.cross(w), 'V(d).cross(V(d).yx)': ({ d }) => d.cross(d.toReversed()),
   'V(v).length': ({ v }) => v.py_length, 'V(v).length_squared': ({ v }) => v.length_squared, 'V(v).normalized()': ({ v }) => v.normalized(), 'V(s).normalized()': ({ s }) => s.normalized(), 'V(v).lerp(V(w), f)': ({ v, w, f }) => v.lerp(w, f),
   'V(v).angle(V(w), None)': ({ v, w }) => v.angle(w, null), 'V(v).angle(V(w))': ({ v, w }) => v.angle(w), 'V(v).rotation_difference(V(w))': ({ v, w }) => v.rotation_difference(w), 'V(v).to_4d()': ({ v }) => v.to_4d(), 'V(s).to_2d()': ({ s }) => s.to_2d(),
@@ -106,6 +107,7 @@ const METHODS = Object.entries({
   'G.barycentric_transform(V(v), *[V(x) for x in g])': ({ v, g }) => barycentric_transform(v, ...g), 'G.intersect_line_plane(V(v), V(w), V(t), V(g[0]))': ({ v, w, t, g }) => intersect_line_plane(v, w, t, g[0]), 'G.intersect_point_line(V(v), V(w), V(t))': ({ v, w, t }) => intersect_point_line(v, w, t),
   'G.box_pack_2d([[0, 0, abs(x[0]), abs(x[1])] for x in g])': ({ g }) => box_pack_2d(g.map((x) => [0, 0, Math.abs(x[0]), Math.abs(x[1])])),
 });
+const { __iadd__: plus } = await import('../src/bl_py/org.transcrypt.__runtime__.js');
 const after = (value, method, ...args) => { value[method](...args); return value; };
 const flat = (value) => (value == null ? [] : typeof value !== 'object' ? [Number(value)] : value.rowAt ? value.row.flatMap((row) => [...row]) : Array.from(value).flatMap(flat));
 const attempt = (fn) => { try { return flat(fn()); } catch { return 'error'; } };
@@ -114,6 +116,9 @@ run(`import json, mathutils, mathutils.geometry as G
 V, M, E, Q = mathutils.Vector, mathutils.Matrix, mathutils.Euler, mathutils.Quaternion
 def after(value, method, *args):
     getattr(value, method)(*args)
+    return value
+def plus(value, other):
+    value += other
     return value
 def flat(value):
     if value is None:

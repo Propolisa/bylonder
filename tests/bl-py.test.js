@@ -52,7 +52,9 @@ const boxes = [[0, 0, 0], [4, 1, 0], [9, 5, 2]].map((location) => { run('mesh.pr
 boxes.forEach((box) => box.select_set(true));
 assert.equal(run('object.align', { align_axis: 'X', relative_to: 'OPT_1' }).status, FINISHED);
 assert.deepEqual(boxes.map((box) => [...box.location]), [[0, 0, 0], [0, 1, 0], [0, 5, 2]], 'Align Objects');
-for (const idname of ['object.randomize_transform', 'object.transforms_to_deltas', 'object.join_uvs', 'object.quick_explode', 'object.make_dupli_face', 'mesh.primitive_torus_add', 'uv.lightmap_pack', 'object.quick_fur'])
+run('object.randomize_transform', { loc: [1, 2, 0], random_seed: 4 });
+assert.ok(boxes.every((box) => box.location.x && Math.abs(box.location.x) <= 1) && boxes[2].location.z === 2, 'Randomize Transform');
+for (const idname of ['object.transforms_to_deltas', 'object.join_uvs', 'object.quick_explode', 'object.make_dupli_face', 'mesh.primitive_torus_add', 'uv.lightmap_pack', 'object.quick_fur'])
   assert.equal(run(idname).status, FINISHED, idname);
 run('mesh.primitive_cube_add', {});
 assert.equal(run('wm.properties_add', { data_path: 'object' }).status, FINISHED);
