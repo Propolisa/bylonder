@@ -6,15 +6,16 @@
 #include "BKE_global.hh"
 #include "BLI_listbase.h"
 #include "BLI_listbase_iterator.hh"
+#include "BLI_math_matrix.h"
 #include "DNA_screen_types.h"
 #include "DNA_view3d_types.h"
 #include "DNA_workspace_types.h"
 #include "ED_transform.hh"
+#include "ED_view3d.hh"
 #include "WM_api.hh"
 #include "WM_toolsystem.hh"
 #include "WM_types.hh"
-#include "../gizmo_library/gizmo_library_intern.hh"
-#include "gizmo-record.hh"
+#include "gpu-record.hh"
 #include "gizmo/WM_gizmo_api.hh"
 #include "gizmo/WM_gizmo_types.hh"
 #include "gizmo/intern/wm_gizmo_intern.hh"
@@ -39,7 +40,8 @@ static struct {
 
 namespace blender {
 /* port-override: gizmo_library_utils.cc looks a gizmo up in Main's screens' gizmo maps; the shown group is in none. */
-wmGizmo *gizmo_find_from_properties(const IDProperty *properties, int /*spacetype*/, int /*regionid*/)
+extern "C" wmGizmo *__wrap__ZN7blender26gizmo_find_from_propertiesEPKNS_10IDPropertyEii(const IDProperty *properties, int /*spacetype*/,
+                                                                                        int /*regionid*/)
 {
   for (wmGizmo &gz : shown.group ? shown.group->gizmos : ListBaseT<wmGizmo>{}) {
     if (gz.properties == properties) {
@@ -49,19 +51,12 @@ wmGizmo *gizmo_find_from_properties(const IDProperty *properties, int /*spacetyp
   return nullptr;
 }
 
-/* The shown group where it is a tool's in the mode edited, while any of its gizmos shows: the keymaps of the module's
- * window then put the fallback tool's before the tool's own (WM_event_get_keymap_from_toolsystem_with_gizmos). */
+/* The shown group where it is a tool's in the mode edited, whether or not something selected shows its gizmos, as a gizmo
+ * map keeps it: the keymaps of the module's window then put the fallback tool's before the tool's own
+ * (WM_event_get_keymap_from_toolsystem_with_gizmos). */
 wmGizmoGroup *shown_gizmo_group(const bContext *C, const StringRef idname)
 {
-  if (!shown.group || idname != shown.group->type->idname || CTX_data_mode_enum(C) == CTX_MODE_OBJECT) {
-    return nullptr;
-  }
-  for (const wmGizmo &gz : shown.group->gizmos) {
-    if (!(gz.flag & WM_GIZMO_HIDDEN)) {
-      return shown.group;
-    }
-  }
-  return nullptr;
+  return shown.group && idname == shown.group->type->idname && CTX_data_mode_enum(C) != CTX_MODE_OBJECT ? shown.group : nullptr;
 }
 }  // namespace blender
 
@@ -110,18 +105,18 @@ EXPORT(view3d_gizmos_draw) const char *view3d_gizmos_draw(bContext *C, const cha
   json = "[]";
   if (wmGizmoGroup *group = group_prepare(C, idname)) {
     const ARegion *region = CTX_wm_region(C);
-    gizmo_draw_begin(*CTX_wm_region_view3d(C), region->winx, region->winy);
-    int index = 0;
-    for (wmGizmo &gz : group->gizmos) {
-      const bool highlighted = highlight >= 0 && highlight >> 8 == index++;
-      if (gz.flag & WM_GIZMO_HIDDEN || (gz.flag & WM_GIZMO_DRAW_HOVER && !highlighted)) {
-        continue;
+    json = gpu::view3d_record(*CTX_wm_region_view3d(C), region->winx, region->winy, [&]() {
+      int index = 0;
+      for (wmGizmo &gz : group->gizmos) {
+        const bool highlighted = highlight >= 0 && highlight >> 8 == index++;
+        if (gz.flag & WM_GIZMO_HIDDEN || (gz.flag & WM_GIZMO_DRAW_HOVER && !highlighted)) {
+          continue;
+        }
+        SET_FLAG_FROM_TEST(gz.state, highlighted, WM_GIZMO_STATE_HIGHLIGHT);
+        gz.highlight_part = highlighted ? highlight & 0xff : -1;
+        gz.type->draw(C, &gz);
       }
-      SET_FLAG_FROM_TEST(gz.state, highlighted, WM_GIZMO_STATE_HIGHLIGHT);
-      gz.highlight_part = highlighted ? highlight & 0xff : -1;
-      gz.type->draw(C, &gz);
-    }
-    json = gizmo_draw_end();
+    });
   }
   return json.c_str();
 }
@@ -135,25 +130,29 @@ EXPORT(view3d_gizmos_pick) int view3d_gizmos_pick(bContext *C, const char *idnam
     return -1;
   }
   const ARegion *region = CTX_wm_region(C);
+  const RegionView3D &rv3d = *CTX_wm_region_view3d(C);
   for (const float radius : {3.0f, 10.0f}) {
-    gizmo_pick_begin(*CTX_wm_region_view3d(C), region->winx, region->winy, float2(x, y), radius);
-    int index = 0;
-    for (wmGizmo &gz : group->gizmos) {
-      if (!(gz.flag & (WM_GIZMO_HIDDEN | WM_GIZMO_HIDDEN_SELECT)) && gz.type->draw_select) {
-        gz.type->draw_select(C, &gz, gizmo_id(index, 0));
+    const Map<int, float> hits = gpu::view3d_pick(rv3d, region->winx, region->winy, float2(x, y), radius, [&]() {
+      int index = 0;
+      for (wmGizmo &gz : group->gizmos) {
+        if (!(gz.flag & (WM_GIZMO_HIDDEN | WM_GIZMO_HIDDEN_SELECT)) && gz.type->draw_select) {
+          gz.type->draw_select(C, &gz, gizmo_id(index, 0));
+        }
+        index++;
       }
-      index++;
-    }
+    });
     int best = -1;
     float nearest = FLT_MAX;
-    const Map<int, float> hits = gizmo_pick_end();
     for (const auto item : hits.items()) {
       const wmGizmo *gz = static_cast<const wmGizmo *>(BLI_findlink(&group->gizmos, item.key >> 8));
-      const float distance = gz->flag & WM_GIZMO_SELECT_BACKGROUND ?
-                                 FLT_MAX / 2.0f :
-                                 item.value - gz->select_bias * std::max(gz->scale_final, 1e-2f);
-      if (distance < nearest) {
-        nearest = distance;
+      float co[3] = {0.0f, 0.0f, FLT_MAX / 2.0f};
+      if (!(gz->flag & WM_GIZMO_SELECT_BACKGROUND)) {
+        ED_view3d_unproject_v3(region, x, y, item.value, co);
+        mul_m4_v3(rv3d.viewmat, co);
+        co[2] = -co[2] - gz->select_bias * std::max(gz->scale_final, 1e-2f);
+      }
+      if (co[2] < nearest) {
+        nearest = co[2];
         best = item.key;
       }
     }
