@@ -9,7 +9,7 @@ import {Menu} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_super_classmethod, _truth} from './_helpers.js';
+import {_filled, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_paint_common';
 export var BrushAssetShelf =  __class__ ('BrushAssetShelf', [object], {
 	__module__: __name__,
@@ -3002,7 +3002,7 @@ export var draw_auto_masking_panel = function (layout, brush) {
 		var __accu0__ = row;
 		return __call__ (__accu0__.prop, __accu0__, automasking, 'use_automasking_cavity', __kwargtrans__ ({text: 'Cavity'}));
 	}) ();
-	var is_cavity_active = automasking.use_automasking_cavity || automasking.use_automasking_cavity_inverted;
+	var is_cavity_active = __call__ (_filled, null, automasking.use_automasking_cavity) || automasking.use_automasking_cavity_inverted;
 	if (__call__ (_truth, null, is_cavity_active)) {
 		var props = (function () {
 			var __accu0__ = row;
@@ -4027,7 +4027,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_paint_common.map
-export {Menu, _globals, _import, _lazy, _member, _module, _super_classmethod, _truth, i18n_contexts, iface_, n_, register_class};
+export {Menu, _filled, _globals, _import, _lazy, _member, _module, _super_classmethod, _truth, i18n_contexts, iface_, n_, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -6,7 +6,7 @@ import {register_class} from './bpy.utils.js';
 import {effector_weights_ui, point_cache_ui} from './bl_ui.properties_physics_common.js';
 import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import {Panel, UIList} from './_bpy.types.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_physics_dynamicpaint';
 export var PHYSICS_UL_dynapaint_surfaces =  __class__ ('PHYSICS_UL_dynapaint_surfaces', [UIList], {
 	__module__: __name__,
@@ -1871,7 +1871,7 @@ export var PHYSICS_PT_dp_brush_velocity =  __class__ ('PHYSICS_PT_dp_brush_veloc
 			var __accu0__ = col;
 			return __call__ (__accu0__.column, __accu0__);
 		}) ();
-		sub.active = brush.use_velocity_alpha || brush.use_velocity_color || brush.use_velocity_depth;
+		sub.active = __call__ (_filled, null, brush.use_velocity_alpha) || __call__ (_filled, null, brush.use_velocity_color) || brush.use_velocity_depth;
 		(function () {
 			var __accu0__ = sub;
 			return __call__ (__accu0__.prop, __accu0__, brush, 'velocity_max');
@@ -2091,7 +2091,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_physics_dynamicpaint.map
-export {Panel, UIList, _truth, effector_weights_ui, i18n_contexts, point_cache_ui, register_class};
+export {Panel, UIList, _filled, _truth, effector_weights_ui, i18n_contexts, point_cache_ui, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

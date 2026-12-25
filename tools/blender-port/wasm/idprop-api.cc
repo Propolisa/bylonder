@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 #include "BKE_idprop.hh"
 #include "BKE_idtype.hh"
@@ -46,7 +47,15 @@ EXPORT(bpy_idprop_set) bool bpy_idprop_set(StructRNA *type, ID *id, void *data, 
     return false;
   }
   STRNCPY(made->name, name);
-  IDP_ReplaceInGroup_ex(group, made, IDP_GetPropertyFromGroup(group, name), 0);
+  IDProperty *existing = IDP_GetPropertyFromGroup(group, name);
+  if (existing) {
+    /* Its limits and description stay, converted to the new type (BPy_IDProperty_Map_ValidateAndCreate). */
+    if (IDPropertyUIData *ui_data = std::exchange(existing->ui_data, nullptr)) {
+      made->ui_data = IDP_TryConvertUIData(ui_data, IDP_ui_data_type(existing), IDP_ui_data_type(made));
+    }
+    made->flag |= existing->flag & IDP_FLAG_OVERRIDABLE_LIBRARY;
+  }
+  IDP_ReplaceInGroup_ex(group, made, existing, 0);
   return true;
 }
 /* del struct[name] */

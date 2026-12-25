@@ -92,6 +92,7 @@ export var py_metatype = {
             var args = [] .slice.apply (arguments);
             return cls.__new__ (args);
         };
+        for (const own of ['name', 'length']) globalThis.globalThis.Object.defineProperty (cls, own, {value: undefined, writable: true, configurable: true});
         for (var index = bases.length - 1; index >= 0; index--) {
             var base = bases [index];
             for (var attrib in base) {
@@ -145,7 +146,7 @@ export var object = {
             instance.__proxy__ = new Proxy (instance, {
                 get: function (target, name) {
                     let result = target [name];
-                    if (result == undefined) {
+                    if (result === undefined && typeof name == 'string') {
                         return target.__getattr__ ? target.__getattr__ (name) : result;
                     }
                     else {
@@ -2515,9 +2516,13 @@ set = function (iterable) {
 };
 globalThis.Object.assign (set, { __name__: 'set', __bases__: [object] });
 
+// JS's == takes '' for 0 and '1' for 1.
+__eq__ = (a, b) => (a !== null && typeof a == 'object' && '__eq__' in a ? a.__eq__ (b) : typeof a == 'string' || typeof b == 'string' ? a === b : a == b);
+__ne__ = (a, b) => (a !== null && typeof a == 'object' && '__ne__' in a ? a.__ne__ (b) : typeof a == 'string' || typeof b == 'string' ? a !== b : a != b);
+
 // Attributes: what neither the object nor its class has is an AttributeError (getattr's default apart).
 const __attribute__ = (obj, name) => (name in Object (obj) ? obj [name] : 'py_' + name in Object (obj) ? obj ['py_' + name] : obj.__getattr__ ? obj [name] : undefined);
-hasattr = (obj, name) => obj != null && (name in Object (obj) || __attribute__ (obj, name) !== undefined);
+hasattr = (obj, name) => obj != null && __attribute__ (obj, name) !== undefined;
 getattr = function (obj, name, fallback) {
     const value = obj == null ? undefined : __attribute__ (obj, name);
     if (value !== undefined) return value;
@@ -2609,7 +2614,7 @@ const __format_spec__ = (value, spec) => {
     const missing = (+width || 0) - text.length;
     if (missing <= 0) return text;
     const pad = fill ?? (zero ? '0' : ' '), side = align ?? (zero && number ? '=' : number ? '>' : '<');
-    if (side == '=') { const at = /^[+-]/.test (text) ? 1 : 0; return text.slice (0, at) + pad.repeat (missing) + text.slice (at); }
+    if (side == '=') { const [{ length: at }] = /^[+-]?(?:0[xXob])?/.exec (text); return text.slice (0, at) + pad.repeat (missing) + text.slice (at); }
     const before = side == '>' ? missing : side == '^' ? Math.floor (missing / 2) : 0;
     return pad.repeat (before) + text + pad.repeat (missing - before);
 };

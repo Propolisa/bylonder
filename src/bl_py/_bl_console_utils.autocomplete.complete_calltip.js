@@ -10,7 +10,7 @@ import * as __module_inspect__ from './inspect.js';
 __nest__ (inspect, '', __module_inspect__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = '_bl_console_utils.autocomplete.complete_calltip';
 export var DEF_DOC = '{:s}\\s*(\\(.*?\\))';
 export var DEF_SOURCE = 'def\\s+{:s}\\s*(\\(.*?\\)):';
@@ -83,20 +83,20 @@ export var get_doc = function (obj) {
 	}
 	else {
 	}
-	var result = (function () {
+	var result = __call__ (_filled, null, (function () {
 		var __accu0__ = inspect;
 		return __call__ (__accu0__.getdoc, __accu0__, obj);
-	}) () || (function () {
+	}) ()) || (function () {
 		var __accu0__ = inspect;
 		return __call__ (__accu0__.getcomments, __accu0__, obj);
 	}) ();
-	return result && (function () {
+	return __call__ (_filled, null, result && (function () {
 		var __accu0__ = RE_EMPTY_LINE;
 		return __call__ (__accu0__.sub, __accu0__, '', (function () {
 			var __accu1__ = result;
 			return __call__ (__accu1__.rstrip, __accu1__);
 		}) ());
-	}) () || '';
+	}) ()) || '';
 };
 export var get_argspec = function (func) {
 	var strip_self = true;
@@ -274,7 +274,7 @@ __except0__ = __pyexcept__ (__except0__);
 			var scrollback = __add__ (__getitem__ ((function () {
 				var __accu0__ = func_word;
 				return __call__ (__accu0__.py_split, __accu0__, '.');
-			}) (), __neg__ (1)), argspec || '()');
+			}) (), __neg__ (1)), __call__ (_filled, null, argspec) || '()');
 			if (__call__ (_truth, null, (function () {
 				var __accu0__ = doc;
 				return __call__ (__accu0__.startswith, __accu0__, scrollback);
@@ -291,7 +291,7 @@ __except0__ = __pyexcept__ (__except0__);
 };
 
 //# sourceMappingURL=_bl_console_utils.autocomplete.complete_calltip.map
-export {_globals, _import, _lazy, _member, _module, _py_eval, _py_exec, _truth};
+export {_filled, _globals, _import, _lazy, _member, _module, _py_eval, _py_exec, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -539,11 +539,11 @@ export var keyconfig_update = function (keyconfig_data, keyconfig_version) {
 					if (__call__ (_truth, null, updated_path_elements) && __ne__ (secondary_path_index, __neg__ (1)) && __ne__ (toggle_path_index, __neg__ (1))) {
 						__setitem__ (__getitem__ (item_prop, 'properties'), secondary_path_index, tuple (['data_path_secondary', (function () {
 							var __accu0__ = '.';
-							return __call__ (__accu0__.join, __accu0__, __call__ (_joined, null, updated_path_elements, [secondary_path_identifier]));
+							return __call__ (__accu0__.join, __accu0__, __call__ (tuple, null, __call__ (_joined, null, updated_path_elements, [secondary_path_identifier])));
 						}) ()]));
 						__setitem__ (__getitem__ (item_prop, 'properties'), toggle_path_index, tuple (['use_secondary', (function () {
 							var __accu0__ = '.';
-							return __call__ (__accu0__.join, __accu0__, __call__ (_joined, null, updated_path_elements, [toggle_path_identifier]));
+							return __call__ (__accu0__.join, __accu0__, __call__ (tuple, null, __call__ (_joined, null, updated_path_elements, [toggle_path_identifier])));
 						}) ()]));
 					}
 				}

@@ -5,7 +5,7 @@ import {AssertionError, AttributeError, BaseException, DeprecationWarning, Excep
 import {register_class} from './bpy.utils.js';
 import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import {Panel} from './_bpy.types.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_constraint';
 export var ObjectConstraintPanel =  __class__ ('ObjectConstraintPanel', [object], {
 	__module__: __name__,
@@ -1711,7 +1711,7 @@ export var ConstraintButtonsPanel =  __class__ ('ConstraintButtonsPanel', [objec
 			var __accu0__ = col;
 			return __call__ (__accu0__.row, __accu0__);
 		}) ();
-		row.active = con.use_bulge_min || con.use_bulge_max;
+		row.active = __call__ (_filled, null, con.use_bulge_min) || con.use_bulge_max;
 		(function () {
 			var __accu0__ = row;
 			return __call__ (__accu0__.prop, __accu0__, con, 'bulge_smooth', __kwargtrans__ ({text: 'Smooth'}));
@@ -3168,7 +3168,7 @@ export var ConstraintButtonsSubPanel =  __class__ ('ConstraintButtonsSubPanel', 
 				var __accu0__ = layout;
 				return __call__ (__accu0__.row, __accu0__);
 			}) ();
-			row.active = con.use_bulge_min || con.use_bulge_max;
+			row.active = __call__ (_filled, null, con.use_bulge_min) || con.use_bulge_max;
 			(function () {
 				var __accu0__ = row;
 				return __call__ (__accu0__.prop, __accu0__, con, 'bulge_smooth', __kwargtrans__ ({text: 'Smooth'}));
@@ -5141,7 +5141,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_constraint.map
-export {Panel, _truth, i18n_contexts, register_class};
+export {Panel, _filled, _truth, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -11,7 +11,7 @@ __nest__ (rna_prop_ui, '', __module_rna_prop_ui__);
 import {Panel} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_data_bone';
 export var BoneButtonsPanel =  __class__ ('BoneButtonsPanel', [object], {
 	__module__: __name__,
@@ -33,7 +33,7 @@ export var BoneButtonsPanel =  __class__ ('BoneButtonsPanel', [object], {
 		}
 		else {
 		}
-		return context.bone || context.edit_bone;
+		return __call__ (_filled, null, context.bone) || context.edit_bone;
 	});}
 });
 export var BONE_PT_context_bone =  __class__ ('BONE_PT_context_bone', [BoneButtonsPanel, Panel], {
@@ -632,7 +632,7 @@ export var BONE_PT_collections =  __class__ ('BONE_PT_collections', [BoneButtons
 		}
 		else {
 		}
-		return context.bone || context.edit_bone;
+		return __call__ (_filled, null, context.bone) || context.edit_bone;
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -651,8 +651,8 @@ export var BONE_PT_collections =  __class__ ('BONE_PT_collections', [BoneButtons
 		}
 		var layout = self.layout;
 		layout.use_property_split = false;
-		var bone = context.bone || context.edit_bone;
-		var object = context.pose_object || context.edit_object || context.object;
+		var bone = __call__ (_filled, null, context.bone) || context.edit_bone;
+		var object = __call__ (_filled, null, context.pose_object) || __call__ (_filled, null, context.edit_object) || context.object;
 		if (!(__call__ (_truth, null, object))) {
 			layout.active = false;
 			var sub = (function () {
@@ -745,7 +745,7 @@ export var BONE_PT_display =  __class__ ('BONE_PT_display', [BoneButtonsPanel, P
 		}
 		else {
 		}
-		return context.bone || context.edit_bone;
+		return __call__ (_filled, null, context.bone) || context.edit_bone;
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -1127,7 +1127,7 @@ export var BONE_PT_inverse_kinematics =  __class__ ('BONE_PT_inverse_kinematics'
 		var ob = context.object;
 		var bone = context.bone;
 		var pchan = __getitem__ (ob.pose.bones, bone.py_name);
-		var active = pchan.is_in_ik_chain || ob.pose.use_auto_ik;
+		var active = __call__ (_filled, null, pchan.is_in_ik_chain) || ob.pose.use_auto_ik;
 		var col = (function () {
 			var __accu0__ = layout;
 			return __call__ (__accu0__.column, __accu0__);
@@ -1479,7 +1479,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_data_bone.map
-export {Panel, _truth, i18n_contexts, register_class};
+export {Panel, _filled, _truth, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

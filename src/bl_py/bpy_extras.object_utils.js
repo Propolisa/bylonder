@@ -7,7 +7,7 @@ import {EnumProperty, FloatVectorProperty} from './_bpy.props.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bpy_extras.object_utils';
 export var __all__ = tuple (['add_object_align_init', 'object_data_add', 'AddObjectHelper', 'object_add_grid_scale', 'object_add_grid_scale_apply_operator', 'world_to_camera_view', 'object_report_if_active_shape_key_is_locked']);
 export var add_object_align_init = function (context, operator) {
@@ -156,7 +156,7 @@ export var object_data_add = function (context, obdata, operator, py_name) {
 	else {
 	}
 	var layer = context.view_layer;
-	var layer_collection = context.layer_collection || layer.active_layer_collection;
+	var layer_collection = __call__ (_filled, null, context.layer_collection) || layer.active_layer_collection;
 	var scene_collection = layer_collection.collection;
 	var __iterable0__ = layer.objects;
 	__iterable0__ = __i__ (__iterable0__);
@@ -472,7 +472,7 @@ export var object_report_if_active_shape_key_is_locked = function (obj, operator
 };
 
 //# sourceMappingURL=bpy_extras.object_utils.map
-export {EnumProperty, FloatVectorProperty, _globals, _import, _lazy, _member, _module, _truth};
+export {EnumProperty, FloatVectorProperty, _filled, _globals, _import, _lazy, _member, _module, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

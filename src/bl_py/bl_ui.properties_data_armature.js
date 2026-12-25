@@ -10,7 +10,7 @@ import {PropertyPanel} from './rna_prop_ui.js';
 import {Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_data_armature';
 export var ArmatureButtonsPanel =  __class__ ('ArmatureButtonsPanel', [object], {
 	__module__: __name__,
@@ -205,7 +205,7 @@ export var DATA_UL_bone_collections =  __class__ ('DATA_UL_bone_collections', [U
 		}
 		else {
 		}
-		var active_bone = armature.edit_bones.active || armature.bones.active;
+		var active_bone = __call__ (_filled, null, armature.edit_bones.active) || armature.bones.active;
 		var has_active_bone = active_bone && __in__ (bcoll.py_name, active_bone.collections);
 		(function () {
 			var __accu0__ = layout;
@@ -986,7 +986,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_data_armature.map
-export {Menu, MotionPathButtonsPanel, MotionPathButtonsPanel_display, Panel, PropertiesAnimationMixin, PropertyPanel, UIList, _truth, register_class};
+export {Menu, MotionPathButtonsPanel, MotionPathButtonsPanel_display, Panel, PropertiesAnimationMixin, PropertyPanel, UIList, _filled, _truth, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

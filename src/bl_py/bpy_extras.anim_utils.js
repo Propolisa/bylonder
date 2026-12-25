@@ -14,7 +14,7 @@ import {dataclass} from './dataclasses.js';
 import * as __module_contextlib__ from './contextlib.js';
 __nest__ (contextlib, '', __module_contextlib__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_joined, _truth} from './_helpers.js';
+import {_filled, _joined, _truth} from './_helpers.js';
 var __name__ = 'bpy_extras.anim_utils';
 export var __all__ = tuple (['AutoKeying', 'action_get_channelbag_for_slot', 'action_get_first_suitable_slot', 'action_ensure_channelbag_for_slot', 'animdata_get_channelbag_for_assigned_slot', 'bake_action', 'bake_action_objects', 'bake_action_iter', 'bake_action_objects_iter', 'BakeOptions']);
 export var FCurveKey = tuple;
@@ -689,7 +689,7 @@ __except0__ = __pyexcept__ (__except0__);
 		if (__call__ (_truth, null, bake_options.do_pose)) {
 			(function () {
 				var __accu0__ = pose_info;
-				return __call__ (__accu0__.append, __accu0__, __call__ (_joined, null, [frame], __call__ (pose_frame_info, null, obj)));
+				return __call__ (__accu0__.append, __accu0__, __call__ (tuple, null, __call__ (_joined, null, [frame], __call__ (pose_frame_info, null, obj))));
 			}) ();
 			(function () {
 				var __accu0__ = armature_info;
@@ -699,7 +699,7 @@ __except0__ = __pyexcept__ (__except0__);
 		if (__call__ (_truth, null, bake_options.do_object)) {
 			(function () {
 				var __accu0__ = obj_info;
-				return __call__ (__accu0__.append, __accu0__, __call__ (_joined, null, [frame], __call__ (obj_frame_info, null, obj)));
+				return __call__ (__accu0__.append, __accu0__, __call__ (tuple, null, __call__ (_joined, null, [frame], __call__ (obj_frame_info, null, obj))));
 			}) ();
 		}
 	}
@@ -724,7 +724,7 @@ __except0__ = __pyexcept__ (__except0__);
 	if (!(__call__ (_truth, null, atd.action_slot))) {
 		var slot = (function () {
 			var __accu0__ = action.slots;
-			return __call__ (__accu0__.py_new, __accu0__, obj.id_type, old_slot_name || obj.py_name);
+			return __call__ (__accu0__.py_new, __accu0__, obj.id_type, __call__ (_filled, null, old_slot_name) || obj.py_name);
 		}) ();
 		atd.action_slot = slot;
 	}
@@ -1892,7 +1892,7 @@ __except0__ = __pyexcept__ (__except0__);
 });
 
 //# sourceMappingURL=bpy_extras.anim_utils.map
-export {ActionChannelbag, Iterable, Mapping, PoseBone, Sequence, _globals, _import, _joined, _lazy, _member, _module, _truth, dataclass, rna_idprop_value_to_python};
+export {ActionChannelbag, Iterable, Mapping, PoseBone, Sequence, _filled, _globals, _import, _joined, _lazy, _member, _module, _truth, dataclass, rna_idprop_value_to_python};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

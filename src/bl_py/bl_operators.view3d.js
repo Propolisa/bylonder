@@ -12,7 +12,7 @@ import {_bound, _joined, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.view3d';
 export var bl_file_extensions_image_and_movie = (function () {
 	var __accu0__ = ';';
-	return __call__ (__accu0__.join, __accu0__, __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie));
+	return __call__ (__accu0__.join, __accu0__, __call__ (tuple, null, __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie)));
 }) ();
 export var VIEW3D_OT_edit_mesh_extrude_individual_move =  __class__ ('VIEW3D_OT_edit_mesh_extrude_individual_move', [Operator], {
 	__module__: __name__,

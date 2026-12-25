@@ -9,7 +9,7 @@ import {GreasePencilSimplifyPanel} from './bl_ui.properties_grease_pencil_common
 import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import {Panel} from './_bpy.types.js';
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_render';
 export var RenderButtonsPanel =  __class__ ('RenderButtonsPanel', [object], {
 	__module__: __name__,
@@ -998,7 +998,7 @@ export var RENDER_PT_eevee_screen_trace =  __class__ ('RENDER_PT_eevee_screen_tr
 			var __accu0__ = row;
 			return __call__ (__accu0__.row, __accu0__, __kwargtrans__ ({align: true}));
 		}) ();
-		sub.active = use_screen_trace || context.scene.eevee.use_fast_gi;
+		sub.active = __call__ (_filled, null, use_screen_trace) || context.scene.eevee.use_fast_gi;
 		(function () {
 			var __accu0__ = sub;
 			return __call__ (__accu0__.prop, __accu0__, props, 'use_backface_hit', __kwargtrans__ ({text: ''}));
@@ -2773,7 +2773,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_render.map
-export {GreasePencilSimplifyPanel, Panel, PresetPanel, VIEW3D_PT_shading_cavity, VIEW3D_PT_shading_color, VIEW3D_PT_shading_lighting, VIEW3D_PT_shading_options, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, register_class};
+export {GreasePencilSimplifyPanel, Panel, PresetPanel, VIEW3D_PT_shading_cavity, VIEW3D_PT_shading_color, VIEW3D_PT_shading_lighting, VIEW3D_PT_shading_options, _filled, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

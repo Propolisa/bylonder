@@ -2956,10 +2956,10 @@ __except0__ = __pyexcept__ (__except0__);
 		}
 		var BuiltinMethodType = __call__ (_member, null, 'types', 'BuiltinMethodType');
 		var new_context = dict ({});
-		var generic_attrs = __call__ (_joined, null, (function () {
+		var generic_attrs = __call__ (tuple, null, __call__ (_joined, null, (function () {
 			var __accu0__ = _StructRNA.__dict__;
 			return __call__ (__accu0__.py_keys, __accu0__);
-		}) (), ['bl_rna', 'rna_type', 'copy']);
+		}) (), ['bl_rna', 'rna_type', 'copy']));
 		var function_types = new set ([BuiltinMethodType, _types.bpy_func]);
 		var __iterable0__ = __call__ (dir, null, self);
 		__iterable0__ = __i__ (__iterable0__);
@@ -4841,10 +4841,10 @@ export var Gizmo =  __class__ ('Gizmo', [_StructRNA], {
 		}
 		else {
 			if (__call__ (_truth, null, self.is_highlight)) {
-				var color = __call__ (_joined, null, self.color_highlight, [self.alpha_highlight]);
+				var color = __call__ (tuple, null, __call__ (_joined, null, self.color_highlight, [self.alpha_highlight]));
 			}
 			else {
-				var color = __call__ (_joined, null, self.color, [self.alpha]);
+				var color = __call__ (tuple, null, __call__ (_joined, null, self.color, [self.alpha]));
 			}
 			(function () {
 				var __accu0__ = shader;

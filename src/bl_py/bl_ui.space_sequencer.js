@@ -14,7 +14,7 @@ import {Header, Menu, Panel} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_sequencer';
 export var _space_view_types = function (st) {
 	if (arguments.length) {
@@ -4006,7 +4006,7 @@ export var SEQUENCER_PT_cache_view_settings =  __class__ ('SEQUENCER_PT_cache_vi
 			var __accu0__ = col;
 			return __call__ (__accu0__.prop, __accu0__, cache_settings, 'show_cache_final_out', __kwargtrans__ ({text: 'Final'}));
 		}) ();
-		var show_cache_size = show_developer_ui && (ed.use_cache_raw || ed.use_cache_final);
+		var show_cache_size = show_developer_ui && (__call__ (_filled, null, ed.use_cache_raw) || ed.use_cache_final);
 		if (__call__ (_truth, null, show_cache_size)) {
 			var cache_raw_size = ed.cache_raw_size;
 			var cache_final_size = ed.cache_final_size;
@@ -5060,7 +5060,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_sequencer.map
-export {AnnotationDataPanel, AnnotationOnionSkin, DATA_PT_camera_display_composition_guides, Header, Menu, Panel, PropertyPanel, ToolActivePanelHelper, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, iface_, playback_controls, register_class};
+export {AnnotationDataPanel, AnnotationOnionSkin, DATA_PT_camera_display_composition_guides, Header, Menu, Panel, PropertyPanel, ToolActivePanelHelper, _filled, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, iface_, playback_controls, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

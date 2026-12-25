@@ -11,7 +11,7 @@ import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import {Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_material';
 export var MATERIAL_MT_context_menu =  __class__ ('MATERIAL_MT_context_menu', [Menu], {
 	__module__: __name__,
@@ -187,7 +187,7 @@ export var EEVEE_MATERIAL_PT_context_material =  __class__ ('EEVEE_MATERIAL_PT_c
 		if (__call__ (_truth, null, ob) && __eq__ (ob.py_metatype, 'GREASEPENCIL')) {
 			return false;
 		}
-		return (ob || mat) && __in__ (context.engine, cls.COMPAT_ENGINES);
+		return (__call__ (_filled, null, ob) || mat) && __in__ (context.engine, cls.COMPAT_ENGINES);
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -985,7 +985,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_material.map
-export {Menu, Panel, PropertiesAnimationMixin, PropertyPanel, UIList, _truth, find_node_input, i18n_contexts, register_class};
+export {Menu, Panel, PropertiesAnimationMixin, PropertyPanel, UIList, _filled, _truth, find_node_input, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

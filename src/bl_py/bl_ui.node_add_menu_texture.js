@@ -374,7 +374,7 @@ var swap_menus = (function () {
 	var __accu0__ = node_add_menu;
 	return __call__ (__accu0__.generate_menus, __accu0__, swap_menus, __kwargtrans__ ({template: node_add_menu.SwapNodeMenu, base_dict: node_add_menu.swap_base_pathing_dict}));
 }) ();
-export var classes = __call__ (_joined, null, add_menus, swap_menus);
+export var classes = __call__ (tuple, null, __call__ (_joined, null, add_menus, swap_menus));
 if (__eq__ (__name__, '__main__')) {
 	var __iterable0__ = classes;
 	__iterable0__ = __i__ (__iterable0__);

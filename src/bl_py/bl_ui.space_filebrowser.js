@@ -10,7 +10,7 @@ import {Header, Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_filebrowser';
 export var FILEBROWSER_HT_header =  __class__ ('FILEBROWSER_HT_header', [Header], {
 	__module__: __name__,
@@ -1995,7 +1995,7 @@ export var ASSETBROWSER_PT_import =  __class__ ('ASSETBROWSER_PT_import', [asset
 			var __accu0__ = metadata;
 			return __call__ (__accu0__.is_property_readonly, __accu0__, 'use_preferred_import_method');
 		}) ()));
-		return is_editable || metadata.use_preferred_import_method;
+		return __call__ (_filled, null, is_editable) || metadata.use_preferred_import_method;
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -2363,7 +2363,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_filebrowser.map
-export {Header, Menu, Panel, UIList, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, register_class};
+export {Header, Menu, Panel, UIList, _filled, _globals, _import, _lazy, _member, _module, _truth, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

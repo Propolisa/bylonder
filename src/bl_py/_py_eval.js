@@ -2,7 +2,7 @@
 import * as __self__ from './_py_eval.js';
 (globalThis.__py_modules ??= {})['_py_eval'] = __self__;
 import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = '_py_eval';
 export var _PUNCTUATION = ['**', '//', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '(', ')', '[', ']', '{', '}', ',', '.', ':', '+', '-', '*', '/', '%', '<', '>', '='];
 export var _KEYWORDS = dict ({'True': true, 'False': false, 'None': null});
@@ -397,7 +397,7 @@ export var _Parser =  __class__ ('_Parser', [object], {
 					}
 					else {
 					}
-					return __call__ (__getitem__ (left, 0), null) || __call__ (__getitem__ (right, 0), null);
+					return __call__ (_filled, null, __call__ (__getitem__ (left, 0), null)) || __call__ (__getitem__ (right, 0), null);
 				});
 			}), null, left, right), null]);
 		}
@@ -1447,7 +1447,7 @@ export var _Names =  __class__ ('_Names', [object], {
 		}
 		else {
 		}
-		var __left0__ = tuple ([local, module, given || dict ({})]);
+		var __left0__ = tuple ([local, module, __call__ (_filled, null, given) || dict ({})]);
 		self.local = __left0__ [0];
 		self.module = __left0__ [1];
 		self.given = __left0__ [2];
@@ -1558,7 +1558,7 @@ export var _py_exec = function (source, local, module, given) {
 };
 
 //# sourceMappingURL=_py_eval.map
-export {_truth};
+export {_filled, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

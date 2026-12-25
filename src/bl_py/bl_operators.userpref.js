@@ -1259,7 +1259,7 @@ export var _PREFERENCES_OT_addon_install__target_path_items = function (_self, c
 		}
 		return __accu0__;
 	}) ();
-	return (__call__ (_truth, null, script_directories_items) ? __call__ (_joined, null, [default_item, null], script_directories_items) : tuple ([default_item]));
+	return (__call__ (_truth, null, script_directories_items) ? __call__ (tuple, null, __call__ (_joined, null, [default_item, null], script_directories_items)) : tuple ([default_item]));
 };
 export var PREFERENCES_OT_addon_install =  __class__ ('PREFERENCES_OT_addon_install', [Operator], {
 	__module__: __name__,

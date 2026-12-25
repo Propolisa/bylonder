@@ -12,7 +12,7 @@ import {PropertyPanel} from './rna_prop_ui.js';
 import {Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_particle';
 export var particle_panel_enabled = function (context, psys) {
 	if (arguments.length) {
@@ -271,7 +271,7 @@ export var PARTICLE_PT_context_particles =  __class__ ('PARTICLE_PT_context_part
 		else {
 		}
 		var engine = context.engine;
-		return (context.particle_system || context.object || context.space_data.pin_id) && __in__ (engine, cls.COMPAT_ENGINES);
+		return (__call__ (_filled, null, context.particle_system) || __call__ (_filled, null, context.object) || context.space_data.pin_id) && __in__ (engine, cls.COMPAT_ENGINES);
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -1088,7 +1088,7 @@ export var PARTICLE_PT_cache =  __class__ ('PARTICLE_PT_cache', [ParticleButtons
 		if (__in__ (phystype, new set (['NO', 'KEYED']))) {
 			return false;
 		}
-		return __in__ (psys.settings.py_metatype, new set (['EMITTER', 'REACTOR'])) || __eq__ (psys.settings.py_metatype, 'HAIR') && (psys.use_hair_dynamics || psys.point_cache.is_baked);
+		return __in__ (psys.settings.py_metatype, new set (['EMITTER', 'REACTOR'])) || __eq__ (psys.settings.py_metatype, 'HAIR') && (__call__ (_filled, null, psys.use_hair_dynamics) || psys.point_cache.is_baked);
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -1894,7 +1894,7 @@ export var PARTICLE_PT_physics_boids_movement =  __class__ ('PARTICLE_PT_physics
 			var __accu0__ = col;
 			return __call__ (__accu0__.row, __accu0__, __kwargtrans__ ({align: true}));
 		}) ();
-		row.active = (boids.use_land || boids.use_climb) && boids.use_flight;
+		row.active = (__call__ (_filled, null, boids.use_land) || boids.use_climb) && boids.use_flight;
 		(function () {
 			var __accu0__ = row;
 			return __call__ (__accu0__.prop, __accu0__, boids, 'land_smooth');
@@ -1907,7 +1907,7 @@ export var PARTICLE_PT_physics_boids_movement =  __class__ ('PARTICLE_PT_physics
 			var __accu0__ = layout;
 			return __call__ (__accu0__.column, __accu0__);
 		}) ();
-		col.active = boids.use_land || boids.use_climb;
+		col.active = __call__ (_filled, null, boids.use_land) || boids.use_climb;
 		(function () {
 			var __accu0__ = col;
 			return __call__ (__accu0__.prop, __accu0__, boids, 'land_speed_max');
@@ -4617,7 +4617,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_particle.map
-export {Menu, Panel, PresetPanel, PropertiesAnimationMixin, PropertyPanel, UIList, _truth, basic_force_field_falloff_ui, basic_force_field_settings_ui, effector_weights_ui, i18n_contexts, iface_, point_cache_ui, register_class, rpt_};
+export {Menu, Panel, PresetPanel, PropertiesAnimationMixin, PropertyPanel, UIList, _filled, _truth, basic_force_field_falloff_ui, basic_force_field_settings_ui, effector_weights_ui, i18n_contexts, iface_, point_cache_ui, register_class, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

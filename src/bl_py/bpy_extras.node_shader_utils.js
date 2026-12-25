@@ -212,7 +212,7 @@ export var _ShaderWrapper_node_texcoords_get = function (self) {
 export var ShaderWrapper =  __class__ ('ShaderWrapper', [object], {
 	__module__: __name__,
 	NODES_LIST: _ShaderWrapper_NODES_LIST,
-	__slots__: __call__ (_joined, null, ['is_readonly', 'material', '_textures', '_grid_locations'], _ShaderWrapper_NODES_LIST),
+	__slots__: __call__ (tuple, null, __call__ (_joined, null, ['is_readonly', 'material', '_textures', '_grid_locations'], _ShaderWrapper_NODES_LIST)),
 	_col_size: 300,
 	_row_size: 300,
 	get _grid_to_location () {return __get__ (this, function (self, x, y, dst_node, ref_node) {
@@ -1026,7 +1026,7 @@ export var _PrincipledBSDFWrapper_normalmap_texture_get = function (self) {
 export var PrincipledBSDFWrapper =  __class__ ('PrincipledBSDFWrapper', [ShaderWrapper], {
 	__module__: __name__,
 	NODES_LIST: _PrincipledBSDFWrapper_NODES_LIST,
-	__slots__: __call__ (_joined, null, ['is_readonly', 'material'], _PrincipledBSDFWrapper_NODES_LIST),
+	__slots__: __call__ (tuple, null, __call__ (_joined, null, ['is_readonly', 'material'], _PrincipledBSDFWrapper_NODES_LIST)),
 	NODES_LIST: __add__ (ShaderWrapper.NODES_LIST, _PrincipledBSDFWrapper_NODES_LIST),
 	get __init__ () {return __get__ (this, function (self, material, is_readonly) {
 		if (typeof is_readonly == 'undefined' || (is_readonly != null && globalThis.Object.hasOwn (is_readonly, "__kwargtrans__"))) {;
@@ -1605,7 +1605,7 @@ export var _ShaderImageTextureWrapper_scale_set = __call__ (_set_check, null, fu
 export var ShaderImageTextureWrapper =  __class__ ('ShaderImageTextureWrapper', [object], {
 	__module__: __name__,
 	NODES_LIST: _ShaderImageTextureWrapper_NODES_LIST,
-	__slots__: __call__ (_joined, null, ['owner_shader', 'is_readonly', 'grid_row_diff', 'use_alpha', 'colorspace_is_data', 'colorspace_name'], _ShaderImageTextureWrapper_NODES_LIST),
+	__slots__: __call__ (tuple, null, __call__ (_joined, null, ['owner_shader', 'is_readonly', 'grid_row_diff', 'use_alpha', 'colorspace_is_data', 'colorspace_name'], _ShaderImageTextureWrapper_NODES_LIST)),
 	get __new__ () {return __get__ (this, function (cls, owner_shader, node_dst, socket_dst) {
 		var _kwargs = dict ();
 		if (arguments.length) {

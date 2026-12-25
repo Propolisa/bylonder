@@ -4,7 +4,7 @@ import * as __self__ from './os.path.js';
 import {files as moduleFiles, fileTimes} from '../port/wasm.js';
 import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {files} from './_files.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'os.path';
 
 export var _directories = __call__ (set, null);
@@ -84,7 +84,7 @@ export var py_split = function (py_name) {
 	if (__lt__ (i, 0)) {
 		return tuple (['', py_name]);
 	}
-	return tuple ([__getslice__ (py_name, null, i, 1) || '/', __getslice__ (py_name, __add__ (i, 1), null, 1)]);
+	return tuple ([__call__ (_filled, null, __getslice__ (py_name, null, i, 1)) || '/', __getslice__ (py_name, __add__ (i, 1), null, 1)]);
 };
 export var basename = function (py_name) {
 	if (arguments.length) {
@@ -174,13 +174,13 @@ export var normpath = function (py_name) {
 			}) ();
 		}
 	}
-	return __add__ ((__call__ (_truth, null, (function () {
+	return __call__ (_filled, null, __add__ ((__call__ (_truth, null, (function () {
 		var __accu0__ = py_name;
 		return __call__ (__accu0__.startswith, __accu0__, '/');
 	}) ()) ? '/' : ''), (function () {
 		var __accu0__ = '/';
 		return __call__ (__accu0__.join, __accu0__, parts);
-	}) ()) || '.';
+	}) ())) || '.';
 };
 export var abspath = function (py_name) {
 	if (arguments.length) {
@@ -331,10 +331,10 @@ export var relpath = function (path, start) {
 	while (__lt__ (same, __call__ (min, null, __call__ (len, null, parts), __call__ (len, null, base))) && __eq__ (__getitem__ (parts, same), __getitem__ (base, same))) {
 		var same = __call__ (__iadd__, null, same, 1);
 	}
-	return (function () {
+	return __call__ (_filled, null, (function () {
 		var __accu0__ = '/';
 		return __call__ (__accu0__.join, __accu0__, __add__ (__mul__ (['..'], __sub__ (__call__ (len, null, base), same)), __getslice__ (parts, same, null, 1)));
-	}) () || '.';
+	}) ()) || '.';
 };
 export var commonpath = function (paths) {
 	if (arguments.length) {
@@ -382,10 +382,10 @@ export var commonpath = function (paths) {
 	}) ())) {
 		var same = __call__ (__iadd__, null, same, 1);
 	}
-	return (function () {
+	return __call__ (_filled, null, (function () {
 		var __accu0__ = '/';
 		return __call__ (__accu0__.join, __accu0__, __getslice__ (__getitem__ (parts, 0), null, same, 1));
-	}) () || '/';
+	}) ()) || '/';
 };
 export var commonprefix = function (paths) {
 	if (arguments.length) {
@@ -441,7 +441,7 @@ export var exists = function (py_name) {
 	}
 	else {
 	}
-	return __call__ (isfile, null, py_name) || __call__ (isdir, null, py_name);
+	return __call__ (_filled, null, __call__ (isfile, null, py_name)) || __call__ (isdir, null, py_name);
 };
 export var islink = function (py_name) {
 	if (arguments.length) {
@@ -516,7 +516,7 @@ export var _mount = function (directory, names) {
 };
 
 //# sourceMappingURL=os.path.map
-export {_truth, files};
+export {_filled, _truth, files};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

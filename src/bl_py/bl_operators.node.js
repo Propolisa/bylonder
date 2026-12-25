@@ -11,7 +11,7 @@ import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
-import {_bound, _ellipsis, _joined, _super_classmethod, _truth} from './_helpers.js';
+import {_bound, _ellipsis, _filled, _joined, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.node';
 export var math_nodes = new set (['ShaderNodeMath', 'ShaderNodeVectorMath', 'FunctionNodeIntegerMath', 'FunctionNodeBooleanMath', 'FunctionNodeBitMath']);
 export var switch_nodes = new set (['GeometryNodeSwitch', 'GeometryNodeMenuSwitch', 'GeometryNodeIndexSwitch']);
@@ -687,7 +687,7 @@ __except0__ = __pyexcept__ (__except0__);
 		}
 		var both_math_nodes = __in__ (old_node.bl_idname, math_nodes) && __in__ (new_node.bl_idname, math_nodes);
 		var both_switch_nodes = __in__ (old_node.bl_idname, switch_nodes) && __in__ (new_node.bl_idname, switch_nodes);
-		var transfer_by_index = both_math_nodes || both_switch_nodes;
+		var transfer_by_index = __call__ (_filled, null, both_math_nodes) || both_switch_nodes;
 		if (__call__ (_truth, null, transfer_by_index)) {
 			var __iterable0__ = __call__ (zip, null, old_node.inputs, new_node.inputs);
 			__iterable0__ = __i__ (__iterable0__);
@@ -753,7 +753,7 @@ __except0__ = __pyexcept__ (__except0__);
 		var is_reroute = __eq__ (old_node.bl_idname, 'NodeReroute');
 		var both_math_nodes = __in__ (old_node.bl_idname, math_nodes) && __in__ (new_node.bl_idname, math_nodes);
 		var both_switch_nodes = __in__ (old_node.bl_idname, switch_nodes) && __in__ (new_node.bl_idname, switch_nodes);
-		var transfer_by_index = both_math_nodes || both_switch_nodes;
+		var transfer_by_index = __call__ (_filled, null, both_math_nodes) || both_switch_nodes;
 		if (__call__ (_truth, null, is_input)) {
 			if (__call__ (_truth, null, transfer_by_index)) {
 				var __iterable0__ = __call__ (py_enumerate, null, old_node.inputs);
@@ -3170,7 +3170,7 @@ export var NODE_FH_image_node =  __class__ ('NODE_FH_image_node', [FileHandler],
 	bl_import_operator: 'node.add_image',
 	bl_file_extensions: (function () {
 		var __accu0__ = ';';
-		return __call__ (__accu0__.join, __accu0__, __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie));
+		return __call__ (__accu0__.join, __accu0__, __call__ (tuple, null, __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie)));
 	}) (),
 	get poll_drop () {return __getcm__ (this, function (cls, context) {
 		if (arguments.length) {
@@ -3193,7 +3193,7 @@ export var NODE_FH_image_node =  __class__ ('NODE_FH_image_node', [FileHandler],
 export var classes = tuple ([NodeSetting, NODE_FH_image_node, NODE_OT_add_node, NODE_OT_swap_node, NODE_OT_add_empty_group, NODE_OT_swap_empty_group, NODE_OT_add_zone, NODE_OT_swap_zone, NODE_OT_add_simulation_zone, NODE_OT_add_repeat_zone, NODE_OT_add_foreach_geometry_element_zone, NODE_OT_add_closure_zone, NODE_OT_add_typed_bundle, NODE_OT_swap_typed_bundle, NODE_OT_collapse_hide_unused_toggle, NODE_OT_interface_item_new, NODE_OT_interface_item_new_panel_toggle, NODE_OT_interface_item_duplicate, NODE_OT_interface_item_remove, NODE_OT_interface_item_make_panel_toggle, NODE_OT_interface_item_unlink_panel_toggle, NODE_OT_tree_path_parent, NODE_OT_viewer_shortcut_get, NODE_OT_viewer_shortcut_set]);
 
 //# sourceMappingURL=bl_operators.node.map
-export {BoolProperty, CollectionProperty, EnumProperty, FileHandler, FloatVectorProperty, IntProperty, Operator, PropertyGroup, StringProperty, Vector, _bound, _ellipsis, _globals, _import, _joined, _lazy, _member, _module, _py_eval, _py_exec, _super_classmethod, _truth, data_, n_, rpt_, tip_};
+export {BoolProperty, CollectionProperty, EnumProperty, FileHandler, FloatVectorProperty, IntProperty, Operator, PropertyGroup, StringProperty, Vector, _bound, _ellipsis, _filled, _globals, _import, _joined, _lazy, _member, _module, _py_eval, _py_exec, _super_classmethod, _truth, data_, n_, rpt_, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

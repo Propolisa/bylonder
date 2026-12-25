@@ -6,7 +6,7 @@ import {__pyexcept__, AssertionError, AttributeError, BaseException, Deprecation
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = '_rna_info';
 export var __all__ = tuple (['BuildRNAInfo', 'InfoFunctionRNA', 'InfoOperatorRNA', 'InfoPropertyRNA', 'InfoStructRNA', 'rna_id_ignore']);
 export var script_paths = (function () {
@@ -766,7 +766,7 @@ export var InfoPropertyRNA =  __class__ ('InfoPropertyRNA', [object], {
 				return __accu0__;
 			}) ());
 			self.is_enum_flag = rna_prop.is_enum_flag;
-			var item = items_static || py_items;
+			var item = __call__ (_filled, null, items_static) || py_items;
 			if (__call__ (_truth, null, item)) {
 				self.enum_pointer = (function () {
 					var __accu0__ = __getitem__ (item, 0);
@@ -2241,7 +2241,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=_rna_info.map
-export {_globals, _import, _lazy, _member, _module, _truth};
+export {_filled, _globals, _import, _lazy, _member, _module, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -5,7 +5,7 @@ import * as __cycle0__ from './bpy.js';
 import {__pyexcept__, __pyname__, AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_open} from './io.js';
-import {_ellipsis, _joined, _merged, _truth} from './_helpers.js';
+import {_ellipsis, _filled, _joined, _merged, _truth} from './_helpers.js';
 var __name__ = 'addon_utils';
 export var __all__ = tuple (['paths', 'modules', 'check', 'check_extension', 'enable', 'disable', 'disable_all', 'reset_all', 'module_bl_info', 'extensions_refresh', 'stale_pending_remove_paths', 'stale_pending_stage_paths']);
 export var _bpy = __cycle0__;
@@ -515,10 +515,10 @@ export var modules = function () {
 				else {
 				}
 				return tuple ([(function () {
-					var __accu1__ = (function () {
+					var __accu1__ = __call__ (_filled, null, (function () {
 						var __accu2__ = __getitem__ (item, 1).bl_info;
 						return __call__ (__accu2__.py_get, __accu2__, 'name');
-					}) () || __getitem__ (item, 0);
+					}) ()) || __getitem__ (item, 0);
 					return __call__ (__accu1__.casefold, __accu1__);
 				}) (), __getitem__ (item, 0)]);
 			})}));
@@ -781,7 +781,7 @@ __except0__ = __pyexcept__ (__except0__);
 __except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
-					__call__ (print, null, 'Exception in module unregister():', mod_file || module_name);
+					__call__ (print, null, 'Exception in module unregister():', __call__ (_filled, null, mod_file) || module_name);
 					__call__ (handle_error, null, ex);
 					if (__call__ (_truth, null, is_extension) && !(__call__ (_truth, null, refresh_handled))) {
 						__call__ (extensions_refresh, null, __kwargtrans__ ({handle_error: handle_error}));
@@ -940,7 +940,7 @@ __except0__ = __pyexcept__ (__except0__);
 					mod.bl_info = null;
 				}
 			}
-			var use_owner = is_extension || !__in__ (module_name, _addons_hidden_core);
+			var use_owner = __call__ (_filled, null, is_extension) || !__in__ (module_name, _addons_hidden_core);
 			var _bl_owner_id_get = __call__ (_member, null, '_bpy', '_bl_owner_id_get');
 			var _bl_owner_id_set = __call__ (_member, null, '_bpy', '_bl_owner_id_set');
 			var owner_id_prev = __call__ (_bl_owner_id_get, null);
@@ -955,7 +955,7 @@ __except0__ = __pyexcept__ (__except0__);
 __except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
 					var ex = __except0__;
-					__call__ (print, null, 'Exception in module register():', mod_file || module_name);
+					__call__ (print, null, 'Exception in module register():', __call__ (_filled, null, mod_file) || module_name);
 					__call__ (handle_error, null, ex);
 					(function () {
 						var __accu0__ = sys.modules;
@@ -2293,7 +2293,7 @@ export var _version_int_left_digits = function (x) {
 	}
 	else {
 	}
-	return __call__ (int, null, __getslice__ (x, null, __call__ (py_next, null, __call__ (py_iter, null, (function () {
+	return __call__ (int, null, __call__ (_filled, null, __getslice__ (x, null, __call__ (py_next, null, __call__ (py_iter, null, (function () {
 		var __accu0__ = [];
 		var __iterable0__ = __call__ (list, null, __call__ (py_enumerate, null, x));
 		__iterable0__ = __i__ (__iterable0__);
@@ -2312,7 +2312,7 @@ export var _version_int_left_digits = function (x) {
 			}
 		}
 		return __accu0__;
-	}) ()), __call__ (len, null, x)), 1) || '0');
+	}) ()), __call__ (len, null, x)), 1)) || '0');
 };
 export var _bl_info_from_extension = function (mod_name, mod_path) {
 	if (arguments.length) {
@@ -3552,7 +3552,7 @@ export var _extensions_warnings_get = function () {
 		var __accu0__ = _extensions_warnings;
 		return __call__ (__accu0__.py_clear, __accu0__);
 	}) ();
-	var dirs_skip_expected = __call__ (_joined, null, [__add__ ((function () {
+	var dirs_skip_expected = __call__ (tuple, null, __call__ (_joined, null, [__add__ ((function () {
 		var __accu0__ = os.path;
 		return __call__ (__accu0__.normpath, __accu0__, (function () {
 			var __accu1__ = os.path;
@@ -3591,7 +3591,7 @@ export var _extensions_warnings_get = function () {
 			}) ();
 		}
 		return __accu0__;
-	}) ());
+	}) ()));
 	var extensions_directory_map = dict ({});
 	var modules_other = [];
 	var __iterable0__ = (function () {
@@ -3606,7 +3606,7 @@ export var _extensions_warnings_get = function () {
 		if (__eq__ (module_name, '__main__')) {
 			continue;
 		}
-		var module_file = __call__ (getattr, null, module, '__file__', null) || '';
+		var module_file = __call__ (_filled, null, __call__ (getattr, null, module, '__file__', null)) || '';
 		if (!(__call__ (_truth, null, module_file))) {
 			continue;
 		}
@@ -3823,7 +3823,7 @@ export var _is_first_reset = function () {
 };
 
 //# sourceMappingURL=addon_utils.map
-export {_ellipsis, _globals, _import, _joined, _lazy, _member, _merged, _module, _open, _truth};
+export {_ellipsis, _filled, _globals, _import, _joined, _lazy, _member, _merged, _module, _open, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

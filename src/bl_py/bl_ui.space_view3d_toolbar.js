@@ -12,7 +12,7 @@ import {Menu, Panel, UIList, WindowManager} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_view3d_toolbar';
 export var VIEW3D_MT_brush_context_menu =  __class__ ('VIEW3D_MT_brush_context_menu', [Menu], {
 	__module__: __name__,
@@ -319,7 +319,7 @@ export var VIEW3D_PT_tools_meshedit_options_transform =  __class__ ('VIEW3D_PT_t
 			var __accu0__ = layout;
 			return __call__ (__accu0__.column, __accu0__, __kwargtrans__ ({align: true}));
 		}) ();
-		col.active = mesh.use_mirror_x || mesh.use_mirror_y || mesh.use_mirror_z;
+		col.active = __call__ (_filled, null, mesh.use_mirror_x) || __call__ (_filled, null, mesh.use_mirror_y) || mesh.use_mirror_z;
 		(function () {
 			var __accu0__ = col;
 			return __call__ (__accu0__.prop, __accu0__, mesh, 'use_mirror_topology');
@@ -1852,7 +1852,7 @@ export var VIEW3D_PT_tools_brush_falloff_frontface =  __class__ ('VIEW3D_PT_tool
 		}
 		else {
 		}
-		return context.weight_paint_object || context.vertex_paint_object;
+		return __call__ (_filled, null, context.weight_paint_object) || context.vertex_paint_object;
 	});},
 	get draw_header () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -2072,7 +2072,7 @@ export var VIEW3D_PT_sculpt_dyntopo =  __class__ ('VIEW3D_PT_sculpt_dyntopo', [P
 			var __accu0__ = col;
 			return __call__ (__accu0__.column, __accu0__);
 		}) ();
-		sub.active = brush && brush.sculpt_capabilities.has_dyntopo || __eq__ (sculpt.detail_type_method, 'MANUAL');
+		sub.active = __call__ (_filled, null, brush && brush.sculpt_capabilities.has_dyntopo) || __eq__ (sculpt.detail_type_method, 'MANUAL');
 		if (__in__ (sculpt.detail_type_method, new set (['CONSTANT', 'MANUAL']))) {
 			var row = (function () {
 				var __accu0__ = sub;
@@ -5101,7 +5101,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_view3d_toolbar.map
-export {BrushSelectPanel, ClonePanel, ColorPalettePanel, DisplayPanel, FalloffPanel, GreasePencilBrushFalloff, GreasePencilDisplayPanel, GreasePencilSculptAdvancedPanel, Menu, Panel, PresetPanel, SmoothStrokePanel, StrokePanel, TextureMaskPanel, UIList, UnifiedPaintPanel, WindowManager, _globals, _import, _lazy, _member, _module, _truth, brush_mask_texture_settings, brush_settings, brush_settings_advanced, brush_texture_settings, draw_color_settings, i18n_contexts, iface_, register_class};
+export {BrushSelectPanel, ClonePanel, ColorPalettePanel, DisplayPanel, FalloffPanel, GreasePencilBrushFalloff, GreasePencilDisplayPanel, GreasePencilSculptAdvancedPanel, Menu, Panel, PresetPanel, SmoothStrokePanel, StrokePanel, TextureMaskPanel, UIList, UnifiedPaintPanel, WindowManager, _filled, _globals, _import, _lazy, _member, _module, _truth, brush_mask_texture_settings, brush_settings, brush_settings_advanced, brush_texture_settings, draw_color_settings, i18n_contexts, iface_, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

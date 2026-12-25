@@ -11,7 +11,7 @@ import {PropertyPanel} from './rna_prop_ui.js';
 import {Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_material_gpencil';
 export var GREASE_PENCIL_MT_material_context_menu =  __class__ ('GREASE_PENCIL_MT_material_context_menu', [Menu], {
 	__module__: __name__,
@@ -205,7 +205,7 @@ export var MATERIAL_PT_gpencil_slots =  __class__ ('MATERIAL_PT_gpencil_slots', 
 		var ma = context.material;
 		var found_material = ma && ma.grease_pencil;
 		var found_object = context.object && __eq__ (context.object.py_metatype, 'GREASEPENCIL');
-		return found_material || found_object;
+		return __call__ (_filled, null, found_material) || found_object;
 	});}
 });
 export var MATERIAL_PT_gpencil_surface =  __class__ ('MATERIAL_PT_gpencil_surface', [GPMaterialButtonsPanel, Panel], {
@@ -740,7 +740,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_material_gpencil.map
-export {GreasePencilMaterialsPanel, Menu, Panel, PresetPanel, PropertiesAnimationMixin, PropertyPanel, UIList, _truth, register_class};
+export {GreasePencilMaterialsPanel, Menu, Panel, PresetPanel, PropertiesAnimationMixin, PropertyPanel, UIList, _filled, _truth, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

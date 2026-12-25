@@ -10,7 +10,7 @@ import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_open} from './io.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.anim';
 export var ANIM_OT_keying_set_export =  __class__ ('ANIM_OT_keying_set_export', [Operator], {
 	__module__: __name__,
@@ -352,7 +352,7 @@ export var NLA_OT_bake =  __class__ ('NLA_OT_bake', [Operator], {
 			return __call__ (__accu0__.BakeOptions, __accu0__, __kwargtrans__ ({only_selected: self.only_selected, do_pose: __in__ ('POSE', self.bake_types), do_object: __in__ ('OBJECT', self.bake_types), do_visual_keying: self.visual_keying, do_constraint_clear: self.clear_constraints, do_parents_clear: self.clear_parents, do_clean: self.clean_curves, do_location: __in__ ('LOCATION', self.channel_types), do_rotation: __in__ ('ROTATION', self.channel_types), do_scale: __in__ ('SCALE', self.channel_types), do_bbone: __in__ ('BBONE', self.channel_types), do_custom_props: __in__ ('PROPS', self.channel_types)}));
 		}) ();
 		if (__call__ (_truth, null, bake_options.do_pose) && __call__ (_truth, null, self.only_selected)) {
-			var pose_bones = context.selected_pose_bones || [];
+			var pose_bones = __call__ (_filled, null, context.selected_pose_bones) || [];
 			var armatures = (function () {
 				var __accu0__ = [];
 				var __iterable0__ = pose_bones;
@@ -988,7 +988,7 @@ export var ARMATURE_OT_collection_remove_unused =  __class__ ('ARMATURE_OT_colle
 				var __accu0__ = self;
 				return __call__ (__accu0__.visit, __accu0__, child, bcolls_with_bones, bcolls_to_remove);
 			}) ();
-			var has_bones = has_bones || child_has_bones;
+			var has_bones = __call__ (_filled, null, has_bones) || child_has_bones;
 		}
 		if (!(__call__ (_truth, null, has_bones))) {
 			(function () {
@@ -1099,7 +1099,7 @@ export var ANIM_OT_slot_new_for_id =  __class__ ('ANIM_OT_slot_new_for_id', [Ope
 			}) ();
 		}
 		else {
-			var slot_name = __getslice__ (adt.last_slot_identifier, 2, null, 1) || animated_id.py_name;
+			var slot_name = __call__ (_filled, null, __getslice__ (adt.last_slot_identifier, 2, null, 1)) || animated_id.py_name;
 			var slot = (function () {
 				var __accu0__ = adt.action.slots;
 				return __call__ (__accu0__.py_new, __accu0__, animated_id.id_type, slot_name);
@@ -1427,7 +1427,7 @@ export var ANIM_OT_version_bone_hide_property =  __class__ ('ANIM_OT_version_bon
 export var classes = tuple ([ANIM_OT_keying_set_export, NLA_OT_bake, ClearUselessActions, ARMATURE_OT_copy_bone_color_to_selected, ARMATURE_OT_collection_show_all, ARMATURE_OT_collection_unsolo_all, ARMATURE_OT_collection_remove_unused, ANIM_OT_slot_new_for_id, ANIM_OT_slot_unassign_from_id, ANIM_OT_slot_unassign_from_nla_strip, ANIM_OT_slot_unassign_from_constraint, ANIM_OT_version_bone_hide_property]);
 
 //# sourceMappingURL=bl_operators.anim.map
-export {BoolProperty, EnumProperty, IntProperty, Operator, StringProperty, _globals, _import, _lazy, _member, _module, _open, _truth, i18n_contexts, rpt_};
+export {BoolProperty, EnumProperty, IntProperty, Operator, StringProperty, _filled, _globals, _import, _lazy, _member, _module, _open, _truth, i18n_contexts, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

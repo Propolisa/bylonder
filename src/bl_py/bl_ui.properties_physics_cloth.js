@@ -6,7 +6,7 @@ import {register_class} from './bpy.utils.js';
 import {effector_weights_ui, point_cache_ui} from './bl_ui.properties_physics_common.js';
 import {PresetPanel} from './bl_ui.utils.js';
 import {Panel} from './_bpy.types.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_physics_cloth';
 export var cloth_panel_enabled = function (md) {
 	if (arguments.length) {
@@ -692,7 +692,7 @@ export var PHYSICS_PT_cloth_collision =  __class__ ('PHYSICS_PT_cloth_collision'
 		layout.use_property_split = true;
 		var cloth = context.cloth.collision_settings;
 		var md = context.cloth;
-		layout.active = (cloth.use_collision || cloth.use_self_collision) && __call__ (cloth_panel_enabled, null, md);
+		layout.active = (__call__ (_filled, null, cloth.use_collision) || cloth.use_self_collision) && __call__ (cloth_panel_enabled, null, md);
 		var flow = (function () {
 			var __accu0__ = layout;
 			return __call__ (__accu0__.grid_flow, __accu0__, __kwargtrans__ ({row_major: false, columns: 0, even_columns: true, even_rows: false, align: true}));
@@ -1012,7 +1012,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_physics_cloth.map
-export {Panel, PresetPanel, _truth, effector_weights_ui, point_cache_ui, register_class};
+export {Panel, PresetPanel, _filled, _truth, effector_weights_ui, point_cache_ui, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

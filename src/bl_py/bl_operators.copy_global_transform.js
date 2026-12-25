@@ -12,7 +12,7 @@ import {Any, Iterable, Optional, TypeAlias} from './typing.js';
 import * as __module_abc__ from './abc.js';
 __nest__ (abc, '', __module_abc__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_new_object, _super_classmethod, _truth} from './_helpers.js';
+import {_filled, _new_object, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.copy_global_transform';
 export var _axis_enum_items = [tuple (['x', 'X', '', 1]), tuple (['y', 'Y', '', 2]), tuple (['z', 'Z', '', 3])];
 export var KeyInfo = dict;
@@ -319,7 +319,7 @@ export var get_relative_ob = function (context) {
 	else {
 	}
 	var rel_ob = context.scene.tool_settings.anim_relative_object;
-	return rel_ob || context.scene.camera;
+	return __call__ (_filled, null, rel_ob) || context.scene.camera;
 };
 export var OBJECT_OT_copy_relative_transform =  __class__ ('OBJECT_OT_copy_relative_transform', [Operator], {
 	__module__: __name__,
@@ -2207,7 +2207,7 @@ export var unregister = function () {
 };
 
 //# sourceMappingURL=bl_operators.copy_global_transform.map
-export {ActionChannelbag, Any, Camera, Context, ID, Iterable, Matrix, Object, Operator, Optional, PoseBone, TypeAlias, _globals, _import, _lazy, _member, _module, _new_object, _super_classmethod, _truth};
+export {ActionChannelbag, Any, Camera, Context, ID, Iterable, Matrix, Object, Operator, Optional, PoseBone, TypeAlias, _filled, _globals, _import, _lazy, _member, _module, _new_object, _super_classmethod, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

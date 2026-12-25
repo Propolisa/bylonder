@@ -1341,7 +1341,7 @@ export var Regex =  __class__ ('Regex', [object], {
 					ret += content;
 				}
 				else {
-					ret += repl;
+					ret += repl.replace (/\\(?:g<(\w+)>|(\d+)|(.))/gs, (_, name, number, escaped) => (escaped ? ({n: '\n', t: '\t'} [escaped] ?? escaped) : m [name ?? number] ?? m.groups [name]));
 				}
 				totalMatch++;
 				var lastEnd = m.index + len (m [0]);

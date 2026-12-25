@@ -10,7 +10,7 @@ import {AnnotationDataPanel} from './bl_ui.properties_grease_pencil_common.js';
 import {BrushAssetShelf, BrushSelectPanel, ClonePanel, ColorPalettePanel, DisplayPanel, FalloffPanel, SmoothStrokePanel, StrokePanel, TextureMaskPanel, UnifiedPaintPanel, brush_basic_texpaint_settings, brush_settings, brush_settings_advanced, brush_texture_settings, draw_color_settings} from './bl_ui.properties_paint_common.js';
 import {AssetShelf, Header, Menu, Panel, UIList} from './_bpy.types.js';
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_image';
 export var ImagePaintPanel =  __class__ ('ImagePaintPanel', [UnifiedPaintPanel], {
 	__module__: __name__,
@@ -2326,7 +2326,7 @@ export var IMAGE_PT_view_display =  __class__ ('IMAGE_PT_view_display', [Panel],
 		else {
 		}
 		var sima = context.space_data;
-		return sima && (sima.image || sima.show_uvedit);
+		return sima && (__call__ (_filled, null, sima.image) || sima.show_uvedit);
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -3258,7 +3258,7 @@ export var IMAGE_PT_uv_cursor =  __class__ ('IMAGE_PT_uv_cursor', [Panel], {
 		else {
 		}
 		var sima = context.space_data;
-		return sima && (sima.show_uvedit || sima.show_maskedit);
+		return sima && (__call__ (_filled, null, sima.show_uvedit) || sima.show_maskedit);
 	});},
 	get draw () {return __get__ (this, function (self, context) {
 		if (arguments.length) {
@@ -3832,7 +3832,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_image.map
-export {AnnotationDataPanel, AssetShelf, BrushAssetShelf, BrushSelectPanel, ClonePanel, ColorPalettePanel, DisplayPanel, FalloffPanel, Header, MASK_PT_animation, MASK_PT_display, MASK_PT_layers, MASK_PT_mask, MASK_PT_point, MASK_PT_spline, Menu, Panel, SmoothStrokePanel, StrokePanel, TextureMaskPanel, ToolActivePanelHelper, UIList, UnifiedPaintPanel, _globals, _import, _lazy, _member, _module, _truth, brush_basic_texpaint_settings, brush_settings, brush_settings_advanced, brush_texture_settings, draw_color_settings, i18n_contexts, iface_, register_class};
+export {AnnotationDataPanel, AssetShelf, BrushAssetShelf, BrushSelectPanel, ClonePanel, ColorPalettePanel, DisplayPanel, FalloffPanel, Header, MASK_PT_animation, MASK_PT_display, MASK_PT_layers, MASK_PT_mask, MASK_PT_point, MASK_PT_spline, Menu, Panel, SmoothStrokePanel, StrokePanel, TextureMaskPanel, ToolActivePanelHelper, UIList, UnifiedPaintPanel, _filled, _globals, _import, _lazy, _member, _module, _truth, brush_basic_texpaint_settings, brush_settings, brush_settings_advanced, brush_texture_settings, draw_color_settings, i18n_contexts, iface_, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

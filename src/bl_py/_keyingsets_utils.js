@@ -6,7 +6,7 @@ import {__pyexcept__, AssertionError, AttributeError, BaseException, Deprecation
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = '_keyingsets_utils';
 export var __all__ = tuple (['path_add_property', 'RKS_POLL_selected_objects', 'RKS_POLL_selected_bones', 'RKS_POLL_selected_items', 'RKS_ITER_selected_objects', 'RKS_ITER_selected_bones', 'RKS_ITER_selected_item', 'RKS_GEN_available', 'RKS_GEN_custom_props', 'RKS_GEN_location', 'RKS_GEN_rotation', 'RKS_GEN_scaling', 'RKS_GEN_bendy_bones']);
 export var path_add_property = function (path, prop) {
@@ -118,7 +118,7 @@ export var RKS_POLL_selected_items = function (ksi, context) {
 	}
 	else {
 	}
-	return __call__ (RKS_POLL_selected_bones, null, ksi, context) || __call__ (RKS_POLL_selected_objects, null, ksi, context) || __call__ (RKS_POLL_selected_strip, null, ksi, context);
+	return __call__ (_filled, null, __call__ (RKS_POLL_selected_bones, null, ksi, context)) || __call__ (_filled, null, __call__ (RKS_POLL_selected_objects, null, ksi, context)) || __call__ (RKS_POLL_selected_strip, null, ksi, context);
 };
 export var RKS_POLL_selected_bones_or_objects = function (ksi, context) {
 	if (arguments.length) {
@@ -135,7 +135,7 @@ export var RKS_POLL_selected_bones_or_objects = function (ksi, context) {
 	}
 	else {
 	}
-	return __call__ (RKS_POLL_selected_bones, null, ksi, context) || __call__ (RKS_POLL_selected_objects, null, ksi, context);
+	return __call__ (_filled, null, __call__ (RKS_POLL_selected_bones, null, ksi, context)) || __call__ (RKS_POLL_selected_objects, null, ksi, context);
 };
 export var RKS_ITER_selected_item = function (ksi, context, ks) {
 	if (arguments.length) {
@@ -638,7 +638,7 @@ export var RKS_GEN_bendy_bones = function (_ksi, _context, ks, data) {
 };
 
 //# sourceMappingURL=_keyingsets_utils.map
-export {_globals, _import, _lazy, _member, _module, _truth};
+export {_filled, _globals, _import, _lazy, _member, _module, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

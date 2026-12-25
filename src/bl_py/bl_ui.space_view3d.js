@@ -12,7 +12,7 @@ import {Header, Menu, Panel, SurfaceCurve} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_merged, _super_classmethod, _truth} from './_helpers.js';
+import {_filled, _merged, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_view3d';
 export var _toggle_xray_operator = function (layout, context, text) {
 	if (typeof text == 'undefined' || (text != null && globalThis.Object.hasOwn (text, "__kwargtrans__"))) {;
@@ -1836,7 +1836,7 @@ export var VIEW3D_HT_header =  __class__ ('VIEW3D_HT_header', [Header], {
 		}
 		else {
 		}
-		var automask_enabled = paint.mesh_automasking_settings.use_automasking_topology || paint.mesh_automasking_settings.use_automasking_face_sets || paint.mesh_automasking_settings.use_automasking_boundary_edges || paint.mesh_automasking_settings.use_automasking_boundary_face_sets || paint.mesh_automasking_settings.use_automasking_cavity || paint.mesh_automasking_settings.use_automasking_cavity_inverted || paint.mesh_automasking_settings.use_automasking_start_normal || paint.mesh_automasking_settings.use_automasking_view_normal;
+		var automask_enabled = __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_topology) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_face_sets) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_boundary_edges) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_boundary_face_sets) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_cavity) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_cavity_inverted) || __call__ (_filled, null, paint.mesh_automasking_settings.use_automasking_start_normal) || paint.mesh_automasking_settings.use_automasking_view_normal;
 		return (__call__ (_truth, null, automask_enabled) ? 'CLIPUV_DEHLT' : 'CLIPUV_HLT');
 	};},
 	get _grease_pencil_sculpt_automasking_icon () {return function (gpencil_sculpt) {
@@ -1853,7 +1853,7 @@ export var VIEW3D_HT_header =  __class__ ('VIEW3D_HT_header', [Header], {
 		}
 		else {
 		}
-		var automask_enabled = gpencil_sculpt.use_automasking_stroke || gpencil_sculpt.use_automasking_layer_stroke || gpencil_sculpt.use_automasking_material_stroke || gpencil_sculpt.use_automasking_material_active || gpencil_sculpt.use_automasking_layer_active;
+		var automask_enabled = __call__ (_filled, null, gpencil_sculpt.use_automasking_stroke) || __call__ (_filled, null, gpencil_sculpt.use_automasking_layer_stroke) || __call__ (_filled, null, gpencil_sculpt.use_automasking_material_stroke) || __call__ (_filled, null, gpencil_sculpt.use_automasking_material_active) || gpencil_sculpt.use_automasking_layer_active;
 		return (__call__ (_truth, null, automask_enabled) ? 'CLIPUV_DEHLT' : 'CLIPUV_HLT');
 	};},
 	get _texture_mask_icon () {return function (ipaint) {
@@ -1870,7 +1870,7 @@ export var VIEW3D_HT_header =  __class__ ('VIEW3D_HT_header', [Header], {
 		}
 		else {
 		}
-		var mask_enabled = ipaint.use_stencil_layer || ipaint.use_cavity;
+		var mask_enabled = __call__ (_filled, null, ipaint.use_stencil_layer) || ipaint.use_cavity;
 		return (__call__ (_truth, null, mask_enabled) ? 'CLIPUV_DEHLT' : 'CLIPUV_HLT');
 	};}
 });
@@ -2095,7 +2095,7 @@ export var VIEW3D_MT_editor_menus =  __class__ ('VIEW3D_MT_editor_menus', [Menu]
 				}) ();
 			}
 			else if (__eq__ (mode_string, 'SCULPT_GREASE_PENCIL')) {
-				var is_selection_mask = tool_settings.use_gpencil_select_mask_point || tool_settings.use_gpencil_select_mask_stroke || tool_settings.use_gpencil_select_mask_segment;
+				var is_selection_mask = __call__ (_filled, null, tool_settings.use_gpencil_select_mask_point) || __call__ (_filled, null, tool_settings.use_gpencil_select_mask_stroke) || tool_settings.use_gpencil_select_mask_segment;
 				if (__call__ (_truth, null, is_selection_mask)) {
 					(function () {
 						var __accu0__ = layout;
@@ -15918,7 +15918,7 @@ export var VIEW3D_PT_overlay_guides =  __class__ ('VIEW3D_PT_overlay_guides', [P
 			var __accu0__ = row_el;
 			return __call__ (__accu0__.prop, __accu0__, overlay, 'show_ortho_grid', __kwargtrans__ ({text: 'Grid'}));
 		}) ();
-		var grid_active = __call__ (bool, null, view.region_quadviews || view.region_3d.is_orthographic_side_view && !(__call__ (_truth, null, view.region_3d.is_perspective)));
+		var grid_active = __call__ (bool, null, __call__ (_filled, null, view.region_quadviews) || view.region_3d.is_orthographic_side_view && !(__call__ (_truth, null, view.region_3d.is_perspective)));
 		row_el.active = grid_active;
 		(function () {
 			var __accu0__ = row;
@@ -15929,7 +15929,7 @@ export var VIEW3D_PT_overlay_guides =  __class__ ('VIEW3D_PT_overlay_guides', [P
 				var __accu0__ = col;
 				return __call__ (__accu0__.row, __accu0__, __kwargtrans__ ({align: true}));
 			}) ();
-			sub.active = overlay.show_floor && !(__call__ (_truth, null, view.region_3d.is_orthographic_side_view)) || overlay.show_ortho_grid && grid_active;
+			sub.active = __call__ (_filled, null, overlay.show_floor && !(__call__ (_truth, null, view.region_3d.is_orthographic_side_view))) || overlay.show_ortho_grid && grid_active;
 			(function () {
 				var __accu0__ = sub;
 				return __call__ (__accu0__.prop, __accu0__, overlay, 'grid_scale', __kwargtrans__ ({text: 'Scale'}));
@@ -16199,7 +16199,7 @@ export var VIEW3D_PT_overlay_geometry =  __class__ ('VIEW3D_PT_overlay_geometry'
 			var __accu0__ = row;
 			return __call__ (__accu0__.row, __accu0__);
 		}) ();
-		sub.active = overlay.show_wireframes || is_wireframes;
+		sub.active = __call__ (_filled, null, overlay.show_wireframes) || is_wireframes;
 		(function () {
 			var __accu0__ = sub;
 			return __call__ (__accu0__.prop, __accu0__, overlay, 'wireframe_threshold', __kwargtrans__ ({text: 'Wireframe'}));
@@ -16842,7 +16842,7 @@ export var VIEW3D_PT_overlay_edit_mesh_normals =  __class__ ('VIEW3D_PT_overlay_
 			var __accu0__ = row;
 			return __call__ (__accu0__.row, __accu0__, __kwargtrans__ ({align: true}));
 		}) ();
-		sub.active = overlay.show_vertex_normals || overlay.show_face_normals || overlay.show_split_normals;
+		sub.active = __call__ (_filled, null, overlay.show_vertex_normals) || __call__ (_filled, null, overlay.show_face_normals) || overlay.show_split_normals;
 		if (__call__ (_truth, null, overlay.use_normals_constant_screen_size)) {
 			(function () {
 				var __accu0__ = sub;
@@ -17274,7 +17274,7 @@ export var VIEW3D_PT_overlay_bones =  __class__ ('VIEW3D_PT_overlay_bones', [Pan
 		else {
 		}
 		var mode = context.mode;
-		return __eq__ (mode, 'POSE') || __eq__ (mode, 'PAINT_WEIGHT') && context.pose_object || __eq__ (mode, 'EDIT_ARMATURE') && (function () {
+		return __eq__ (mode, 'POSE') || __call__ (_filled, null, __eq__ (mode, 'PAINT_WEIGHT') && context.pose_object) || __eq__ (mode, 'EDIT_ARMATURE') && (function () {
 			var __accu0__ = VIEW3D_PT_overlay_bones;
 			return __call__ (__accu0__.is_using_wireframe, __accu0__, context);
 		}) ();
@@ -20075,7 +20075,7 @@ export var VIEW3D_PT_sculpt_automasking =  __class__ ('VIEW3D_PT_sculpt_automask
 			var __accu0__ = row;
 			return __call__ (__accu0__.prop, __accu0__, settings, 'use_automasking_cavity', __kwargtrans__ ({text: 'Cavity'}));
 		}) ();
-		var is_cavity_active = settings.use_automasking_cavity || settings.use_automasking_cavity_inverted;
+		var is_cavity_active = __call__ (_filled, null, settings.use_automasking_cavity) || settings.use_automasking_cavity_inverted;
 		if (__call__ (_truth, null, is_cavity_active)) {
 			var props = (function () {
 				var __accu0__ = row;
@@ -20726,7 +20726,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_view3d.map
-export {AnnotationDataPanel, AnnotationOnionSkin, BrushAssetShelf, GreasePencilMaterialsPanel, Header, Menu, Panel, SurfaceCurve, ToolActivePanelHelper, UnifiedPaintPanel, _globals, _import, _lazy, _member, _merged, _module, _super_classmethod, _truth, brush_basic_grease_pencil_vertex_settings, brush_basic_grease_pencil_weight_settings, brush_basic_texpaint_settings, i18n_contexts, iface_, register_class, rpt_};
+export {AnnotationDataPanel, AnnotationOnionSkin, BrushAssetShelf, GreasePencilMaterialsPanel, Header, Menu, Panel, SurfaceCurve, ToolActivePanelHelper, UnifiedPaintPanel, _filled, _globals, _import, _lazy, _member, _merged, _module, _super_classmethod, _truth, brush_basic_grease_pencil_vertex_settings, brush_basic_grease_pencil_weight_settings, brush_basic_texpaint_settings, i18n_contexts, iface_, register_class, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

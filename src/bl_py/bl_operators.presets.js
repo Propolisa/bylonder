@@ -12,7 +12,7 @@ __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
 import {_open} from './io.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.presets';
 WindowManager.preset_name = __call__ (StringProperty, null, __kwargtrans__ ({py_name: 'Preset Name', description: 'Name for new preset', py_default: __call__ (data_, null, 'New Preset')}));
 export var _call_preset_cb = function (fn, context, filepath) {
@@ -83,7 +83,7 @@ export var _is_path_readonly = function (path) {
 	}
 	var is_path_builtin = __call__ (_member, null, 'bpy.utils', 'is_path_builtin');
 	var is_path_extension = __call__ (_member, null, 'bpy.utils', 'is_path_extension');
-	return __call__ (is_path_builtin, null, path) || __call__ (is_path_extension, null, path);
+	return __call__ (_filled, null, __call__ (is_path_builtin, null, path)) || __call__ (is_path_extension, null, path);
 };
 export var AddPresetBase =  __class__ ('AddPresetBase', [object], {
 	__module__: __name__,
@@ -1648,7 +1648,7 @@ export var AddPresetGpencilMaterial =  __class__ ('AddPresetGpencilMaterial', [A
 export var classes = tuple ([AddPresetCamera, AddPresetCloth, AddPresetFluid, AddPresetHairDynamics, AddPresetInterfaceTheme, RemovePresetInterfaceTheme, SavePresetInterfaceTheme, AddPresetKeyconfig, RemovePresetKeyconfig, AddPresetNodeColor, AddPresetOperator, AddPresetTextStripStyle, AddPresetRender, AddPresetCameraSafeAreas, AddPresetTextEditor, AddPresetTrackingCamera, AddPresetTrackingSettings, AddPresetTrackingTrackColor, AddPresetGpencilBrush, AddPresetGpencilMaterial, AddPresetEEVEERaytracing, AddPresetColorManagementWhiteBalance, ExecutePreset, WM_MT_operator_presets, WM_PT_operator_presets, WM_OT_operator_presets_cleanup]);
 
 //# sourceMappingURL=bl_operators.presets.map
-export {BoolProperty, CollectionProperty, Menu, Operator, OperatorFileListElement, Panel, PresetPanel, StringProperty, WindowManager, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, data_, rpt_};
+export {BoolProperty, CollectionProperty, Menu, Operator, OperatorFileListElement, Panel, PresetPanel, StringProperty, WindowManager, _filled, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, data_, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

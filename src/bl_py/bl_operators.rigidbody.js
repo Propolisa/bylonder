@@ -243,7 +243,7 @@ export var BakeToKeyframes =  __class__ ('BakeToKeyframes', [Operator], {
 							}) ();
 							return __call__ (__accu0__.to_axis_angle, __accu0__);
 						}) ();
-						obj.rotation_axis_angle = __call__ (_joined, null, [__getitem__ (aa, 1)], __getitem__ (aa, 0));
+						obj.rotation_axis_angle = __call__ (tuple, null, __call__ (_joined, null, [__getitem__ (aa, 1)], __getitem__ (aa, 0)));
 					}
 					else {
 						obj.rotation_euler = (function () {

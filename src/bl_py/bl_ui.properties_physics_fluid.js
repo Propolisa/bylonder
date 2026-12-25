@@ -10,7 +10,7 @@ import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import {Panel} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_physics_fluid';
 export var FLUID_PT_presets =  __class__ ('FLUID_PT_presets', [PresetPanel, Panel], {
 	__module__: __name__,
@@ -2042,7 +2042,7 @@ export var PHYSICS_PT_particles =  __class__ ('PHYSICS_PT_particles', [PhysicBut
 		var domain = context.fluid.domain_settings;
 		var is_baking_any = domain.is_cache_baking_any;
 		var has_baked_particles = domain.has_cache_baked_particles;
-		var using_particles = domain.use_spray_particles || domain.use_foam_particles || domain.use_bubble_particles;
+		var using_particles = __call__ (_filled, null, domain.use_spray_particles) || __call__ (_filled, null, domain.use_foam_particles) || domain.use_bubble_particles;
 		var flow = (function () {
 			var __accu0__ = layout;
 			return __call__ (__accu0__.grid_flow, __accu0__, __kwargtrans__ ({row_major: true, columns: 0, even_columns: true, even_rows: false, align: false}));
@@ -2252,7 +2252,7 @@ export var PHYSICS_PT_particles =  __class__ ('PHYSICS_PT_particles', [PhysicBut
 				var __accu0__ = layout;
 				return __call__ (__accu0__.py_split, __accu0__);
 			}) ();
-			py_split.enabled = note_flag && __eq__ (ob.mode, 'OBJECT') && domain.has_cache_baked_data && (domain.use_spray_particles || domain.use_bubble_particles || domain.use_foam_particles || domain.use_tracer_particles);
+			py_split.enabled = note_flag && __eq__ (ob.mode, 'OBJECT') && domain.has_cache_baked_data && (__call__ (_filled, null, domain.use_spray_particles) || __call__ (_filled, null, domain.use_bubble_particles) || __call__ (_filled, null, domain.use_foam_particles) || domain.use_tracer_particles);
 			var bake_incomplete = __lt__ (domain.cache_frame_pause_particles, domain.cache_frame_end);
 			if (__call__ (_truth, null, domain.has_cache_baked_particles) && !(__call__ (_truth, null, domain.is_cache_baking_particles)) && __call__ (_truth, null, bake_incomplete)) {
 				var col = (function () {
@@ -3588,7 +3588,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_physics_fluid.map
-export {Panel, PresetPanel, _truth, effector_weights_ui, i18n_contexts, register_class};
+export {Panel, PresetPanel, _filled, _truth, effector_weights_ui, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

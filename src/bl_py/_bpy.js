@@ -12,8 +12,8 @@ var types = globalThis.__py_module_getattr__ (__module_types__);
 import * as props from './_bpy.props.js';
 import * as msgbus from './_bpy.msgbus.js';
 import * as app from './_bpy.app.js';
-import {_truth} from './_helpers.js';
-export {msgbus, KeyConfigs, _truth, ops, props, types, _utils_units, app, _utils_previews};
+import {_filled, _truth} from './_helpers.js';
+export {msgbus, KeyConfigs, _truth, ops, props, types, _utils_units, _filled, app, _utils_previews};
 var __name__ = '_bpy';
 export var registered = dict ({});
 
@@ -85,7 +85,7 @@ export var _context_push = function (context, data) {
 	}) ();
 	(function () {
 		var __accu0__ = _datas;
-		return __call__ (__accu0__.append, __accu0__, data || __getitem__ (_datas, __neg__ (1)));
+		return __call__ (__accu0__.append, __accu0__, __call__ (_filled, null, data) || __getitem__ (_datas, __neg__ (1)));
 	}) ();
 };
 export var _context_pop = function () {
@@ -122,7 +122,7 @@ export var register_class = function (cls) {
 	}
 	else {
 	}
-	__setitem__ (registered, __call__ (getattr, null, cls, 'bl_idname', null) || cls.__name__, cls);
+	__setitem__ (registered, __call__ (_filled, null, __call__ (getattr, null, cls, 'bl_idname', null)) || cls.__name__, cls);
 	if (__call__ (hasattr, null, cls, 'register')) {
 		(function () {
 			var __accu0__ = cls;
@@ -146,7 +146,7 @@ export var unregister_class = function (cls) {
 	}
 	(function () {
 		var __accu0__ = registered;
-		return __call__ (__accu0__.py_pop, __accu0__, __call__ (getattr, null, cls, 'bl_idname', null) || cls.__name__, null);
+		return __call__ (__accu0__.py_pop, __accu0__, __call__ (_filled, null, __call__ (getattr, null, cls, 'bl_idname', null)) || cls.__name__, null);
 	}) ();
 	if (__call__ (hasattr, null, cls, 'unregister')) {
 		(function () {

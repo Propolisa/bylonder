@@ -12,7 +12,7 @@ import {namedtuple} from './collections.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_bound, _joined, _merged, _truth} from './_helpers.js';
+import {_bound, _filled, _joined, _merged, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_toolsystem_toolbar';
 export var kmi_to_string_or_none = function (kmi) {
 	if (arguments.length) {
@@ -4419,7 +4419,7 @@ export var _defs_vertex_paint =  __class__ ('_defs_vertex_paint', [object], {
 			return true;
 		}
 		var ob = context.active_object;
-		return ob && __eq__ (ob.py_metatype, 'MESH') && (ob.data.use_paint_mask || ob.data.use_paint_mask_vertex);
+		return ob && __eq__ (ob.py_metatype, 'MESH') && (__call__ (_filled, null, ob.data.use_paint_mask) || ob.data.use_paint_mask_vertex);
 	};},
 	get blur () {return __get__ (this, __call__ (ToolDef.from_fn, null, function () {
 		if (arguments.length) {
@@ -6259,7 +6259,7 @@ export var _defs_grease_pencil_sculpt =  __class__ ('_defs_grease_pencil_sculpt'
 		}
 		var ob = context.active_object;
 		var tool_settings = context.scene.tool_settings;
-		return ob !== null && __eq__ (ob.py_metatype, 'GREASEPENCIL') && (tool_settings.use_gpencil_select_mask_point || tool_settings.use_gpencil_select_mask_stroke || tool_settings.use_gpencil_select_mask_segment);
+		return ob !== null && __eq__ (ob.py_metatype, 'GREASEPENCIL') && (__call__ (_filled, null, tool_settings.use_gpencil_select_mask_point) || __call__ (_filled, null, tool_settings.use_gpencil_select_mask_stroke) || tool_settings.use_gpencil_select_mask_segment);
 	};},
 	get clone () {return __get__ (this, __call__ (ToolDef.from_fn, null, function () {
 		if (arguments.length) {
@@ -6338,7 +6338,7 @@ export var _defs_grease_pencil_vertex =  __class__ ('_defs_grease_pencil_vertex'
 		}
 		var ob = context.active_object;
 		var tool_settings = context.scene.tool_settings;
-		return ob !== null && __eq__ (ob.py_metatype, 'GREASEPENCIL') && (tool_settings.use_gpencil_vertex_select_mask_point || tool_settings.use_gpencil_vertex_select_mask_stroke || tool_settings.use_gpencil_vertex_select_mask_segment);
+		return ob !== null && __eq__ (ob.py_metatype, 'GREASEPENCIL') && (__call__ (_filled, null, tool_settings.use_gpencil_vertex_select_mask_point) || __call__ (_filled, null, tool_settings.use_gpencil_vertex_select_mask_stroke) || tool_settings.use_gpencil_vertex_select_mask_segment);
 	};},
 	get blur () {return __get__ (this, __call__ (ToolDef.from_fn, null, function () {
 		if (arguments.length) {
@@ -7337,7 +7337,7 @@ export var _VIEW3D_PT_tools_active__tools_annotate = tuple ([tuple ([_defs_annot
 export var _VIEW3D_PT_tools_active__tools_grease_pencil_primitives = tuple ([tuple ([_defs_grease_pencil_paint.box, _defs_grease_pencil_paint.circle, _defs_grease_pencil_paint.line, _defs_grease_pencil_paint.polyline, _defs_grease_pencil_paint.arc, _defs_grease_pencil_paint.curve])]);
 export var _VIEW3D_PT_tools_active__tools_view3d_add = tuple ([_defs_view3d_add.cube_add, _defs_view3d_add.cone_add, _defs_view3d_add.cylinder_add, _defs_view3d_add.uv_sphere_add, _defs_view3d_add.ico_sphere_add]);
 export var _VIEW3D_PT_tools_active__tools_pose = tuple ([_defs_pose.breakdown, _defs_pose.push, _defs_pose.relax]);
-export var _VIEW3D_PT_tools_active__tools_default = __call__ (_joined, null, _VIEW3D_PT_tools_active__tools_select, [_defs_view3d_generic.cursor, null], _VIEW3D_PT_tools_active__tools_transform, [null], _VIEW3D_PT_tools_active__tools_annotate, [_defs_view3d_generic.ruler]);
+export var _VIEW3D_PT_tools_active__tools_default = __call__ (tuple, null, __call__ (_joined, null, _VIEW3D_PT_tools_active__tools_select, [_defs_view3d_generic.cursor, null], _VIEW3D_PT_tools_active__tools_transform, [null], _VIEW3D_PT_tools_active__tools_annotate, [_defs_view3d_generic.ruler]));
 export var VIEW3D_PT_tools_active =  __class__ ('VIEW3D_PT_tools_active', [ToolSelectPanelHelper, Panel], {
 	__module__: __name__,
 	bl_space_type: 'VIEW_3D',
@@ -7520,7 +7520,7 @@ export var VIEW3D_PT_tools_active =  __class__ ('VIEW3D_PT_tools_active', [ToolS
 		}
 		else {
 		}
-		return (context === null || __call__ (_truth, null, context.pose_object) ? __call__ (_joined, null, [_defs_view3d_generic.cursor, null], VIEW3D_PT_tools_active._tools_transform) : tuple ([]));
+		return (context === null || __call__ (_truth, null, context.pose_object) ? __call__ (tuple, null, __call__ (_joined, null, [_defs_view3d_generic.cursor, null], VIEW3D_PT_tools_active._tools_transform)) : tuple ([]));
 	}), null, _defs_weight_paint.poll_select_tools], _VIEW3D_PT_tools_active__tools_annotate), 'PAINT_GREASE_PENCIL': __call__ (_joined, null, [_defs_view3d_generic.cursor, null, _VIEW3D_PT_tools_active__draw_tool, _defs_grease_pencil_paint.erase, _defs_grease_pencil_paint.fill], _VIEW3D_PT_tools_active__tools_grease_pencil_primitives, [null, _defs_grease_pencil_paint.trim, null, _defs_grease_pencil_paint.eyedropper, null, _defs_grease_pencil_paint.interpolate]), 'WEIGHT_GREASE_PENCIL': __call__ (_joined, null, [_VIEW3D_PT_tools_active__brush_tool, _defs_grease_pencil_weight.blur, _defs_grease_pencil_weight.average, _defs_grease_pencil_weight.smear, null], _VIEW3D_PT_tools_active__tools_annotate), 'VERTEX_GREASE_PENCIL': __call__ (_joined, null, [_VIEW3D_PT_tools_active__brush_tool, _defs_grease_pencil_vertex.blur, _defs_grease_pencil_vertex.average, _defs_grease_pencil_vertex.smear, _defs_grease_pencil_vertex.py_replace, null], _VIEW3D_PT_tools_active__tools_annotate, [null, (function __lambda__ (context) {
 		if (arguments.length) {
 			var __ilastarg0__ = arguments.length - 1;
@@ -7626,7 +7626,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_toolsystem_toolbar.map
-export {BrushAssetShelf, Panel, ToolDef, ToolSelectPanelHelper, _bound, _globals, _import, _joined, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, namedtuple, register_class, tip_};
+export {BrushAssetShelf, Panel, ToolDef, ToolSelectPanelHelper, _bound, _filled, _globals, _import, _joined, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, namedtuple, register_class, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -380,7 +380,7 @@ export var ProjectApply =  __class__ ('ProjectApply', [Operator], {
 		return new set (['FINISHED']);
 	});}
 });
-export var bl_file_extensions_image_movie = __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie);
+export var bl_file_extensions_image_movie = __call__ (tuple, null, __call__ (_joined, null, bpy.path.extensions_image, bpy.path.extensions_movie));
 export var IMAGE_OT_open_images =  __class__ ('IMAGE_OT_open_images', [Operator], {
 	__module__: __name__,
 	bl_idname: 'image.open_images',

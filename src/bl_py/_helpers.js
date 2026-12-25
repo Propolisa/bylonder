@@ -130,6 +130,22 @@ export var _truth = function (value) {
 	}
 	return value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : value instanceof Number ? value != 0 : !!value
 };
+export var _filled = function (value) {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+				switch (__attrib0__) {
+					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
+				}
+			}
+		}
+	}
+	else {
+	}
+	return (__call__ (_truth, null, value) ? value : null);
+};
 export var _bound = function (owner, py_name) {
 	if (arguments.length) {
 		var __ilastarg0__ = arguments.length - 1;
@@ -201,6 +217,7 @@ export function __py_setattr__ (key, value) {
 		case '_property': _property = value; break;
 		case '_formatted': _formatted = value; break;
 		case '_truth': _truth = value; break;
+		case '_filled': _filled = value; break;
 		case '_bound': _bound = value; break;
 		case '_joined': _joined = value; break;
 		case '_super_classmethod': _super_classmethod = value; break;

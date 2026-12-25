@@ -5,7 +5,7 @@ import {AssertionError, AttributeError, BaseException, DeprecationWarning, Excep
 import {register_class} from './bpy.utils.js';
 import {contexts as i18n_contexts} from './_bpy.app.translations.js';
 import * as node_add_menu from './bl_ui.node_add_menu.js';
-import {_joined, _super_classmethod, _truth} from './_helpers.js';
+import {_filled, _joined, _super_classmethod, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.node_add_menu_shader';
 export var line_style_shader_nodes_poll = function (context) {
 	if (arguments.length) {
@@ -346,7 +346,7 @@ export var NODE_MT_shader_node_output_base =  __class__ ('NODE_MT_shader_node_ou
 		var layout = self.layout;
 		(function () {
 			var __accu0__ = self;
-			return __call__ (__accu0__.node_operator, __accu0__, layout, 'ShaderNodeOutputAOV', __kwargtrans__ ({poll: __call__ (object_material_shader_nodes_poll, null, context) || __call__ (world_shader_nodes_poll, null, context)}));
+			return __call__ (__accu0__.node_operator, __accu0__, layout, 'ShaderNodeOutputAOV', __kwargtrans__ ({poll: __call__ (_filled, null, __call__ (object_material_shader_nodes_poll, null, context)) || __call__ (world_shader_nodes_poll, null, context)}));
 		}) ();
 		(function () {
 			var __accu0__ = self;
@@ -1053,7 +1053,7 @@ var swap_menus = (function () {
 	var __accu0__ = node_add_menu;
 	return __call__ (__accu0__.generate_menus, __accu0__, swap_menus, __kwargtrans__ ({template: node_add_menu.SwapNodeMenu, base_dict: node_add_menu.swap_base_pathing_dict}));
 }) ();
-export var classes = __call__ (_joined, null, add_menus, swap_menus);
+export var classes = __call__ (tuple, null, __call__ (_joined, null, add_menus, swap_menus));
 if (__eq__ (__name__, '__main__')) {
 	var __iterable0__ = classes;
 	__iterable0__ = __i__ (__iterable0__);
@@ -1064,7 +1064,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.node_add_menu_shader.map
-export {_joined, _super_classmethod, _truth, i18n_contexts, register_class};
+export {_filled, _joined, _super_classmethod, _truth, i18n_contexts, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -252,7 +252,9 @@ function idpropJSON(name, value) {
   throw py_TypeError(`invalid id-property type ${value?.__class__?.__name__ ?? typeof value} not supported`);
 }
 function idpropSet(ptr, key, value) {
-  const id = pointerOf(value);
+  const id = pointerOf(value), numbers = typeof value === 'number' || (Array.isArray(value) && value.every((item) => typeof item === 'number'));
+  // A whole number given to a float property stays a float, which JS cannot tell.
+  if (numbers && customPropertyType(struct(...ptr), key) === 'FLOAT') value = asFloats(value);
   if (!withText([key, id ? '' : `[${idpropJSON(key, value)}]`], (name, json) => x.bpy_idprop_set(...ptr, name, json, id ? id[1] : 0))) throw py_TypeError(`${structIdentifier(ptr[0])}["${key}"] cannot be set`);
 }
 // IDPropertyUIManager (idprop_py_ui_api.cc): a custom property's limits, default and description.
@@ -599,6 +601,7 @@ function propCollection(ptr, prop) {
     add() { x.bpy_collection_add(type, id, data, prop); return fromOut(); },
     remove: (index) => x.bpy_collection_remove(type, id, data, prop, index),
     clear: () => x.bpy_collection_clear(type, id, data, prop),
+    move: (from, to) => x.bpy_collection_move(type, id, data, prop, from, to),
     foreach_get(attr, sequence) { let i = 0; for (const item of all()) for (const value of Array.isArray(item[attr]) ? item[attr] : [item[attr]]) sequence[i++] = value; },
     foreach_set(attr, sequence) {
       let i = 0;
@@ -618,9 +621,10 @@ function propCollection(ptr, prop) {
       if (typeof key === 'string' && /^\d+$/.test(key)) return at(+key);
       // The collection's own functions (BlendDataObjects.remove) come first, as pyrna_prop_collection_getattro looks
       // them up: the generic add, remove and clear are an ID property collection's.
-      if (OWNED_FIRST.has(key) && owner() && findFunction(pointerOf(owner())[0], key)) return owner()[key];
+      const name = typeof key === 'string' ? rnaName(key) : key;
+      if (OWNED_FIRST.has(name) && owner() && findFunction(pointerOf(owner())[0], name)) return owner()[name];
       if (key in target) return target[key];
-      if (typeof key === 'string' && key.startsWith('py_') && rnaName(key) in target) return target[rnaName(key)];
+      if (name in target) return target[name];
       return typeof key === 'string' ? owner()?.[key] : undefined;
     },
     set(target, key, value) {

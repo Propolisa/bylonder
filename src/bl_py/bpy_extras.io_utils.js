@@ -8,7 +8,7 @@ import {BoolProperty, EnumProperty, StringProperty} from './_bpy.props.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_bound, _truth} from './_helpers.js';
+import {_bound, _filled, _truth} from './_helpers.js';
 var __name__ = 'bpy_extras.io_utils';
 export var __all__ = tuple (['ExportHelper', 'ImportHelper', 'orientation_helper', 'axis_conversion', 'axis_conversion_ensure', 'create_derived_objects', 'poll_file_object_drop', 'unpack_list', 'unpack_face_list', 'path_reference', 'path_reference_copy', 'path_reference_mode', 'unique_name']);
 export var _check_axis_conversion = function (op) {
@@ -111,7 +111,7 @@ export var ExportHelper =  __class__ ('ExportHelper', [object], {
 				}
 			}
 		}
-		return change_ext || change_axis;
+		return __call__ (_filled, null, change_ext) || change_axis;
 	});}
 });
 ExportHelper.__annotations__ = dict ({'filepath': __call__ (StringProperty, null, __kwargtrans__ ({py_name: 'File Path', description: 'Filepath used for exporting the file', maxlen: 1024, subtype: 'FILE_PATH'})), 'check_existing': __call__ (BoolProperty, null, __kwargtrans__ ({py_name: 'Check Existing', description: 'Check and warn on overwriting existing files', py_default: true, options: new set (['HIDDEN'])}))});
@@ -556,7 +556,7 @@ export var poll_file_object_drop = function (context) {
 	}
 	var is_v3d = __eq__ (area.py_metatype, 'VIEW_3D');
 	var is_outliner_view_layer = __eq__ (area.py_metatype, 'OUTLINER') && __eq__ (area.spaces.active.display_mode, 'VIEW_LAYER');
-	return is_v3d || is_outliner_view_layer;
+	return __call__ (_filled, null, is_v3d) || is_outliner_view_layer;
 };
 export var path_reference_mode = __call__ (EnumProperty, null, __kwargtrans__ ({py_name: 'Path Mode', description: 'Method used to reference paths', py_items: tuple ([tuple (['AUTO', 'Auto', 'Use relative paths with subdirectories only']), tuple (['ABSOLUTE', 'Absolute', 'Always write absolute paths']), tuple (['RELATIVE', 'Relative', 'Write relative paths where possible']), tuple (['MATCH', 'Match', 'Match absolute/relative setting with input path']), tuple (['STRIP', 'Strip', 'Filename only']), tuple (['COPY', 'Copy', 'Copy the file to the destination path (or subdirectory)'])]), translation_context: i18n_contexts.editor_filebrowser, py_default: 'AUTO'}));
 export var path_reference = function (filepath, base_src, base_dst, mode, copy_subdir, copy_set, library) {
@@ -839,7 +839,7 @@ export var unique_name = function (key, py_name, name_dict, name_max, clean_func
 };
 
 //# sourceMappingURL=bpy_extras.io_utils.map
-export {BoolProperty, EnumProperty, StringProperty, _bound, _globals, _import, _lazy, _member, _module, _truth, data_, i18n_contexts, iface_};
+export {BoolProperty, EnumProperty, StringProperty, _bound, _filled, _globals, _import, _lazy, _member, _module, _truth, data_, i18n_contexts, iface_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

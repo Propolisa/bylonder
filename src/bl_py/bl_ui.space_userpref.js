@@ -10,7 +10,7 @@ import {Header, Menu, Panel, UIList} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_bound, _joined, _merged, _truth} from './_helpers.js';
+import {_bound, _filled, _joined, _merged, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_userpref';
 export var USERPREF_HT_header =  __class__ ('USERPREF_HT_header', [Header], {
 	__module__: __name__,
@@ -239,7 +239,7 @@ export var USERPREF_MT_save_load =  __class__ ('USERPREF_MT_save_load', [Menu], 
 			var __accu0__ = layout;
 			return __call__ (__accu0__.column, __accu0__, __kwargtrans__ ({align: true}));
 		}) ();
-		sub_revert.active = prefs.is_dirty || bpy.app.factory_startup;
+		sub_revert.active = __call__ (_filled, null, prefs.is_dirty) || bpy.app.factory_startup;
 		(function () {
 			var __accu0__ = sub_revert;
 			return __call__ (__accu0__.operator, __accu0__, 'wm.read_userpref', __kwargtrans__ ({text: 'Revert to Saved Preferences'}));
@@ -5663,13 +5663,13 @@ export var USERPREF_PT_addons =  __class__ ('USERPREF_PT_addons', [AddOnPanel, P
 		}
 		var os = __call__ (_module, null, 'os');
 		if (!(__call__ (_truth, null, user_addon_paths))) {
-			var __iterable0__ = __call__ (_joined, null, [(function () {
+			var __iterable0__ = __call__ (tuple, null, __call__ (_joined, null, [(function () {
 				var __accu0__ = bpy.utils;
 				return __call__ (__accu0__.script_path_user, __accu0__);
 			}) ()], (function () {
 				var __accu0__ = bpy.utils;
 				return __call__ (__accu0__.script_paths_pref, __accu0__);
-			}) ());
+			}) ()));
 			__iterable0__ = __i__ (__iterable0__);
 			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 				var path = __getitem__ (__iterable0__, __index0__);
@@ -5938,7 +5938,7 @@ __except0__ = __pyexcept__ (__except0__);
 		}) ();
 		var addon_user_dirs = __call__ (tuple, null, (function () {
 			var __accu0__ = [];
-			var __iterable0__ = __call__ (list, null, __call__ (_joined, null, (function () {
+			var __iterable0__ = __call__ (list, null, __call__ (tuple, null, __call__ (_joined, null, (function () {
 				var __accu1__ = [];
 				var __iterable1__ = __call__ (list, null, (function () {
 					var __accu2__ = bpy.utils;
@@ -5959,7 +5959,7 @@ __except0__ = __pyexcept__ (__except0__);
 			}) (), [(function () {
 				var __accu1__ = bpy.utils;
 				return __call__ (__accu1__.user_resource, __accu1__, 'SCRIPTS', __kwargtrans__ ({path: 'addons'}));
-			}) ()]));
+			}) ()])));
 			__iterable0__ = __i__ (__iterable0__);
 			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 				var p = __getitem__ (__iterable0__, __index0__);
@@ -6459,7 +6459,7 @@ export var USERPREF_PT_assets =  __class__ ('USERPREF_PT_assets', [AssetsPanel, 
 			return ;
 		}
 		var has_online_essentials = prefs.asset_libraries.use_online_essentials;
-		var has_online_library = has_online_essentials || __call__ (any, null, (function () {
+		var has_online_library = __call__ (_filled, null, has_online_essentials) || __call__ (any, null, (function () {
 			var __accu0__ = [];
 			var __iterable0__ = prefs.filepaths.asset_libraries;
 			__iterable0__ = __i__ (__iterable0__);
@@ -7112,13 +7112,13 @@ export var USERPREF_PT_experimental_prototypes =  __class__ ('USERPREF_PT_experi
 		__call__ (_draw_experimental_items, null, self.layout, context.preferences, tuple ([tuple ([dict ({'property': 'use_new_curves_tools'}), tuple (['blender/blender/issues/68981', '#68981'])]), tuple ([dict ({'property': 'use_sculpt_texture_paint'}), tuple (['blender/blender/issues/96225', '#96225'])])]));
 	});}
 });
-export var classes = __call__ (_joined, null, [USERPREF_PT_theme_user_interface], (function () {
+export var classes = __call__ (tuple, null, __call__ (_joined, null, [USERPREF_PT_theme_user_interface], (function () {
 	var __accu0__ = ThemeGenericClassGenerator;
 	return __call__ (__accu0__.generate_panel_classes_for_wcols, __accu0__);
 }) (), [USERPREF_HT_header, USERPREF_PT_navigation_bar, USERPREF_PT_save_preferences, USERPREF_MT_editor_menus, USERPREF_MT_view, USERPREF_MT_save_load, USERPREF_PT_interface_display, USERPREF_PT_interface_editors, USERPREF_PT_interface_temporary_windows, USERPREF_PT_interface_statusbar, USERPREF_PT_interface_translation, USERPREF_PT_interface_accessibility, USERPREF_PT_interface_text, USERPREF_PT_interface_menus, USERPREF_PT_interface_menus_mouse_over, USERPREF_PT_interface_menus_pie, USERPREF_PT_viewport_display, USERPREF_PT_viewport_quality, USERPREF_PT_viewport_textures, USERPREF_PT_viewport_subdivision, USERPREF_PT_edit_objects, USERPREF_PT_edit_objects_new, USERPREF_PT_edit_objects_duplicate_data, USERPREF_PT_edit_cursor, USERPREF_PT_edit_annotations, USERPREF_PT_edit_weight_paint, USERPREF_PT_edit_gpencil, USERPREF_PT_edit_text_editor, USERPREF_PT_edit_node_editor, USERPREF_PT_edit_sequence_editor, USERPREF_PT_edit_misc, USERPREF_PT_animation_timeline, USERPREF_PT_animation_keyframes, USERPREF_PT_animation_fcurves, USERPREF_PT_animation_timeline_advanced, USERPREF_PT_system_cycles_devices, USERPREF_PT_system_display_graphics, USERPREF_PT_system_os_settings, USERPREF_PT_system_network, USERPREF_PT_system_memory, USERPREF_PT_system_video_sequencer, USERPREF_PT_system_sound, USERPREF_MT_interface_theme_presets, USERPREF_PT_theme, USERPREF_PT_theme_interface_panel, USERPREF_PT_theme_interface_state, USERPREF_PT_theme_interface_icons, USERPREF_PT_theme_text_style, USERPREF_PT_theme_interface_gizmos, USERPREF_PT_theme_interface_styles, USERPREF_PT_theme_interface_transparent_checker, USERPREF_PT_theme_color_sets, USERPREF_PT_theme_bone_color_sets, USERPREF_PT_theme_collection_colors, USERPREF_PT_theme_strip_colors, USERPREF_PT_file_paths_data, USERPREF_PT_file_paths_render, USERPREF_PT_file_paths_script_directories, USERPREF_PT_file_paths_applications, USERPREF_PT_text_editor, USERPREF_PT_text_editor_presets, USERPREF_PT_file_paths_development, USERPREF_PT_saveload_blend, USERPREF_PT_saveload_autorun, USERPREF_PT_saveload_file_browser, USERPREF_MT_keyconfigs, USERPREF_PT_input_keyboard, USERPREF_PT_input_mouse, USERPREF_PT_input_tablet, USERPREF_PT_input_touchpad, USERPREF_PT_input_ndof, USERPREF_PT_navigation_orbit, USERPREF_PT_navigation_zoom, USERPREF_PT_navigation_fly_walk, USERPREF_PT_navigation_fly_walk_navigation, USERPREF_PT_navigation_fly_walk_gravity, USERPREF_PT_keymap, USERPREF_PT_extensions, USERPREF_PT_addons, USERPREF_PT_assets, USERPREF_MT_extensions_active_repo, USERPREF_MT_extensions_active_repo_remove, USERPREF_PT_extensions_repos, USERPREF_PT_studiolight_lights, USERPREF_PT_studiolight_light_editor, USERPREF_PT_studiolight_matcaps, USERPREF_PT_studiolight_world, USERPREF_PT_ndof_settings, USERPREF_PT_addons_filter, USERPREF_PT_experimental_new_features, USERPREF_PT_experimental_prototypes, USERPREF_PT_developer_tools, USERPREF_UL_extension_repos], (function () {
 	var __accu0__ = ThemeGenericClassGenerator;
 	return __call__ (__accu0__.generate_panel_classes_from_theme_areas, __accu0__);
-}) ());
+}) ()));
 if (__eq__ (__name__, '__main__')) {
 	var __iterable0__ = classes;
 	__iterable0__ = __i__ (__iterable0__);
@@ -7129,7 +7129,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_userpref.map
-export {Header, Menu, Panel, PresetPanel, UIList, _bound, _globals, _import, _joined, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, register_class, rpt_};
+export {Header, Menu, Panel, PresetPanel, UIList, _bound, _filled, _globals, _import, _joined, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, register_class, rpt_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

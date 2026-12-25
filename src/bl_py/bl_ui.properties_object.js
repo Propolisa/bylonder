@@ -10,7 +10,7 @@ import {Menu, Panel} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {MotionPathButtonsPanel, MotionPathButtonsPanel_display} from './bl_ui.properties_animviz.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.properties_object';
 export var ObjectButtonsPanel =  __class__ ('ObjectButtonsPanel', [object], {
 	__module__: __name__,
@@ -561,7 +561,7 @@ export var OBJECT_PT_display =  __class__ ('OBJECT_PT_display', [ObjectButtonsPa
 		var obj = context.object;
 		var obj_type = obj.py_metatype;
 		var is_geometry = __in__ (obj_type, new set (['EMPTY', 'MESH', 'CURVE', 'SURFACE', 'META', 'FONT', 'VOLUME', 'CURVES', 'POINTCLOUD']));
-		var has_bounds = is_geometry || __in__ (obj_type, new set (['LATTICE', 'ARMATURE']));
+		var has_bounds = __call__ (_filled, null, is_geometry) || __in__ (obj_type, new set (['LATTICE', 'ARMATURE']));
 		var is_empty_image = __eq__ (obj_type, 'EMPTY') && __eq__ (obj.empty_display_type, 'IMAGE');
 		var is_dupli = __ne__ (obj.instance_type, 'NONE');
 		var is_gpencil = __eq__ (obj_type, 'GREASEPENCIL');
@@ -640,7 +640,7 @@ export var OBJECT_PT_display =  __class__ ('OBJECT_PT_display', [ObjectButtonsPa
 				var __accu0__ = sub;
 				return __call__ (__accu0__.row, __accu0__, __kwargtrans__ ({align: true}));
 			}) ();
-			sub.active = obj.show_bounds || __eq__ (obj.display_type, 'BOUNDS');
+			sub.active = __call__ (_filled, null, obj.show_bounds) || __eq__ (obj.display_type, 'BOUNDS');
 			(function () {
 				var __accu0__ = sub;
 				return __call__ (__accu0__.prop, __accu0__, obj, 'display_bounds_type', __kwargtrans__ ({text: ''}));
@@ -1486,7 +1486,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.properties_object.map
-export {Menu, MotionPathButtonsPanel, MotionPathButtonsPanel_display, Panel, PropertiesAnimationMixin, PropertyPanel, _truth, register_class};
+export {Menu, MotionPathButtonsPanel, MotionPathButtonsPanel_display, Panel, PropertiesAnimationMixin, PropertyPanel, _filled, _truth, register_class};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

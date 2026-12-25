@@ -75,7 +75,7 @@ export var _km_hierarchy_iter_recursive = function* (py_items) {
 			yield* __call__ (sub, null);
 		}
 		else {
-			yield __call__ (_joined, null, __getslice__ (sub, null, 3, 1), [__call__ (list, null, __call__ (_km_hierarchy_iter_recursive, null, __getitem__ (sub, 3)))]);
+			yield __call__ (tuple, null, __call__ (_joined, null, __getslice__ (sub, null, 3, 1), [__call__ (list, null, __call__ (_km_hierarchy_iter_recursive, null, __getitem__ (sub, 3)))]));
 		}
 	}
 	};

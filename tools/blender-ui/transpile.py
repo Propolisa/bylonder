@@ -56,6 +56,14 @@ PATCHES = [
      "            if (func.cache_clear) return Object.assign ((...args) => func (aThis, ...args), {cache_clear: func.cache_clear});\n"
      "            return function () {\n                var args = [] .slice.apply (arguments);\n                return func.apply (null, [aThis.__proxy__",
      "a method functools.lru_cache decorates, whose cache_clear goes with it"),
+    ('org.transcrypt.__runtime__.js', "            return cls.__new__ (args);\n        };\n",
+     "            return cls.__new__ (args);\n        };\n"
+     "        for (const own of ['name', 'length']) globalThis.Object.defineProperty (cls, own, {value: undefined, writable: true, configurable: true});\n",
+     "a class is a JS function, whose own name and length its instances and hasattr would find (context_path_decompose of 'object.name')"),
+    ('org.transcrypt.__runtime__.js', "if (result == undefined) {", "if (result === undefined && typeof name == 'string') {",
+     "__getattr__ is for what an object lacks, not for an attribute that is None"),
+    ('re.js', "ret += repl;", "ret += repl.replace (/\\\\(?:g<(\\w+)>|(\\d+)|(.))/gs, (_, name, number, escaped) => (escaped ? ({n: '\\n', t: '\\t'} [escaped] ?? escaped) : m [name ?? number] ?? m.groups [name]));",
+     "the backreferences of re.sub's replacement (\\1, \\g<name>), as Batch Rename's regular expressions have"),
     ('math.js', "export var expm1 = function (x) {", "export var fmod = function (x, y) {\n\treturn x % y;\n};\nexport var expm1 = function (x) {",
      "math.fmod, which Transcrypt's math lacks"),
     ('random.js', "export var randint = function", "export var uniform = function (a, b) {\n\treturn a + (b - a) * random ();\n};\nexport var randint = function",
@@ -196,7 +204,7 @@ def class_scopes(module):
 
 def helpers_used(source):
     """The names of _helpers.py (HELPERS) a module's source calls."""
-    return sorted(set(re.findall(r'\b_(?:merged|joined|formatted|ellipsis|float|bound|property|new_object|super_classmethod|truth)\b', source)))
+    return sorted(set(re.findall(r'\b_(?:merged|joined|formatted|ellipsis|float|bound|property|new_object|super_classmethod|truth|filled)\b', source)))
 
 
 class Walrus:
@@ -330,6 +338,16 @@ def first_load(body):
     return out
 
 
+class Alternatives(ast.NodeTransformer):
+    """`a or b` as a value, once tests take Python's truth: an empty list, set, tuple, dict or bpy_prop_collection a,
+    which JS takes as true, gives b."""
+    def visit_BoolOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Or):
+            node.values[:-1] = [v if TranscryptFixes.is_boolean(v) else ast.Call(ast.Name('_filled', ast.Load()), [v], []) for v in node.values[:-1]]
+        return node
+
+
 class TranscryptFixes(ast.NodeTransformer):
     """Python Transcrypt compiles wrong, rewritten to what it compiles right, with the helpers of _helpers.py (HELPERS)."""
     # The functions each module of the tree defines, by module name (set by tree.py).
@@ -344,7 +362,7 @@ class TranscryptFixes(ast.NodeTransformer):
         node = Walrus().lower_module(class_scopes(node))
         node.body = first_load(node.body)
         self.generic_visit(node)
-        return node
+        return Alternatives().visit(node)
 
     def visit_Dict(self, node):
         self.generic_visit(node)
@@ -363,7 +381,7 @@ class TranscryptFixes(ast.NodeTransformer):
 
     def visit_List(self, node):
         self.generic_visit(node)
-        if not isinstance(node.ctx, ast.Load) or not any(isinstance(e, ast.Starred) for e in node.elts):
+        if not isinstance(getattr(node, 'ctx', ast.Load()), ast.Load) or not any(isinstance(e, ast.Starred) for e in node.elts):
             return node
         parts, run = [], []
         for element in node.elts:
@@ -373,9 +391,11 @@ class TranscryptFixes(ast.NodeTransformer):
             else:
                 run.append(element)
         parts += [ast.List(elts=run, ctx=ast.Load())] if run else []
-        return ast.Call(func=ast.Name('_joined', ast.Load()), args=parts, keywords=[])
+        joined = ast.Call(func=ast.Name('_joined', ast.Load()), args=parts, keywords=[])
+        kind = {ast.Tuple: 'tuple', ast.Set: 'set'}.get(type(node))
+        return ast.Call(func=ast.Name(kind, ast.Load()), args=[joined], keywords=[]) if kind else joined
 
-    visit_Tuple = visit_List
+    visit_Tuple = visit_Set = visit_List
 
     def visit_Call(self, node):
         """f(a=1, **b) as f(**_merged({'a': 1}, b)): Transcrypt compiles the mix wrong, and marks the dict it unpacks,
@@ -492,13 +512,16 @@ class TranscryptFixes(ast.NodeTransformer):
 
     def visit_Delete(self, node):
         """del d[k], which Transcrypt compiles to a no-op with operator overloading, as d.pop(k); del of names, which
-        only tidies a namespace and is a syntax error in an ES module, as nothing."""
+        only tidies a namespace and is a syntax error in an ES module, as nothing; del a[b:c] as a[b:c] = []."""
         self.generic_visit(node)
         if all(isinstance(target, ast.Name) for target in node.targets):
             return ast.Pass()
-        if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Subscript) or isinstance(node.targets[0].slice, ast.Slice):
+        if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Subscript):
             return node
         target = node.targets[0]
+        if isinstance(target.slice, ast.Slice):
+            target.ctx = ast.Store()
+            return ast.Assign(targets=[target], value=ast.List([], ast.Load()), lineno=0)
         return ast.Expr(ast.Call(func=ast.Attribute(target.value, 'pop', ast.Load()), args=[target.slice], keywords=[]))
 
     def visit_JoinedStr(self, node):
@@ -679,6 +702,13 @@ class TranscryptFixes(ast.NodeTransformer):
     BOOLEAN_CALLS = {'_truth', 'bool', 'isinstance', 'issubclass', 'hasattr', 'callable', 'any', 'all', 'len'}
 
     @classmethod
+    def is_boolean(cls, node):
+        if isinstance(node, ast.BoolOp):
+            return all(cls.is_boolean(v) for v in node.values)
+        return (isinstance(node, (ast.Compare, ast.Constant)) or (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not))
+                or (isinstance(node, ast.Call) and getattr(node.func, 'id', None) in cls.BOOLEAN_CALLS))
+
+    @classmethod
     def truth(cls, test):
         """A test as Python takes its truth: JS takes an empty list, set, tuple, dict or bpy_prop_collection as true."""
         if isinstance(test, ast.BoolOp):
@@ -687,7 +717,7 @@ class TranscryptFixes(ast.NodeTransformer):
         if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
             test.operand = cls.truth(test.operand)
             return test
-        if isinstance(test, (ast.Compare, ast.Constant)) or (isinstance(test, ast.Call) and getattr(test.func, 'id', None) in cls.BOOLEAN_CALLS):
+        if cls.is_boolean(test):
             return test
         return ast.copy_location(ast.Call(ast.Name('_truth', ast.Load()), [test], []), test)
 
@@ -856,6 +886,10 @@ def _formatted(value, conversion, spec):
 
 def _truth(value):
     return __pragma__('js', '{}', 'value instanceof Array ? value.length > 0 : value?.__class__ === dict ? len (value) > 0 : typeof value?.__bool__ === "function" ? !!value.__bool__ () : value instanceof Number ? value != 0 : !!value')
+
+
+def _filled(value):
+    return value if _truth(value) else None
 
 
 def _bound(owner, name):

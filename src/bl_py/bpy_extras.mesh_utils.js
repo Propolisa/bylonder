@@ -687,7 +687,7 @@ export var ngon_tessellate = function (from_data, indices, fix_loops, debug_prin
 					return __call__ (__accu0__.py_pop, __accu0__);
 				}) ();
 			}
-			delete __getslice__ (s2, null, null, 1);
+			__setslice__ (s2, 0, null, null, []);
 			return true;
 		};
 		var joining_segments = true;

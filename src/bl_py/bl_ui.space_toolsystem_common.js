@@ -10,7 +10,7 @@ import {Menu} from './_bpy.types.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_bound, _merged, _truth} from './_helpers.js';
+import {_bound, _filled, _merged, _truth} from './_helpers.js';
 var __name__ = 'bl_ui.space_toolsystem_common';
 export var __all__ = tuple (['ToolDef', 'ToolSelectPanelHelper', 'activate_by_id', 'activate_by_id_or_cycle', 'description_from_id', 'keymap_from_id']);
 export var _icon_cache = dict ({});
@@ -1988,15 +1988,15 @@ export var _activate_by_item = function (context, space_type, item, index) {
 		var item_fallback = __left0__ [0];
 		var _index = __left0__ [1];
 	}
-	var gizmo_group = item.widget || '';
-	var idname_fallback = item_fallback && item_fallback.idname || '';
-	var keymap_fallback = item_fallback && item_fallback.keymap && __getitem__ (item_fallback.keymap, 0) || '';
+	var gizmo_group = __call__ (_filled, null, item.widget) || '';
+	var idname_fallback = __call__ (_filled, null, item_fallback && item_fallback.idname) || '';
+	var keymap_fallback = __call__ (_filled, null, item_fallback && item_fallback.keymap && __getitem__ (item_fallback.keymap, 0)) || '';
 	if (__call__ (_truth, null, keymap_fallback)) {
 		var keymap_fallback = __add__ (keymap_fallback, ' (fallback)');
 	}
 	(function () {
 		var __accu0__ = tool;
-		return __call__ (__accu0__.setup, __accu0__, __kwargtrans__ ({idname: item.idname, keymap: (item.keymap !== null ? __getitem__ (item.keymap, 0) : ''), cursor: item.cursor || 'DEFAULT', options: item.options || __call__ (set, null), gizmo_group: gizmo_group, brush_type: item.brush_type || 'ANY', data_block: item.data_block || '', operator: item.operator || '', index: index, idname_fallback: idname_fallback, keymap_fallback: keymap_fallback}));
+		return __call__ (__accu0__.setup, __accu0__, __kwargtrans__ ({idname: item.idname, keymap: (item.keymap !== null ? __getitem__ (item.keymap, 0) : ''), cursor: __call__ (_filled, null, item.cursor) || 'DEFAULT', options: __call__ (_filled, null, item.options) || __call__ (set, null), gizmo_group: gizmo_group, brush_type: __call__ (_filled, null, item.brush_type) || 'ANY', data_block: __call__ (_filled, null, item.data_block) || '', operator: __call__ (_filled, null, item.operator) || '', index: index, idname_fallback: idname_fallback, keymap_fallback: keymap_fallback}));
 	}) ();
 	var _walrus1 = __ne__ (gizmo_group, '');
 	if (__call__ (_truth, null, _walrus1)) {
@@ -2519,7 +2519,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=bl_ui.space_toolsystem_common.map
-export {Menu, _bound, _globals, _import, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, namedtuple, register_class, tip_};
+export {Menu, _bound, _filled, _globals, _import, _lazy, _member, _merged, _module, _truth, i18n_contexts, iface_, namedtuple, register_class, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

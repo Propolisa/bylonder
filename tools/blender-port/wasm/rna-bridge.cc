@@ -499,6 +499,11 @@ EXPORT(bpy_collection_remove) bool bpy_collection_remove(StructRNA *type, ID *id
   PointerRNA ptr = pointer(type, id, data);
   return RNA_property_collection_remove(&ptr, prop, index);
 }
+EXPORT(bpy_collection_move) bool bpy_collection_move(StructRNA *type, ID *id, void *data, PropertyRNA *prop, const int from, const int to)
+{
+  PointerRNA ptr = pointer(type, id, data);
+  return RNA_property_collection_move(&ptr, prop, from, to);
+}
 EXPORT(bpy_collection_clear) void bpy_collection_clear(StructRNA *type, ID *id, void *data, PropertyRNA *prop)
 {
   PointerRNA ptr = pointer(type, id, data);

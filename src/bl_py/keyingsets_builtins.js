@@ -8,7 +8,7 @@ import * as keyingsets_utils from './_keyingsets_utils.js';
 import * as __module_bpy__ from './bpy.js';
 __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'keyingsets_builtins';
 export var ANIM_KS_LOCATION_ID = 'Location';
 export var ANIM_KS_ROTATION_ID = 'Rotation';
@@ -1299,7 +1299,7 @@ export var BUILTIN_KSI_Available =  __class__ ('BUILTIN_KSI_Available', [KeyingS
 		}
 		else {
 		}
-		return __call__ (bool, null, context.selected_objects || __eq__ (context.area.py_metatype, 'SEQUENCE_EDITOR') && context.selected_strips);
+		return __call__ (bool, null, __call__ (_filled, null, context.selected_objects) || __eq__ (context.area.py_metatype, 'SEQUENCE_EDITOR') && context.selected_strips);
 	});},
 	get iterator () {return __get__ (this, function (self) {
 		var kwargs = dict ();
@@ -1776,7 +1776,7 @@ export var BUILTIN_KSI_WholeCharacterSelected =  __class__ ('BUILTIN_KSI_WholeCh
 		}
 		else {
 		}
-		var bones = context.selected_pose_bones_from_active_object || context.active_object.pose.bones;
+		var bones = __call__ (_filled, null, context.selected_pose_bones_from_active_object) || context.active_object.pose.bones;
 		var __iterable0__ = bones;
 		__iterable0__ = __i__ (__iterable0__);
 		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
@@ -2128,7 +2128,7 @@ if (__eq__ (__name__, '__main__')) {
 }
 
 //# sourceMappingURL=keyingsets_builtins.map
-export {KeyingSetInfo, _globals, _import, _lazy, _member, _module, _truth};
+export {KeyingSetInfo, _filled, _globals, _import, _lazy, _member, _module, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {
