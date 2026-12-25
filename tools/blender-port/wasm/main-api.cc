@@ -332,10 +332,12 @@ EXPORT(main_object_remove) void main_object_remove(BlenderMain *ctx, Object *ob)
   }
   BKE_collection_object_remove(ctx->bmain, ctx->scene->master_collection, ob, false);
   collections_synced(ctx);
-  if (ob->data) {
-    BKE_id_free(ctx->bmain, ob->data);
-  }
+  /* The object first: freeing it lets go of its data, which goes with it unless something else uses it. */
+  ID *data = ob->data;
   BKE_id_free(ctx->bmain, ob);
+  if (data && data->us == 0) {
+    BKE_id_free(ctx->bmain, data);
+  }
 }
 
 /* Collections. A collection's parent and objects are set whole, in order, as Bylonder holds them. */

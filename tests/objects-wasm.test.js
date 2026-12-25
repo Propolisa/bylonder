@@ -9,6 +9,7 @@ import { createSelection } from '../src/editors/object/selection.js';
 import { createRNA } from '../src/makesrna/rna-bylonder.js';
 import { createMainSync } from '../src/blenkernel/main-sync.js';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';
+import { idStruct } from '../src/python/bpy_rna.js';
 
 // Object Mode operators run by Blender's own code in the module, against Blender 5.2's result on the same scene
 // (tools/blender-reference/object-fixtures.py).
@@ -66,6 +67,17 @@ for (const file of fs.readdirSync(dir).sort()) {
   for (const ob of Object.values(made)) blender.remove(ob);
 }
 assert.deepEqual(failed, [], 'Object operator results that differ from Blender');
+
+// Of two objects that share a mesh, the first removed leaves it to the other, and it goes with the last.
+{
+  const ID_ME = 0x454d, [first, second] = ['First', 'Second'].map((name) => blender.add('MESH', name)), mesh = blender.data(first), own = blender.data(second);
+  const held = () => blender.ids(ID_ME).filter((id) => id === mesh || id === own);
+  idStruct(second).data = idStruct(first).data;
+  blender.remove(first);
+  assert.ok(held().includes(mesh), 'the mesh stays with the object that uses it');
+  blender.remove(second);
+  assert.ok(!held().includes(mesh), 'and goes with the last');
+}
 console.log(`Object Mode: ${fs.readdirSync(dir).length} results of ${operators.size} operators (${[...operators].join(', ')}) match Blender 5.2`);
 
 // In the app: Bylonder's objects go in through the scene sync and come back, so applying a parent's transform keeps where
