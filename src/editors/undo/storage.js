@@ -165,7 +165,7 @@ export function restoreChannels(channels, values = {}) {
 //   extras: capture() and restore(state) of other Babylon-owned state, beforeCommit().
 export function createHistory(objects, onChange, { main: given, capture = () => null, restore = () => {}, beforeCommit = () => {} } = {}) {
   const main = () => (typeof given === 'function' ? given() : given);
-  const take = (name) => ({ step: main().undoPush(name), objects: nativeSnapshot(objects), extra: capture() });
+  const take = (name, group) => ({ step: main().undoPush(name), objects: nativeSnapshot(objects), extra: capture(), group });
   const unchanged = (a, b) => a.step === b.step && JSON.stringify([a.objects, a.extra]) === JSON.stringify([b.objects, b.extra]);
   let entries = null,
     index = 0,
@@ -190,12 +190,13 @@ export function createHistory(objects, onChange, { main: given, capture = () => 
     },
     // Starts the history from the scene as it is, if it has not started.
     start: () => void started(),
-    commit(name = 'Edit') {
+    // `group`: an operator whose runs in a row are one step (OPTYPE_UNDO_GROUPED: dragging the frame).
+    commit(name = 'Edit', group) {
       started();
       beforeCommit();
-      const next = take(name);
+      const next = take(name, group);
       if (unchanged(next, entries[index])) return;
-      entries = entries.slice(0, index + 1);
+      entries = entries.slice(0, group && entries[index].group === group ? index : index + 1);
       entries.push(next);
       if (entries.length > 100) entries.shift();
       index = entries.length - 1;

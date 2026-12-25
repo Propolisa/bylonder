@@ -3,7 +3,8 @@
 // those, each laid out from its elements first, and they redraw the regions Blender tagged. What Blender leaves
 // unhandled goes to the page's keymaps with the area's own first (areaKeys).
 import { Window, configureWindow } from './wm-window.js';
-import { blenderMain } from '../bmesh/bmesh-wasm.js';
+import { blenderMain, blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
+import { drawGestures } from './wm-gestures.js';
 import { moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
@@ -11,7 +12,8 @@ const hosts = new Set(), watchers = new Set(), layouts = new Set();
 let window = null, active = null, taken = null;
 
 // host: { element, area, context: its context area (wm-operators.js inArea), layout(), redraw(regions),
-// finished(operators), keys(event), takes?(native): whether Blender's window takes an event over the element (by default
+// finished(operators), ran?(): after an operator ended or went on in it, keys(event), button?(native): whether a press was
+// of a button its drawing made, which it pressed, takes?(native): whether Blender's window takes an event over the element (by default
 // every one), window: whether it is in a window of its own }.
 export function registerArea(host) {
   hosts.add(host);
@@ -30,10 +32,22 @@ export const blenderWindow = () => (window ??= new Window(blenderMain()));
 
 // What the page does around a run (blender-operators.js): begin() makes the scene Main's before an operator may start,
 // view({ moving }) draws what a running one did and end({ moving }) what an ended one did (`moving`: elements moved only),
-// keying(run) takes the keys it inserted, commit() makes an undo step, undoStep() is Blender's active one, notify(text)
+// keying(run) takes the keys it inserted, commit(group) makes an undo step
+// (`group`: the operator whose runs in a row are one), undoStep() is Blender's active one, notify(text)
 // shows a running operator's status, and popup(popup, area) opens the popup or menu one asked for.
 let page = { begin() {}, view() {}, end() {}, keying: (run) => run(), commit() {}, undoStep: () => 0, notify() {}, popup() {} };
 export const setWindowHost = (host) => { page = host; };
+
+const { exports: x } = blenderModule;
+const OPTYPE_UNDO_GROUPED = 1 << 10, grouped = new Map();
+function undoGroup(idname) {
+  if (!grouped.has(idname)) {
+    const op = newOperator(idname);
+    grouped.set(idname, !!(x.operator_type_flag(op) & OPTYPE_UNDO_GROUPED));
+    x.operator_free(op);
+  }
+  return grouped.get(idname) ? idname : undefined;
+}
 
 // The operator the window runs modally: { idname }, or null.
 let modal = null;
@@ -79,9 +93,12 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
     else page.end({ moving });
     if (modal) page.notify(status());
     else if (ran || finished.length) page.notify('');
+    if (modal || ran || finished.length) mine?.ran?.();
     if (finished.length) mine?.finished(finished);
-    if (stepped || finished.some(({ undo }) => undo)) page.commit();
+    const steps = finished.filter(({ undo }) => undo);
+    if (stepped || steps.length) page.commit(!stepped && steps.length === 1 ? undoGroup(steps[0].idname) : undefined);
   }
+  if (modal || ran) drawGestures(modal ? w.gestures : []);
   if (popup) page.popup(popup, area);
   ticking();
   return result;
@@ -109,6 +126,7 @@ export function send(native, kind, data, strings) {
   active = hostOf(native);
   taken = native;
   layoutAreas();
+  if (kind === 'buttondown' && !modal && active.button?.(native)) return { redraw: [], finished: [], unhandled: [], popup: null, modal: false };
   // At the time the browser took the event, as GHOST's events carry the system's: a double click is timed by them.
   return runWindow((w) => w.event(kind, data, strings, native.timeStamp), { area: active.context, acting: kind !== 'pointermove', status: () => active?.area.status ?? '' });
 }

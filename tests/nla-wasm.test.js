@@ -1,4 +1,4 @@
-// The Nonlinear Animation editor (SPACE_NLA, editors/animation/anim-editor.js): the NLA example opened as a project
+// The Nonlinear Animation editor (SPACE_NLA, editors/screen/editors.js): the NLA example opened as a project
 // opens it, its strips evaluated by Blender's animation system as Blender 5.2.3 evaluates them (examples/nla/nla.py);
 // the editor's area in the module with its tracks listed, its main region drawn by nla_draw.cc (strips, the action
 // line's keyframe shapes), the sidebar's strip panels, and Blender's operators: push down, tweak mode, split,

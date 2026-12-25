@@ -106,8 +106,8 @@ html,body{background:var(--bl-gap);color:var(--bl-text);font:var(--bl-font)}
 :root{--bl-finger:44px;--bl-edge-margin:3px;--bl-touch:ui;touch-action:pan-x pan-y}
 @media (pointer:coarse){:root{--bl-edge-margin:12px}}
 canvas,.bl-area-main,.bl-outliner{--bl-touch:list;touch-action:none}
-.viewport-canvas,.anim-editor,.bl-node-editor,.logic-editor,[data-blender=IMAGE_EDITOR] .bl-area-main{--bl-touch:view}
-.nav-gizmo,.dock-corner,.splitpanes__splitter,.viewport-canvas,.anim-editor,.bl-node-editor,.logic-editor{touch-action:none}
+.viewport-canvas,.bl-node-editor,.logic-editor,:is([data-blender=IMAGE_EDITOR],[data-blender=DOPESHEET_EDITOR],[data-blender=GRAPH_EDITOR],[data-blender=NLA_EDITOR]) .bl-area-main{--bl-touch:view}
+.nav-gizmo,.dock-corner,.splitpanes__splitter,.viewport-canvas,.bl-node-editor,.logic-editor{touch-action:none}
 /* The toolbar scrolls up and down; a drag sideways is Blender's, which opens a tool group's flyout. */
 .bl-toolbar{touch-action:pan-y}
 /* A bar whose items do not fit (the topbar, a header, the status bar) scrolls sideways, a whole item at a time, and

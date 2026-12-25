@@ -12,7 +12,6 @@ import { appObserver, projectObserving } from "./runtime/app-observers.js";
 import { createCompositorBackdrop } from './editors/space_node/compositor-backdrop.js';
 import { createNodeContexts } from './editors/space_node/contexts.js';
 import { registerObjects } from './blenkernel/animation/bindings.js';
-import { registerAnimOperators } from './editors/animation/anim-editor.js';
 import { mountRuntimeLayout } from "./editors/screen/runtime.js";
 import { mountEditors } from "./editors/screen/editors.js";
 import { applyRenderSettings, sizeToCanvas } from "./workspace/render-settings.js";
@@ -228,7 +227,7 @@ applyRenderSettings(engine);
 sizeToCanvas(engine, canvas);
 let changed = () => {};
 let history, exportEditor;
-const commit = () => history?.commit();
+const commit = () => history?.commit(), commitStep = (group) => history?.commit(undefined, group);
 let views;
 // The 3D Viewports among the engine views (the compositor backdrop is the other kind).
 const viewports = () => views?.all.filter((view) => view.nav) || [];
@@ -601,7 +600,7 @@ history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
   pointer: () => editor.pointer, view: () => activeView() };
-setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, before: () => creator.finish() });
+setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, before: () => creator.finish() });
 registerObjectOperators(world.objectActions);
 registerCurveAddOperators({ sync: world.mainSync, host: objectOperatorHost, editCurve });
 registerLightProbeOperators(world, () => commit());
@@ -734,7 +733,6 @@ for (const source of [documentState, world.particles, world.modifiers]) source.s
 world.modifiers.subscribe(() => world.editMode.modifiersChanged());
 viewportDock.setFactory('properties',(host,id)=>ui.create(host,id));
 // The Timeline, Dope Sheet, Graph Editor and Nonlinear Animation: Blender's animation editors, each area its own space (editors/animation).
-registerAnimOperators(animation);
 const unsubscribeAnimation = animation.subscribe(() => { if (!world.wm?.modal) {editor.selection.sync();refreshUI();} });
 // The object in Edit Mode with its edit mesh, whose UVs the UV Editor shows.
 const editObject = () => {
@@ -952,7 +950,7 @@ function undoRedo(redo) {
 const acceptsKey = (e) => e.isTrusted && (!e.repeat || blenderAreas.takes(e)) && (e.key === "F12" || !document.querySelector(".vse-area:hover")) &&
   // An open popover takes every key, as Blender's popups do (block-view.js).
   !document.querySelector(".bl-popover-block") &&
-  !e.target.closest('input,textarea,select,[contenteditable="true"],.anim-editor,.bl-outliner,.wm-area,[data-game-input]') &&
+  !e.target.closest('input,textarea,select,[contenteditable="true"],.bl-outliner,.wm-area,[data-game-input]') &&
   !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key) &&
   // The Node Editor runs its own keys, but for an operator running modally in it.
   (blenderAreas.windowModal() || !e.target.closest(".node-editor-host"));
@@ -968,6 +966,7 @@ registerOperators({
   "ed.redo": { run: () => undoRedo(true) },
   "screen.redo_last": { run: () => creator.reopen() },
   "screen.animation_play": { run: () => animation.play() },
+  "screen.animation_cancel": { poll: () => animation.playing, run: () => animation.pause() },
   "render.render": { run: ({ animation: all }) => (all ? renderHost.renderAnimation : renderHost.renderImage)() },
   "render.view_show": { run: () => renderHost.viewRender() },
   "screen.info_log_show": { run: () => viewportDock.show("info") },

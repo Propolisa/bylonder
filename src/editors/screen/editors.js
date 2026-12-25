@@ -5,7 +5,6 @@
 //   where main.js mounts it itself; by: 'bylonder' for one Bylonder draws, 'blender' for Blender's own area with
 //   additions; reason: why the type is listed.
 // EDITOR_ADDITIONS are the editors Blender's menu has no entry for, listed after its own.
-import { mountAnimEditor } from '../animation/anim-editor.js';
 import { mountConsole } from '../space_console/console.js';
 import { mountImageEditor } from '../space_image/image-editor.js';
 import { mountInfo } from '../space_info/info.js';
@@ -16,11 +15,19 @@ import { mountPreferences } from '../space_userpref/editor.js';
 import { createContext } from '../../blenkernel/context.js';
 import { contextStruct, inPythonContext } from '../../python/bpy_rna.js';
 import { mountBlenderArea } from './blender-area.js';
-import { editorTypes } from './editor-types.js';
+import { editorType, editorTypes } from './editor-types.js';
+import { RGN_TYPE_UI, areaRegionHide, areaSubtype } from '../../windowmanager/wm-window.js';
 
-const anim = (item, space, uiType) => ({
-  item, by: 'bylonder', reason: 'The page draws Blender\'s regions and runs their keymaps',
-  mount: (host, id, { header, animation, rna, world, commit }, place) => mountAnimEditor(host, { header: header(id), space, uiType, animation, rna, sync: world.mainSync, commit, place }),
+// A Dope Sheet's space is made as the startup file's Timeline area's, whose Dope Sheet it becomes, keeping its regions
+// (the sidebar hidden), as Blender switches an area's sub-type.
+const asDopeSheet = (area) => { areaSubtype(area.pointer, editorType('TIMELINE').subtype); areaSubtype(area.pointer, editorType('DOPESHEET').subtype); areaRegionHide(area.pointer, RGN_TYPE_UI); };
+const anim = (item, uiType, init) => ({
+  item, by: 'blender', reason: 'Draws again as the scene plays, and its keys reach what they animate in Babylon',
+  mount: (host, id, { header, animation }, place) => {
+    const editor = mountBlenderArea(host, { uiType, header: header(id), space: place?.space, init, respaced: true, edited: () => animation.edited() });
+    const unsubscribe = animation.subscribe(editor.tagRedraw);
+    return { ...editor, dispose() { unsubscribe(); editor.dispose(); } };
+  },
 });
 const image = {
   item: 'image', by: 'blender', reason: 'Babylon draws the image and UVs',
@@ -35,11 +42,11 @@ export const EDITOR_OVERRIDES = {
     mount: (host, id, { header, outliner }, place) => outliner(host, header(id), place),
   },
   PROPERTIES: { item: 'properties', by: 'bylonder', reason: 'Blender\'s panels with Babylon\'s materials and modifiers' },
-  TIMELINE: anim('timeline', 'DOPESHEET_EDITOR', 'TIMELINE'),
-  DOPESHEET: anim('dopesheet', 'DOPESHEET_EDITOR', 'DOPESHEET'),
-  FCURVES: anim('graph', 'GRAPH_EDITOR', 'FCURVES'),
-  DRIVERS: anim('drivers', 'GRAPH_EDITOR', 'DRIVERS'),
-  NLA_EDITOR: anim('nla', 'NLA_EDITOR', 'NLA_EDITOR'),
+  TIMELINE: anim('timeline', 'TIMELINE'),
+  DOPESHEET: anim('dopesheet', 'DOPESHEET', asDopeSheet),
+  FCURVES: anim('graph', 'FCURVES'),
+  DRIVERS: anim('drivers', 'DRIVERS'),
+  NLA_EDITOR: anim('nla', 'NLA_EDITOR'),
   IMAGE_EDITOR: image,
   UV: image,
   ShaderNodeTree: nodes,

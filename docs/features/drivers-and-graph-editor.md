@@ -41,7 +41,8 @@ operators:
   - screen.animation_play
   - ed.undo
 code:
-  - src/editors/animation/anim-area.js
+  - src/editors/screen/blender-area.js
+  - src/editors/screen/editors.js
   - src/blenkernel/animation/anim-blender.js
   - src/blenkernel/main-sync.js
 tests:

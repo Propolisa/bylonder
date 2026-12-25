@@ -135,6 +135,12 @@ export function areaClose(C, area, spacetype, subtype = -1) {
   withArrays([new Int32Array([-1, 0, 0, 1, 1])], ([p]) => x.wm_area_layout(C, area, p, 1));
   closedOf(C, spacetype, subtype).push(area);
 }
+// An area's sub-type (a SpaceAction's mode), and a region of it hidden (RGN_FLAG_HIDDEN).
+export const areaSubtype = (area, subtype) => x.anim_area_subtype_set(area, subtype);
+export function areaRegionHide(area, type) {
+  const region = x.anim_area_region(area, type) >>> 0;
+  if (region) x.anim_region_flag_set(region, x.anim_region_flag(region) | 1);
+}
 export class Area {
   constructor(window, spacetype, subtype = -1) {
     Object.assign(this, { window, spacetype, subtype, pointer: areaNew(window.C, spacetype, subtype) });

@@ -523,70 +523,6 @@ const STRUCTS = {
     ['length_unit', 'length']].map(([name, key]) => [name, {
     get: (world) => world.sceneSettings?.state.unitSettings[key], set: (world, value) => world.sceneSettings.set('unitSettings.' + key, value, false), sync: true }])),
   ...curveStructs,
-  // A Graph Editor and a Dope Sheet (editors/animation/anim-editor.js): their space's flags, in the module (rna_space.cc).
-  SpaceGraphEditor: {
-    type: () => 'GRAPH_EDITOR',
-    show_region_ui: regionShown(4),
-    show_region_channels: regionShown(2),
-    cursor_position_y: { get: (editor) => editor.area.cursorValue, set: (editor, value) => { editor.area.cursorValue = value; editor.changed(); } },
-    mode: (editor) => ['FCURVES', 'DRIVERS'][editor.area.settings.mode],
-    ui_mode: (editor) => ['FCURVES', 'DRIVERS'][editor.area.settings.mode],
-    show_handles: spaceFlag(1 << 2, true),
-    use_only_selected_keyframe_handles: spaceFlag(1 << 9),
-    show_seconds: spaceFlag(1 << 4),
-    show_sliders: spaceFlag(1 << 7),
-    show_cursor: spaceFlag(1 << 8, true),
-    use_realtime_update: spaceFlag(1 << 11, true),
-    use_normalization: spaceFlag(1 << 14),
-    use_auto_normalization: spaceFlag(1 << 15, true),
-    show_markers: spaceFlag(1 << 16),
-    show_extrapolation: spaceFlag(1 << 17, true),
-    use_auto_merge_keyframes: spaceFlag(1 << 1, true),
-    has_ghost_curves: () => false,
-    pivot_point: { get: (editor) => PIVOTS[editor.area.settings.around], set: (editor, value) => { editor.area.settings = { around: PIVOTS.indexOf(value) }; editor.changed(); } },
-    dopesheet: (editor, r) => r.pointer('DopeSheet', editor),
-  },
-  SpaceDopeSheetEditor: {
-    type: () => 'DOPESHEET_EDITOR',
-    show_region_ui: regionShown(4),
-    show_region_channels: regionShown(2),
-    mode: (editor) => ACTION_MODES[editor.area.settings.mode],
-    ui_mode: {
-      get: (editor) => ACTION_MODES[editor.area.settings.mode],
-      set: (editor, value) => { editor.area.setSpaceProperty('SpaceDopeSheetEditor', 'ui_mode', ACTION_MODES.indexOf(value)); editor.changed(); },
-    },
-    show_sliders: spaceFlag(1 << 1),
-    show_seconds: spaceFlag(1 << 2),
-    use_auto_merge_keyframes: spaceFlag(1 << 4, true),
-    show_pose_markers: spaceFlag(1 << 6),
-    use_realtime_update: spaceFlag(1 << 10, true),
-    use_marker_sync: spaceFlag(1 << 11),
-    show_interpolation: spaceFlag(1 << 12),
-    show_extremes: spaceFlag(1 << 13),
-    show_markers: spaceFlag(1 << 14),
-    dopesheet: (editor, r) => r.pointer('DopeSheet', editor),
-  },
-  DopeSheet: {
-    filter_text: { get: (editor) => editor.area.filterText, set: (editor, value) => { editor.area.filterText = value; editor.changed(); } },
-    // ADS_FLAG_INVERT_FILTER.
-    use_filter_invert: { get: (editor) => !!(editor.area.dopesheetFlag & (1 << 4)),
-      set: (editor, value) => { const flag = editor.area.dopesheetFlag; editor.area.dopesheetFlag = value ? flag | (1 << 4) : flag & ~(1 << 4); editor.changed(); } },
-    show_only_selected: dopesheetFilter(1 << 0),
-    show_hidden: dopesheetFilter(1 << 26),
-    show_only_errors: dopesheetFilter(1 << 28),
-  },
-  // The module's animation data (blenkernel/animation/anim-blender.js): an Action and its active slot, as the Dope
-  // Sheet's sidebar edits them (rna_action.cc).
-  Action: {
-    name: (action) => action.name,
-    ...Object.fromEntries(['use_frame_range', 'use_cyclic', 'frame_start', 'frame_end'].map((name) => [name, settable(name)])),
-    slots: (action, r) => Object.assign(collection(), { active: action.activeSlot && r.pointer('ActionSlot', action.activeSlot) }),
-  },
-  ActionSlot: {
-    name_display: (slot) => slot.name_display,
-    target_id_type: () => 'OBJECT',
-    target_id_type_icon: (slot) => slot.icon,
-  },
   // A light by its home world (blenkernel/light/light-home.js): a Blender light's settings are its own, a Babylon
   // light's are Babylon's with Blender's derived as the glTF exporter derives them.
   Light: (light) => (isBlenderLight(light) ? blenderLight(light) : babylonLight),
@@ -759,26 +695,6 @@ function meshElements(ob, r) {
 // The window manager's clipboard (WM_clipboard_text_set); the system's is written too, and read where it can be.
 let clipboard = '';
 export const setClipboard = (value) => { clipboard = value; globalThis.navigator?.clipboard?.writeText(value).catch(() => {}); };
-// A flag of an animation editor's space (eGraphEdit_Flag, eSAction_Flag), and of its dope sheet's filters; `inverted`
-// for a property that is on when the flag is off (show_handles is !SIPO_NOHANDLES).
-function spaceFlag(bit, inverted = false) {
-  return {
-    get: (editor) => !!(editor.area.settings.flag & bit) !== inverted,
-    set: (editor, value) => { const { flag } = editor.area.settings; editor.area.settings = { flag: !!value !== inverted ? flag | bit : flag & ~bit }; editor.changed(); },
-  };
-}
-// Whether an animation editor's region (RGN_TYPE_UI 4, RGN_TYPE_CHANNELS 2) shows.
-function regionShown(type) {
-  return { get: (editor) => editor.area.shown(type), set: (editor, value) => { editor.area.show(type, value); editor.changed(); } };
-}
-function dopesheetFilter(bit) {
-  return {
-    get: (editor) => !!(editor.area.settings.filterflag & bit),
-    set: (editor, value) => { const { filterflag } = editor.area.settings; editor.area.settings = { filterflag: value ? filterflag | bit : filterflag & ~bit }; editor.changed(); },
-  };
-}
-const PIVOTS = ['BOUNDING_BOX_CENTER', 'CURSOR', 'INDIVIDUAL_ORIGINS'];
-const ACTION_MODES = ['ACTION', 'SHAPEKEY', 'GPENCIL', 'DOPESHEET', 'MASK', 'CACHEFILE', 'TIMELINE'];
 // Scenes' transform orientation slots (Scene.transform_orientation_slots).
 const orientationSlots = new WeakMap();
 // The scene's 3D cursor, or Blender's default one in a world without scene settings.

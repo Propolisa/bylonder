@@ -2,7 +2,7 @@
 // or SpaceAction its space type creates, and that space's regions, in a BlenderMain's context (AnimArea in anim-api.cc).
 // Operators run in it, in one of its regions, as Blender's handlers run them; drawing reads what it lists.
 import { blenderModule, setOperatorProperties, pollOperator } from '../../bmesh/bmesh-wasm.js';
-import { FCurve, Action, EVENT_TYPES, EVENT_VALUES } from '../../blenkernel/animation/anim-blender.js';
+import { EVENT_TYPES, EVENT_VALUES } from '../../blenkernel/animation/anim-blender.js';
 import { parseRecording } from '../interface/region-draw.js';
 import { areaNew, areaClose } from '../../windowmanager/wm-window.js';
 
@@ -53,9 +53,6 @@ export class View2D {
   }
 }
 
-// An icon's name by its id (UI_icons.hh), as region-draw.cc names them.
-export const iconName = (icon) => cString(x.ui_icon_name(icon));
-
 export class AnimArea {
   // A space made for a sub-type (a SpaceAction's mode), as an area asks for one; -1 for its default.
   constructor(main, spacetype, subtype = -1) {
@@ -81,22 +78,12 @@ export class AnimArea {
   draw(type, overlay = false) { return parseRecording(cString(x.wm_region_draw(this.main.C, this.pointer, type, overlay))); }
   // A button of a region's last draw pressed as Blender's handlers apply it (a toggle flipped), with the keys held.
   press(type, index, modifier = 0) { return this.inContext(type, (C) => x.region_button_press(C, index, -1, modifier)); }
-  // The space's dope sheet: its filter text (DopeSheet.filter_text) and flag (ADS_FLAG_*).
-  get filterText() { return cString(x.anim_dopesheet_search(this.pointer)); }
-  set filterText(text) {
-    const bytes = new TextEncoder().encode(text).slice(0, 63), p = x.anim_dopesheet_search(this.pointer) >>> 0;
-    new Uint8Array(x.memory.buffer, p >>> 0, 64).fill(0).set(bytes);
-  }
-  get dopesheetFlag() { return x.anim_dopesheet_flag(this.pointer); }
-  set dopesheetFlag(flag) { x.anim_dopesheet_flag_set(this.pointer, flag); }
   // Whether a region shows (RGN_FLAG_HIDDEN clear).
   shown(type) { const region = this.region(type); return !!region && !(x.anim_region_flag(region) & RGN_FLAG_HIDDEN); }
   show(type, value) {
     const region = this.region(type), flag = x.anim_region_flag(region);
     x.anim_region_flag_set(region, value ? flag & ~RGN_FLAG_HIDDEN : flag | RGN_FLAG_HIDDEN);
   }
-  get cursorValue() { return x.anim_graph_cursor(this.pointer); }
-  set cursorValue(value) { x.anim_graph_cursor_set(this.pointer, value); }
   get subtype() { return x.anim_area_subtype(this.pointer); }
   set subtype(value) { x.anim_area_subtype_set(this.pointer, value); }
   // The header text the running operator shows (ED_area_status_text).
@@ -131,24 +118,6 @@ export class AnimArea {
   poll(idname, regionType = RGN_TYPE_WINDOW) { return this.inContext(regionType, (C) => pollOperator(C, idname)); }
 
   // The channels the area lists, as its channel region draws them; keys() gives each one's key columns.
-  // The active F-Curve the sidebar's panels edit, with the name and icon they show, or null (graph_panel_context).
-  activeFCurve() {
-    return this.inContext(RGN_TYPE_UI, (C) => withArrays([new Uint8Array(256), new Int32Array(1)], ([name, icon]) => {
-      const fcurve = x.anim_active_fcurve(C, name, icon) >>> 0;
-      return fcurve ? { fcurve: new FCurve(fcurve), name: cString(name), icon: cString(x.anim_icon_name(new Int32Array(x.memory.buffer, icon >>> 0, 1)[0])) } : null;
-    }));
-  }
-  // A property of the space set as Blender's RNA sets it (rna_space.cc: its update runs in this area), by number: the
-  // Dope Sheet's mode (SpaceDopeSheetEditor.ui_mode).
-  setSpaceProperty(struct, name, value) {
-    const type = withString(struct, (p) => x.rna_struct_find(p)), space = x.anim_area_space(this.pointer);
-    this.inContext(RGN_TYPE_WINDOW, (C) => withString(name, (p) => x.rna_set(C, type, 0, space, p, 0, value)));
-  }
-  // The context's active Action (context.active_action), or null.
-  activeAction() {
-    const action = this.inContext(RGN_TYPE_UI, (C) => x.anim_active_action(C) >>> 0);
-    return action ? new Action(action) : null;
-  }
   channels() {
     return this.inContext(RGN_TYPE_CHANNELS, (C) => Array.from({ length: x.anim_channels(C) }, (_, index) => {
       const p = x.anim_channel_info(index) >>> 0, dv = view();
@@ -168,14 +137,6 @@ export class AnimArea {
       return Array.from({ length: count }, (_, i) => Object.fromEntries(COLUMN_FIELDS.map((name, j) => [name, values[i * 8 + j]])));
     });
   }
-  // The F-Curves the Graph Editor draws, with the unit mapping their values are drawn with.
-  curves(max = 1024) {
-    return this.inContext(RGN_TYPE_WINDOW, (C) => withArrays([new Float32Array(max * 3)], ([p]) => {
-      const count = x.anim_graph_curves(C, p, max), words = new Uint32Array(x.memory.buffer, p >>> 0, count * 3), floats = new Float32Array(x.memory.buffer, p >>> 0, count * 3);
-      return Array.from({ length: count }, (_, i) => ({ fcurve: new FCurve(words[i * 3]), factor: floats[i * 3 + 1], offset: floats[i * 3 + 2] }));
-    }));
-  }
-
   // Blender's event: type and value by identifier ('G', 'PRESS') or number, where it is in the region (pixels, y up),
   // modifiers (KM_*), text, and the previous event's type and value.
   #event(C, { type, value = 'PRESS', x: mx = 0, y: my = 0, modifier = 0, text = '', prevType = type, prevValue = value }) {

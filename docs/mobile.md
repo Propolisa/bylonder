@@ -317,8 +317,8 @@ The readout and the buttons are one shadcn-vue component (`ValueDragOverlay.vue`
 
 ## What is left
 
-- Bubbles for the modal operators of the 2D editors that run them in their own areas (`anim-area.js`,
-  `outliner-area.js`); the 3D Viewport's come from Blender's window (`Window.modal_operators`) and the page's modal
+- Bubbles for the modal operators of the Outliner, which runs them in its own area (`outliner-area.js`); the other
+  editors' come from Blender's window (`Window.modal_operators`) and the page's modal
   handlers (`view3d-modal.js`).
 - Docking an area at another area's edge by its header, and Duplicate Area into New Window by a drop outside.
 - Panel order by a hold and drag on a panel's header.
@@ -341,7 +341,7 @@ The readout and the buttons are one shadcn-vue component (`ValueDragOverlay.vue`
 | `viewport.css` coarse navigation gizmo rule | Shrank the gizmo and hid the navigation buttons | Hiding the navigation buttons made them unreachable |
 | `workspace/workspace.css` coarse blocks | Hid the workspace tabs, status bar, preview toolbar and footer, enlarged the old workbench's buttons | Hidden UI is unreachable UI; size is Resolution Scale |
 | `render/result.css` and splash `max-width` rules | Squeezed two popups on small screens | Popups fit or scroll by one rule, as menus do |
-| Per element `touch-action` rules (`node-editor.css`, `anim-editor.css`, `viewport.css`, `dock.css`, `style.css`) | Stopped browser gestures per editor | One rule on the window root |
+| Per element `touch-action` rules (`node-editor.css`, `viewport.css`, `dock.css`, `style.css`) | Stopped browser gestures per editor | One rule on the window root |
 | `overflow: hidden` on headers and content boxes (`.dock-heading`, `.dock-header-content`, `.dock-content`, `.dock-leaf`, `#appbar` and others) | Cut off what did not fit | Overflow scrolls (see Overflow) |
 | `tests/mobile.test.js` touch session and profile checks | Tested the removed code | The share codec checks move to their own test |
 

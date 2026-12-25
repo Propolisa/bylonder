@@ -45,8 +45,8 @@ operators:
   - anim.keyframe_insert
   - screen.animation_play
 code:
-  - src/editors/animation/anim-editor.js
-  - src/editors/animation/anim-area.js
+  - src/editors/screen/blender-area.js
+  - src/editors/screen/editors.js
   - src/editors/interface/region-draw.js
   - tools/blender-port/wasm/region-draw.cc
   - tools/blender-port/wasm/anim-api.cc
