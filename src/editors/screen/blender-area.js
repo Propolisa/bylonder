@@ -18,7 +18,7 @@ import { contextStruct, idStruct, inPythonContext, structNames } from '../../pyt
 import { operatorIdname } from '../../makesrna/rna.js';
 import { areaRegions, editorType, spaceKeymaps, spaceName, toolbarPanel } from './editor-types.js';
 import '../space_view3d/view3d-regions.css';
-import { buttonAt, drawRecording } from '../interface/region-draw.js';
+import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
 import { SvgContext } from '../interface/svg-context.js';
 import '../interface/layout-view.css';
 import '../interface/components/tailwind.css';
@@ -33,12 +33,13 @@ const REGION_KEYMAPS = {
 };
 const ONE_REGION = new Set(['Clip Editor', 'Clip Graph Editor', 'Clip Dopesheet Editor', 'Sequencer', 'Preview']);
 
-const { exports: x } = blenderModule;
+const { exports: x, withString } = blenderModule;
 const SVG = 'http://www.w3.org/2000/svg';
 // The spaces whose main region has an overlay of its own (ARegionType.draw_overlay: the current frame, the scrollers).
 const OVERLAY = new Set(['DOPESHEET_EDITOR', 'GRAPH_EDITOR', 'NLA_EDITOR', 'SEQUENCE_EDITOR']);
 // wmEventModifierFlag.
 const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
+const isRename = ({ type, active }) => type === BUT_TEXT && active;
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 // The regions drawn whole by their type's draw; the others are laid out by Blender's uiLayout.
 const DRAWN = [RGN_TYPE_WINDOW, RGN_TYPE_PREVIEW, RGN_TYPE_CHANNELS, RGN_TYPE_SCRUBBING];
@@ -76,6 +77,8 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const elements = {}, canvases = {};
   // The layouts a drawn region's draw makes (the channel search row), drawn over it by the shared renderer.
   const laidOver = reactive({});
+  // The text buttons being edited in the drawn regions (a channel's rename), which the page's field edits.
+  const renames = reactive({});
 
   // The regions Blender shows, by their polls and flags (N, View > Sidebar), with their heights.
   let heights = {};
@@ -97,6 +100,8 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     if (!window) area.refresh();
   };
   // What Blender's code shows of the module's gaps is told once, and the region stays as it was.
+  // Out of the region's layout, which its size must not change.
+  const drawing = () => { const svg = document.createElementNS(SVG, 'svg'); svg.setAttribute('class', 'absolute top-0 left-0'); return svg; };
   const failed = new Set();
   const recording = (type) => {
     try {
@@ -117,6 +122,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       const ctx = new SvgContext(width, height);
       drawRecording(ctx, type === RGN_TYPE_WINDOW ? recorded(area, blenders) : blenders, { height });
       ctx.flush(canvases[type]);
+      renames[type] ??= blenders.buttons.find(isRename) && markRaw({ ...blenders.buttons.find(isRename), bottom: height });
       laidOver[type] = blenders.draw.filter(({ op }) => op === 'layout').map((block) => ({ ...block, bottom: height }));
     }
     if (type === RGN_TYPE_WINDOW) drawn(element);
@@ -125,16 +131,39 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   // Blender's handlers press them; an operator's runs. Whether there was one.
   const pressDrawn = (type, e) => {
     const { left, bottom } = elements[type].getBoundingClientRect(), button = buttonAt(area.draw(type), e.clientX - left, bottom - e.clientY);
-    if (!button) return false;
+    if (!button || [BUT_LABEL, BUT_TEXT].includes(button.type)) return false;
     if (button.operator) run(operatorIdname(button.operator), {}, e);
     else {
       area.inContext(type, (C) => x.region_button_press(C, button.index, -1, modifiers(e)));
-      edited();
-      changedData();
+      edited(changedData);
       refresh();
     }
     return true;
   };
+  // Return applies a rename, Escape leaves it, in the draw of the region as it is now.
+  const finishRename = (type, value) => {
+    if (!renames[type]) return;
+    const text = value === renames[type].text ? null : value;
+    renames[type] = null;
+    const end = (apply) => {
+      const index = area.draw(type).buttons.find(isRename)?.index;
+      if (index !== undefined) area.inContext(type, (C) => apply((p) => x.region_button_text(C, index, p)));
+    };
+    if (text !== null) end((set) => withString(text, set));
+    // A channel's stays in its rename until it is left.
+    end((set) => set(0));
+    if (text !== null) edited(changedData);
+    refresh();
+    section.focus({ preventScroll: true });
+  };
+  const renameField = (type, { rect: [x0, y0, x1, y1], text, maxlength, bottom }) => h('input', {
+    class: 'bl-area-layout bl-field absolute z-1', value: text, maxlength: maxlength - 1,
+    style: { left: x0 + 'px', top: bottom - y1 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' },
+    // Once the press that began it has given the area the focus.
+    onVnodeMounted: ({ el }) => setTimeout(() => { el.focus(); el.select(); }),
+    onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') finishRename(type, e.target.value); else if (e.key === 'Escape') finishRename(type, null); },
+    onBlur: (e) => finishRename(type, e.target.value),
+  });
   const drawMain = () => {
     if (!elements[RGN_TYPE_WINDOW] || !showing()) return;
     layout();
@@ -176,7 +205,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     get edits() { return state.revision; },
     refresh,
     // An operator's File Browser edits the operator, no data.
-    undoPush: (label, button) => { if (changed) { changed(label); refresh(); } else if (!window && makesUndo(button)) { edited(); changedData(); } },
+    undoPush: (label, button) => { if (changed) { changed(label); refresh(); } else if (!window && makesUndo(button)) edited(changedData); },
     adjust,
     unavailable: (idname) => inArea(context, () => unavailableReason(idname)),
     run,
@@ -193,7 +222,16 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   });
   if (toolbar) elements[RGN_TYPE_TOOLS] = toolbar.el;
   // The space's settings, in the space's screen's context: its region flags are found through it (rna_area_from_space).
-  const setSpace = (values) => { python(({ space_data: data }) => Object.assign(data, values)); refresh(); };
+  // One a screen sets is the area's own again on a screen that does not name it.
+  const ownSettings = {};
+  const setSpace = (values = {}) => {
+    if (!Object.keys({ ...ownSettings, ...values }).length) return;
+    python(({ space_data: data }) => {
+      for (const name of Object.keys(values)) ownSettings[name] ??= data[name];
+      Object.assign(data, ownSettings, values);
+    });
+    refresh();
+  };
 
   // Blender lays a region out once it has its rectangle (from its element, after the first render).
   // One ref callback per region, so a render does not detach and attach its element again.
@@ -222,16 +260,18 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     if (made) scripted ??= !!area.inContext(RGN_TYPE_FOOTER, (C) => regionHeader(C))?.length;
     return h('div', { class: ['bl-area-footer flex h-(--bl-header-h) shrink-0', scripted && 'bl-area-bar bg-header'] }, [scripted ? bar(RGN_TYPE_FOOTER) : blocks(RGN_TYPE_FOOTER)]);
   };
+  // A drawn region draws again at each size it gets (a region beside it opened or closed).
+  const drawnSize = new ResizeObserver(() => drawMain());
   // A region drawn whole: Blender's drawing over what Babylon draws under it.
   const canvas = (type, className, style) => h('div', { key: type, class: className, style, ref: (refs[type] ??= (el) => {
     if (el && el !== elements[type]) {
-      if (!pageMain || type !== RGN_TYPE_WINDOW) el.append(canvases[type] ??= document.createElementNS(SVG, 'svg'));
-      queueMicrotask(drawMain);
+      if (!pageMain || type !== RGN_TYPE_WINDOW) el.append(canvases[type] ??= drawing());
+      drawnSize.observe(el);
     }
     elements[type] = el;
-  }) }, (laidOver[type] ?? []).map(({ rect: [x0, , x1, y1], layout: trees, bottom }) => h('div', {
+  }) }, [renames[type] && renameField(type, renames[type]), ...(laidOver[type] ?? []).map(({ rect: [x0, , x1, y1], layout: trees, bottom }) => h('div', {
     class: 'bl-area-layout absolute z-1 flex items-center', style: { left: x0 + 'px', top: bottom - y1 + 'px', width: x1 - x0 + 'px' },
-  }, trees.map((tree) => h(BlockView, { tree, ui: regionUI(type) })))));
+  }, trees.map((tree) => h(BlockView, { tree, ui: regionUI(type) }))))]);
   // A region of panels (ED_region_panels), a side one's with the tabs of its categories where it has some.
   const panels = (type) => region(type, 'bl-ui relative flex min-w-0 flex-1 bg-region', () => {
     const laidOut = area.inContext(type, (C) => regionPanels(C));
@@ -289,7 +329,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     },
   });
   app.mount(section);
-  if (Object.keys(space).length) setSpace(space);
+  setSpace(space);
   const inLayout = (e) => !!e.target.closest?.('.bl-area-layout');
   const drawnAt = (e) => !inLayout(e) && DRAWN.find((type) => elements[type]?.contains(e.target));
   // Keys go to the area under the pointer, as Blender's do.
@@ -299,7 +339,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const pressed = (e) => { if (!pageMain && drawnAt(e)) section.setPointerCapture?.(e.pointerId); };
   const noMenu = (e) => e.preventDefault();
   // Its screen's settings, each time the screen is switched to (screen/dock.js).
-  const placed = ({ detail }) => detail.space && setSpace(detail.space);
+  const placed = ({ detail }) => setSpace(detail.space);
   const listeners = { pointerenter: entered, pointerdown: pressed, contextmenu: noMenu, 'editor-place': placed };
   for (const [type, listener] of Object.entries(listeners)) section.addEventListener(type, listener);
   const resized = new ResizeObserver(() => refresh());
@@ -341,6 +381,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       unregister();
       for (const [type, listener] of Object.entries(listeners)) section.removeEventListener(type, listener);
       resized.disconnect();
+      drawnSize.disconnect();
       app.unmount();
       toolbar?.dispose();
       area.free();

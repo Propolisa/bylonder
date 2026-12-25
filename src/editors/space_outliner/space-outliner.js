@@ -10,7 +10,7 @@ import { keyType } from '../../windowmanager/input/keymap.js';
 import { contextArea, inArea, invokeOperator, registerOperator } from '../../windowmanager/wm-operators.js';
 import { trackpadGesture } from '../../windowmanager/wm-event-system.js';
 import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
-import { buttonAt, drawRecording } from '../interface/region-draw.js';
+import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
 import { SvgContext } from '../interface/svg-context.js';
 import { BlockView } from '../interface/block-view.js';
 import { regionHeader } from '../interface/ui-tree.js';
@@ -32,7 +32,7 @@ const DOUBLE_CLICK_TIME = 350, DRAG_THRESHOLD = 3;
 const HEADER_HEIGHT = 26, ROW_HEIGHT = 20;
 const BUTTONS = ['LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE', 'BUTTON4MOUSE', 'BUTTON5MOUSE'];
 // The ui::ButtonType values of the buttons the Outliner defines.
-const BUT_TEXT = 3, BUT_LABEL = 21, BUT_DRAG_LOCK = 1 << 12;
+const BUT_DRAG_LOCK = 1 << 12;
 
 // Its operators run in the Outliner that is the context area, elsewhere in the first; View2D's act on the region they run
 // in, so the Outliner's run in an Outliner only.

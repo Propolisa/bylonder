@@ -193,6 +193,8 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height }) {
   }
 }
 
+// ButtonType's text fields and labels.
+export const BUT_TEXT = 3, BUT_LABEL = 21;
 // The button at a point in region pixels (y up), the last one defined there as Blender's handlers find it.
 export const buttonAt = ({ buttons }, px, py) =>
   buttons.findLast(({ rect: [x0, y0, x1, y1] }) => px >= x0 && px < x1 && py >= y0 && py < y1) ?? null;

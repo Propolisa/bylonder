@@ -1092,7 +1092,13 @@ void block_draw(const bContext *C, Block *block)
       string_json(s += ",\"tip\":", but.tip);
     }
     if (but.type == ButtonType::Text) {
-      string_json(s += ",\"text\":", but.poin ? StringRef(but.poin) : StringRef(but.str));
+      char text[UI_MAX_DRAW_STR];
+      StringRef shown = but.str;
+      if (but.poin || but.rnaprop) {
+        button_string_get(&but, text, sizeof(text));
+        shown = text;
+      }
+      string_json(s += ",\"text\":", shown);
       number(s += ",\"maxlength\":", but.hardmax);
     }
     if (editing.contains(&but)) {

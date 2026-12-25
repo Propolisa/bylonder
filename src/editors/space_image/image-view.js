@@ -36,7 +36,6 @@ const rgba = (c, alpha = 1) => [c[0], c[1], c[2], c[3] ?? alpha];
 export function createImageView(main, engine, views) {
   const canvas = Object.assign(document.createElement('canvas'), { className: 'bl-image-view' });
   Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
-  main.style.position = 'relative';
   main.prepend(canvas);
   const scene = new Scene(engine);
   scene.skipPointerMovePicking = true;
