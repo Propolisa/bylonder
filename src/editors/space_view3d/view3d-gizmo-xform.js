@@ -9,24 +9,30 @@ import { WM_DRAG_THRESHOLD_MOUSE } from '../../windowmanager/wm-event-system.js'
 
 const GROUPS = ['VIEW3D_GGT_xform_gizmo', 'VIEW3D_GGT_xform_cage', 'VIEW3D_GGT_xform_shear'];
 
-// A recording's shapes (region-draw.cc), in pixels from the region's bottom left.
+// A recording's shapes (region-draw.cc), in pixels from the region's bottom left. Triangles all turn one way, so that a
+// solid's front and back fill together, as one shape of its color.
 function drawShapes(ctx, shapes, height) {
-  for (const { op, points, color, width } of shapes) {
-    const corners = op === 'tris' ? 3 : 2;
+  for (const { op, points: p, color, width } of shapes) {
+    const at = (i) => [p[i], height - p[i + 1]];
     ctx.beginPath();
-    for (let i = 0; i < points.length; i += 2) {
-      if ((i / 2) % corners) ctx.lineTo(points[i], height - points[i + 1]);
-      else ctx.moveTo(points[i], height - points[i + 1]);
-    }
     if (op === 'tris') {
+      for (let i = 0; i < p.length; i += 6) {
+        const turned = (p[i + 2] - p[i]) * (p[i + 5] - p[i + 1]) < (p[i + 4] - p[i]) * (p[i + 3] - p[i + 1]);
+        ctx.moveTo(...at(i));
+        for (const corner of turned ? [4, 2] : [2, 4]) ctx.lineTo(...at(i + corner));
+      }
       ctx.fillStyle = css(color);
       ctx.fill();
-    } else {
-      ctx.lineCap = 'round';
-      ctx.lineWidth = width;
-      ctx.strokeStyle = css(color);
-      ctx.stroke();
+      continue;
     }
+    for (let i = 0; i < p.length; i += 4) {
+      ctx.moveTo(...at(i));
+      ctx.lineTo(...at(i + 2));
+    }
+    ctx.lineCap = 'round';
+    ctx.lineWidth = width;
+    ctx.strokeStyle = css(color);
+    ctx.stroke();
   }
 }
 

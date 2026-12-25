@@ -176,6 +176,7 @@ for (const type of TYPES) {
   assert.deepEqual(sync.check(), [], type.mode);
 }
 // The dialog Blender's code makes with popup_block_invoke: its text field types a character in and closes it.
+const curves = selection.active;
 run('object.text_add');
 run('object.mode_set', { mode: 'EDIT' });
 const { popup: dialog } = blender.invoke('font.text_insert_unicode', {}, {});
@@ -185,7 +186,7 @@ assert(blenderModule.exports.ui_popup_closed());
 run('object.mode_set', { mode: 'OBJECT' });
 assert.equal(idStruct(sync.objectOf(selection.active)).data.body, 'Text\u03a9');
 run('object.delete');
-selection.replace([objects.find((node) => sync.blender.name(sync.objectOf(node)).startsWith('OBCurves'))]);
+selection.replace([curves]);
 run('object.mode_set', { mode: 'SCULPT_CURVES' });
 assert.deepEqual([modes.contextMode, modes.keymapActive('Sculpt Curves')], ['SCULPT_CURVES', true]);
 run('object.mode_set', { mode: 'OBJECT' });
@@ -213,6 +214,8 @@ const wm = createEventSystem({
 });
 const press = (code, k) => { dom('keydown', { code, key: k }); dom('keyup', { code, key: k }); };
 const click = () => { for (const name of ['pointerdown', 'pointerup']) dom(name, { button: 0, clientX: 600, clientY: 500, target: view }); };
+// The page's layout, as it gives it before each event: Blender's redo panel pads the area it shows in.
+area.layout(rect, { [RGN_TYPE_WINDOW]: rect });
 dom('pointermove', { clientX: 500, clientY: 500, target: view });
 press('KeyG', 'g');
 assert.ok(wm.modal?.blender, "G runs a modal operator of Blender's");
