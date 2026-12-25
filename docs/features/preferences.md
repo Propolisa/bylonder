@@ -56,7 +56,6 @@ tests:
   - tests/e2e/smoke.mjs
 limits:
   - NDOF devices are greyed out: Bylonder is built without NDOF input, so the Gamepad API is not read.
-  - Auto Depth has no depth buffer to read in the module; navigation centers as without it.
   - Interface settings the page draws itself (Line Width, fonts, pie menu timing, tooltips' Python) are greyed out until the page's interface follows them.
   - Viewport quality settings (Anti-Aliasing, Texture Limit, Anisotropic Filtering, Clip Alpha) and Studio Lights are shown greyed out; Babylon's drawing does not take them yet.
   - Theme colors that no design token stands for are greyed out. Reset to Default Theme gives Blender Dark; the theme presets menu (Blender Light) does not load its XML yet.

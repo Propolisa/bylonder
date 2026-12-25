@@ -66,6 +66,8 @@ namespace blender::ui {
 
 /* A popup menu's laid out block, as the running invoke's popup (anim-api.cc). */
 void popup_layout_open(const std::string &title, const std::string &layout);
+/* A panel to open as a popup, as the running operator's. */
+void popup_panel_open(const char *idname, bool keep_open);
 }  // namespace blender::ui
 namespace blender {
 extern void (*operator_call_handover)(wmOperatorType *ot, PointerRNA *properties);
@@ -674,13 +676,18 @@ static std::string block_json(const Block *block, const char *kind)
  * region_temp_add, whose UI handler frees its blocks with it), never in the editor region whose context made them,
  * which frees its own blocks when it is drawn again. A menu is kept by its root, the menu it was opened from: opening
  * a menu frees only its own last regions and their sub-menus, so a menu still open elsewhere (the topbar's, while a
- * header draws its own) keeps its buttons. The operator popup (popup_menu_begin, a properties dialog) is one at a time. */
+ * header draws its own) keeps its buttons. The operator popup (popup_menu_begin, popup_block_invoke, a properties dialog)
+ * is one at a time. */
 struct Popup {
   bool is_menu;
   std::string root;
   ARegion *region;
   /* An enum menu's items return their value through it to the button that opened it. */
   std::unique_ptr<PopupBlockHandle> handle;
+  /* What a popup block's buttons read until the popup goes, and what frees it; whether one of them closed it. */
+  void *arg = nullptr;
+  FreeArgFunc arg_free = nullptr;
+  bool closed = false;
 };
 static Vector<std::unique_ptr<Popup>> &popups()
 {
@@ -699,6 +706,9 @@ static void popups_free(bContext *C, FunctionRef<bool(const Popup &)> which)
       recorded.erase(&block);
     }
     region_temp_remove(C, window_screen(C), popup->region);
+    if (popup->arg_free) {
+      popup->arg_free(popup->arg);
+    }
     return true;
   });
 }
@@ -1437,6 +1447,55 @@ bool popup_menu_end_or_cancel(bContext *C, PopupMenu *pup)
   }
   popup_menu_end(C, pup);
   return true;
+}
+
+/* port-override: a popup block Blender's code makes and places itself (node.find_node's search, font.text_insert_unicode's
+ * dialog) is drawn by Bylonder's window manager too: made in a popup's region and handed over as the invoke's popup, which
+ * the page closes once one of its buttons did (ui_popup_closed). */
+void popup_block_invoke_ex(bContext *C, BlockCreateFunc func, void *arg, FreeArgFunc arg_free, const bool /*can_refresh*/,
+                           StructRNA * /*srna_owner*/)
+{
+  operator_popup_free(C);
+  Popup &popup = popup_new(C, false, "");
+  popup.arg = arg;
+  popup.arg_free = arg_free;
+  Block *block = func(C, popup.region, arg);
+  if (block_layout_needs_resolving(block)) {
+    block_layout_resolve(block);
+  }
+  popup_layout_open("", menu_json(C, block));
+}
+void popup_block_invoke(bContext *C, BlockCreateFunc func, void *arg, FreeArgFunc arg_free, StructRNA *srna_owner)
+{
+  popup_block_invoke_ex(C, func, arg, arg_free, true, srna_owner);
+}
+void popup_block_close(bContext *C, wmWindow * /*win*/, Block *block)
+{
+  if (Popup *popup = popup_of(block)) {
+    popup->closed = true;
+  }
+  ED_workspace_status_text(C, nullptr);
+}
+EXPORT(ui_popup_closed) bool ui_popup_closed()
+{
+  const auto *open = std::find_if(popups().begin(), popups().end(), [](const std::unique_ptr<Popup> &popup) { return !popup->is_menu; });
+  return open == popups().end() || (*open)->closed;
+}
+
+/* port-override: a panel Blender's code opens as a popup (wm.call_panel, a step of node.join_named; the drivers' popover)
+ * is opened by the page as its own wm.call_panel does. */
+wmOperatorStatus popover_panel_invoke(bContext *C, const char *idname, const bool keep_open, ReportList *reports)
+{
+  PanelType *pt = WM_paneltype_find(idname, true);
+  if (!pt) {
+    BKE_reportf(reports, RPT_ERROR, "Panel \"%s\" not found", idname);
+    return OPERATOR_CANCELLED;
+  }
+  if (pt->poll && !pt->poll(C, pt)) {
+    return OPERATOR_CANCELLED | OPERATOR_PASS_THROUGH;
+  }
+  popup_panel_open(idname, keep_open);
+  return OPERATOR_INTERFACE;
 }
 
 /* An operator's properties as its dialog draws them (template_operator_property_buts, as its type's ui or its

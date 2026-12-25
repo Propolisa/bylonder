@@ -9,6 +9,7 @@
 #include "BKE_scene.hh"
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
+#include "BKE_mball.hh"
 #include "BKE_mesh.hh"
 #include "BKE_object.hh"
 #include "BKE_object_types.hh"
@@ -21,10 +22,12 @@
 #include "BLI_rect.h"
 #include "DEG_depsgraph_query.hh"
 #include "DNA_curve_types.h"
+#include "DNA_meta_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_space_types.h"
 #include "DNA_userdef_types.h"
 #include "DRW_render.hh"
+#include "ED_mball.hh"
 #include "UI_resources.hh"
 #include "draw_cache.hh"
 #include "draw_cache_impl.hh"
@@ -899,6 +902,41 @@ void armature_select_hits(Depsgraph *depsgraph, Object *ob, const RegionView3D &
   });
   for (const SelectHit &hit : by_id.values()) {
     hits.append(hit);
+  }
+}
+
+/* The radius and stiffness circles of a metaball's elements in Edit Mode a selection rectangle catches, as
+ * armature_select_hits finds an armature's parts.
+ * blender-port: overlay_metaball.hh Metaballs::edit_object_sync, its circles facing the view as
+ * overlay_armature_sphere_outline_vert.glsl turns them. */
+void metaball_select_hits(Object *ob, const RegionView3D &rv3d, int winx, int winy, const rcti &rect, int radius, Vector<SelectHit> &hits)
+{
+  constexpr int segments = 32;
+  const Projection view = projection_of(rv3d, winx, winy);
+  rctf region;
+  BLI_rctf_rcti_copy(&region, &rect);
+  const float4x4 object_to_world = ob->object_to_world(), world_to_object = math::invert(object_to_world);
+  uint index = 0;
+  for (const MetaElem &ml : *id_cast<MetaBall *>(ob->data)->editelems) {
+    const float3 center(&ml.x);
+    const float3 facing = math::normalize(rv3d.is_persp ? math::transform_point(world_to_object, float3(rv3d.viewinv[3])) - center :
+                                                          math::transform_direction(world_to_object, float3(rv3d.viewinv[2])));
+    const float3 x_axis = math::normalize(math::orthogonal(facing)), y_axis = math::cross(facing, x_axis);
+    const float2 radii = BKE_mball_element_display_radius_calc_with_stiffness(&ml);
+    for (const auto &[size, part] : {std::pair(radii.x, uint(MBALLSEL_RADIUS)), std::pair(radii.y, uint(MBALLSEL_STIFF))}) {
+      const auto at = [&](const int i) {
+        const float angle = float(2.0 * M_PI) * float(i) / float(segments);
+        return view.point(math::transform_point(object_to_world, center + (x_axis * cosf(angle) + y_axis * sinf(angle)) * size));
+      };
+      Catch c = rect_catch(region, float(radius));
+      for (const int i : IndexRange(segments)) {
+        c.capsule(at(i), at(i + 1), 1.0f);
+      }
+      if (c.hit) {
+        hits.append({ob->runtime->select_id | (index << 16) | part, c.depth, c.distance});
+      }
+    }
+    index++;
   }
 }
 

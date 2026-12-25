@@ -7,6 +7,7 @@ import rna from '../../makesrna/rna-operators.json' with { type: 'json' };
 import { hasOperator, OPERATOR_FINISHED, moduleAccess } from '../../bmesh/bmesh-wasm.js';
 import { openMenu } from '../interface/menu.js';
 import { View3DRegion, SEL_OP_SET, SEL_OP_XOR } from '../../blenkernel/curve/curve.js';
+import { openModulePopup } from '../object/object-operators.js';
 import { createEditCurveOverlay } from '../../draw/overlay-edit-curve.js';
 import { createEditTextOverlay } from '../../draw/overlay-edit-text.js';
 import { regionView3D, toBlenderView } from '../space_view3d/view3d-project.js';
@@ -209,10 +210,18 @@ export function createEditCurve({ world, editor, views, history, notify, changed
   };
   const inText = () => ed?.kind === 'FONT';
   const copy = () => globalThis.navigator?.clipboard?.writeText(selection());
+  // Blender's dialog (wm-popups.js), whose Insert types into the text being edited; that is this mode's to draw and undo.
+  const insertUnicode = (props, event) => {
+    const { main } = ed.object, before = JSON.stringify(ed.object.text), at = event ?? editor.pointer;
+    const { popup } = main.invoke('font.text_insert_unicode', props, {});
+    const refresh = () => { if (ed && JSON.stringify(ed.object.text) !== before) sync(); };
+    if (popup) openModulePopup({ blender: main }, popup, at, { idname: 'font.text_insert_unicode', ui: { inContext: (fn) => fn(main.C), refresh, undoPush() {}, report: notify } });
+  };
   const textOperators = {
     'font.text_copy': { poll: inText, run: copy },
     'font.text_cut': { poll: inText, run: () => { copy(); exec('font.delete', { type: 'PREVIOUS_OR_SELECTION' }); } },
     'font.text_paste': { poll: inText, run: async () => { const text = await globalThis.navigator?.clipboard?.readText(); if (text && ed) exec('font.text_insert', { text }); } },
+    'font.text_insert_unicode': { poll: inEdit('font.text_insert_unicode'), run: insertUnicode },
     'font.selection_set': { poll: (props, event) => !!event?.view && inText(), run: (props, event) => textClick(event) },
   };
   for (const [idname, operator] of Object.entries(textOperators)) own(idname, operator);

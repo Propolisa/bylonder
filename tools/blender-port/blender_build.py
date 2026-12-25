@@ -29,7 +29,7 @@ from wasm_module import SHARED_MEMORY, TARGET, WASM, demangle
 
 # CMake targets on the far side of the seams, and Blender's generators and tests, matched against target names.
 SEAMS = re.compile(r'^(bf_intern_ghost|bf_gpu|bf_draw|bf_python_gpu|bf_intern_audaspace|audaspace'
-                   r'|bf_intern_libmv|extern_glog|extern_ceres|bf_intern_mantaflow|bf_blendthumb|blender$|makesdna|makesrna|datatoc'
+                   r'|bf_intern_mantaflow|bf_blendthumb|blender$|makesdna|makesrna|datatoc'
                    r'|msgfmt|zstd_compress|.*_test|.*_tests|gtest|bf_intern_wayland|bf_intern_sky_gpu|.*_cpp_shaders_.*|shader_tool)')
 # Cycles' libraries, built into their own side module (cycles.wasm, link_cycles) that the app loads when Cycles renders.
 CYCLES = re.compile(r'^(bf_intern_cycles|cycles_)')

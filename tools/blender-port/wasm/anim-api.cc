@@ -863,14 +863,15 @@ EXPORT(gesture_lasso_path_set) void gesture_lasso_path_set(const int2 *xy, int c
 
 /* Popups an invoke opens (wm_operators.cc): Bylonder's window manager shows them, then runs the operator's exec when
  * the user confirms, or sets the enum property and runs it when the user picks an item. */
-enum Popup { POPUP_NONE, POPUP_CONFIRM, POPUP_ENUM_MENU, POPUP_PROPS, POPUP_LAYOUT };
+enum Popup { POPUP_NONE, POPUP_CONFIRM, POPUP_ENUM_MENU, POPUP_PROPS, POPUP_LAYOUT, POPUP_PANEL };
 static Popup popup_opened = POPUP_NONE;
 static std::string popup_title, popup_text;
 /* The operator that opened it, by idname, and the values it was invoked with, for running it from the popup. */
 static std::string popup_idname, popup_values;
 
 /* The popup the last invoke opened (Popup), cleared by asking: its title, and its confirm button's text, the enum
- * property's identifier or the recorded layout of a popup menu (panel-layout.cc). */
+ * property's identifier or the recorded layout of a popup menu (ui-tree.cc); a panel's title is its idname and its text
+ * 'keep_open' where buttons pressed in it leave it open. */
 EXPORT(operator_popup) int operator_popup() { return std::exchange(popup_opened, POPUP_NONE); }
 EXPORT(operator_popup_title) const char *operator_popup_title() { return popup_title.c_str(); }
 EXPORT(operator_popup_text) const char *operator_popup_text() { return popup_text.c_str(); }
@@ -1206,5 +1207,9 @@ namespace blender::ui {
 void popup_layout_open(const std::string &title, const std::string &layout)
 {
   blender::popup_open(POPUP_LAYOUT, title.c_str(), layout.c_str());
+}
+void popup_panel_open(const char *idname, const bool keep_open)
+{
+  blender::popup_open(POPUP_PANEL, idname, keep_open ? "keep_open" : "");
 }
 }  // namespace blender::ui

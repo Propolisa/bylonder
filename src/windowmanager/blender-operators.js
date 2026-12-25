@@ -92,7 +92,7 @@ function openPopup({ menu, ...popup }, idname, values = {}, area = null, event =
   const sync = scene?.sync ?? { blender: blenderMain() };
   const props = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
   if (popup.type !== 'PROPS') {
-    return openModulePopup(sync, popup, event, { idname, finish: (chosen) => chosen && inArea(area, () => defaultOperator(idname)?.run({ ...props, ...chosen })) });
+    return inArea(area, () => openModulePopup(sync, popup, event, { idname, ui: popup.type === 'LAYOUT' ? contextArea()?.ui : undefined, finish: (chosen) => chosen && inArea(area, () => defaultOperator(idname)?.run({ ...props, ...chosen })) }));
   }
   if (scene && spaceOf(area) === 'VIEW_3D') return inArea(area, () => runBlenderOperator(sync, idname, props, { ...scene.options, event: { ...event, type: 'NONE', value: 'NOTHING' } }));
   const run = (fn) => inArea(area, () => inContext(null, fn));

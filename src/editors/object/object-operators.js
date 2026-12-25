@@ -55,11 +55,13 @@ function inMain(sync, { transaction, notify, keying }, run) {
 }
 
 // Opens a popup the module's operators or menus made (wm-popups.js) at an event's pointer; its menu items are invoked
-// as Blender's menus call them, with that event.
-export function openModulePopup(sync, popup, event, { idname, finish = () => {} } = {}) {
+// as Blender's menus call them, with that event. `ui`: the region its buttons apply in (block-view.js's contract). A
+// panel opens as wm.call_panel opens it.
+export function openModulePopup(sync, popup, event, { idname, ui, finish = () => {} } = {}) {
   const at = { x: event?.clientX ?? event?.x ?? innerWidth / 2, y: event?.clientY ?? event?.y ?? innerHeight / 2 };
+  if (popup.type === 'PANEL') return invokeOperator('wm.call_panel', { name: popup.title, keep_open: !!popup.text }, { type: 'NONE', value: 'NOTHING', clientX: at.x, clientY: at.y });
   import('../../windowmanager/wm-popups.js').then(({ openPopup }) => openPopup(popup, {
-    idname, at, finish,
+    idname, at, finish, ui,
     run: (id, values) => invokeOperator(id, values, { type: 'NONE', value: 'NOTHING', clientX: at.x, clientY: at.y }),
     C: sync.blender.C,
     enumItems: (prop) => sync.blender.enumItems(idname, prop),

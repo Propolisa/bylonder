@@ -473,7 +473,7 @@ history = createHistory(world.objects, () => {
   documentState.apply(data?.document);
   restoreChannels(animation.channels,data?.properties);
   world.modifiers.refresh();
-  animation.load(data?.animation,{apply:false});
+  if(data)animation.restore(data.animation);
 },beforeCommit:()=>{animation.captureEdits();},main:()=>world.mainSync});
 animation.setCommit(()=>history.commit());
 const capture = windowCapture(notify);
@@ -485,7 +485,9 @@ const overOtherEditor = (native) => !!native?.type?.startsWith("key") && !world.
 let view3dWindow = null;
 // The editors that are Blender's own (editors/screen/blender-area.js) take theirs.
 const blenderWindow = {
-  takes: (native, view) => blenderAreas.takes(native) || (!overOtherEditor(native) && !!view3dWindow?.takes(native, view)),
+  // A left press on a transform gizmo is the gizmo's (view3d-gizmo-xform.js).
+  takes: (native, view) => blenderAreas.takes(native) || (!overOtherEditor(native) && !!view3dWindow?.takes(native, view) &&
+    !(native.type === "pointerdown" && native.button === 0 && !world.wm.modal && tools.grabs({ view, type: "leftmouse", value: "PRESS", x: native.clientX, y: native.clientY }))),
   send: (kind, data, strings, view, native) => (blenderAreas.takes(native) ? blenderAreas.send(native, kind, data, strings) : view3dWindow.send(kind, data, strings, view)),
   pressHandled: () => blenderAreas.blenderWindow().pressHandled(),
   keeps: (native) => blenderAreas.keeps(native),
@@ -599,7 +601,7 @@ world.mainSync.debug = new URLSearchParams(location.search).has("sync-check");
 history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
-  pointer: () => editor.pointer, view: () => activeView() };
+  pointer: () => editor.pointer, view: () => activeView(), inWindow: (idname, props, event) => view3dWindow.invoke(event.view ?? activeView(), idname, props) };
 setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, before: () => creator.finish() });
 registerObjectOperators({ editor, commands, creator });
 registerLightProbeOperators(world, () => commit());
@@ -1101,7 +1103,7 @@ const blenderKeymaps = (event) => inArea(view3dArea, () => view3dKeys(event));
 // The handler stack below modal handlers: the gizmo map, the mode's own keymaps, then Blender's and Bylonder's.
 // The gizmo map's handler comes first: a press on the tool's gizmo is the gizmo's (Babylon's transform gizmos drag
 // themselves; the tools' gizmos run their keymaps).
-const gizmoState = (event) => (world.editMode.active || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
+const gizmoState = (event) => (contextMode() !== "OBJECT" || !TOOL_GIZMOS[world.toolsystem.active("OBJECT").idname] ? tools.gizmoState(event) : editor.gizmoState(event));
 const gizmoKeys = (event) => (event.type === "leftmouse" && event.value === "PRESS" && !!editor.gizmoState(event).highlight) || tools.keymap(event);
 // A key over an editor that runs no keymaps of its own (the Export editor) runs the window's (undo, search).
 const windowKeys = keymapHandler(["Screen", "Window"]);

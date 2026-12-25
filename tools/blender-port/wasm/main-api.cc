@@ -24,12 +24,14 @@
 #include "BLI_math_matrix.hh"
 #include "BKE_idprop.hh"
 #include "BKE_idtype.hh"
+#include "BKE_lib_query.hh"
 #include "AS_asset_library.hh"
 #include "BKE_report.hh"
 #include "BKE_sound.hh"
 #include "NOD_socket.hh"
 #include "BKE_blendfile.hh"
 #include "RE_pipeline.h"
+#include "BLO_read_write.hh"
 #include "BLO_readfile.hh"
 #include "BKE_material.hh"
 #include "BKE_world.h"
@@ -1779,6 +1781,60 @@ static std::string area_json(bContext *C, bScreen *screen, ScrArea &area)
   return "{\"rect\":[" + rect(area) + "],\"ui_type\":" + property_json(C, RNA_pointer_create_discrete(&screen->id, RNA_Area, &area), "ui_type") +
          shading + ",\"regions\":{" + regions + "}}";
 }
+/* A file's window manager as record_file_workspaces reads it: its windows, with the scene, workspace and screen of each.
+ * The module's own, which alone has a runtime, keeps to the type's defaults (modifier-api.cc IDType_ID_WM): its window's
+ * workspace is outside Main. */
+static void file_window_manager_read(BlendDataReader *reader, ID *id)
+{
+  wmWindowManager *wm = id_cast<wmWindowManager *>(id);
+  const ListBaseT<wmWindow> windows = wm->windows;
+  memset(static_cast<void *>(&wm->id + 1), 0, sizeof(*wm) - sizeof(ID));
+  wm->windows = windows;
+  BLO_read_struct_list(reader, wmWindow, &wm->windows);
+  for (wmWindow &win : wm->windows) {
+    BLO_read_struct(reader, wmWindow, &win.parent);
+    WorkSpaceInstanceHook *saved = win.workspace_hook;
+    BLO_read_struct(reader, WorkSpaceInstanceHook, &win.workspace_hook);
+    if (win.workspace_hook) {
+      /* The workspaces find the layout they show in the window by it. */
+      BLO_read_data_globmap_add(reader, saved, win.workspace_hook);
+      win.workspace_hook->act_layout = nullptr;
+      win.workspace_hook->temp_workspace_store = nullptr;
+      win.workspace_hook->temp_layout_store = nullptr;
+    }
+    BLI_listbase_clear(&win.global_areas.areabase);
+    win.stereo3d_format = nullptr;
+    win.runtime = nullptr;
+  }
+}
+static void file_window_manager_ids(ID *id, LibraryForeachIDData *data)
+{
+  wmWindowManager *wm = id_cast<wmWindowManager *>(id);
+  if (wm->runtime) {
+    return;
+  }
+  for (wmWindow &win : wm->windows) {
+    BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, win.scene, IDWALK_CB_NOP);
+    BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, win.unpinned_scene, IDWALK_CB_NOP);
+    if (BKE_lib_query_foreachid_process_flags_get(data) & IDWALK_DO_DEPRECATED_POINTERS) {
+      BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, win.screen, IDWALK_CB_NOP);
+    }
+    if (win.workspace_hook) {
+      WorkSpace *workspace = BKE_workspace_active_get(win.workspace_hook);
+      BKE_LIB_FOREACHID_PROCESS_IDSUPER(data, workspace, IDWALK_CB_NOP);
+      BKE_workspace_active_set(win.workspace_hook, workspace);
+    }
+  }
+}
+static void file_window_managers_free(Main *file)
+{
+  for (wmWindowManager &wm : file->wm) {
+    for (wmWindow &win : wm.windows) {
+      MEM_SAFE_DELETE(win.workspace_hook);
+    }
+    BLI_freelistN(&wm.windows);
+  }
+}
 static void record_file_workspaces(bContext *C, Main *file)
 {
   file_workspaces.clear();
@@ -1819,10 +1875,13 @@ EXPORT(main_open) const char *main_open(BlenderMain *ctx, const char *filepath)
   BKE_reports_init(&reports, RPT_STORE);
   BlendFileReadReport read_report = {};
   read_report.reports = &reports;
+  IDType_ID_WM.blend_read_data = file_window_manager_read;
+  IDType_ID_WM.foreach_id = file_window_manager_ids;
   BlendFileData *bfd = BLO_read_from_file(filepath, BLO_READ_SKIP_USERDEF, &read_report);
   file_workspaces.clear();
   if (bfd) {
     record_file_workspaces(ctx->C, bfd->main);
+    file_window_managers_free(bfd->main);
     BlendFileReadParams params = {};
     params.skip_flags = BLO_READ_SKIP_USERDEF;
     G.fileflags |= G_FILE_NO_UI;
@@ -1866,6 +1925,13 @@ EXPORT(node_tree_clear) void node_tree_clear(BlenderMain *ctx, ID *owner)
   while (bNode *node = static_cast<bNode *>(ntree.nodes.first)) {
     bke::node_remove_node(ctx->bmain, ntree, *node, true, false);
   }
+}
+
+/* Where the page draws a node, in its region's View2D: Blender keeps it as it draws (node_update_basis), and its view
+ * operators frame nodes by it (space_node_view_flag). */
+EXPORT(node_draw_bounds_set) void node_draw_bounds_set(bNode *node, float xmin, float xmax, float ymin, float ymax)
+{
+  node->runtime->draw_bounds = {xmin, xmax, ymin, ymax};
 }
 
 EXPORT(node_add) bNode *node_add(ID *owner, const char *idname, const char *name, float x, float y, float width)

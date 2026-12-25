@@ -6,7 +6,9 @@ import { createCollections } from '../src/blenkernel/scene/collections.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createHistory } from '../src/editors/undo/storage.js';
-import { OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
+import { blenderModule, OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
+import { idStruct } from '../src/python/bpy_rna.js';
+import { buttonTextSet } from '../src/editors/interface/ui-tree.js';
 import { sceneMain } from './scene-main.js';
 import { createMeshEditMode } from '../src/editors/mesh/editmesh-mode.js';
 import '../src/python/bpy_interface.js';
@@ -56,6 +58,18 @@ assert(!scene.meshes.some((mesh) => mesh.parent === cube && mesh.metadata?.overl
 assert.equal(blender.mesh(sync.objectOf(cube)).faces_num, 24, "leaving Edit Mode writes the edit mesh to Main's Mesh");
 assert.deepEqual(sync.check(), []);
 
+// Blender's operators read the depth under the pointer from the evaluated meshes: the 3D cursor lands on the cube's top,
+// in an orthographic and a perspective view, and keeps its depth beside the cube.
+const VIEW = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -10, 1], winmat: [0.2, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 1], persp: false, winx: 1000, winy: 1000 };
+const CLOSE_VIEW = { ...VIEW, winmat: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1.002, -1, 0, 0, -0.2002, 0], persp: true };
+const cursorAt = (view, px) => {
+  Object.assign(blender, { view }).invoke('view3d.cursor3d', { use_depth: true, orientation: 'NONE' }, { type: 'RIGHTMOUSE', x: px, y: 500 });
+  return idStruct(blender.scene).cursor.location[2];
+};
+idStruct(blender.scene).cursor.location = [0, 0, -0.5];
+assert.deepEqual([[VIEW, 990], [VIEW, 510], [CLOSE_VIEW, 510]].map((at) => cursorAt(...at).toFixed(3)), ['-0.500', '1.000', '1.000']);
+idStruct(blender.scene).cursor.location = [0, 0, 0];
+
 // The editor's Edit Mode (editmesh-mode.js) is that one: it enters and leaves it with object.mode_set, runs Blender's
 // operators on it as undo steps and reads its select mode and statistics.
 world.mainSync = sync;
@@ -72,6 +86,14 @@ assert.equal(mode.selectmode, 4, 'face select mode');
 mode.module('mesh.select_all', { action: 'SELECT' });
 assert.deepEqual(mode.stats.faces, [24, 24]);
 assert(mode.gizmoStats(), 'the tools gizmo has a selection');
+// Blender's Scale Cage around the selected cube: drawn, picked by its corner and naming the operator that scales from it.
+const CAGE = 'VIEW3D_GGT_xform_cage';
+blender.view = VIEW;
+assert(blender.drawGizmos(CAGE, -1).some(({ op, points }) => op === 'lines' && points.length));
+assert.equal(blender.pickGizmo(CAGE, 900, 900), -1);
+const corner = blender.gizmoOperator(CAGE, blender.pickGizmo(CAGE, 600, 600), { type: 'LEFTMOUSE', value: 'CLICK_DRAG', x: 600, y: 600 });
+assert.equal(corner.operator, 'transform.resize');
+assert.deepEqual([corner.properties.constraint_axis.slice(0, 2), corner.properties.center_override.slice(0, 2).map(Math.round)], [[true, true], [-1, -1]]);
 mode.addPrimitive('mesh.primitive_cube_add', { size: 0.5, location: [3, 0, 0] });
 assert.equal(mode.stats.faces[1], 30, 'a primitive joins the edit mesh');
 history.undo();
@@ -117,6 +139,15 @@ for (const type of TYPES) {
   history.commit();
   assert.deepEqual([modes.contextMode, modes.mode(), createContext(rna).mode], [type.mode, 'EDIT', type.mode]);
   assert(!modes.keymapActive('Object Mode') && (!type.keymap || modes.keymapActive(type.keymap)));
+  if (type.mode === 'EDIT_METABALL') {
+    // A click on an element's circle and a box over it pick it.
+    const element = idStruct(sync.objectOf(node)).data.elements[0];
+    const picks = (idname, props) => { run('mball.select_all', { action: 'DESELECT' }); blender.view = VIEW; run(idname, props); return element.select; };
+    const box = (xmin, xmax) => picks('view3d.select_box', { xmin, xmax, ymin: xmin, ymax: xmax, mode: 'SET', wait_for_input: false });
+    assert.deepEqual([box(100, 900), box(10, 50)], [true, false]);
+    assert(Array.from({ length: 40 }, (_, i) => 500 + i * 8).some((x) => picks('view3d.select', { location: [x, 500] })));
+    run('mball.select_all', { action: 'SELECT' });
+  }
   const drawn = points();
   assert.equal(drawn, type.points, type.mode);
   assert.equal(overlay.gizmoStats(node)?.center.length, type.mode === 'EDIT_CURVES' ? 3 : undefined, "where Curves' tools show their gizmo");
@@ -144,6 +175,17 @@ for (const type of TYPES) {
   assert.deepEqual([modes.mode(), points()], [null, undefined]);
   assert.deepEqual(sync.check(), [], type.mode);
 }
+// The dialog Blender's code makes with popup_block_invoke: its text field types a character in and closes it.
+run('object.text_add');
+run('object.mode_set', { mode: 'EDIT' });
+const { popup: dialog } = blender.invoke('font.text_insert_unicode', {}, {});
+const buttons = (tree) => (tree.kind === 'button' ? [tree] : tree.children.flatMap(buttons));
+sync.run(() => buttonTextSet(blender.C, buttons(JSON.parse(dialog.text)).find(({ type }) => type === 'TEXT'), '3a9'));
+assert(blenderModule.exports.ui_popup_closed());
+run('object.mode_set', { mode: 'OBJECT' });
+assert.equal(idStruct(sync.objectOf(selection.active)).data.body, 'Text\u03a9');
+run('object.delete');
+selection.replace([objects.find((node) => sync.blender.name(sync.objectOf(node)).startsWith('OBCurves'))]);
 run('object.mode_set', { mode: 'SCULPT_CURVES' });
 assert.deepEqual([modes.contextMode, modes.keymapActive('Sculpt Curves')], ['SCULPT_CURVES', true]);
 run('object.mode_set', { mode: 'OBJECT' });

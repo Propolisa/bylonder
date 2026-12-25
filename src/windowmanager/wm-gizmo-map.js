@@ -6,7 +6,7 @@
 // A gizmo group type is { poll(), test_select(event) -> part or null, handle(event, part) -> handled, draw(ctx,
 // region, highlight) }: test_select finds the part under a pointer event (in its view), handle runs the gizmo's
 // keymap for the highlighted part (its operator, or the tool's keymap for a tool's handle), draw draws in pixel space
-// (draw/overlay-tool.js).
+// (draw/overlay-tool.js). `grabs`: a press on it is its own before Blender's window has it.
 import { drawCallbackAdd, tagRedraw } from '../draw/overlay-tool.js';
 import { dragStart } from './wm-event-system.js';
 
@@ -49,6 +49,8 @@ export function createGizmoMap({ groups }) {
       const found = event.view ? find(event) : null;
       setHighlight(found && { ...found, view: event.view });
     },
+    // Whether a press at an event's place is a gizmo's before Blender's window's.
+    grabs: (event) => !!find(event)?.type.grabs,
     // The gizmo map's handler: an event on the highlighted part goes to its gizmo.
     keymap(event) {
       if (!event.view) return false;

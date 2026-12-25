@@ -1,16 +1,15 @@
-// The 3D View's tools beyond selection and the transform gizmos: their operators by Blender idname (view3d.cursor3d,
-// view3d.ruler_add and view3d.ruler_remove, gpencil.annotate, view3d.interactive_add, transform.from_gizmo) and the
+// The 3D View's tools beyond selection and the transform gizmos: their operators by Blender idname (view3d.ruler_add and view3d.ruler_remove, gpencil.annotate, view3d.interactive_add, transform.from_gizmo) and the
 // gizmo map of the active tool's gizmo group (Measure's rulers, the Add Primitive grid, Edit Mode's handles).
 import { registerOperators, invokeOperator, inArea } from '../../windowmanager/wm-operators.js';
 import { keymapHandler } from '../../windowmanager/keyconfig.js';
 import { createGizmoMap } from '../../windowmanager/wm-gizmo-map.js';
 import { tagRedraw } from '../../draw/overlay-tool.js';
 import { viewProjection } from './view3d-project.js';
-import { cursor3d_update } from './view3d-cursor.js';
 import { createRuler } from './view3d-gizmo-ruler.js';
 import { createPlacement } from './view3d-placement.js';
 import { registerToolGizmos } from './view3d-gizmo-tool.js';
 import { registerMeshGizmos } from './view3d-gizmo-mesh.js';
+import { registerXformGizmos } from './view3d-gizmo-xform.js';
 import { createAnnotate } from '../gpencil/annotate.js';
 import { objectMesh } from '../object/object-mesh.js';
 import { worldAxes } from './view3d-project.js';
@@ -71,6 +70,8 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
     extrude: (event, { normal }) => invokeOperator('mesh.extrude_context_move',
       { TRANSFORM_OT_translate: [['release_confirm', true], ...(normal ? [['orient_type', 'NORMAL']] : [])] }, event),
   });
+  // Object Mode's transform gizmos are Babylon's (object/editor.js).
+  registerXformGizmos({ blender: () => world.mainSync.blender, active: (gizmo) => mode() !== 'OBJECT' && toolActive(gizmo)(), run: invokeOperator, wm: world.wm });
   registerMeshGizmos({
     region, wm: world.wm, active: (gizmo) => world.editMode.active && toolActive(gizmo)(), toolKeymap,
     preselect: { edgeRing: (event, cuts) => world.editMode.preselectEdgeRing(event, cuts), elem: (event) => world.editMode.preselectElem(event) },
@@ -83,20 +84,9 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
     spin: (event, axis) => invokeOperator('mesh.spin', { ...world.toolsystem.keymapProperties(mode(), tool().keymap, 'mesh.spin'), axis }, event),
     lastOperation: () => world.editMode.lastOperation,
   });
-  const inView = (props, event) => !!(event?.view ?? activeView());
 
   // Tools the page draws and runs over Babylon's scene, whose surface they snap to.
   registerOperators({
-    // Finishes and passes the press through as Blender's does, so a drag from the same press moves the cursor.
-    'view3d.cursor3d': {
-      poll: inView,
-      run: ({ use_depth = true, orientation: orient = 'VIEW' }, event) => {
-        const view = event?.view ?? activeView(), mouse = event ?? editor.pointer;
-        cursor3d_update(viewProjection(view), [mouse.x, mouse.y], { use_depth, orientation: orient }, world.sceneSettings);
-        views.wake();
-        return 'FINISHED|PASS_THROUGH';
-      },
-    },
     // transform_from_gizmo_invoke: the Transform tool's drag off its gizmo runs its drag action.
     'transform.from_gizmo': {
       poll: () => tool()?.gizmo_group === 'VIEW3D_GGT_xform_gizmo' && editor.selection.size > 0,
@@ -125,6 +115,7 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
     // module which group shows, as its operators read the preselection from it.
     gizmoState: (event) => withToolGroup(() => gizmoMap.state(event)),
     keymap: (event) => withToolGroup(() => inArea(area, () => gizmoMap.keymap(event))),
+    grabs: (event) => gizmoMap.grabs(event),
     hover: (event) => withToolGroup(() => gizmoMap.mousemove(event)),
     dispose: gizmoMap.dispose,
   };

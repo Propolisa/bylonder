@@ -3,7 +3,6 @@
  * of what the window manager and screen would give. */
 #include "BLI_listbase.h"
 #include "BLI_map.hh"
-#include "BLI_set.hh"
 #include "BLI_math_matrix.h"
 #include "BLI_math_matrix.hh"
 #include "BLI_math_rotation.h"
@@ -93,9 +92,10 @@ static const bool logging = (CLG_init(), true);
  * and window matrices (Blender's axes, column-major), its size in pixels and whether it is a perspective view. Operators
  * then act in it as in Blender's window region, projecting the mouse as it does. */
 /* The window matrix and size each view was last given, which view3d_matrices_restore gives back after Blender's code
- * set up a view of its own (view3d_gpu_select_ex picking in a rectangle, gpu-select.cc). */
+ * set up a view of its own (view3d_gpu_select_ex picking in a rectangle, gpu-select.cc; the depth of the view,
+ * select-buffer.cc). */
 struct GivenView {
-  float4x4 winmat;
+  float4x4 viewmat, winmat;
   int winx, winy;
   bool is_persp;
 };
@@ -106,7 +106,7 @@ static Map<const RegionView3D *, GivenView> &given_views()
 }
 void view3d_matrices_set(RegionView3D &rv3d, const float *viewmat, const float *winmat, int winx, int winy, bool is_persp)
 {
-  given_views().add_overwrite(&rv3d, {float4x4(winmat), winx, winy, is_persp});
+  given_views().add_overwrite(&rv3d, {float4x4(viewmat), float4x4(winmat), winx, winy, is_persp});
   std::copy_n(viewmat, 16, &rv3d.viewmat[0][0]);
   std::copy_n(winmat, 16, &rv3d.winmat[0][0]);
   mul_m4_m4m4(rv3d.persmat, rv3d.winmat, rv3d.viewmat);
@@ -125,6 +125,8 @@ void view3d_matrices_set(RegionView3D &rv3d, const float *viewmat, const float *
  * to its scene shows (BKE_screen_view3d_sync), so that operators on the view's camera find it. */
 void view3d_navigation_set(View3D &v3d, RegionView3D &rv3d, Scene *scene, const float *ofs, float dist, bool camera_view)
 {
+  /* The page drew the view, so its depth is read anew, as after view3d_main_region_draw. */
+  v3d.runtime.flag &= ~V3D_RUNTIME_DEPTHBUF_OVERRIDDEN;
   copy_v3_v3(rv3d.ofs, ofs);
   rv3d.dist = dist;
   if (camera_view) {
@@ -138,7 +140,9 @@ void view3d_matrices_restore(RegionView3D &rv3d)
 {
   if (const GivenView *given = given_views().lookup_ptr(&rv3d)) {
     const GivenView view = *given;
-    view3d_matrices_set(rv3d, &rv3d.viewmat[0][0], view.winmat.base_ptr(), view.winx, view.winy, view.is_persp);
+    const auto persp = rv3d.persp;
+    view3d_matrices_set(rv3d, view.viewmat.base_ptr(), view.winmat.base_ptr(), view.winx, view.winy, view.is_persp);
+    rv3d.persp = persp;
   }
 }
 static wmGizmoMap *gizmo_map_standin();
@@ -191,8 +195,10 @@ static wmGizmo *preselect_gizmo(const char *group, const char *type)
   return static_cast<wmGizmo *>(gzgroup->gizmos.first);
 }
 
-/* port-override: the gizmos are Bylonder's (wm-gizmo-map.js), but for the preselection ones tools read (Loop Cut's
- * edge ring, Poly Build's element): the element under the mouse, picked by the gizmo's own test_select in the window
+wmGizmoGroup *shown_gizmo_group(const bContext *C, StringRef idname);
+
+/* port-override: the page draws the gizmos (wm-gizmo-map.js), so only what tools and keymaps read is found: a transform
+ * tool's group while it shows (view3d-gizmos.cc), and the preselection ones (Loop Cut's edge ring, Poly Build's element): the element under the mouse, picked by the gizmo's own test_select in the window
  * region of the event the window handles. */
 wmGizmoGroup *WM_gizmomap_group_find(wmGizmoMap * /*gzmap*/, const char *idname)
 {
@@ -201,6 +207,9 @@ wmGizmoGroup *WM_gizmomap_group_find(wmGizmoMap * /*gzmap*/, const char *idname)
                                                                             nullptr;
   bContext *C = wm_handling_context();
   const ARegion *region = C ? CTX_wm_region(C) : nullptr;
+  if (wmGizmoGroup *shown = C ? shown_gizmo_group(C, idname) : nullptr) {
+    return shown;
+  }
   if (!type || !region || region->regiontype != RGN_TYPE_WINDOW || !CTX_data_edit_object(C)) {
     return nullptr;
   }
@@ -219,31 +228,7 @@ const ListBaseT<wmGizmoGroup> *WM_gizmomap_group_list(wmGizmoMap * /*gzmap*/)
   return &none;
 }
 
-/* port-override: gizmo group types by name only, so an operator's request for one reaches JS, which draws it, with
- * the flag of those whose tools drag with the fallback tool off the gizmo (the tool system keeps its keymap). */
-wmGizmoGroupType *WM_gizmogrouptype_find(StringRef idname, bool /*quiet*/)
-{
-  static const Set<StringRef> fallback_keymap = {"VIEW3D_GGT_xform_gizmo",
-                                                 "VIEW3D_GGT_xform_gizmo_context",
-                                                 "VIEW3D_GGT_xform_cage",
-                                                 "VIEW3D_GGT_xform_shear",
-                                                 "VIEW3D_GGT_xform_extrude",
-                                                 "MESH_GGT_spin",
-                                                 "MESH_GGT_spin_redo",
-                                                 "VIEW3D_GGT_mesh_preselect_elem",
-                                                 "VIEW3D_GGT_mesh_preselect_edgering",
-                                                 "VIEW3D_GGT_tool_generic_handle_normal",
-                                                 "VIEW3D_GGT_tool_generic_handle_free"};
-  static Map<std::string, std::unique_ptr<wmGizmoGroupType>> types;
-  return types.lookup_or_add_cb(idname, [&]() {
-    auto type = std::make_unique<wmGizmoGroupType>();
-    type->idname = BLI_strdupn(idname.data(), idname.size());
-    if (fallback_keymap.contains(idname)) {
-      type->flag |= WM_GIZMOGROUPTYPE_TOOL_FALLBACK_KEYMAP;
-    }
-    return type;
-  }).get();
-}
+/* port-override: no gizmo map of the module's shows a group: the page does. */
 bool WM_gizmo_group_type_ensure_ptr(wmGizmoGroupType * /*gzgt*/) { return true; }
 bool WM_gizmo_group_type_ensure(StringRef idname) { return WM_gizmo_group_type_ensure_ptr(WM_gizmogrouptype_find(idname, true)); }
 void WM_gizmo_group_type_reinit_ptr(Main * /*bmain*/, wmGizmoGroupType *gzgt) { WM_gizmo_group_type_ensure_ptr(gzgt); }

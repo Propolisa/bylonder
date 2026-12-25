@@ -11,12 +11,11 @@ import { addSettings } from './node-add-settings.js';
 // runs all others, on the tree Main holds.
 const nodeEditor = () => contextArea()?.nodeEditor;
 const override = (idname, reason, when) => [idname, { reason, when, poll: () => !!nodeEditor(), run: (props) => nodeEditor().run(idname, props) }];
-const CANVAS = ['node.view_all', 'node.view_selected', 'node.select_box', 'node.select_lasso', 'node.select_circle', 'node.add_node', 'node.duplicate_move',
+const CANVAS = ['node.select_box', 'node.select_lasso', 'node.select_circle', 'node.add_node', 'node.duplicate_move',
   'node.translate_attach', 'transform.translate', 'node.links_cut', 'node.links_mute', 'node.add_reroute', 'wm.search_single_menu'];
-const GRAPH = ['node.select_all', 'node.mute_toggle', 'node.hide_toggle', 'node.hide_socket_toggle', 'node.delete', 'node.delete_reconnect', 'node.join', 'node.link_make'];
+const GRAPH = ['node.view_all', 'node.view_selected', 'node.select_all', 'node.mute_toggle', 'node.hide_toggle', 'node.hide_socket_toggle', 'node.delete', 'node.delete_reconnect', 'node.join', 'node.join_named', 'node.link_make'];
 registerOperators(Object.fromEntries([
   ...CANVAS.map((idname) => override(idname, 'The page draws the nodes, so it picks, moves and links them')),
-  override('node.join_named', "Blender's asks for the frame's name in a popup of its own; this names it Frame"),
   ...GRAPH.map((idname) => override(idname, "A graph of Babylon's is not Blender's to edit; Blender's own runs on its own trees", () => !nodeEditor()?.tree.operate)),
 ]), 'NODE_EDITOR');
 
@@ -307,7 +306,7 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
       'node.delete': () => editor.remove(false),
       'node.delete_reconnect': () => editor.remove(true),
       'node.join': () => editor.join(),
-      'node.join_named': () => (tree.operate ? (tree.operate('node.join', selectedBlocks()), refresh()) : editor.join()),
+      'node.join_named': () => editor.join(),
       'node.link_make': ({ replace }) => editor.makeLinks(replace),
       'node.duplicate_move': () => editor.duplicate(),
       'node.view_all': () => editor.viewAll(),

@@ -9,6 +9,7 @@ import { installEditorTheme } from './editor-theme.js';
 import { module, registered, registerNodeTree } from '../../python/bpy_interface.js';
 import { mountBlenderArea } from '../screen/blender-area.js';
 import { runWindow, tick, windowModal } from '../../windowmanager/wm-areas.js';
+import { pointerOf } from '../../python/bpy_rna.js';
 import { inArea, invokeOperator, kw } from '../../windowmanager/wm-operators.js';
 import { keymapHandler } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
@@ -100,8 +101,8 @@ export function mountNodeEditor({ world, host, header, contexts, backdrop, stora
   });
   Object.defineProperty(area.context, 'nodeEditor', { get: canvas });
 
-  // Blender's view of the main region (View2D) kept the canvas's, both ways, and its cursor (where its operators add
-  // nodes) at the pointer.
+  // Blender's view of the main region (View2D) kept the canvas's, both ways, with its cursor (where its operators add
+  // nodes) at the pointer and its nodes where the canvas draws them (which its view operators frame).
   let view = '';
   const v2d = () => new View2D(blenderModule.exports.anim_region_v2d(blenderModule.exports.anim_area_region(area.area.pointer, RGN_TYPE_WINDOW)) >>> 0);
   const rounded = ({ xmin, xmax, ymin, ymax }) => [xmin, xmax, ymin, ymax].map((v) => v.toFixed(1)).join();
@@ -111,6 +112,9 @@ export function mountNodeEditor({ world, host, header, contexts, backdrop, stora
     view = rounded(region.cur);
     const [x, y] = editor.toWorld(editor.state.pointer);
     space.cursor_location = [x, -y];
+    const place = (id, { x, y, width, height }) => blenderModule.exports.node_draw_bounds_set(id, x * k, (x + width) * k, -(y + height) * k, -y * k);
+    for (const { node, width, height } of editor.layouts()) place(node.id, { x: node.x, y: node.y, width, height });
+    for (const frame of editor.frames()) place(pointerOf(frame.frame.rna)[2], frame);
   }
   function fromBlender(editor) {
     const { cur } = v2d(), k = uiScale();

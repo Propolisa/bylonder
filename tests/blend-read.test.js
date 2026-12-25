@@ -65,6 +65,14 @@ const opening = (bytes, report = []) => async (scene, animation) => {
   sync.dispose();
   return nodes;
 };
+// A file's own workspaces as Load UI shows them: Blender's 2D Animation template, with its screens' areas.
+{
+  const file = new BlenderMain();
+  file.readBlend(new Uint8Array(readFileSync(join(root, 'examples/2d-animation/startup.blend'))));
+  const { active, workspaces } = file.fileWorkspaces();
+  assert(workspaces.length > 1 && workspaces.some(({ name }) => name === active));
+  assert(workspaces.every(({ areas }) => areas.length && areas.every(({ rect, ui_type }) => rect.length === 4 && rect[2] > rect[0] && ui_type)));
+}
 const rna = (world) => createRNA({ world });
 const object = (world, name) => rna(world).pointer('Object', world.objects.find((n) => n.name === name));
 

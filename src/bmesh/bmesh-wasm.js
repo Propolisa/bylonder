@@ -120,7 +120,7 @@ const EVT_MODAL_MAP = 0x5022;
 // item; x and y in region pixels, y up; modifier (KM_SHIFT | KM_CTRL | KM_ALT | KM_OSKEY); text; a drag's `press`
 // ([x, y]), else its own place.
 // The popups an invoke opens (operator_popup), by number.
-export const POPUPS = [null, 'CONFIRM', 'ENUM_MENU', 'PROPS', 'LAYOUT'];
+export const POPUPS = [null, 'CONFIRM', 'ENUM_MENU', 'PROPS', 'LAYOUT', 'PANEL'];
 function wmEvent(C, { type, value = 'PRESS', modal, x: mx = 0, y: my = 0, modifier = 0, text = '', prevType = type, prevValue = value, press }) {
   const code = (table, v) => (typeof v === 'number' ? v : table.get(v) ?? 0);
   const [t, v] = modal === undefined ? [code(EVENT_TYPES, type), code(EVENT_VALUES, value)] : [EVT_MODAL_MAP, modal];
@@ -694,6 +694,15 @@ export class BlenderMain {
   set view({ viewmat, winmat, winx, winy, persp, ofs = [0, 0, 0], dist = 0, cameraView = false }) {
     withArrays([Float32Array.from(viewmat), Float32Array.from(winmat), Float32Array.from(ofs)],
       ([v, w, o]) => x.main_view_set(this.#context, v, w, winx, winy, persp, o, dist, cameraView));
+  }
+  // A tool's transform gizmo group in that view (view3d-gizmos.cc): its recording drawn with one of its gizmos
+  // highlighted (-1: none), the gizmo at a point of the region (-1: none), and the operator a press on one runs
+  // ({ operator, properties }), or null.
+  drawGizmos(group, highlight) { return JSON.parse(withString(group, (p) => cString(x.view3d_gizmos_draw(this.#C, p, highlight)))); }
+  pickGizmo(group, x0, y0) { return withString(group, (p) => x.view3d_gizmos_pick(this.#C, p, x0, y0)); }
+  gizmoOperator(group, gizmo, event) {
+    const text = withString(group, (p) => cString(x.view3d_gizmos_operator(this.#C, p, gizmo, wmEvent(this.#C, event))));
+    return text ? JSON.parse(text) : null;
   }
   // Whether an operator left the view looking through the scene camera.
   get cameraView() { return x.main_view_persp(this.#context) === RV3D_CAMOB; }
