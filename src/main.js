@@ -633,7 +633,6 @@ animation.evaluateMain = (frame) => world.mainSync.frameChanged(frame);
 // Python drivers waiting for Python evaluate once it has started.
 whenPythonStarts(() => world.mainSync.frameChanged(animation.time.frame));
 world.mainSync.debug = new URLSearchParams(location.search).has("sync-check");
-history.start();
 // What Object Mode's operators run in: the scene's Main, undo steps, the window manager and the 3D View under the pointer.
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
   pointer: () => editor.pointer, view: () => activeView(), inWindow: (idname, props, event) => view3dWindow.invoke(event?.view ?? contextView(), idname, props) };
@@ -749,6 +748,8 @@ ui = createUI(world, editor, history, systems, sdk.properties, input.files || []
 // Blender's add operators leave the object they add selected and active alone, so a scene opens that way (startup.blend's cube).
 const added = world.objects.findLast((n) => n.metadata?.wbCreation?.operator);
 if (added) { editor.selection.replace([added]); editor.reconcile(); }
+// From the scene as it opens, its selection too, which undoing the first edit gives back.
+history.start();
 let shadingReady = false;
 const backdrop = createCompositorBackdrop({
   world,

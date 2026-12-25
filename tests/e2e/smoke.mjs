@@ -898,6 +898,13 @@ const checks = {
   },
 
   async "numpad 7 views from top, A selects all, X asks and deletes, Ctrl Z undoes"() {
+    // The first edit undone gives back the scene as it opened, the cube selected.
+    await app.hover();
+    await app.page.keyboard.press("x");
+    await app.frame().getByRole("menuitem", { name: "Delete" }).click();
+    await expectStats(({ Objects }) => Objects[1] === 2);
+    await app.page.keyboard.press("Control+z");
+    await app.until((b) => b.editor.selection.nodes.map((n) => n.name).join() === "Cube");
     const { Objects: [, total] } = await expectStats(({ Objects }) => Objects[1] === 3);
     await app.click(0.3, 0.8);
     await app.page.keyboard.press("Numpad7");
