@@ -184,6 +184,17 @@ export function createHistory(objects, onChange, { main: given, capture = () => 
     restore(entry.extra);
     return true;
   };
+  // To the next entry in a direction whose step Blender's stack still holds: its own grouped pushes replace steps.
+  const step = (direction) => {
+    started();
+    for (let to = index + direction; entries[to]; to += direction) {
+      if (!load(entries[to])) continue;
+      index = to;
+      revision++;
+      onChange();
+      return;
+    }
+  };
   return {
     get revision() {
       return revision;
@@ -211,21 +222,7 @@ export function createHistory(objects, onChange, { main: given, capture = () => 
       revision++;
       onChange();
     },
-    undo() {
-      started();
-      if (index > 0 && load(entries[index - 1])) {
-        index--;
-        revision++;
-        onChange();
-      }
-    },
-    redo() {
-      started();
-      if (index < entries.length - 1 && load(entries[index + 1])) {
-        index++;
-        revision++;
-        onChange();
-      }
-    },
+    undo: () => step(-1),
+    redo: () => step(1),
   };
 }

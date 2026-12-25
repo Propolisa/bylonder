@@ -96,7 +96,7 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
     if (modal || ran || finished.length) mine?.ran?.();
     if (finished.length) mine?.finished(finished);
     const steps = finished.filter(({ undo }) => undo);
-    if (stepped || steps.length) page.commit(!stepped && steps.length === 1 ? undoGroup(steps[0].idname) : undefined);
+    if (stepped || steps.length) page.commit(steps.length === 1 ? undoGroup(steps[0].idname) : undefined);
   }
   if (modal || ran) drawGestures(modal ? w.gestures : []);
   if (popup) page.popup(popup, area);
@@ -105,8 +105,10 @@ export function runWindow(run, { area = lastArea, acting = true, status = () => 
 }
 
 // After a button of one of these editors changed Blender's data: the scene shows it, as one undo step.
-export function edited() {
+// `ran`: what the editor does with the change first (runWindow's order).
+export function edited(ran = () => {}) {
   page.end({});
+  ran();
   page.commit();
 }
 

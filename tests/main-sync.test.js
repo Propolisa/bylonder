@@ -327,6 +327,15 @@ sync.run(() => blender.run('transform.translate', { value: [1, 0, 0] }));
 assert.equal(cube.material, given);
 assert.equal(blender.materials(ob(cube))[0], sync.materialOf(given));
 
+// Runs in a row of an operator whose undo is grouped (OPTYPE_UNDO_GROUPED) are one step, and the steps before it stay.
+history.commit();
+const placed = cube.position.x;
+for (const x of [1, 2]) { sync.run(() => blender.run('transform.translate', { value: [x, 0, 0] })); history.commit('Edit', 'transform.translate'); }
+history.undo();
+assert.equal(cube.position.x, placed, 'one undo takes back both runs');
+history.redo();
+assert.notEqual(cube.position.x, placed);
+
 // Hooks keep a transform drag cheap: one changed object among many reaches Main without the others being read.
 for (let i = 0; i < 300; i++) box('Many ' + i, [i, 0, 0]);
 sync.flush();

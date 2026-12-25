@@ -796,10 +796,12 @@ const checks = {
     await typeInto('[role="spinbutton"][aria-label="Current Frame"]', "1");
   },
 
-  // anim.change_frame runs as Blender's modal operator: the frame follows the pointer until the button is released.
+  // anim.change_frame runs as Blender's modal operator: the frame follows the pointer until the button is released. Drags
+  // in a row are one undo step.
   async "dragging across the Timeline's frame numbers scrubs the frame"() {
     const box = await app.locator('.dock-content[data-section="timeline"] .bl-area-main').boundingBox(), frame = () => app.bylonder((b) => b.world.animation.time.frame);
-    const y = box.y + 8;
+    const y = box.y + 8, before = await frame();
+    await app.page.mouse.click(box.x + 200, y);
     await app.page.mouse.move(box.x + 100, y);
     await app.page.mouse.down();
     const start = await frame();
@@ -807,6 +809,8 @@ const checks = {
     const dragging = await frame();
     await app.page.mouse.up();
     assert.ok(dragging > start + 10, `the frame follows the drag: ${start} to ${dragging}`);
+    await app.page.keyboard.press("Control+z");
+    await app.until((b, was) => b.world.animation.time.frame === was, before);
     await typeInto('[role="spinbutton"][aria-label="Current Frame"]', "1");
   },
 
