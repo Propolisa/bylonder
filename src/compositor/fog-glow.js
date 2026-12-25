@@ -24,11 +24,13 @@ const humble = (n) => { for (const p of [2, 3, 5, 7]) while (n > 1 && n % p === 
 const evenHumble = (n) => { for (n += n % 2; !humble(n); n += 2); return n; };
 
 // blender-port: node_composite_glare.cc execute_fog_glow and fog_glow_kernel.cc FogGlowKernel: the sum of the kernel
-// over the zero padded FFT domain Blender transforms the highlights of `size` in, which normalizes the glow.
+// over the zero padded FFT domain Blender transforms the highlights of `size` in, which normalizes the glow; summed over
+// a quarter of the domain, as the kernel is the same on both sides of each axis.
 export function fogGlowNormalization([width, height], fieldOfView) {
   const kernelSize = Math.max(width, height), degrees = fieldOfView / kernelSize;
-  const sx = evenHumble(width + kernelSize - 1), sy = evenHumble(height + kernelSize - 1);
+  const halfX = evenHumble(width + kernelSize - 1) / 2, halfY = evenHumble(height + kernelSize - 1) / 2;
+  const sides = (i, half) => (i === 0 || i === half ? 1 : 2);
   let sum = 0;
-  for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) sum += fogGlowKernelValue(x - (sx >> 1), y - (sy >> 1), degrees);
+  for (let y = 0; y <= halfY; y++) for (let x = 0; x <= halfX; x++) sum += sides(x, halfX) * sides(y, halfY) * fogGlowKernelValue(x, y, degrees);
   return sum;
 }

@@ -194,6 +194,14 @@ export function replayPlan(recording) {
   return reasons.length ? { reasons } : { textures: recording.textures, steps, inputs: recording.inputs, outputs: recording.outputs };
 }
 
+// A kernel's normalization by the highlights' size and field of view: an export records a Glare node for each input.
+const normalizations = new Map();
+function normalizationOf(size, fieldOfView) {
+  const key = `${size} ${fieldOfView}`;
+  if (!normalizations.has(key)) normalizations.set(key, fogGlowNormalization(size, fieldOfView));
+  return normalizations.get(key);
+}
+
 // Glare's Fog Glow as the replay runs it: Blender's GPU compositor reads its highlights back, convolves them on the CPU
 // and uploads the glow, recorded as that upload; it becomes a fogGlow step (fog-glow.js) of the highlights. Gives the
 // upload's bytes too ([start, end]), which go where they are the recording's last. Null for another recording.
@@ -203,7 +211,7 @@ function fogGlowRecording(recording, size) {
   if (upload < 0 || recording.unsupported.join() !== 'texture read') return null;
   const source = recording.commands[at].images[0], { texture, data, bytes } = recording.commands[upload];
   const highlights = recording.textures.find((t) => t.id === source).size.slice(0, 2), fieldOfView = fogGlowFieldOfView(size);
-  const step = { op: 'fogGlow', source, target: texture, size: highlights, fieldOfView, normalization: fogGlowNormalization(highlights, fieldOfView) };
+  const step = { op: 'fogGlow', source, target: texture, size: highlights, fieldOfView, normalization: normalizationOf(highlights, fieldOfView) };
   return { recording: { ...recording, unsupported: [], commands: recording.commands.map((c, i) => (i === upload ? step : c)) }, upload: [data, data + bytes] };
 }
 

@@ -73,6 +73,14 @@ function uploadBinding(block, id, component, size, recording) {
   return changed.length === 1 && near(b.getFloat32(changed[0], true) - a.getFloat32(changed[0], true), delta) ? { upload: changed[0] } : null;
 }
 
+// Where a node's controls are looked for: the size it is recorded at and that recording. Fog Glow's is a small one, as
+// Blender convolves the glow on the CPU while it records, seconds at a render's size, and uploads the same before it.
+const PROBED = [64, 36];
+function probedAt(block, size, recording) {
+  const small = recording.plan.steps.some((step) => step.op === 'fogGlow') && block._recording(PROBED);
+  return small && small.data.join() === recording.data.join() ? [PROBED, small] : [size, recording];
+}
+
 // A Blender node's pass and the controls of its values that bind to it.
 function nodePass(block, size, inputsPath) {
   const pass = { inputs: block.inputs.filter((i) => i.name !== 'dependencies').map((i) => i.name), outputs: block.outputs.map((o) => o.name),
@@ -83,7 +91,8 @@ function nodePass(block, size, inputsPath) {
     if (recording?.plan.steps) {
       const steps = recording.plan.steps.map((step) => (step.code ? { ...step, code: specializeSamplers(step.code) } : step));
       pass.plan = { ...recording.plan, steps, data: base64(recording.data) };
-      bindingOf = (id, component) => uploadBinding(block, id, component, size, recording);
+      const probed = probedAt(block, size, recording);
+      bindingOf = (id, component) => uploadBinding(block, id, component, ...probed);
     }
   } else {
     const { code, uniforms, samplers, bands } = block._fragment(), values = block._uniformValues();

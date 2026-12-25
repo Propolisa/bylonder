@@ -13,6 +13,10 @@ const inverse = (spectrum, [w, h], dx, dy) => {
 };
 const size = [20, 12], fieldOfView = fogGlowFieldOfView(0.85), degrees = fieldOfView / Math.max(...size);
 const normalization = fogGlowNormalization(size, fieldOfView);
+// Blender's sum, over the domain of 40 by 32 texels it pads the highlights to.
+let whole = 0;
+for (let y = -16; y < 16; y++) for (let x = -20; x < 20; x++) whole += fogGlowKernelValue(x, y, degrees);
+assert.ok(Math.abs(normalization - whole) < 1e-9 * whole, `the normalization ${normalization} is the kernel's sum ${whole}`);
 const layout = convolutionLayout(size);
 assert.deepEqual(layout, { factor: 1, small: [20, 12], domain: [64, 32] }, 'a domain of powers of two holding twice the image');
 const spectrum = kernelSpectrum(layout, (x, y) => fogGlowKernelValue(x, y, degrees), normalization);
