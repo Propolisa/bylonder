@@ -492,6 +492,8 @@ let choosing = null;
 async function chooseIn(candidate, mode) {
   const scene = frame?.contentWindow?.__bylonder;
   if (!scene) throw Error("Blender's File Browser opens once the scene runs.");
+  // With what is still being written there (a Save Copy).
+  await saveQueue.catch(() => {});
   const blends = await candidate.blends();
   const saving = mode === "save" || mode === "saveAs" || (mode !== "open" && !blends.length);
   if (!saving && !blends.length) return "There is no .blend file there to open.";
