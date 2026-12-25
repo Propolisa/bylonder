@@ -207,6 +207,7 @@ export class Area {
 
 // Main's window (a BlenderMain's context).
 export class Window {
+  #pointer = [0, 0];
   constructor(main) {
     this.main = main;
     this.C = main.C;
@@ -278,6 +279,7 @@ export class Window {
   // undo }], popup: { type, title, text, idname, values } or { menu } or null, unhandled: [{ type, value, modifier,
   // xy, press, direction, repeat }] } with page coordinates.
   event(kind, data, { code = '', key = '', text = '' } = {}, time = performance.now()) {
+    if (kind === 'pointermove') this.#pointer = data;
     const numbers = Int32Array.from({ length: 6 }, (_, i) => Math.round(data[i] ?? 0));
     return this.handle(() => withArrays([numbers], ([p]) => withStrings([code, key, text], ([c, k, t]) => x.wm_event(this.C, KINDS[kind], p, c, k, t, time))));
   }
@@ -285,6 +287,9 @@ export class Window {
   // then tick() each animation frame, which handles it and returns what event() does.
   get pending() { return !!x.wm_pending(this.C); }
   tick() { return this.handle(() => x.wm_tick(this.C)); }
+  get jobsRun() { return !!x.wm_jobs_running(this.C); }
+  // The pointer moved to where it is.
+  stir() { return this.event('pointermove', this.#pointer); }
   // The gestures running (box, circle, lasso) as wm-gesture.cc's wm_gestures gives them, to draw, in page pixels.
   // What the operator the window runs modally takes now (Window.modal_operators, by its modal keymap), which the touch
   // bar shows as shortcut bubbles: { name, takes(identifier) }, or null.

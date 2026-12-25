@@ -17,7 +17,8 @@ const proxy = process.env.HTTPS_PROXY && { proxy: { server: process.env.HTTPS_PR
 // --remote-debugging-port; closing the browser only disconnects from it.
 // A caller's `args` add to the GL arguments, never replace them: without them Chromium may draw on another adapter (one
 // with an 8192 texel limit, or SwiftShader) than the page's on the machine.
-const withGl = (options = {}) => ({ ...proxy, executablePath: E2E_CHROME, ...options, args: [...gl, ...(options.args ?? [])] });
+// Letters stand where the font puts them, not on whole pixels, as on a screen without font hinting.
+const withGl = (options = {}) => ({ ...proxy, executablePath: E2E_CHROME, ...options, args: [...gl, "--font-render-hinting=none", ...(options.args ?? [])] });
 export const chromium = {
   launch: (options) => (process.env.CHROMIUM_CDP ? playwright.chromium.connectOverCDP(process.env.CHROMIUM_CDP) : playwright.chromium.launch(withGl(options))),
 };

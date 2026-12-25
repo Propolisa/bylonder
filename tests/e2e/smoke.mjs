@@ -825,9 +825,13 @@ const checks = {
     await app.until((b) => b.world.scene.meshes.some((m) => m.name.startsWith("__instances") && m.thinInstanceCount > 10));
     const cache = properties.locator('[data-blender="PARTICLE_PT_cache"]');
     await cache.locator("header").click();
-    await cache.getByRole("button", { name: "Bake", exact: true }).click();
-    await cache.getByRole("button", { name: "Delete Bake" }).waitFor();
-    await cache.getByRole("button", { name: "Delete Bake" }).click();
+    // Three times, the later ones from its cache: a bake works on Main on a thread of its own, which the page leaves to it.
+    for (let i = 0; i < 3; i++) {
+      await cache.getByRole("button", { name: "Bake", exact: true }).click();
+      await cache.getByRole("button", { name: "Delete Bake" }).waitFor();
+      await cache.getByRole("button", { name: "Delete Bake" }).click();
+      await cache.getByRole("button", { name: "Bake", exact: true }).waitFor();
+    }
     await properties.getByRole("button", { name: "Remove the selected particle system" }).click();
     await app.until((b) => !b.world.scene.meshes.some((m) => m.name.startsWith("__instances")));
     await typeInto('[role="spinbutton"][aria-label="Current Frame"]', "1");
@@ -1901,19 +1905,25 @@ const checks = {
     assert.deepEqual(links.sort(), ["ShaderNodeBsdfPrincipled BSDF > ShaderNodeOutputMaterial Surface", "ShaderNodeBump Normal > ShaderNodeBsdfPrincipled Normal", "ShaderNodeTexCoord Object > ShaderNodeTexNoise Vector",
       "ShaderNodeTexCoord Object > ShaderNodeTexNoise Vector", "ShaderNodeTexNoise Fac > ShaderNodeBsdfPrincipled Emission Strength", "ShaderNodeTexNoise Fac > ShaderNodeBump Height",
       "ShaderNodeTexNoise Fac > ShaderNodeValToRGB Fac", "ShaderNodeValToRGB Color > ShaderNodeBsdfPrincipled Emission Color"]);
-    // Material Preview draws the sphere glowing: orange pixels where it is.
-    const warm = await app.bylonder(async (b) => {
+    // Material Preview draws the sphere glowing: without overlays, the middle of it is redder than blue (a plain white
+    // one is neither).
+    await app.bylonder((b) => { b.views.input.state.overlays = false; b.views.wake(); });
+    await app.until((b) => b.views.idle, null, 60000);
+    const redder = await app.bylonder(async (b) => {
       // The view's canvas as the page shows it (WebGPU's readPixels gives its swap chain's BGRA bytes).
-      const { canvas } = b.views.input, context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+      const { canvas, camera } = b.views.input, context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
       b.views.wake();
       await new Promise((resolve) => b.world.scene.onAfterRenderObservable.addOnce(resolve));
       context.drawImage(await createImageBitmap(canvas), 0, 0);
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-      let count = 0;
-      for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 120 && pixels[i] > 2 * pixels[i + 2]) count++;
-      return count;
+      const { centerWorld, radiusWorld } = b.world.scene.getMeshByName("Sphere").getBoundingInfo().boundingSphere;
+      const at = (point) => BABYLON.Vector3.Project(point, BABYLON.Matrix.Identity(), camera.getTransformationMatrix(), { x: 0, y: 0, width: canvas.width, height: canvas.height });
+      const center = at(centerWorld), half = Math.round(BABYLON.Vector3.Distance(center, at(centerWorld.add(camera.getDirection(BABYLON.Vector3.Up()).scale(radiusWorld / 2)))));
+      const pixels = context.getImageData(Math.round(center.x) - half, Math.round(center.y) - half, 2 * half, 2 * half).data;
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] - pixels[i + 2];
+      return (4 * sum) / pixels.length;
     });
-    assert.ok(warm > 200, `${warm} orange pixels`);
+    assert.ok(redder > 10, `the sphere's red is ${redder} above its blue`);
   },
 
   // The Scripting workspace's Python Console is Blender's own over the module's CPython, and the Text Editor runs a
@@ -2741,8 +2751,10 @@ try {
     if (filter && !name.includes(filter)) continue;
     const started = Date.now();
     try {
-      app = await openApp(browser, server.url, check.open);
-      await Promise.race([(check.run ?? check)(), timeout(CHECK_TIMEOUT, "the check")]);
+      await Promise.race([timeout(CHECK_TIMEOUT, "the check"), (async () => {
+        app = await openApp(browser, server.url, check.open);
+        await (check.run ?? check)();
+      })()]);
       assert.deepEqual(app.errors, [], "page errors");
       console.log(`ok    ${name} (${Date.now() - started} ms)`);
     } catch (error) {

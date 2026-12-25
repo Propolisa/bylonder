@@ -20,7 +20,7 @@ import { keptImages } from './bpath.js';
 import { layerKey } from './scene/collections.js';
 import { dnaGet, dnaSet, dnaProperty, dnaIsText } from '../makesrna/dna-struct.js';
 import { syncBindings } from '../makesrna/rna-bylonder.js';
-import { blendData, idStruct, pointerOf, pointerStruct, structFind } from '../python/bpy_rna.js';
+import { blendData, contextStruct, idStruct, pointerOf, pointerStruct, structFind } from '../python/bpy_rna.js';
 import { INFO } from '../makesrna/rna.js';
 import { mainDefinition, writeModifier, createMainModifiers } from '../modifiers/main-modifiers.js';
 import { objectMesh } from '../editors/object/object-mesh.js';
@@ -666,10 +666,15 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     collectionsSynced = JSON.stringify(cols.state);
   }
 
+  // Whether a job on another thread works on Main (a bake, a track, a solve), which locks the interface: as Blender's
+  // window (wm_event_do_depsgraph, wm_draw_update), the page then neither evaluates Main nor reads what it evaluated. The
+  // operator that started it ends with the job, which draws what it left.
+  const jobHoldsMain = () => !!contextStruct(blender.C).window_manager?.is_interface_locked;
+
   // Babylon into Main: what was marked changed (or `all` of it), each value compared with what was last synced; then
   // Main evaluated by its depsgraph, as Blender's window evaluates after each event (nothing tagged, nothing evaluated).
   function flush(all = false, draw = true) {
-    if (state.applying) return;
+    if (state.applying || jobHoldsMain()) return;
     // Objects come and go by the world's list and by deleting (metadata, which hooks see).
     let came = false;
     if (all || world.objects.length !== listed || [...dirty].some(({ node, type }) => deleted(node) || objectType(node) !== type)) {
@@ -699,6 +704,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   // Main evaluated by its depsgraph and what it updated drawn (main-view.js).
   // Gives what it updated (drawEvaluated's), by ID.
   function evaluate(draw = true) {
+    if (jobHoldsMain()) return new Map();
     blender.evaluate();
     return draw ? mainView.drawEvaluated() : new Map();
   }
@@ -856,14 +862,14 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     run,
     // Babylon drawn from Main after Blender's code ran (main-view.js), for editors that run it over several events (the
     // Outliner's modal operators and drags).
-    view: (options) => { mainView.view(options); flush(); if (api.debug) assertEqual('view'); },
+    view: (options) => { if (jobHoldsMain()) return; mainView.view(options); flush(); if (api.debug) assertEqual('view'); },
     // What Blender's code changed of an object's data, evaluated and drawn (an edit of Edit Mode's data).
     redraw: () => evaluate(),
     redrawAll: () => mainView.redrawAll(),
     // The instances of cameras an evaluation drew (main-view.js keepCameraInstances).
     cameraInstances: () => mainView.cameraInstances,
     // What a modal operator changed of the scene as it runs (anim.change_frame's frame), drawn.
-    drawScene: () => mainView.drawEvaluated({ scene: true }),
+    drawScene: () => { if (!jobHoldsMain()) mainView.drawEvaluated({ scene: true }); },
     // A run over several events (a modal operator's): Main made current with the meshes' stand-ins filled, until end
     // draws what it changed.
     begin({ meshes = [] } = {}) { flush(); fill(meshes); },
@@ -876,6 +882,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // Main at every frame), only what hooks marked changed is flushed and nothing is drawn: the next drawn frame draws
     // all that the frames between updated.
     frameChanged(frame, { draw = true } = {}) {
+      if (jobHoldsMain()) return;
       scene.shadow.set('frame_current', Math.floor(frame)).set('frame_subframe', frame - Math.floor(frame));
       flush(draw, draw);
       blender.frame = frame;

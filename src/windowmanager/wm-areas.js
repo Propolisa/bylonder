@@ -178,7 +178,11 @@ export function send(native, kind, data, strings) {
 
 // The window's queued events, timers and notifiers handled now (an event added outside the page's input: a file
 // dialog's choice, wm-fileselect.js).
-export const tick = () => runWindow((w) => w.tick(), { acting: false });
+export function tick() {
+  const jobsRan = blenderWindow().jobsRun, result = runWindow((w) => w.tick(), { acting: false });
+  // An operator whose job ended (a bake) sees it at its next event, which in Blender the mouse gives.
+  return jobsRan && modal && !blenderWindow().jobsRun ? runWindow((w) => w.stir(), { acting: false }) : result;
+}
 // The window's timers (panel animations, operators' timers, jobs) and notifiers run each animation frame while it has any.
 // None before the page has read the Preferences and loaded the key configuration with them (main.js).
 let frame = 0;
