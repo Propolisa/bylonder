@@ -53,8 +53,50 @@ place in a buffer. Buffers grow with what the scene takes, by half at least. A m
 and rendered on SwiftShader (which offers 1 GB); an adapter that offers 128 MB takes about 2 million triangles, and
 beyond that the scene goes on the CPU: "the scene takes more than the 128 MB this browser gives a buffer".
 
-A launch on many work items runs in parts of about 8 ms of the GPU's time, submitted apart: the page's own drawing gets
-its turn between them, and none holds the GPU for as long as its driver allows.
+### The page's share of the GPU
+
+A submission takes the GPU about 8 ms while a 3D View renders (16 ms for a render alone), and a launch that takes longer
+is submitted in parts: the page's own drawing gets its turn between them. The worker times each submission by its own
+end and knows from the counts read back what each launch had to do; from both it tells what an item of each kernel and a
+launch itself cost, so a fast GPU gets whole launches, several in one submission. The GPU has 40 ms of work ahead at
+most (100 ms for a render alone).
+
+A 3D View that is moved or edited makes the page's thread wait until Cycles has left its samples
+(`PathTrace::cancel`). The worker looks at Cycles' own flag for it and skips what is not submitted yet, reads included,
+so the page goes on within a few ms, however slow the GPU is.
+
+The worker on simulated GPUs, a 3D View of 1920 x 1080 with 2^19 paths, 95% of them hitting a surface; before, the paces
+were told by the time of whole batches, and a cancel was seen between them:
+
+| GPU (rays a second) | Longest submission | Longest wait at a cancel | A sample | Reads a sample |
+| --- | --- | --- | --- | --- |
+| 150 M | 31 ms, now 9 ms | 52 ms, now 5 ms | 254 ms, now 256 ms | 10, now 11 |
+| 30 M | 161 ms, now 13 ms | 251 ms, now 5 ms | 1168 ms, now 1160 ms | 23, now 19 |
+| 7.5 M | 380 ms, now 9 ms | 999 ms, now 5 ms | 4523 ms, now 4528 ms | 31, now 36 |
+| 2.5 M | 568 ms, now 9 ms | 2992 ms, now 5 ms | 13428 ms, now 13434 ms | 35, now 40 |
+
+### Reading back
+
+Cycles' GPU devices run one kernel, read how many paths now wait for which, and choose the next. Through a browser such a
+read takes milliseconds, as long as a GPU traces a bounce. So the WebGPU device has a path trace work of its own
+(`PathTraceWorkWebGPU` in `cycles-webgpu.cc`, with Cycles' kernels, tiles and compaction): it runs the kernels that paths
+have waited for so far in the order of a bounce, and up to 8 bounces, before it reads the counters. Cycles knows only the
+most paths a launch may have. The device's own counter says how many, and a small shader of the worker's makes an indirect
+launch of it: idle work items would still clear a kernel's private memory, some 10 KB each.
+
+How many bounces fit is bounded by the shadow paths' places: where no surface lets light through, each bounce gives them
+back, else the paths in flight decide. Of those that fit, a batch has as many as take about a tenth of a second, by what
+a path took for a bounce in the last one. Shadow caustics (MNEE) keep shadow paths over bounces and go through Cycles'
+own loop.
+
+What Window Light at 320 x 180 and 4 samples sends to the GPU, counted in Dawn with the pace of a fast GPU assumed (8
+bounces a read and whole launches, 32 at most in a submission; a slow adapter reads more often and gets more submissions):
+
+| | Cycles' loop | Now |
+| --- | --- | --- |
+| Values read back | 223 | 17 |
+| Submissions | 467 | 70 |
+| Launches | 605 | 503 |
 
 ## Numbers
 
@@ -89,8 +131,7 @@ except where the CPU traces with Embree (hair, volumes: noise).
 
 ## Open
 
-- Not tried on a real GPU yet: only on software WebGPU adapters, in Chrome and in Dawn.
-- Each step of a render reads the queues' counters back, as Cycles' GPU devices do; on WebGPU a read takes a round trip
-  through the browser. Reading ahead would raise the use of a fast GPU.
+- Not tried on a real GPU yet: only on software WebGPU adapters, in Chrome and in Dawn. On those the time says little:
+  SwiftShader compiles `shade_surface` for minutes, then takes a millisecond a path.
 - The light tree's importance functions are most of what mesh lights add to `shade_surface` (3 s of the 11).
 - Cycles' texture cache (tiled images) is not read on the GPU; such a scene goes on the CPU.

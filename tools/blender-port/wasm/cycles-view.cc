@@ -19,7 +19,7 @@
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
 CCL_NAMESPACE_BEGIN
-extern thread_local bool device_webgpu_withheld; /* cycles-webgpu.cc */
+extern thread_local bool device_webgpu_withheld, device_webgpu_view; /* cycles-webgpu.cc */
 CCL_NAMESPACE_END
 
 using namespace ccl;
@@ -47,15 +47,16 @@ struct View {
 
 std::vector<View *> views;
 
-/* The devices a view's session may take, while this lives. */
+/* The devices a view's session may take, and that they are a view's, while this lives. */
 struct ViewDevices {
   explicit ViewDevices(const View &view)
   {
     device_webgpu_withheld = view.on_cpu;
+    device_webgpu_view = true;
   }
   ~ViewDevices()
   {
-    device_webgpu_withheld = false;
+    device_webgpu_withheld = device_webgpu_view = false;
   }
 };
 

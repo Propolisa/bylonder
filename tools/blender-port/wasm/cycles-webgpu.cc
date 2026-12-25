@@ -11,8 +11,15 @@
 #include "device/kernel.h"
 #include "device/queue.h"
 
+#include "integrator/path_trace_work_gpu.h"
+
 #include "kernel/integrator/state.h"
 #include "kernel/types.h"
+
+#include "scene/film.h"
+#include "scene/scene.h"
+
+#include "session/buffers.h"
 
 #include "util/log.h"
 #include "util/set.h"
@@ -31,6 +38,11 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
 #endif
 
 CCL_NAMESPACE_BEGIN
+
+/* Set by a caller whose sessions take the CPU (cycles-view.cc, blender/python.cpp bake_func), and by one whose sessions
+ * are a 3D View's, which the page's thread waits for as the view moves (cycles-view.cc). */
+thread_local bool device_webgpu_withheld = false;
+thread_local bool device_webgpu_view = false;
 
 namespace {
 
@@ -232,7 +244,8 @@ class WebGPUDevice : public GPUDevice {
       set_error(string_printf("WebGPU: more than %d renders and views at once", MAX_DEVICES));
       return;
     }
-    const int init = send(string_printf("\"op\":\"init\",%s,%s",
+    const int init = send(string_printf("\"op\":\"init\",%s,%s,%s",
+                                        field("view", device_webgpu_view).c_str(),
                                         field("layout", kernel_params_layout()).c_str(),
                                         field("params", sizeof(KernelParamsWebGPU)).c_str()));
     if (!wait_for(channel.done[number_], init, 10.0)) {
@@ -380,10 +393,28 @@ class WebGPUDevice : public GPUDevice {
 
   void read(const device_ptr from, void *to, const size_t size)
   {
-    check(send(string_printf("\"op\":\"read\",%s,%s,%s",
-                             field("from", from).c_str(),
-                             field("to", uintptr_t(to)).c_str(),
-                             field("size", size).c_str())));
+    read_later(from, to, size);
+    synchronize();
+  }
+
+  /* What the memory holds between the commands before and after, which the host has from the next synchronize() on. */
+  void read_later(const device_ptr from, void *to, const size_t size)
+  {
+    send(string_printf("\"op\":\"read\",%s,%s,%s",
+                       field("from", from).c_str(),
+                       field("to", uintptr_t(to)).c_str(),
+                       field("size", size).c_str()));
+  }
+
+  bool synchronize()
+  {
+    return check(send("\"op\":\"sync\""));
+  }
+
+  /* From here on nothing more is launched, nor read back, once `unwanted` is true; null for all is wanted. */
+  void watch(const bool *unwanted)
+  {
+    send(string_printf("\"op\":\"watch\",%s", field("flag", uintptr_t(unwanted)).c_str()));
   }
 
   void zero(const device_ptr at, const size_t size)
@@ -595,10 +626,10 @@ class WebGPUDeviceQueue : public DeviceQueue {
 
   int num_concurrent_states(const size_t state_size) const override
   {
-    /* At most a quarter of the heap for the integrator state. */
+    /* At most a quarter of the heap for the integrator state, half of a small one. */
     size_t total, free;
     webgpu_->get_device_memory_info(total, free);
-    return int(std::min(std::max(total / 4 / std::max(state_size, size_t(1)), size_t(1024)), size_t(channel.paths)));
+    return int(std::min(std::max(total / (total < size_t(1) << 29 ? 2 : 4) / std::max(state_size, size_t(1)), size_t(1024)), size_t(channel.paths)));
   }
 
   int num_concurrent_busy_states(const size_t state_size) const override
@@ -620,6 +651,18 @@ class WebGPUDeviceQueue : public DeviceQueue {
   /* The kernel's arguments by kind, in order: device pointers (heap offsets), 32-bit scalars (as their bits), and
    * structs (their bytes as hex). */
   bool enqueue(const DeviceKernel kernel, const int work_size, const DeviceKernelArguments &args) override
+  {
+    return enqueue_counted(kernel, work_size, args, 0);
+  }
+
+  void watch(const bool *unwanted)
+  {
+    webgpu_->watch(unwanted);
+  }
+
+  /* With a `count` on the device, that many work items, as it is once all before has run, and `work_size` at most: the
+   * launch's last argument, its work size, is taken from there. */
+  bool enqueue_counted(const DeviceKernel kernel, const int work_size, const DeviceKernelArguments &args, const device_ptr count)
   {
     if (webgpu_->have_error()) {
       return false;
@@ -645,16 +688,22 @@ class WebGPUDeviceQueue : public DeviceQueue {
         }
       }
     }
-    webgpu_->send(string_printf("\"op\":\"dispatch\",\"kernel\":\"%s\",\"size\":%d,\"args\":[%s]",
-                       device_kernel_as_string(kernel),
-                       work_size,
-                       list.c_str()));
+    webgpu_->send(string_printf("\"op\":\"dispatch\",\"kernel\":\"%s\",\"size\":%d,%s,\"args\":[%s]",
+                                device_kernel_as_string(kernel),
+                                work_size,
+                                field("count", count).c_str(),
+                                list.c_str()));
     return true;
   }
 
   bool synchronize() override
   {
-    return webgpu_->check(webgpu_->send("\"op\":\"sync\""));
+    /* Commands run in order: only values read back are waited for. */
+    if (!reads_) {
+      return !webgpu_->have_error();
+    }
+    reads_ = false;
+    return webgpu_->synchronize();
   }
 
   void zero_to_device(device_memory &mem) override
@@ -686,7 +735,8 @@ class WebGPUDeviceQueue : public DeviceQueue {
   void copy_from_device(device_memory &mem) override
   {
     if (mem.memory_size()) {
-      webgpu_->read(mem.device_pointer, mem.host_pointer, mem.memory_size());
+      webgpu_->read_later(mem.device_pointer, mem.host_pointer, mem.memory_size());
+      reads_ = true;
     }
   }
 
@@ -702,11 +752,226 @@ class WebGPUDeviceQueue : public DeviceQueue {
 
  private:
   WebGPUDevice *webgpu_;
+  /* Values were read since the last synchronize(). */
+  bool reads_ = false;
 };
 
 unique_ptr<DeviceQueue> WebGPUDevice::gpu_queue_create()
 {
   return make_unique<WebGPUDeviceQueue>(this);
+}
+
+/* Cycles' path tracing with whole bounces between two reads of its counters. PathTraceWorkGPU runs the kernel most paths
+ * wait for, reads how many now wait for which, and goes on: a read through a browser takes milliseconds, in which a GPU
+ * traces a bounce. Here the kernels that paths have waited for so far run one after the other in the order of a bounce,
+ * each on the paths that wait for it by then, which the device counts itself. */
+class PathTraceWorkWebGPU : public PathTraceWorkGPU {
+ public:
+  using PathTraceWorkGPU::PathTraceWorkGPU;
+
+  void render_samples(RenderStatistics &statistics,
+                      const int start_sample,
+                      const int samples_num,
+                      const int sample_offset) override
+  {
+    queue().watch(cancel_requested_flag_);
+    /* Shadow caustics keep shadow paths over bounces, which a bounce here is not reckoned to. */
+    if (device_scene_->data.kernel_features & KERNEL_FEATURE_MNEE) {
+      PathTraceWorkGPU::render_samples(statistics, start_sample, samples_num, sample_offset);
+    }
+    else {
+      trace_bounces(statistics, start_sample, samples_num, sample_offset);
+    }
+    queue().watch(nullptr);
+  }
+
+ private:
+  void trace_bounces(RenderStatistics &statistics, const int start_sample, const int samples_num, const int sample_offset)
+  {
+    work_tile_scheduler_.set_max_num_path_states(max_num_paths_ / 8);
+    work_tile_scheduler_.set_accelerated_rt(false);
+    work_tile_scheduler_.reset(effective_buffer_params_,
+                               start_sample,
+                               samples_num,
+                               sample_offset,
+                               device_scene_->data.integrator.scrambling_distance);
+    enqueue_reset();
+    /* What a cancelled render left is not known here. */
+    integrator_next_shadow_path_index_.data()[0] = 0;
+    queue_->copy_to_device(integrator_next_shadow_path_index_);
+    /* Kernels the scene no longer has find nothing made for them. */
+    if (features_ != device_scene_->data.kernel_features) {
+      features_ = device_scene_->data.kernel_features;
+      waited_ = 1u << DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST;
+    }
+
+    int batches = 0;
+    uint64_t busy = 0;
+    while (true) {
+      bool finished = false;
+      const bool added = add_paths(finished);
+      if (finished || is_cancel_requested()) {
+        break;
+      }
+      /* The places in use: paths added are not counted yet, and a shadow catcher may split some. */
+      const int active = num_active_main_paths_paths();
+      const int paths = added || (active && has_shadow_catcher()) ? max_active_main_path_index_ : active;
+      const double start = time_dt();
+      const int bounces = run_bounces(paths);
+      if (!read_counters()) {
+        break;
+      }
+      if (paths && !is_cancel_requested()) {
+        seconds_ = (time_dt() - start) / bounces / paths;
+      }
+      busy += paths;
+      batches++;
+    }
+    statistics.occupancy = batches ? float(busy) / batches / max_num_paths_ : 0.0f;
+  }
+
+  /* The kernels in a bounce's order: what a path goes through from one intersection to the next, then its shadow paths. */
+  static constexpr DeviceKernel BOUNCE[] = {
+      DEVICE_KERNEL_INTEGRATOR_INTERSECT_VOLUME_STACK,
+      DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST,
+      DEVICE_KERNEL_INTEGRATOR_INTERSECT_DEDICATED_LIGHT,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_DEDICATED_LIGHT,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_VOLUME,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_VOLUME_RAY_MARCHING,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_FORWARD,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_BACKGROUND,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_SURFACE,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_SURFACE_RAYTRACE,
+      DEVICE_KERNEL_INTEGRATOR_INTERSECT_SUBSURFACE,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_NEE,
+      DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW,
+      DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW,
+  };
+  static constexpr uint SHADOW_KERNELS = 1u << DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_NEE |
+                                         1u << DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW |
+                                         1u << DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW;
+  /* Those that paths have waited for in a scene of these features, a bit each. */
+  uint waited_ = 0, features_ = 0;
+  /* What a path took for a bounce in the last batch. */
+  double seconds_ = 1.0;
+
+  /* The bounces between two reads of the counters: as many as take a tenth of a second, many times a read's, and no more, as
+   * paths that end leave room for others. A cancel does not wait for them (watch). */
+  int bounces_of(const int paths) const
+  {
+    return int(std::clamp(0.1 / (seconds_ * max(paths, 1)), 1.0, 8.0));
+  }
+
+  WebGPUDeviceQueue &queue()
+  {
+    return static_cast<WebGPUDeviceQueue &>(*queue_);
+  }
+
+  /* The most shadow paths a path makes in a bounce: at a surface, for ambient occlusion there, in a volume, and for a
+   * light whose shadows are linked. */
+  int shadow_paths_per_bounce() const
+  {
+    const uint features = device_scene_->data.kernel_features;
+    return 1 + bool(features & KERNEL_FEATURE_AO) + bool(features & KERNEL_FEATURE_VOLUME) +
+           bool(features & KERNEL_FEATURE_SHADOW_LINKING);
+  }
+
+  /* More paths from the tiles left, no more than leave each path the shadow paths of a bounce. */
+  bool add_paths(bool &finished)
+  {
+    const int states = max_num_paths_, busy = min_num_active_main_paths_;
+    max_num_paths_ = states / shadow_paths_per_bounce();
+    min_num_active_main_paths_ = min(busy, max_num_paths_ / 2);
+    const bool added = enqueue_work_tiles(finished);
+    max_num_paths_ = states;
+    min_num_active_main_paths_ = busy;
+    return added;
+  }
+
+  /* The next bounces of at most `paths` paths, which add_paths leaves room for one at least; how many. */
+  int run_bounces(const int paths)
+  {
+    /* The shadow paths made so far, or at most so many until the device's own count is read again. */
+    int &shadow_paths = integrator_next_shadow_path_index_.data()[0];
+    const int added = paths * shadow_paths_per_bounce();
+    if (!shadow_paths_wait() || max_num_paths_ - shadow_paths < added) {
+      compact_shadow_paths(true);
+    }
+    /* Where no surface lets light through, a bounce ends all its shadow paths and the next has their room. */
+    const bool drains = !device_scene_->data.integrator.transparent_shadows && !shadow_paths_wait();
+    const int fit = !added || drains ? 8 : (max_num_paths_ - shadow_paths) / added, bounces = clamp(fit, 1, bounces_of(paths));
+    if (drains) {
+      waited_ |= SHADOW_KERNELS;
+    }
+    /* Without room for one, the shadow paths that wait go first. */
+    const int main_paths = fit ? paths : 0;
+    for (int bounce = 0; bounce < bounces; bounce++) {
+      if (drains && bounce) {
+        shadow_paths = 0;
+        queue_->zero_to_device(integrator_next_shadow_path_index_);
+      }
+      shadow_paths += fit ? added : 0;
+      for (const DeviceKernel kernel : BOUNCE) {
+        const int most = kernel_is_shadow_path(kernel) ? shadow_paths : main_paths;
+        if (waited_ >> kernel & 1 && most) {
+          run(kernel, most);
+        }
+      }
+    }
+    queue_->copy_from_device(integrator_next_shadow_path_index_);
+    return bounces;
+  }
+
+  bool shadow_paths_wait()
+  {
+    const int *queued = integrator_queue_counter_.data()->num_queued;
+    return queued[DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_NEE] || queued[DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW] ||
+           queued[DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW];
+  }
+
+  /* `kernel` on the paths that wait for it, `most` at most. */
+  void run(const DeviceKernel kernel, const int most)
+  {
+    if (kernel_uses_sorting(kernel)) {
+      compute_sorted_queued_paths(kernel, INT_MAX);
+    }
+    else {
+      compute_queued_paths(kernel_is_shadow_path(kernel) ? DEVICE_KERNEL_INTEGRATOR_QUEUED_SHADOW_PATHS_ARRAY :
+                                                           DEVICE_KERNEL_INTEGRATOR_QUEUED_PATHS_ARRAY,
+                           kernel);
+    }
+    DeviceKernelArguments args(&queued_paths_.device_pointer);
+    /* The intersection kernels after intersect_closest take no render buffer. */
+    if (kernel == DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST || kernel > DEVICE_KERNEL_INTEGRATOR_INTERSECT_MNEE) {
+      args.add(&buffers_->buffer.device_pointer);
+    }
+    args.add(&most);
+    queue().enqueue_counted(kernel,
+                            most,
+                            args,
+                            integrator_queue_counter_.device_pointer + offsetof(IntegratorQueueCounter, num_queued) +
+                                kernel * sizeof(int));
+  }
+
+  /* How many paths wait for which kernel, and so which kernels a bounce of this scene has. */
+  bool read_counters()
+  {
+    if (!update_queue_counter_and_cache()) {
+      return false;
+    }
+    for (const DeviceKernel kernel : BOUNCE) {
+      waited_ |= uint(integrator_queue_counter_.data()->num_queued[kernel] > 0) << kernel;
+    }
+    return true;
+  }
+};
+
+unique_ptr<PathTraceWork> device_webgpu_path_trace_work(Device *device,
+                                                        Film *film,
+                                                        DeviceScene *device_scene,
+                                                        const bool *cancel_requested_flag)
+{
+  return make_unique<PathTraceWorkWebGPU>(device, film, device_scene, cancel_requested_flag);
 }
 
 /* Marks what a BSDF node needs of the kernels (closures.h), as Cycles compiles it (svm.h add_bsdf_node): an input that is
@@ -829,9 +1094,6 @@ void device_webgpu_closure_used(KernelData &data, const SVMNodeClosureBsdf &node
   /* Shaders compile on several threads. */
   __atomic_fetch_or(reinterpret_cast<uint *>(&data.WEBGPU_CLOSURE_BITS), bits, __ATOMIC_RELAXED);
 }
-
-/* Set by a caller whose sessions take the CPU (cycles-view.cc, blender/python.cpp bake_func). */
-thread_local bool device_webgpu_withheld = false;
 
 /* The one WebGPU device, the worker's, once it runs. */
 void device_webgpu_info(vector<DeviceInfo> &devices)

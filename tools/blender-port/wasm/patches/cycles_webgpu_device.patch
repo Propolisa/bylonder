@@ -234,6 +234,33 @@ diff -ruN a/intern/cycles/device/device.h b/intern/cycles/device/device.h
    DEVICE_MASK_ALL = ~0
  };
  
+diff -ruN a/intern/cycles/integrator/path_trace_work.cpp b/intern/cycles/integrator/path_trace_work.cpp
+--- a/intern/cycles/integrator/path_trace_work.cpp
++++ b/intern/cycles/integrator/path_trace_work.cpp
+@@ -18,6 +18,12 @@
+ 
+ CCL_NAMESPACE_BEGIN
+ 
++/* Bylonder's WebGPU device (tools/blender-port/wasm/cycles-webgpu.cc). */
++unique_ptr<PathTraceWork> device_webgpu_path_trace_work(Device *device,
++                                                        Film *film,
++                                                        DeviceScene *device_scene,
++                                                        const bool *cancel_requested_flag);
++
+ unique_ptr<PathTraceWork> PathTraceWork::create(Device *device,
+                                                 Film *film,
+                                                 DeviceScene *device_scene,
+@@ -31,6 +37,10 @@
+     return nullptr;
+   }
+ 
++  if (device->info.type == DEVICE_WEBGPU) {
++    return device_webgpu_path_trace_work(device, film, device_scene, cancel_requested_flag);
++  }
++
+   return make_unique<PathTraceWorkGPU>(device, film, device_scene, cancel_requested_flag);
+ }
+ 
 diff -ruN a/intern/cycles/scene/svm.cpp b/intern/cycles/scene/svm.cpp
 --- a/intern/cycles/scene/svm.cpp
 +++ b/intern/cycles/scene/svm.cpp

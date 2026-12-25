@@ -24,10 +24,15 @@ if [ ! -d "$DIR/blender/.git" ]; then
   git -C "$DIR/blender" config lfs.storage "$DIR/blender-lfs"
   (cd "$DIR/blender" && GIT_TERMINAL_PROMPT=0 git lfs pull --include="release/datafiles/**")
 fi
-# The reviewed patches, each applied once: one already in the tree is left as it is.
-for p in "$(dirname "$0")"/wasm/patches/*.patch; do
-  p=$(realpath "$p")
-  git -C "$DIR/blender" apply --reverse --check "$p" 2>/dev/null || git -C "$DIR/blender" apply "$p"
+# The reviewed patches: left as they are when all are in the tree, else (one is new or changed) all applied to the files
+# as they come.
+patched() { git -C "$DIR/blender" apply "$@"; }
+PATCHES=$(realpath "$(dirname "$0")"/wasm/patches/*.patch)
+for p in $PATCHES; do
+  patched --reverse --check "$p" 2>/dev/null && continue
+  for q in $PATCHES; do patched --numstat "$q" | cut -f3; done | (cd "$DIR/blender" && xargs git checkout -q --)
+  for q in $PATCHES; do patched "$q"; done
+  break
 done
 
 OFF="PYTHON_INSTALL FREESTYLE OPENGL_BACKEND VULKAN_BACKEND METAL_BACKEND GHOST_X11 GHOST_WAYLAND GHOST_SDL AUDASPACE CODEC_FFMPEG CODEC_SNDFILE
