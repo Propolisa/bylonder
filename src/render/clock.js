@@ -23,7 +23,8 @@ export function installVirtualClock(target = globalThis, { epoch = Date.UTC(2000
   };
   let ms = 0;
   target.performance.now = () => ms;
-  target.Date.now = () => epoch + ms;
+  // Whole milliseconds, as Date.now gives them: a file's time, which Blender's module reads as an integer, is one.
+  target.Date.now = () => Math.floor(epoch + ms);
   // Render loops started by user code never tick; the render job drives every frame itself. A render of the live
   // scene (frames: false) stops the engine's loop instead and leaves the page's animation frames running.
   if (frames) {

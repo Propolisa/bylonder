@@ -56,7 +56,7 @@ const realDateNow = Date.now;
 const clock = installVirtualClock(target, { seed: 5 });
 clock.set(41.5);
 assert.equal(target.performance.now(), 41.5);
-assert.equal(target.Date.now(), Date.UTC(2000, 0, 1) + 41.5);
+assert.equal(target.Date.now(), Date.UTC(2000, 0, 1) + 41, "whole milliseconds, as a file's time is read");
 assert.equal(target.requestAnimationFrame(() => assert.fail('render loops never tick')), 0);
 const first = [target.Math.random(), target.Math.random()];
 clock.reseed(5);
