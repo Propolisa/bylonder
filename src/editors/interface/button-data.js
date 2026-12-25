@@ -85,10 +85,10 @@ export const curveEdits = {
     const [left, down] = [clamp(dx, view[1] - clip.xmax, view[0] - clip.xmin), clamp(dy, view[3] - clip.ymax, view[2] - clip.ymin)];
     view.set([view[0] - left, view[1] - left, view[2] - down, view[3] - down]);
   },
-  // The selected points removed, as X does.
+  // The selected points but the outer two removed, as X does; each read anew, as Blender moves them all at a removal.
   remove(b, address) {
     const points = curvePoints(b, address);
-    for (const point of [...points].filter((point) => point.select)) if (points.length > 2) points.remove(point);
+    for (let i = points.length - 2; i > 0; i--) if (points[i].select) points.remove(points[i]);
     CURVES[b.type].data(address).update();
   },
 };

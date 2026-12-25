@@ -192,8 +192,10 @@ assert.equal(buttonState(curve, regionUI).view.xmin, 0, 'the view stays in the c
 view.curve_mapping.use_clip = false;
 curveEdits.pan(curve, address, [-0.5, 0]);
 assert.deepEqual(buttonState(curve, regionUI).view, { xmin: 0.5, xmax: 1.5, ymin: 0, ymax: 1 });
+curveEdits.add(curve, address, [0.25, 0.5]);
+for (const index of [0, 2]) curveEdits.select(curve, address, index, true);
 curveEdits.remove(curve, address);
-assert.equal(buttonState(curve, regionUI).points.length, 2);
+assert.deepEqual(buttonState(curve, regionUI).points.map(({ x }) => x), [0, 1], 'the selected points go, but the outer two');
 assert.deepEqual(buttonState(dataButton('SCROLL'), regionUI), { value: 0, min: 0, max: 5 });
 
 // The Sidebar's Tool tab drawn again and again with Filter Add-ons open, whose list's filter gives an empty order.
