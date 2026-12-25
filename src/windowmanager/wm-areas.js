@@ -115,7 +115,7 @@ export function edited(ran = () => {}) {
   page.commit();
 }
 
-// Every area drawn again whole, after an undo step brought other data (ED_undo's NC_WINDOW).
+// Every area drawn again whole, after a change of what all of them show or an undo step that brought other data (ED_undo's NC_WINDOW).
 export const redrawAreas = () => { for (const host of hosts) host.redraw([RGN_TYPE_HEADER]); };
 
 const hostOf = (native) => [...hosts].find((host) => host.element.contains(native.target) && (host.takes?.(native) ?? true));

@@ -7,8 +7,23 @@ import { filesBuffer, serveFiles, threadFiles } from './thread-files.js';
 import { bootStep } from '../boot-progress.js';
 
 // Files Blender's code writes and reads (a .blend Blender's writer saves), by absolute path: the module's file system,
-// in memory. JS puts files in and takes them out.
-export const files = new Map();
+// in memory. JS puts files in and takes them out. One written or deleted under /user, Blender's user directory, is told
+// to onUserFile's function (wm-userdef.js keeps them).
+let userFileChanged = () => {};
+export const onUserFile = (fn) => { userFileChanged = fn; };
+class Files extends Map {
+  set(path, data) {
+    super.set(path, data);
+    if (path.startsWith('/user/')) userFileChanged();
+    return this;
+  }
+  delete(path) {
+    const had = super.delete(path);
+    if (had && path.startsWith('/user/')) userFileChanged();
+    return had;
+  }
+}
+export const files = new Files();
 // When each file was last written (ms since 1970), for its stat: the File Browser's Date Modified. Files put in
 // without a time, and folders, date from the page's start, when this file system was made.
 export const fileTimes = new Map();

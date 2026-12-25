@@ -85,5 +85,14 @@ for (const [name, opened] of [['blocked', (request) => request.onblocked?.()], [
   const hung = new Promise((resolve) => setTimeout(resolve, 1000, 'hung'));
   assert.equal(await Promise.race([restorePreferences().then(() => 'restored'), hung]), 'restored', `${name} storage`);
 }
+// A preset saved is kept as its file is written.
+const kept = [];
+globalThis.indexedDB = storage((request) => {
+  request.result = { close() {}, transaction() { const tx = { objectStore: () => ({ put: (bytes, path) => kept.push(path) }) }; setTimeout(() => tx.oncomplete()); return tx; } };
+  request.onsuccess();
+});
+blender.run('render.preset_add', { name: 'Mine' });
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.ok(kept.includes('/user/5.2/scripts/presets/render/Mine.py'));
 delete globalThis.indexedDB;
 console.log('preferences ok');

@@ -3,7 +3,7 @@
 // wm.read_userpref reads; this keeps that directory in IndexedDB. Startup reads it as WM_init does, and leaving the page
 // saves changed preferences when Auto-Save Preferences is on, as WM_exit does; so does a pause after a change, as each
 // file opens in a frame of its own, which starts from what is saved.
-import { files } from '../port/wasm.js';
+import { files, onUserFile } from '../port/wasm.js';
 import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
 import { contextStruct } from '../python/bpy_rna.js';
 import { keyconfigUpdated } from './wm-window.js';
@@ -78,6 +78,11 @@ export function storePreferences() {
     removed.forEach((path) => store.delete(path));
   }).catch(() => {});
 }
+
+// What is written there (a preset, a theme) is kept at once, in one go for a script's files: a page that closes has no
+// time to.
+let storing = null;
+onUserFile(() => { storing ??= setTimeout(() => { storing = null; storePreferences(); }); });
 
 // What follows a change of the Preferences: the user key configuration made again (keymap edits), the change kept,
 // and Bylonder's own readers of them (themes, input, drawing).
