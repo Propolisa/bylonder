@@ -86,9 +86,10 @@ export function setKeyconfigPreferences(C, values) {
   });
   keyconfigSet(C, name);
 }
+export const windowConfigured = ({ C }) => keyconfigLoaded.has(C);
 // Blender's key configuration, once, before Blender's window first takes an event (Blender's Python is loaded by then).
-export function configureWindow({ C }) {
-  if (!keyconfigLoaded.has(C)) loadKeyconfig(C);
+export function configureWindow(window) {
+  if (!windowConfigured(window)) loadKeyconfig(window.C);
 }
 
 const withStrings = (strings, fn, pointers = []) => (strings.length

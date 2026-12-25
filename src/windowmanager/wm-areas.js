@@ -2,7 +2,7 @@
 // the page's editors that are Blender's own areas (editors/screen/blender-area.js). The window takes the input over
 // those, each laid out from its elements first, and they redraw the regions Blender tagged. What Blender leaves
 // unhandled goes to the page's keymaps with the area's own first (areaKeys).
-import { RGN_TYPE_HEADER, Window, configureWindow } from './wm-window.js';
+import { RGN_TYPE_HEADER, Window, configureWindow, windowConfigured } from './wm-window.js';
 import { blenderMain, blenderModule, datafiles, newOperator } from '../bmesh/bmesh-wasm.js';
 import { contextStruct, pointerOf } from '../python/bpy_rna.js';
 import { drawGestures } from './wm-gestures.js';
@@ -180,9 +180,10 @@ export function send(native, kind, data, strings) {
 // dialog's choice, wm-fileselect.js).
 export const tick = () => runWindow((w) => w.tick(), { acting: false });
 // The window's timers (panel animations, operators' timers, jobs) and notifiers run each animation frame while it has any.
+// None before the page has read the Preferences and loaded the key configuration with them (main.js).
 let frame = 0;
 export function ticking() {
-  if (frame || !blenderWindow().pending || typeof requestAnimationFrame === 'undefined') return;
+  if (frame || !windowConfigured(blenderWindow()) || !blenderWindow().pending || typeof requestAnimationFrame === 'undefined') return;
   frame = requestAnimationFrame(() => {
     frame = 0;
     tick();
