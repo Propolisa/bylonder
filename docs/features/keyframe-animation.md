@@ -2,7 +2,7 @@
 id: keyframe-animation
 title: Keyframe Animation
 summary: Key an object's rotation with I at two frames, shape the motion between them with an F-curve's interpolation and easing in the Graph Editor, and play it.
-expect: Keying with I, the Timeline, the Graph Editor's interpolation and easing modes and playback work as in Blender, evaluated by Blender's animation code; the Graph Editor's Frame All does not frame the curves yet.
+expect: Keying with I, the Timeline, the Graph Editor's interpolation and easing modes and playback work as in Blender, evaluated by Blender's animation code; an object turned on more than one axis by XYZ rotation keys plays them in another order.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/animation/keyframes/introduction.html
@@ -50,7 +50,7 @@ tests:
   - tests/anim-wasm.test.js
   - tests/animatable.test.js
 limits:
-  - The Graph Editor's View > Frame All (Home) and Frame Selected (Numpad .) do nothing: pan with a middle drag and zoom with Ctrl middle drag instead.
+  - Bylonder keeps an object's rotation in Euler YXZ; keys on an XYZ rotation of an object turned on more than one axis play in the wrong order (the file's warning says so).
 ---
 # Keyframe Animation
 

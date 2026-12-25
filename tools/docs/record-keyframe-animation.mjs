@@ -51,7 +51,7 @@ await record("keyframe-animation", { example: "cube", node: "Cube" }, async (r) 
     await r.drag([timeline.x + 500, timeline.y - HEADER], [timeline.x + 500, 430]);
     await app.frame().getByRole("button", { name: "Normalize" }).first().click();
     await app.settled();
-    // View All (Home) does not frame the curves yet: a middle drag pans to the keys, Ctrl middle drag stretches time.
+    // A middle drag pans to the keys, Ctrl middle drag stretches time.
     await r.drag([timeline.x + 230, 625], [timeline.x + 488, 625], { button: "middle" });
     await page.keyboard.down("Control");
     await r.drag([timeline.x + 488, 625], [timeline.x + 548, 625], { button: "middle" });
