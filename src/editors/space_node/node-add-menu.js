@@ -55,7 +55,8 @@ const added = (tree) => new Set([...Object.keys(tree.blenderClasses), 'NodeRerou
 export function greyMissingNodes(menu, tree) {
   addBabylonMenus(tree);
   const types = added(tree), runs = tree.runs ?? ((type) => types.has(type));
-  buttons(menu).forEach((b) => { if (b.operator === 'node.add_node' && !runs(b.properties?.type)) b.disabled = true; });
+  // A graph of Babylon's own is no tree of Blender's, whose poll asks for one: what it runs is all that counts.
+  buttons(menu).forEach((b) => { if (b.operator === 'node.add_node') b.disabled = !runs(b.properties?.type) || (!!tree.operate && !!b.disabled); });
 }
 
 // The region contract the editor's menus run through: its area's (blender-area.js), or for an editor without one an
