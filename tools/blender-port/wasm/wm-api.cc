@@ -995,6 +995,7 @@ EXPORT(wm_event_drop) const char *wm_event_drop(bContext *C, bool of_page)
   operator_popup_json();
   wm->op_undo_depth = 0;
   CTX_wm_window_set(C, win);
+  CTX_store_set(C, nullptr);
   modal_drop(wm, win, std::exchange(running_operators(), {}));
   if (std::exchange(in_handlers, false)) {
     BLI_pophead(&win->runtime->event_queue);

@@ -8,6 +8,7 @@
 #include <cfloat>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 #include <sstream>
@@ -1214,6 +1215,23 @@ static void button_applied(bContext *C, Button *but)
     RNA_property_update(C, &but->rnapoin, but->rnaprop);
   }
 }
+/* A button's context store (but->context) as the context's while this lives, copied as ui_apply_but_funcs_after copies it:
+ * what runs may open a popup in the button's place, which frees the button's. */
+struct ButtonContext {
+  bContext *C;
+  const bContextStore *previous;
+  /* A trap, which unwinds nothing here, leaves it. */
+  std::unique_ptr<const bContextStore> store;
+
+  ButtonContext(bContext *C, const bContextStore *context)
+      : C(C), previous(CTX_store_get(C)), store(context ? std::make_unique<const bContextStore>(*context) : nullptr)
+  {
+    if (store) {
+      CTX_store_set(C, store.get());
+    }
+  }
+  ~ButtonContext() { CTX_store_set(C, previous); }
+};
 EXPORT(ui_button_press) int ui_button_press(bContext *C, Button *but, int value)
 {
   if (!button_live(C, but)) {
@@ -1233,11 +1251,14 @@ EXPORT(ui_button_press) int ui_button_press(bContext *C, Button *but, int value)
   }
   else if (but->type == ButtonType::ViewItem) {
     /* As a click activates a view's item (interface_handlers.cc force_activate_view_item_but). */
-    CTX_store_set(C, but->context);
+    const ButtonContext context(C, but->context);
     static_cast<ButtonViewItem *>(but)->view_item->activate(*C);
-    CTX_store_set(C, nullptr);
   }
   button_applied(C, but);
+  /* What it ran (a property's update) may have opened a popup in the button's place. */
+  if (!button_live(C, but)) {
+    return 0;
+  }
   button_update(but);
   /* A menu item's value goes to the menu button that opened it (handle_button_return_submenu), by what it edits: its
    * region may have drawn again since. */
@@ -1284,9 +1305,8 @@ EXPORT(ui_view_item_drag) const char *ui_view_item_drag(bContext *C, Button *but
     WM_operator_py_idname(idname, ot->idname);
     json = std::string("{\"operator\":\"") + idname + "\",\"properties\":" + operator_values_json(properties) + "}";
   };
-  CTX_store_set(C, but->context);
+  const ButtonContext context(C, but->context);
   view_item_drag_start(*C, *static_cast<ButtonViewItem *>(but)->view_item);
-  CTX_store_set(C, nullptr);
   operator_call_handover = nullptr;
   return json.c_str();
 }
@@ -1304,9 +1324,10 @@ EXPORT(ui_view_item_context_menu) const char *ui_view_item_context_menu(bContext
   if (but->context) {
     layout.context_copy(but->context);
   }
-  CTX_store_set(C, but->context);
-  static_cast<ButtonViewItem *>(but)->view_item->build_context_menu(*C, layout.column(false));
-  CTX_store_set(C, nullptr);
+  {
+    const ButtonContext context(C, but->context);
+    static_cast<ButtonViewItem *>(but)->view_item->build_context_menu(*C, layout.column(false));
+  }
   block_layout_resolve(block);
   json = menu_json(C, block);
   return json.c_str();
@@ -1319,13 +1340,12 @@ EXPORT(ui_button_operator) int ui_button_operator(bContext *C, Button *but)
   if (!button_live(C, but)) {
     return int(OPERATOR_CANCELLED);
   }
-  const bContextStore *previous = CTX_store_get(C);
-  if (but->context) {
-    CTX_store_set(C, but->context);
-  }
   but->flag |= BUT_ACTIVE_OVERRIDE;
-  const wmOperatorStatus status = WM_operator_name_call_ptr(C, but->optype, but->opcontext, but->opptr, nullptr);
-  CTX_store_set(C, previous);
+  wmOperatorStatus status;
+  {
+    const ButtonContext context(C, but->context);
+    status = WM_operator_name_call_ptr(C, but->optype, but->opcontext, but->opptr, nullptr);
+  }
   /* The operator may have opened a popup in the button's place, which frees the menu that held it. */
   if (button_live(C, but)) {
     but->flag &= ~BUT_ACTIVE_OVERRIDE;
@@ -1334,17 +1354,17 @@ EXPORT(ui_button_operator) int ui_button_operator(bContext *C, Button *but)
   return int(status);
 }
 /* The context store a button's layout gave it (context_pointer_set: a panel's point cache, a modifier) made the
- * context's, for its operator run by the page's registry; returns the store it replaced, which
- * ui_context_store_restore gives back. */
-EXPORT(ui_button_context_push) const bContextStore *ui_button_context_push(bContext *C, Button *but)
+ * context's, for its operator run by the page's registry, until ui_button_context_pop takes the last one back. */
+static Vector<std::unique_ptr<ButtonContext>> &button_contexts()
 {
-  const bContextStore *previous = CTX_store_get(C);
-  if (button_live(C, but) && but->context) {
-    CTX_store_set(C, but->context);
-  }
-  return previous;
+  static Vector<std::unique_ptr<ButtonContext>> pushed;
+  return pushed;
 }
-EXPORT(ui_context_store_restore) void ui_context_store_restore(bContext *C, const bContextStore *store) { CTX_store_set(C, store); }
+EXPORT(ui_button_context_push) void ui_button_context_push(bContext *C, Button *but)
+{
+  button_contexts().append(std::make_unique<ButtonContext>(C, button_live(C, but) ? but->context : nullptr));
+}
+EXPORT(ui_button_context_pop) void ui_button_context_pop() { button_contexts().remove_last(); }
 /* After JS set a property button's value through RNA: its functions, as after a press. */
 EXPORT(ui_button_applied) void ui_button_applied(bContext *C, Button *but)
 {

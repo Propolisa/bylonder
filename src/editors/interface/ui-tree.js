@@ -44,11 +44,11 @@ export const buttonApplied = (C, button) => x.ui_button_applied(C, button.id);
 export const buttonOperator = (C, button) => x.ui_button_operator(C, button.id);
 // Runs fn with the context store a button's layout gave it (its panel's point cache, its modifier) as the context's.
 export function inButtonContext(C, button, fn) {
-  const previous = x.ui_button_context_push(C, button.id);
+  x.ui_button_context_push(C, button.id);
   try {
     return fn();
   } finally {
-    x.ui_context_store_restore(C, previous);
+    x.ui_button_context_pop();
   }
 }
 // A search button's items for `text`, as its search box lists them ([{ name, icon, disabled, active }]), and the one at

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
+import { BlenderMain, takeOperatorPopup } from '../src/bmesh/bmesh-wasm.js';
+import { buttonOperator, inButtonContext } from '../src/editors/interface/ui-tree.js';
 import { registered } from '../src/python/bpy_interface.js';
 import { blendData, contextStruct, setContextPointer, registerClass, unregisterClass, structFind, structIdentifier, structRna, inPythonContext } from '../src/python/bpy_rna.js';
 import { __class__, __kwargtrans__, set } from '../src/bl_py/org.transcrypt.__runtime__.js';
@@ -140,6 +141,30 @@ ob.rotation_euler.rotate(Euler([0, 0, -Math.PI / 2]));
 near(ob.rotation_euler, [0, 0, 0], 'Euler.rotate');
 assert.equal(ob.bound_box.__len__(), 8, 'a two-dimensional array by rows');
 assert.equal(ob.bound_box.__getitem__(-1).length, 3);
+
+// A popup's operator that opens a popup in its place, as a script's message box does: the context the operator's button
+// gives (context_pointer_set) lasts as long as it runs, run by the page or by the module.
+const labels = [], popup = (draw) => context.window_manager.popup_menu(draw, __kwargtrans__({ title: 'Test' }));
+registerClass(__class__('TEST_OT_popup', [types.Operator], {
+  bl_idname: 'test.popup',
+  bl_label: 'Open Popup',
+  execute: () => {
+    popup((self) => self.layout.label(__kwargtrans__({ text: 'Done' })));
+    labels.push(context.test_member?.name);
+    return set(['FINISHED']);
+  },
+}));
+const pressPopup = (press) => {
+  popup((self) => {
+    self.layout.context_pointer_set('test_member', ob);
+    self.layout.operator('test.popup');
+  });
+  const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? []).flatMap(buttons));
+  press(buttons({ children: [JSON.parse(takeOperatorPopup().text)].flat() }).find((button) => button.operator));
+};
+pressPopup((button) => inButtonContext(blender.C, button, () => ops.test.popup('EXEC_DEFAULT')));
+pressPopup((button) => buttonOperator(blender.C, button));
+assert.deepEqual(labels, [ob.name, ob.name]);
 
 // No identifier is an enum's value only where it holds a set of them.
 assert.throws(() => { ob.rotation_mode = ''; }, (error) => /enum "" not found/.test(error.__args__[0]));
