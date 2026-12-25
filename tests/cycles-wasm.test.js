@@ -2,7 +2,7 @@
 // on first use, its add-on enabled, and Blender's render operator rendering Window Light (examples/rendering) with it at
 // a few samples into a Render Result read through the view transform (wasm/render-api.cc), as desktop Blender 5.2's
 // Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same; faces of two
-// materials each in its own; and the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object.
+// materials each in its own; a large mesh; and the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -108,6 +108,16 @@ main.run('script.python_file_run', { filepath: '/strips.py' });
 const strips = render(), at = (x, y) => strips.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
 const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > b ? 0 : 1; });
 assert.deepEqual(seen, PATTERN, `each strip renders its own material: ${seen.join('')}, not ${PATTERN.join('')}`);
+// A mesh of 720000 triangles, whose BVH Embree builds in blocks of the system's memory, covers the strips in red.
+files.set('/large.py', new TextEncoder().encode(`import bpy
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=600, y_subdivisions=600, size=10, location=(4, 0.5, 1))
+bpy.context.object.data.materials.append(bpy.data.materials['Red'])
+`));
+main.run('script.python_file_run', { filepath: '/large.py' });
+const large = render();
+assert.ok(large.every((value, i) => (i % 4 === 0 ? value > 200 : i % 4 === 3 || value < 50)), `a large mesh renders red, not ${large.slice(0, 3)}`);
+files.set('/large.py', new TextEncoder().encode('import bpy\nbpy.data.objects.remove(bpy.context.object)'));
+main.run('script.python_file_run', { filepath: '/large.py' });
 x.free(size);
 // The 3D View looking down on the strips, 8 by 1 units, refines to all its samples, and again after the strips moved up
 // out of the lower half, without asking for more than Blender's viewport does (view_update, view_draw).

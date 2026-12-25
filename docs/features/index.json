@@ -336,8 +336,7 @@
    "tests/cycles-wasm.test.js",
    "tests/threads-wasm.test.js",
    "tests/cycles-webgpu-ir.test.js",
-   "tests/cycles-webgpu-kernels.test.js",
-   "tests/cycles-webgpu-rewrite.test.js"
+   "tests/cycles-webgpu-kernels.test.js"
   ],
   "limits": [
    "Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.",

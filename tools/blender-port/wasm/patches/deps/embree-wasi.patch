@@ -1,3 +1,38 @@
+--- a/common/sys/alloc.cpp
++++ b/common/sys/alloc.cpp
+@@ -345,6 +345,24 @@ namespace embree
+     return true;
+   }
+ 
++#if defined(__wasi__) // wasi: its mmap is a malloc with a header before it, on no page's start, and munmap frees only all of it
++  void* os_malloc(size_t bytes, bool& hugepages)
++  {
++    hugepages = false;
++    if (bytes == 0) return nullptr;
++    void* ptr = aligned_alloc(PAGE_SIZE_4K,(bytes+PAGE_SIZE_4K-1) & ~size_t(PAGE_SIZE_4K-1));
++    if (ptr == nullptr) throw std::bad_alloc();
++    return ptr;
++  }
++
++  size_t os_shrink(void* ptr, size_t bytesNew, size_t bytesOld, bool hugepages) {
++    return bytesOld;
++  }
++
++  void os_free(void* ptr, size_t bytes, bool hugepages) {
++    free(ptr);
++  }
++#else
+   void* os_malloc(size_t bytes, bool& hugepages)
+   { 
+     if (bytes == 0) {
+@@ -405,6 +423,7 @@ namespace embree
+     if (munmap(ptr,bytes) == -1)
+       throw std::bad_alloc();
+   }
++#endif
+ 
+   /* hint for transparent huge pages (THP) */
+   void os_advise(void* pptr, size_t bytes)
 --- a/common/sys/sysinfo.cpp
 +++ b/common/sys/sysinfo.cpp
 @@ -699,9 +699,13 @@ namespace embree

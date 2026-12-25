@@ -151,7 +151,8 @@ def dependencies(build, deps, build_all=True):
         return path
 
     def built(name, dep, source, uses):
-        """The dependency built by its script into <name>-<tag>-build, again when the script or what it uses changes."""
+        """The dependency built by its script into <name>-<tag>-build, again when the script, what it uses or the
+        source's patches change."""
         out = source + '-build'
         script = os.path.join(HERE, dep['build']['script'])
         # The script, the helpers beside it (deps/clang-wasi, deps/config.site-cpython) but the other scripts, and the
@@ -160,7 +161,9 @@ def dependencies(build, deps, build_all=True):
                    *(os.path.join(HERE, p) for p in dep['build'].get('inputs', []))]
         digest = hashlib.sha1(b''.join(open(p, 'rb').read() for p in scripts if os.path.isfile(p)) + ' '.join(map(os.path.realpath, uses)).encode()).hexdigest()[:16]
         stamp = os.path.join(out, '.built')
-        if not (os.path.exists(stamp) and open(stamp).read() == digest):
+        patched = os.path.join(source, '.patches')
+        repatched = os.path.exists(patched) and os.path.exists(stamp) and os.path.getmtime(patched) > os.path.getmtime(stamp)
+        if repatched or not (os.path.exists(stamp) and open(stamp).read() == digest):
             print(f'{name}: building with {dep["build"]["script"]}', file=sys.stderr, flush=True)
             # From a clean directory: a build system an earlier script configured keeps that script's toolchain.
             shutil.rmtree(out, ignore_errors=True)
