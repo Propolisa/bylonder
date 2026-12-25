@@ -419,7 +419,7 @@ export async function instantiate(url, threads = hardwareThreads(), options) {
     try {
       workers = pool;
       bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
-      spawn = await startThreads(module, memory, workers, { ...options, files, serve });
+      spawn = await startThreads(module, memory, workers, { ...options, threads, files, serve });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;
       console.warn(threadsError);

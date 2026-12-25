@@ -33,7 +33,7 @@ var threadSpawn = (control) => {
     return -6;
   };
 };
-async function startThreads(module, memory, count, { wait = 3e4, worker: file = new URL("./wasm-thread.js", import.meta.url), files: files2, serve } = {}) {
+async function startThreads(module, memory, count, { threads = count, wait = 3e4, worker: file = new URL("./wasm-thread.js", import.meta.url), files: files2, serve } = {}) {
   const control = new SharedArrayBuffer(4 * (1 + SLOT * count));
   const workers = [];
   const started2 = Promise.all(Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
@@ -43,7 +43,7 @@ async function startThreads(module, memory, count, { wait = 3e4, worker: file = 
     const ready = () => (isNode && worker.unref(), resolve());
     listen("message", (data) => data.files ? serve() : !data.error ? ready() : data.starting ? reject(Error(`thread ${i}: ${data.error}`)) : console.error(`thread ${i}: ${data.error}`));
     listen("error", (error) => reject(Error(`thread ${i}: ${error.message || "its worker did not load"}`)));
-    worker.postMessage({ module, memory, control, count, slot: 1 + i * SLOT, files: files2, index: i });
+    worker.postMessage({ module, memory, control, threads, slot: 1 + i * SLOT, files: files2, index: i });
   })));
   let timer;
   const late = new Promise((_, reject) => {
@@ -525,7 +525,7 @@ async function instantiate(url, threads = hardwareThreads(), options) {
     try {
       workers = pool;
       bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
-      spawn = await startThreads(module, memory, workers, { ...options, files: files2, serve });
+      spawn = await startThreads(module, memory, workers, { ...options, threads, files: files2, serve });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;
       console.warn(threadsError);
