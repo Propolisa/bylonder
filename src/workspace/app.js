@@ -58,7 +58,7 @@ mountTouch(window, { scale: {
   preview: (value) => showScale([document, frame?.contentDocument], value),
   commit: (value) => frame?.contentWindow.postMessage({ channel, type: "ui-scale", payload: value }, location.origin),
 } });
-const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), workspacesChanged: (list, name) => { Object.assign(project.settings, { workspaces: list, workspace: name }); markDirty(false); }, send: (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
+const topbar = mountTopbar({ dock, examples, openExample: (example) => openExample(example), newProject: () => $("new-project").click(), recentProjects: () => repo.list(), openProject: (id) => { $("project").value = id; $("project").dispatchEvent(new Event("change")); }, openBlend: (file) => openBlend(file), openFile: () => storageUI.askPlace("open"), saveAs: () => storageUI.askPlace("saveAs"), recoverLastSession: () => recoverLastSession(), recoverAutoSave: () => recoverAutoSave(), sceneWindow: () => frame?.contentWindow?.__bylonder, findMissingFiles: () => findMissingFiles(missingFiles, { ask: true }), workspacesChanged: (list, name) => { Object.assign(project.settings, { workspaces: list, workspace: name }); markDirty(false); }, send: (type, payload) => (type === "screen" ? toScene(type, payload) : command(type, payload)), sceneTopbar: () => frame?.contentWindow?.__bylonder?.topbar });
 // The error tray (windowmanager/wm-errors.js): the scene window's errors come as messages; this page's go to its Info log too.
 const toScene = (type, payload) => frame?.contentWindow.postMessage({ channel, type, payload }, location.origin);
 const showError = mountErrorTray({ showLog: () => toScene("invoke", "screen.info_log_show"), reload: () => location.reload(), reset: topbar.confirmReset });
@@ -401,6 +401,10 @@ async function remove(path, isFolder) {
 const store = () => folder ?? blendFile ?? repo;
 // The running scene's state into the project, as it will be saved or run again.
 const running = () => frame && $("run-status").textContent === "Running";
+// What a menu asks of the scene (a render, an export, a .blend), kept while it loads until it runs.
+const commands = [];
+const loading = () => /^(Preparing modules|Running createScene)/.test($("run-status").textContent);
+const command = (type, payload) => { if (running()) toScene(type, payload); else if (loading()) commands.push([type, payload]); };
 const takeScene = async () => { if (running()) ({ state: project.overrides, animation: project.animation } = await sceneSnapshot()); };
 // Before another project opens: whether the open one's unsaved changes may go, as Blender asks before closing a file.
 const keepChanges = () => !dirty || confirm(`Discard the unsaved changes to ${project.name}?`);
@@ -935,9 +939,10 @@ window.addEventListener("message", (e) => {
   if (type === "running" || type === "run-error") requestAnimationFrame(() => requestAnimationFrame(() => { reveal(); setTimeout(code, 0); }));
   // A folder's project always has its .blend: one opened without it gets it once the scene runs.
   if (type === "running" && folder && !folder.savedBlend) save().catch(failure);
-  if (type === "running") { topbar.connect(); $("run-status").textContent = "Running"; frame.contentWindow.postMessage({channel,type:"render-settings",payload:renderSettings()},location.origin); }
+  if (type === "running") { topbar.connect(); $("run-status").textContent = "Running"; toScene("render-settings", renderSettings()); commands.splice(0).forEach((asked) => toScene(...asked)); }
   if (type === "run-error") {
     $("run-status").textContent = "Run failed";
+    commands.length = 0;
     log(payload.message, "error");
   }
   if (type === "console") log(payload.text, payload.level);
@@ -1381,7 +1386,7 @@ const saveFile = action(async () => {
 const storageUI = mountStorageUI($("file-title"), file, {
   rename: renameProject,
   save: saveFile,
-  download: () => frame?.contentWindow?.postMessage({ channel, type: "save-blend", payload: { name: project.name } }, location.origin),
+  download: () => command("save-blend", { name: project.name }),
   reconnect,
   open: openBlendOnDisk,
   saveAs: saveBlendOnDisk,
