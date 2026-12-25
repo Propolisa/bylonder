@@ -256,7 +256,8 @@ for (const { uiType, spacetype, subtype } of types) {
     area.refresh();
     for (const { type } of regions) {
       if (DRAWN_BY_PAGE[uiType]?.includes(type)) continue;
-      assert.ok(area.draw(type).draw, `${uiType}: region ${type} draws, the ${time} time`);
+      const { draw } = area.draw(type), wrong = draw?.find(({ color = [], inner = [], outline = [] }) => [color, inner, outline].flat().some((v) => !(v >= 0 && v <= 1)));
+      assert.ok(draw && !wrong, `${uiType}: region ${type} draws, the ${time} time, in colors (${JSON.stringify(wrong)})`);
     }
     // Laying out its headers and panels tags no other area: each redraw of the whole window would lay them out again.
     window.tick();
@@ -289,7 +290,10 @@ const seen = { x: 0, y: 0, width: 800, height: 400 };
 strips.regionsShown([RGN_TYPE_WINDOW, RGN_TYPE_PREVIEW]);
 strips.layout({ ...seen, height: 800 }, { [RGN_TYPE_WINDOW]: seen, [RGN_TYPE_PREVIEW]: { ...seen, y: 400 } });
 strips.refresh();
-script(({ scene }) => { [...scene.sequence_editor.strips_all].forEach((strip) => { strip.select = true; }); });
+// A strip's thumbnail is asked for once its picture was rendered.
+script(({ scene, space_data: space }) => { space.timeline_overlay.thumbnail_display_style = 'STRIP_ENDS'; scene.frame_set(60); });
+strips.draw(RGN_TYPE_PREVIEW);
+script(({ scene }) => { scene.frame_set(1); [...scene.sequence_editor.strips_all].forEach((strip) => { strip.select = true; }); });
 const timeline = strips.draw(RGN_TYPE_WINDOW).draw, bodies = timeline.filter(({ op, inner }) => op === 'roundbox' && inner[3] > 0);
 assert.ok(bodies.some(({ inner }) => inner[0] > 0.9 && inner[1] < 0.1), `the color strip's band is its color (${JSON.stringify(bodies.map(({ inner }) => round(inner)))})`);
 assert.ok(timeline.some(({ op, outline, inner }) => op === 'roundbox' && inner[3] === 0 && outline[3] > 0), 'selected strips have their outlines');

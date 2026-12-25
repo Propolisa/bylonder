@@ -304,9 +304,14 @@ static Vector<int> corners(const GPUPrimType prim, const int num)
   return list;
 }
 
-/* The color transform of a frame's draw (IMB_colormanagement_setup_glsl_draw_from_space, which binds its shader). */
-static std::optional<ColormanageProcessor> image_transform;
-static bool image_transform_predivide = false;
+/* The color transforms of a frame's draw (IMB_colormanagement_setup_glsl_draw_from_space, which binds its shader): the
+ * display's, after one to scene linear where the region's viewport holds the frame, which it blends in those colors. */
+struct ImageTransform {
+  ColormanageProcessor display;
+  bool predivide;
+  std::optional<ColormanageProcessor> linear = std::nullopt;
+};
+static std::optional<ImageTransform> image_transform;
 
 /* Pixels shown on a rectangle of the region. */
 static void image_record(const float2 &from, const float2 &to, const int2 &size, Array<uchar4, 0> pixels, const rcti &clip)
@@ -330,12 +335,13 @@ static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &co
   const float2 texels = float2(image->size) * (uv[1] - uv[0]) / (pos[1] - pos[0]), texels_per_pixel = math::abs(texels);
   const auto texel_at = [&](const float at, const int axis) { return uv[0][axis] * image->size[axis] + (at - pos[0][axis]) * texels[axis]; };
   int2 size = int2(to - from);
-  clip = {int(from.x), int(to.x), int(from.y), int(to.y)};
+  const rcti shown = {int(from.x), int(to.x), int(from.y), int(to.y)};
   for (const int axis : IndexRange(2)) {
     if (texels_per_pixel[axis] >= 1.0f || texels_per_pixel[axis] == 0.0f) {
       continue;
     }
-    /* Out to whole texels, within the clip. */
+    /* Out to whole texels, clipped to what shows. */
+    clip = shown;
     const float2 at(texel_at(from[axis], axis), texel_at(to[axis], axis));
     const float first = std::max(floorf(math::reduce_min(at)), 0.0f), last = std::min(ceilf(math::reduce_max(at)), float(image->size[axis]));
     size[axis] = std::max(int(last - first), 1);
@@ -353,20 +359,32 @@ static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &co
   };
   const Array<int> columns = texels_along(0), rows = texels_along(1);
   const bool premultiplied = GPU_blend_get() == GPU_BLEND_ALPHA_PREMULT || (image_transform && image->is_float);
+  const bool linear = image_transform && image_transform->linear;
   const bool opaque = GPU_blend_get() == GPU_BLEND_NONE && region_target() == RegionTarget::Region;
   Array<uchar4, 0> pixels(int64_t(size.x) * size.y);
   threading::parallel_for(IndexRange(size.y), 16, [&](const IndexRange range) {
     Array<float4> row_pixels(range.size() * size.x);
     region_image_sample(columns, rows.as_span().slice(range.start() * mean.y, range.size() * mean.y), mean, row_pixels);
+    if (linear) {
+      image_transform->linear->apply(&row_pixels[0].x, size.x, int(range.size()), 4, image_transform->predivide);
+      for (float4 &c : row_pixels) {
+        c = image->is_float ? c : float4(float3(c) * c.w, c.w);
+      }
+    }
     if (image_transform) {
-      image_transform->apply(&row_pixels[0].x, size.x, int(range.size()), 4, image_transform_predivide);
+      image_transform->display.apply(&row_pixels[0].x, size.x, int(range.size()), 4, !linear && image_transform->predivide);
     }
     for (const int64_t i : row_pixels.index_range()) {
       float4 c = row_pixels[i] * color;
       if (desaturate != 0.0f) {
         c = math::interpolate(c, float4(float3(math::dot(float3(c), float3(0.2126f, 0.7152f, 0.0722f))), c.w), desaturate);
       }
-      if (premultiplied && c.w > 0.0f) {
+      if (linear) {
+        /* Its color over black is as shown; what is behind it shows through no more than that leaves room for. */
+        const float3 shown = math::clamp(float3(c), 0.0f, 1.0f);
+        c = float4(shown, std::max(c.w, math::reduce_max(shown)));
+      }
+      if ((linear || premultiplied) && c.w > 0.0f) {
         c = float4(float3(c) / c.w, c.w);
       }
       if (opaque) {
@@ -761,10 +779,14 @@ void region_draw(const RegionDraw &draw)
     pick_shapes(positions, depths, list, size, line_width);
     return;
   }
-  const bool colored = draw.has("color");
+  const bool colored = draw.has("color"), flat = shader.find("flat_color") != StringRef::not_found;
   const auto color_at = [&](const int first) {
     if (!colored) {
       return uniform;
+    }
+    /* A flat color is the last corner's; the others' may be unset. */
+    if (flat) {
+      return color_of(list[first + size - 1]);
     }
     float4 sum(0.0f);
     for (const int i : IndexRange(size)) {
@@ -803,10 +825,9 @@ void region_draw(const RegionDraw &draw)
 /* A frame drawn in a scene's colors (the Sequencer's preview, a movie clip): Blender's color management binds a shader of
  * its transform, which here is its CPU processor, applied to the pixels the region shows. */
 
-static void image_transform_bind(ColormanageProcessor &&processor, const bool predivide)
+static void image_transform_bind(gpu::ImageTransform &&transform)
 {
-  gpu::image_transform.emplace(std::move(processor));
-  gpu::image_transform_predivide = predivide;
+  gpu::image_transform.emplace(std::move(transform));
   immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_COLOR);
   immUniformColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
@@ -821,14 +842,14 @@ bool IMB_colormanagement_setup_glsl_draw_from_space(const ColorManagedViewSettin
                                                     ColorManagedDisplaySpace display_space,
                                                     float /*opacity*/)
 {
-  image_transform_bind(ColormanageProcessor::display_processor_new(view_settings, display_settings, display_space, false,
-                                                                   from_colorspace ? from_colorspace->name().c_str() : nullptr),
-                       predivide);
+  image_transform_bind({ColormanageProcessor::display_processor_new(view_settings, display_settings, display_space, false,
+                                                                    from_colorspace ? from_colorspace->name().c_str() : nullptr),
+                        predivide});
   return true;
 }
 
 /* port-override: what a region's viewport holds is in scene linear colors, which the viewport displays by the settings it
- * was given (the scene's); the image goes through both transforms at once. */
+ * was given (the scene's); the image goes through both transforms as it is drawn. */
 static struct {
   const ColorManagedViewSettings *view;
   const ColorManagedDisplaySettings *display;
@@ -842,9 +863,10 @@ void GPU_viewport_colorspace_set(GPUViewport * /*viewport*/,
 }
 bool IMB_colormanagement_setup_glsl_draw_to_scene_linear(const char *from_colorspace_name, const bool predivide)
 {
-  image_transform_bind(ColormanageProcessor::display_processor_new(viewport_colors.view, viewport_colors.display, DISPLAY_SPACE_DRAW,
-                                                                   false, from_colorspace_name),
-                       predivide);
+  image_transform_bind({ColormanageProcessor::display_processor_new(viewport_colors.view, viewport_colors.display),
+                        predivide,
+                        ColormanageProcessor::colorspace_processor_new(
+                            from_colorspace_name, IMB_colormanagement_role_colorspace_name_get(COLOR_ROLE_SCENE_LINEAR))});
   return true;
 }
 void IMB_colormanagement_finish_glsl_draw()
