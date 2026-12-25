@@ -129,7 +129,16 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   const releaseBack=onBack(()=>state.drawer!==null&&(state.drawer=null,true));
   const closeMenu=()=>menuElement?.close();
   const openMenu=()=>{if(!menuElement.open)menuElement.showModal();};
+  // An area split off goes with its editor; the screens keep theirs.
+  const removeSplits=()=>{
+    const own=new Set([...ids.slice(0,baseCount),...Object.values(screens).flatMap(({extras=[]})=>extras.map(([id])=>id))]);
+    for(const id of ids.filter(id=>!own.has(id))){
+      instances.get(id)?.dispose?.();instances.delete(id);panels.get(id).remove();panels.delete(id);headers.delete(id);
+      ids.splice(ids.indexOf(id),1);items.splice(items.findIndex(item=>item.id===id),1);
+    }
+  };
   const reset=()=>{
+    removeSplits();
     saved={remember:state.remember};state.layout=initialLayout();state.tree=structuredClone(tree());state.focus=defaultFocus;
     persist();closeMenu();host.dispatchEvent(new CustomEvent('dock-reset',{bubbles:true}));
   };

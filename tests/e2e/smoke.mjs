@@ -1771,6 +1771,7 @@ const checks = {
     await app.until((b, views) => b.views.all.length === views + 1, views);
     await app.locator('.bl-view3d-header:visible [data-value="WIREFRAME"]').nth(1).click();
     assert.deepEqual(await app.bylonder((b) => b.views.all.filter((v) => v.nav && v.canvas.offsetParent).map((v) => v.state.shading).sort()), ["solid", "wire"]);
+    assert.equal(await app.bylonder((b) => { b.dock.reset(); return b.views.all.length; }), views, "Reset Layout closes the split view");
   },
 
   // docs/lava-material.md: a UV sphere displaced by a Clouds texture, then a lava material made from Blender's nodes in
