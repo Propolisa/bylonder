@@ -13,6 +13,8 @@ export const RIGHT_CLICK_DELAY = 800;
 // The hold's ring shows once a still finger has stayed this long (a platform's long press), never for a tap.
 export const RING_DELAY = 300;
 const TOOLTIP_DELAY = 400, TAP_TIME = 300, SCALE_RANGE = [0.5, 2];
+// A hold's timer this late ran on a page that was busy: the finger's lift may wait behind it, and gets as long to come.
+const LATE = 50;
 // Blender's drag threshold for a tablet (U.drag_threshold_tablet): the nearest of its inputs to a finger.
 const THRESHOLD = 10;
 // Elements whose touches are their own: the touch layer's own controls, and a playing game's canvas (the Export editor's Game mode),
@@ -111,18 +113,22 @@ export function installTouch(win, { ui, scale, keys, input = {} }) {
   }
   const carry = (phase, at) => first.carry?.dispatchEvent(new win.CustomEvent('bl-hold-drag', { detail: { phase, x: at.clientX, y: at.clientY } }));
   const drop = (phase, at) => { carry(phase, at); first.carry = null; };
+  const onceHeld = (delay, run) => {
+    const due = performance.now() + delay;
+    timers.push(setTimeout(() => (performance.now() - due < LATE ? run() : timers.push(setTimeout(run, LATE))), delay));
+  };
   function startHold() {
     const point = { x: first.down.clientX, y: first.down.clientY }, tip = tooltipOf(first.down.target);
-    timers.push(setTimeout(() => mode === 'pending' && ui.hold(point), RING_DELAY));
-    timers.push(setTimeout(() => {
+    onceHeld(RING_DELAY, () => mode === 'pending' && ui.hold(point));
+    onceHeld(TOOLTIP_DELAY, () => {
       if (mode !== 'pending') return;
       first.carry = first.down.target.closest?.(CARRIES) ?? null;
       carry('arm', first.down);
       if (!tip) return;
       mode = 'tooltip';
       ui.tooltip(tip, point);
-    }, TOOLTIP_DELAY));
-    timers.push(setTimeout(() => (mode === 'pending' || mode === 'tooltip') && rightClick(), RIGHT_CLICK_DELAY));
+    });
+    onceHeld(RIGHT_CLICK_DELAY, () => (mode === 'pending' || mode === 'tooltip') && rightClick());
   }
 
   // Two or more fingers: the trackpad over a view, Resolution Scale over UI.

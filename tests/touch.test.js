@@ -107,6 +107,17 @@ function setup(input) {
   assert.deepEqual(types(win.ui), ['pointermove', 'pointerdown:2', 'pointerup:2', 'contextmenu:2']);
   touchEvent(win, 'pointerup', 1, 100, 100, win.ui);
 }
+// A tap on a page too busy to take its lift in time is still a tap, not a hold.
+{
+  const { win, log, types } = setup();
+  win.target = win.ui;
+  touchEvent(win, 'pointerdown', 1, 100, 100, win.ui);
+  for (const until = performance.now() + 900; performance.now() < until;);
+  await wait(1);
+  touchEvent(win, 'pointerup', 1, 100, 100, win.ui);
+  await wait(100);
+  assert.deepEqual([log.ui, log.holds.includes(true), types(win.ui)], [[], false, ['pointermove', 'pointerdown', 'pointerup']]);
+}
 // Lifted after the tooltip: it stays, and the next tap only closes it.
 {
   const { win, log, types } = setup();
