@@ -194,7 +194,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     if (!read) return;
     if (read.background.join() !== colors.background.join()) drawn = '';
     colors = read;
-    Object.assign(label.style, { color: cssColor(colors.text), textShadow: `0 0 2px ${cssColor(colors.shadow)}` });
+    Object.assign(label.style, { color: cssColor(colors.text), webkitTextStrokeColor: cssColor([...colors.shadow.slice(0, 3), 0.4]) });
   };
   let drawn = '';
   const drawGizmo = () => {

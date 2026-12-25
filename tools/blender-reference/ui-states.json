@@ -155,7 +155,7 @@
     { "name": "Type in the console", "in": "CONSOLE", "type": "C.object.location.y = 2\n" },
     { "name": "Move 1 along Z", "in": "VIEW_3D", "keys": ["g", "z", "1", "Enter"] }
   ] },
-  { "id": "2d-animation", "name": "2D Animation", "template": "2D_Animation", "steps": [
+  { "id": "2d-animation", "name": "2D Animation", "template": "2D_Animation", "strokes": true, "steps": [
     { "name": "Draw a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
     { "name": "Ten frames on", "in": "DOPESHEET", "keys": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"] },
     { "name": "Draw on frame 11", "in": "VIEW_3D", "at": [0.4, 0.35], "drag": [[0.5, 0.3], [0.6, 0.35]] },
@@ -165,7 +165,7 @@
     { "name": "Move them 1 along X", "in": "VIEW_3D", "keys": ["g", "x", "1", "Enter"] },
     { "name": "Draw Mode", "in": "VIEW_3D", "keys": ["Tab"] }
   ] },
-  { "id": "2d-full-canvas", "name": "2D Full Canvas", "template": "2D_Animation", "steps": [
+  { "id": "2d-full-canvas", "name": "2D Full Canvas", "template": "2D_Animation", "strokes": true, "steps": [
     { "name": "Draw a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
     { "name": "Draw another", "in": "VIEW_3D", "at": [0.4, 0.35], "drag": [[0.5, 0.3], [0.6, 0.35]] },
     { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },

@@ -78,12 +78,14 @@ const REGION_SETTINGS = {
   tab: { get: ({ type }, region) => (type === 'UI' && cString(x.wm_region_category(region))) || null, set: (region, tab) => withString(tab, (p) => x.wm_region_category_set(region, p)) },
 };
 
-// What RNA does not have of a space: where an Image Editor or a Movie Clip Editor shows its image, and the tab chosen in
-// a Properties editor.
-const offset = (area) => { const at = x.wm_area_offset(area) >>> 0; return at ? new Float32Array(x.memory.buffer, at, 2) : null; };
+// What an area keeps beside its space: whether its header shows its menus or folds them into one (Area.show_menus), and
+// what RNA does not have: where an Image Editor or a Movie Clip Editor shows its image, and the tab chosen in a Properties
+// editor.
+const offset = (area) => { const at = x.wm_area_offset(area); return at ? new Float32Array(x.memory.buffer, at >>> 0, 2) : null; };
 const AREA_SETTINGS = {
-  offset: { get: (area) => plain(offset(area)), set: (area, value) => offset(area)?.set(value) },
-  tab: { get: (area) => { const tab = x.wm_area_tab(area); return tab < 0 ? null : tab; }, set: (area, tab) => x.wm_area_tab_set(area, tab) },
+  menus: { get: (area) => area.show_menus, set: (area, shown) => { area.show_menus = shown; } },
+  offset: { get: (area) => plain(offset(pointer(area))), set: (area, value) => offset(pointer(area))?.set(value) },
+  tab: { get: (area) => { const tab = x.wm_area_tab(pointer(area)); return tab < 0 ? null : tab; }, set: (area, tab) => x.wm_area_tab_set(pointer(area), tab) },
 };
 
 /** All of an area's settings: { path: value }, an array or a set of flags as a list. */
@@ -96,7 +98,7 @@ export function areaSettings(area) {
     }
   }
   for (const [name, { get }] of Object.entries(AREA_SETTINGS)) {
-    const value = get(pointer(area));
+    const value = get(area);
     if (value !== null) settings[name] = value;
   }
   // The tab shown, which `tab` gives where the context has it.
@@ -127,7 +129,7 @@ export function setAreaSettings(area, settings) {
       continue;
     }
     if (path in AREA_SETTINGS) {
-      AREA_SETTINGS[path].set(pointer(area), value);
+      AREA_SETTINGS[path].set(area, value);
       continue;
     }
     const owner = names.reduce((struct, key) => struct?.[key], space);

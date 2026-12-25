@@ -300,6 +300,7 @@ assert.equal(objects(), before + 1, 'one duplicate');
     for (const [path, value] of Object.entries(space)) if (!missing(path, value) && !fitted(path, value, now[path]) && !near(value, now[path])) wrong.push([name, ui_type, path, value, now[path]]);
     const toolHeader = space['regions.TOOL_HEADER.shown'], setting = inArea((area) => area.spaces.active.show_region_tool_header);
     if (toolHeader !== undefined && setting !== toolHeader) wrong.push([name, ui_type, 'show_region_tool_header', toolHeader, setting]);
+    if (now.menus !== (space.menus ?? true)) wrong.push([name, ui_type, 'menus', space.menus ?? true, now.menus]);
   });
   assert.deepEqual(wrong, [], 'an area takes what a screen gives it');
   const { inArea, place } = areaOf('DOPESHEET'), [first, second] = ['first', 'second'].map((screen) => ({ id: 'DOPESHEET', screen, space: { mode: 'ACTION' } }));

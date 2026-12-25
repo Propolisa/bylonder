@@ -112,20 +112,17 @@ canvas,.bl-area-main,.bl-outliner{--bl-touch:list;touch-action:none}
 /* The toolbar scrolls up and down; a drag sideways is Blender's, which opens a tool group's flyout. */
 .bl-toolbar{touch-action:pan-y}
 /* A bar whose items do not fit (the topbar, a header, the status bar) scrolls sideways, a whole item at a time, and
-   fades at an end with more beyond it: the fades follow the scroll (a scroll timeline, inactive with nothing to
-   scroll). */
+   fades at an end with more beyond it, the more the more there is (ED_region_draw_overflow_indication): the fades follow
+   the scroll (a scroll timeline, inactive with nothing to scroll). */
 @property --bl-fade-start{syntax:'<length>';inherits:false;initial-value:0px}
 @property --bl-fade-end{syntax:'<length>';inherits:false;initial-value:0px}
 #appbar,.bl-statusbar,.dock-header-content{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
   mask-image:linear-gradient(to right,transparent,#000 var(--bl-fade-start),#000 calc(100% - var(--bl-fade-end)),transparent);
-  animation:bl-scroll-fade linear both;animation-timeline:scroll(self inline)}
+  animation:bl-scroll-fade-start linear both,bl-scroll-fade-end linear both;animation-timeline:scroll(self inline);
+  animation-range:0 var(--bl-overflow-ramp),calc(100% - var(--bl-overflow-ramp)) 100%}
 :is(#appbar,.bl-statusbar,.dock-header-content,#workspace-tabs)>*{flex-shrink:0;white-space:nowrap}
-@keyframes bl-scroll-fade{
-  from{--bl-fade-start:0px;--bl-fade-end:calc(var(--bl-row)*2)}
-  4%{--bl-fade-start:calc(var(--bl-row)*2)}
-  96%{--bl-fade-end:calc(var(--bl-row)*2)}
-  to{--bl-fade-start:calc(var(--bl-row)*2);--bl-fade-end:0px}
-}
+@keyframes bl-scroll-fade-start{to{--bl-fade-start:var(--bl-overflow-fade)}}
+@keyframes bl-scroll-fade-end{from{--bl-fade-end:var(--bl-overflow-fade)}}
 .bl-icon{display:inline-block;width:16px;height:16px;flex-shrink:0;background:currentColor;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;vertical-align:middle}
 .bl-icon.blank{background:none}.bl-icon.obj{color:var(--bl-obj)}.bl-icon.data{color:var(--bl-data)}.bl-icon.mod{color:var(--bl-mod)}.bl-icon.shading{color:var(--bl-shading)}
 .bl-icon-button{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 3px;border:0;border-radius:var(--bl-radius);background:transparent;color:var(--bl-text);cursor:pointer}

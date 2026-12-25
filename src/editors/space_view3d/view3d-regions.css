@@ -39,11 +39,16 @@
 .bl-sidebar[hidden]{display:none}
 .bl-sidebar .bl-region-panels{flex:1;min-width:0;overflow:auto;padding-top:calc(var(--bl-row)*.2);pointer-events:auto}
 .bl-sidebar .bl-region-panels:not(:hover){scrollbar-width:none}
-.bl-region-tabs{display:flex;flex-direction:column;gap:2px;width:var(--bl-row);padding-top:calc(var(--bl-row)*.2);pointer-events:auto}
-.bl-region-tab{writing-mode:vertical-rl;padding:calc(var(--bl-row)*.4) 0;border:0;border-radius:calc(var(--bl-row)*.2) 0 0 calc(var(--bl-row)*.2);background:var(--bl-back);color:var(--bl-text-dim);font:inherit;cursor:default}
+.bl-region-tabs{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--bl-tab-radius);width:var(--bl-row);padding:calc(var(--bl-row)*.25) calc(var(--bl-row)*.15) 0 0;pointer-events:auto}
+.bl-region-tab{writing-mode:vertical-rl;padding:calc(var(--bl-row)*.4) 0;border:0;border-radius:var(--bl-tab-radius);background:var(--bl-wcol-tab);box-shadow:inset 0 0 0 1px var(--bl-wcol-tab-outline);color:var(--bl-wcol-tab-text);font:inherit;cursor:default}
+.bl-region-tab:hover{background:var(--bl-wcol-tab-hover)}
+.bl-region-tab[aria-selected=true]{background:var(--bl-wcol-tab-sel);color:var(--bl-wcol-tab-text-sel)}
+/* Beside the main region the tabs join the panels, over a column of their own (panel_category_tabs_draw_all). */
+.bl-side-region>.bl-region-tabs{background:var(--bl-navigation-bar)}
+.bl-side-region>.bl-region-tabs>.bl-region-tab{border-radius:0 var(--bl-tab-radius) var(--bl-tab-radius) 0}
 /* At an area's left edge the tabs are on its outer side, read upwards. */
+.bl-left-region>.bl-region-tabs{padding-right:0;padding-left:calc(var(--bl-row)*.15)}
 .bl-left-region .bl-region-tab{transform:rotate(180deg)}
-.bl-region-tab[aria-selected=true]{background:var(--bl-panel);color:var(--bl-text)}
 
 /* The asset shelf (RGN_TYPE_ASSET_SHELF and its header) along the view's bottom, at the heights Blender gives them; its
    tiles are a grid view's (block-view.js gridTile). */

@@ -221,7 +221,7 @@ const arrows = computed(() => !props.slider && hovered.value && mode.value === "
       <span v-if="arrows" class="absolute left-1 size-0 border-y-[4px] border-r-[4px] border-y-transparent border-r-current opacity-70" />
       <span v-if="arrows" class="absolute right-1 size-0 border-y-[4px] border-l-[4px] border-y-transparent border-l-current opacity-70" />
       <span v-if="label" class="relative min-w-0 flex-1 truncate pl-[calc(var(--bl-row)*.825)] pr-1">{{ label }}</span>
-      <span :class="cn('relative truncate', label ? 'pr-[calc(var(--bl-row)*.675)]' : 'w-full px-[calc(var(--bl-row)*.425)] text-center')">{{ display(modelValue) }}</span>
+      <span :class="cn('relative', label ? 'truncate pr-[calc(var(--bl-row)*.675)]' : 'h-[1lh] w-full overflow-hidden px-[calc(var(--bl-row)*.425)] text-center break-all')">{{ display(modelValue) }}</span>
     </template>
   </div>
 </template>

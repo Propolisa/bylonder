@@ -190,7 +190,8 @@ async function runStep(app, { in: kind, at, python: source, click, drag, held = 
 async function captureBylonder({ browser, url, dir, workspace, blender, options, log }) {
   const app = await openWorkspace(browser, url, workspace, options);
   // The views at the screen's resolution for the pictures compared, else at a quarter of it, which a software renderer
-  // draws many times faster (openApp's fullResolution).
+  // draws many times faster (openApp's fullResolution); but where strokes are compared (`strokes`), as a quarter of an
+  // odd size is rounded and with it the view's aspect.
   const resolution = (scale) => app.bylonder((b, scale) => b.world.scene.getEngine().setHardwareScalingLevel(1 / scale), scale);
   const picture = async (name) => writeFileSync(join(dir, `bylonder-${name}.png`), await app.page.screenshot());
   const result = { steps: [], errors: app.errors };
@@ -221,7 +222,7 @@ async function captureBylonder({ browser, url, dir, workspace, blender, options,
     await picture("sidebars");
     result.sidebars = await screenData(app);
     log("sidebars");
-    await resolution(0.25);
+    await resolution(workspace.strokes ? 1 : 0.25);
     await toggle();
     for (const [i, step] of workspace.steps.entries()) {
       try {

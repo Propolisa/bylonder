@@ -12,12 +12,13 @@ import { FullscreenExit } from '../interface/components/ui/fullscreen-exit';
 // Pane sizes (percent of the panes, and pixels) of a split `size` px long whose first pane takes `share` of it, as
 // Blender places areas: the edge between them is a screen vertex at that share of the vertex range, rounded from the
 // left or bottom (screen_geom_vertices_scale), and each area sits 2 px inside its vertices, 1 px below the top bar
-// (area_calc_totrct). So areas are 3 px apart, the splitter's width.
+// (area_calc_totrct). So areas are 3 px apart, the splitter's width. `least`: the pixels each is given at least, where the
+// other has them.
 const SPLITTER=3;
-export function areaSizes([a,b],size,horizontal,top){
+export function areaSizes([a,b],size,horizontal,top,least=[0,0]){
   const range=size+(horizontal&&top?2:3),panes=size-SPLITTER;
   const edge=share=>Math.floor(share*range+0.5)-SPLITTER;
-  const first=horizontal?panes-edge(b/(a+b)):edge(a/(a+b));
+  const placed=horizontal?panes-edge(b/(a+b)):edge(a/(a+b)),first=least[0]+least[1]>panes?placed:Math.max(least[0],Math.min(placed,panes-least[1]));
   return {pixels:[first,panes-first],percent:[100*first/panes,100*(panes-first)/panes]};
 }
 
@@ -167,7 +168,9 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
       ]);
     }
     const live=node.children.map(hasVisible),available=live.some(Boolean)?live:[true,true],horizontal=state.layout.horizontal[node.id];
-    const areas=extent&&live.every(Boolean)?areaSizes(state.layout.sizes[node.id],horizontal?extent.height:extent.width,horizontal,extent.top):null;
+    // An area low by its screen's design is a header tall at least, however small the window (screen_geom_vertices_scale).
+    const least=node.children.map(child=>horizontal&&isLow(child)?token('--bl-header-h'):0);
+    const areas=extent&&live.every(Boolean)?areaSizes(state.layout.sizes[node.id],horizontal?extent.height:extent.width,horizontal,extent.top,least):null;
     const childExtent=i=>areas&&(horizontal?{...extent,height:areas.pixels[i],top:extent.top&&i===0}:{...extent,width:areas.pixels[i]});
     const fold=areas&&folded(node,areas.pixels,horizontal);
     if(fold!==null&&fold!==undefined)return renderFolded(node,fold,horizontal,extent);
@@ -180,9 +183,9 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   // width is the width Blender gives panels (UI_SIDEBAR_PANEL_WIDTH, 11 widget units), its height its header and one
   // more, or its header alone where its screen makes it low (file-screen.js); a split's adds or takes the most of its
   // areas'.
-  const token=name=>parseFloat(getComputedStyle(host).getPropertyValue(name));
+  const token=name=>parseFloat(getComputedStyle(host).getPropertyValue(name)),isLow=node=>!!screenOf().low?.includes(state.layout.order[node]);
   const minimum=(node,horizontal)=>{
-    if(typeof node==='number')return horizontal?(screenOf().low?.includes(state.layout.order[node])?1:2)*token('--bl-header-h'):11*token('--bl-row');
+    if(typeof node==='number')return horizontal?(isLow(node)?1:2)*token('--bl-header-h'):11*token('--bl-row');
     const shown=node.children.filter(hasVisible).map(child=>minimum(child,horizontal));
     return state.layout.horizontal[node.id]===horizontal?shown.reduce((a,b)=>a+b,0):Math.max(0,...shown);
   };
@@ -319,8 +322,6 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   }
   const leftFullscreen=()=>{if(!doc.fullscreenElement&&state.focusMode)maximize(state.focus);};
   doc.addEventListener('fullscreenchange',leftFullscreen);
-  const keyboard=event=>{if((event.ctrlKey||event.metaKey)&&event.code==='Space'&&hovered!==null){event.preventDefault();event.stopPropagation();maximize(state.layout.order[hovered],{hidePanels:event.altKey});}};
-  host.addEventListener('keydown',keyboard,true);
   host.addEventListener('pointermove',({clientX:x,clientY:y})=>{pointer={x,y};},{capture:true,passive:true});
   host.addEventListener('pointerleave',()=>{pointer=null;});
   host.addEventListener('pointerover',event=>{const panel=event.target.closest('.dock-content');if(panel)enter(state.layout.order.indexOf(panel.dataset.section));});
@@ -339,5 +340,5 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     for(const id of Object.keys(screenOf().places??{}))tell(id,place(id));
     persist();
   };
-  return {show,toggle,reset,openMenu,setFactory,place,elementOf,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());host.removeEventListener('keydown',keyboard,true);app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};
+  return {show,toggle,reset,openMenu,setFactory,place,elementOf,header,setScreen,onHeaderMenu(fn){headerMenu=fn;},onEdgeMenu(fn){edgeMenu=fn;},onSwap(fn){swapAreas=fn;},swap,join(keep,remove){if(siblings(keep,remove))closeArea(state.layout.order.indexOf(remove));},get hovered(){return hovered===null?null:state.layout.order[hovered];},get screen(){return state.screen;},get areas(){return leaves(state.tree).map(slot=>state.layout.order[slot]);},get maximized(){return focus();},get focused(){return state.focus;},get focusMode(){return state.focusMode;},maximize,split(id,horizontal){if(state.factoryCount)split(state.layout.order.indexOf(id),horizontal);},close(id){if(typeof state.tree!=='number')closeArea(state.layout.order.indexOf(id));},dispose(){disposed=true;releaseBack();doc.removeEventListener('fullscreenchange',leftFullscreen);cancelAnimationFrame(frameId);observer.disconnect();instances.forEach(instance=>instance?.dispose?.());app.unmount();window.removeEventListener('pointerup',unlock);window.removeEventListener('pointercancel',unlock);window.removeEventListener('blur',unlock);}};
 }

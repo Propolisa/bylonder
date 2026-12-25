@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { BlenderMain, datafiles, newOperator } from '../src/bmesh/bmesh-wasm.js';
 import { contextStruct, setContextPointer } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
-import { AnimArea, SPACE_ACTION, RGN_TYPE_WINDOW, ACTION_MODES, OPERATOR_FINISHED } from '../src/editors/animation/anim-area.js';
+import { AnimArea, SPACE_ACTION, RGN_TYPE_CHANNELS, RGN_TYPE_WINDOW, ACTION_MODES, OPERATOR_FINISHED } from '../src/editors/animation/anim-area.js';
 
 await datafiles;
 const main = new BlenderMain();
@@ -22,6 +22,11 @@ const frames = () => area.keys(boat(), -100, 100).map((key) => key.frame);
 assert.deepEqual(area.channels().map((channel) => channel.name).filter((name) => ['Sky', 'Boat', 'Birds'].includes(name)).sort(), ['Birds', 'Boat', 'Sky'],
   'each layer is a channel');
 assert.deepEqual(frames(), Array.from({ length: 60 }, (_, i) => 1 + 2 * i), "the Boat layer's keys, drawn on twos");
+
+// A channel's toggles that are off draw at three quarters, its icon toggles as they are (widget_draw_icon).
+area.layout(RGN_TYPE_CHANNELS, 0, 0, 300, 400);
+const opacity = Object.fromEntries(area.draw(RGN_TYPE_CHANNELS).draw.filter(({ op }) => op === 'icon').map(({ icon, color }) => [icon, color[3]]));
+assert.deepEqual([opacity.CHECKBOX_HLT, opacity.UNLOCKED, opacity.HIDE_OFF], [0.75, 1, 1]);
 
 const run = (idname, props) => area.run(newOperator(idname, props), RGN_TYPE_WINDOW) & OPERATOR_FINISHED;
 assert.ok(run('action.select_all', { action: 'SELECT' }), 'Select All');

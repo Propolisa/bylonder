@@ -111,7 +111,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const layout = () => {
     if (freed || !elements[RGN_TYPE_WINDOW] || (!made && !showing())) return;
     const rects = {};
-    if (showing()) for (const [type, element] of Object.entries(elements)) if (element?.isConnected && !element.hidden && (Number(type) === RGN_TYPE_HEADER || shown(type))) rects[type] = Number(type) === RGN_TYPE_HEADER || element.closest('.bl-area-bar') ? headerRect(element) : pageRect(element);
+    if (showing()) for (const [type, element] of Object.entries(elements)) if (element?.isConnected && !element.hidden && (Number(type) === RGN_TYPE_HEADER ? element.checkVisibility() : shown(type))) rects[type] = Number(type) === RGN_TYPE_HEADER || element.closest('.bl-area-bar') ? headerRect(element) : pageRect(element);
     area.layout(pageRect(section), rects);
     if (made) return;
     made = true;
@@ -316,7 +316,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     class: 'bl-area-layout absolute z-1 flex items-center', style: { left: x0 + 'px', top: bottom - y1 + 'px', width: x1 - x0 + 'px' },
   }, trees.map((tree) => h(BlockView, { tree: tree.kind === 'root' ? { ...tree, kind: 'placed' } : tree, ui: regionUI(type) })))), NAVIGATE[name]?.region === type && navigation()]);
   // A region of panels (ED_region_panels), a side one's with the tabs of its categories where it has some.
-  const panels = (type) => region(type, ['bl-ui relative flex min-w-0 flex-1 bg-region', regionOf(type).edge === 'left' && 'bl-left-region flex-row-reverse'], () => {
+  const panels = (type) => region(type, ['bl-ui bl-side-region relative flex min-w-0 flex-1 bg-region', regionOf(type).edge === 'left' && 'bl-left-region flex-row-reverse'], () => {
     const laidOut = area.inContext(type, (C) => regionPanels(C));
     return regionOf(type).units && laidOut.categories?.length ? sidebarView(regionUI(type)) : [h('div', { class: 'min-w-0 flex-1 overflow-y-auto' }, [h(PanelsView, { panels: laidOut.panels, ui: regionUI(type) })])];
   });

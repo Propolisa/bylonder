@@ -1414,7 +1414,9 @@ static void button_draw(const Button *but)
   if (is_label) {
     theme::get_color_3ubv((but->flag & UI_SELECT) ? TH_TEXT_HI : TH_TEXT, wcol.text);
   }
-  float alpha = wcol.text[3] / 255.0f;
+  const bool dimmed = ELEM(but->type, ButtonType::Toggle, ButtonType::Row, ButtonType::ToggleN, ButtonType::ListRow) &&
+                      !(but->flag & (UI_SELECT | UI_HOVER));
+  float alpha = dimmed ? 0.75f : wcol.text[3] / 255.0f;
   const float aspect = UI_INV_SCALE_FAC;
   const float height = ICON_DEFAULT_HEIGHT / aspect;
   const float xs = roundf((but->rect.xmin + but->rect.xmax - height) / 2.0f);
