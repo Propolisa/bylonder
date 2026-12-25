@@ -40,6 +40,7 @@ const outliners = new Set();
 const outliner = () => contextArea()?.outliner ?? [...outliners][0];
 for (const idname of operatorNames().filter((name) => /^(outliner|view2d)\./.test(name))) {
   registerOperator(idname, {
+    reason: "Blender's own, run in the Outliner the page gives its events, drags and renames",
     run: (props, event) => outliner().run(idname, props, event),
     poll: () => !!outliner()?.poll(idname),
   }, idname.startsWith('view2d.') ? 'OUTLINER' : null);

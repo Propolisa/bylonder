@@ -29,6 +29,7 @@ export function registerLightProbeOperators(world, onChanged = () => {}) {
   // baked light.
   const holdViews = (on) => { world.views?.freeze(on); if (!on) world.renderSettings?.resetFilms?.(); };
   registerOperator('object.lightprobe_cache_bake', {
+    reason: 'Babylon captures and bakes the light',
     poll: () => !baking && subsetOf(world.scene, 'ALL').length > 0,
     run: ({ subset = 'ALL' } = {}) => {
       const scene = world.scene, probes = subsetOf(scene, subset);

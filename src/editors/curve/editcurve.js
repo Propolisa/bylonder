@@ -7,7 +7,6 @@ import rna from '../../makesrna/rna-operators.json' with { type: 'json' };
 import { hasOperator, OPERATOR_FINISHED, moduleAccess } from '../../bmesh/bmesh-wasm.js';
 import { openMenu } from '../interface/menu.js';
 import { View3DRegion, SEL_OP_SET, SEL_OP_XOR } from '../../blenkernel/curve/curve.js';
-import { runBlenderOperator } from '../object/object-operators.js';
 import { createEditCurveOverlay } from '../../draw/overlay-edit-curve.js';
 import { createEditTextOverlay } from '../../draw/overlay-edit-text.js';
 import { regionView3D, toBlenderView } from '../space_view3d/view3d-project.js';
@@ -17,6 +16,10 @@ import { startGestureBox } from '../../windowmanager/wm-gesture-box.js';
 import { boxRegion, SEL_OPS } from '../space_view3d/view3d-select.js';
 import { ownershipChanged, registerOperator } from '../../windowmanager/wm-operators.js';
 import { curveData } from './curve-objects.js';
+
+// Curve primitives in Edit Curve mode, where they join the edit object; in Object Mode they are Blender's own.
+const PRIMITIVES = ['curve.primitive_bezier_curve_add', 'curve.primitive_bezier_circle_add', 'curve.primitive_nurbs_curve_add',
+  'curve.primitive_nurbs_circle_add', 'curve.primitive_nurbs_path_add'];
 
 // Blender's window matrix (GL, right-handed) for a Babylon camera, as RegionView3D.winmat.
 function winmat(camera, aspect) {
@@ -179,7 +182,7 @@ export function createEditCurve({ world, editor, views, history, notify, changed
     { when: () => !!ed, reason: "A curve's and a text's Edit Mode is the page's, which keeps their data with the object", ...operator });
   const inEdit = (idname) => () => ed.object.poll(idname);
   // Blender's curve and font operators the module has, by idname; transforms are the Object Mode operators, which start
-  // the modal transform here; primitives are add operators (registerCurveAddOperators).
+  // the modal transform here; curve primitives join the edit object.
   // An operator whose invoke is a menu of its enum (WM_menu_invoke: V for handle types) opens it when a key runs it
   // without that property.
   const invoke = (idname) => {
@@ -194,6 +197,7 @@ export function createEditCurve({ world, editor, views, history, notify, changed
   for (const idname of Object.keys(rna).filter((id) => /^(curve|font)\./.test(id) && !id.startsWith('curve.primitive_') && hasOperator(id))) {
     own(idname, { poll: inEdit(idname), run: invoke(idname), enumItems: (prop) => ed.object.enumItems(idname, prop) });
   }
+  for (const idname of PRIMITIVES) own(idname, { poll: () => ed.kind === 'CURVE', run: (props) => exec(idname, props) });
   for (const idname of ['curve.extrude_move', 'curve.duplicate_move']) own(idname, { poll: inEdit(idname), run: (props, event) => module(idname, props, event) });
   // The text clipboard is the browser's: copy and cut write the selection (BKE_vfont_select_get) to it, paste inserts
   // what it holds, as editfont.cc does with the window manager's clipboard.
@@ -253,20 +257,4 @@ export function createEditCurve({ world, editor, views, history, notify, changed
       if (ed) exit();
     },
   };
-}
-
-// Adding curve and text objects (curvesurf_prim_add, object.text_add): in Object Mode Blender's operator adds the object
-// to Main, which the view draws; in Edit Curve mode the primitive joins the edit object.
-const PRIMITIVES = ['curve.primitive_bezier_curve_add', 'curve.primitive_bezier_circle_add', 'curve.primitive_nurbs_curve_add',
-  'curve.primitive_nurbs_circle_add', 'curve.primitive_nurbs_path_add'];
-
-//   host: what Object Mode's operators run in (object-operators.js).
-export function registerCurveAddOperators({ sync, host, editCurve }) {
-  for (const idname of PRIMITIVES) {
-    registerOperator(idname, {
-      poll: () => !editCurve.active || editCurve.kind === 'CURVE',
-      run: (props) => (editCurve.active ? editCurve.exec(idname, props) : runBlenderOperator(sync, idname, props, host)),
-    });
-  }
-  registerOperator('object.text_add', { poll: () => !editCurve.active, run: (props) => runBlenderOperator(sync, 'object.text_add', props, host) });
 }

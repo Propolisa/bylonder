@@ -1,13 +1,11 @@
 // The Image Editor and the UV Editor (SPACE_IMAGE): Blender's own area (editors/screen/blender-area.js). Its header,
 // menus, toolbar, tool settings and sidebar are Blender's (IMAGE_HT_header, IMAGE_PT_tools_active), its image.* and uv.* operators Blender's, run in Blender's window with the
-// Image and UV Editor keymaps; the page registers only what reaches outside Blender (the file browser of Open and Save
-// As). Its main region's image and UVs are drawn by Babylon (image-view.js) under what Blender's region draw records,
+// Image and UV Editor keymaps. Its main region's image and UVs are drawn by Babylon (image-view.js) under what Blender's region draw records,
 // through the region's View2D.
 import { mountBlenderArea } from '../screen/blender-area.js';
-import { kw, registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
+import { kw } from '../../windowmanager/wm-operators.js';
 import { activeSpace } from '../screen/editor-types.js';
-import { blenderMain, blenderModule } from '../../bmesh/bmesh-wasm.js';
-import { files } from '../../port/wasm.js';
+import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { module } from '../../python/bpy_interface.js';
 import { pointerStruct, structFind } from '../../python/bpy_rna.js';
 import { RGN_TYPE_UI } from '../../windowmanager/wm-window.js';
@@ -55,45 +53,3 @@ export function mountImageEditor(section, { header, engine, views, sync, editObj
   else area.refresh();
   return editor;
 }
-
-const editor = () => contextArea()?.imageEditor ?? null;
-const image = () => editor()?.space().image ?? null;
-// A local file chosen in the browser's file dialog, as bytes.
-const chooseFile = (accept) => new Promise((resolve) => {
-  const input = Object.assign(document.createElement('input'), { type: 'file', accept });
-  input.onchange = () => input.files[0]?.arrayBuffer().then((bytes) => resolve({ name: input.files[0].name, bytes: new Uint8Array(bytes) }));
-  input.click();
-});
-const download = (name, bytes) => {
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes])), download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-};
-const IMAGE_FILES = '.png,.jpg,.jpeg,.exr,.hdr,.tif,.tiff,.tga,.bmp,.psd,.dds,.dpx,.cin,.sgi,.rgb,.bw,image/*';
-// The module's folder for the image files the page reads and Blender writes; a .blend refers to them by path, so they
-// are packed into it (Image > Pack) to stay with the project.
-const FOLDER = '/images/';
-// Blender's own operator in the Image Editor's main region, with the file it reads or writes.
-const inEditor = (target, idname, props) => target.inContext(() => blenderMain().run(idname, props));
-const stem = (name) => name.replace(/\.[^.]*$/, '');
-
-registerOperators({
-  // The file browser of image.open and image.save_as is the browser's: Blender's operators read and write the file.
-  'image.open': {
-    run: () => {
-      const target = editor();
-      chooseFile(IMAGE_FILES).then(({ name, bytes }) => {
-        files.set(FOLDER + name, bytes);
-        inEditor(target, 'image.open', { filepath: FOLDER + name });
-        target.refresh();
-      });
-    },
-  },
-  'image.save_as': {
-    poll: () => !!image(),
-    run: () => {
-      const target = editor(), name = stem(image().name) + '.png', filepath = FOLDER + name;
-      if (inEditor(target, 'image.save_as', { filepath, copy: true }).status & 4) download(name, files.get(filepath));
-    },
-  },
-});

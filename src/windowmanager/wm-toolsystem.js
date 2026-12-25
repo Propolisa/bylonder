@@ -97,6 +97,6 @@ export function createToolSystem({ inContext, mode: editMode, changed = () => {}
   registerOperators({
     'wm.tool_set_by_id': { run: set((context, props) => props.name) },
     'wm.tool_set_by_index': { run: set((context, props) => ((props.expand ?? true) ? item_from_flat_index : item_from_index_active)(context, space(props), props.index ?? 0)?.idname) },
-  }, 'VIEW_3D');
+  }, 'VIEW_3D', 'The page keeps the mode of its Curve and Text Edit Mode, whose tools these set');
   return system;
 }

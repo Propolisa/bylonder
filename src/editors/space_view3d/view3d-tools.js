@@ -85,6 +85,7 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
   });
   const inView = (props, event) => !!(event?.view ?? activeView());
 
+  // Tools the page draws and runs over Babylon's scene, whose surface they snap to.
   registerOperators({
     // Finishes and passes the press through as Blender's does, so a drag from the same press moves the cursor.
     'view3d.cursor3d': {
@@ -112,7 +113,7 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
       poll: (props, event) => !!event?.view && ['OBJECT', 'EDIT_MESH'].includes(mode()),
       run: (props, event) => (placement.invoke(event) ? 'FINISHED' : 'CANCELLED'),
     },
-  });
+  }, null, "The page's tools draw and pick over Babylon's scene");
 
   const withToolGroup = (handle) => {
     world.editMode.toolGizmoGroup = toolGroup();

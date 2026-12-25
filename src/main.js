@@ -18,7 +18,6 @@ import { applyRenderSettings, sizeToCanvas } from "./workspace/render-settings.j
 import { createEngine, rememberBackend } from "./render/gpu-engine.js";
 import { rememberThreads } from "./port/wasm-threads.js";
 import { createPipelineWarmup } from "./draw/pipeline-warmup.js";
-import { createObjectActions } from "./editors/object/object-actions";
 import { createObjectCommands } from "./editors/object/commands";
 import { createAddMesh } from "./editors/object/add-mesh";
 import { createHud } from "./editors/interface/hud.js";
@@ -64,7 +63,7 @@ import { createUI } from "./editors/interface/ui";
 import { createKeymap } from "./windowmanager/input/keymap.js";
 import { createMeshEditMode } from "./editors/mesh/editmesh-mode.js";
 import { createEditModes } from "./editors/object/edit-modes.js";
-import { createEditCurve, registerCurveAddOperators } from "./editors/curve/editcurve.js";
+import { createEditCurve } from "./editors/curve/editcurve.js";
 import { createCurveObjects } from "./editors/curve/curve-objects.js";
 import { registerObjectOperators, runBlenderOperator } from "./editors/object/object-operators.js";
 import { volumeProbeCaches } from "./draw/light-probes.js";
@@ -102,6 +101,7 @@ import "./runtimes/shape-keys.js";
 import "./io_scene_babylon/lightmaps.js";
 import { bylonderIcon } from "./python/bpy_icons.js";
 import { keymapHandler, blenderKeys } from "./windowmanager/keyconfig.js";
+import { refocusRegions } from "./overrides/browser/region-focus.js";
 import { createToolSystem } from "./windowmanager/wm-toolsystem.js";
 import { createView3DTools } from "./editors/space_view3d/view3d-tools.js";
 import { tagRedraw } from "./draw/overlay-tool.js";
@@ -529,7 +529,6 @@ world.onModeChange = () => {
   viewports().forEach((view) => view.sync());
 };
 world.beforeSelection = () => creator.finish();
-world.objectActions = createObjectActions({ world, editor, commands, creator });
 // bpy.data.texts: the project's text files, as Main's Texts.
 setContextPointer(blenderMain().C);
 // The Preferences as WM_init reads them (this browser's saved ones, else factory settings), Bylonder's own among them,
@@ -601,8 +600,7 @@ history.start();
 const objectOperatorHost = { transaction: commands.transaction, notify, keying: (run) => animation.keying(run), commit, wm: () => world.wm,
   pointer: () => editor.pointer, view: () => activeView() };
 setOperatorScene({ sync: world.mainSync, ...objectOperatorHost, commit: commitStep, before: () => creator.finish() });
-registerObjectOperators(world.objectActions);
-registerCurveAddOperators({ sync: world.mainSync, host: objectOperatorHost, editCurve });
+registerObjectOperators({ editor, commands, creator });
 registerLightProbeOperators(world, () => commit());
 registerPlaceOperators((path) => world.mainSync.writeBlend(path));
 // The runtimes' properties and panels (docs/runtimes.md), as an add-on registers its classes.
@@ -666,7 +664,7 @@ view3dWindow = createView3DWindow({ views: viewports, takes: () => !editCurve.ac
 // Frame Selected (Numpad .) is the page's so Curve Edit Mode, which keeps its input from Blender's window, has it too; in
 // every mode it runs Blender's in the view (Blender's window leaves operators the page registers to the page).
 registerOperators({
-  "view3d.view_selected": { run: (props, event) => (event?.view ? (view3dWindow.invoke(event.view, "view3d.view_selected", props), "FINISHED") : "CANCELLED") },
+  "view3d.view_selected": { reason: "Curve Edit Mode, which keeps its input from Blender's window, has it too; it runs Blender's own", run: (props, event) => (event?.view ? (view3dWindow.invoke(event.view, "view3d.view_selected", props), "FINISHED") : "CANCELLED") },
 });
 // File > Import, Export, Link and Append: Main made current (an export's meshes filled) for the operator the file dialog
 // or File Browser runs in Blender's window, whose run makes the undo step (wm-areas.js), then what it changed drawn and
@@ -931,6 +929,7 @@ const sequencerEditor = mountSequencer(document.querySelector("#sequencer-sectio
 viewportDock.setFactory("sequencer", mountSequencer);
 const mediaPool = mountMediaPool(document.querySelector("#files-section"), { adapter: sequencerAdapter, notify });
 viewportDock.setFactory("files", (host) => mountMediaPool(host, { adapter: sequencerAdapter, notify }));
+refocusRegions(document);
 // Input redraws the views as Blender's window redraws a region: a press or key anywhere, a move or wheel over a view (or
 // leaving it); a pointer moving over a menu or another editor redraws that, not the views.
 const overView = (event) => views.all.some((view) => view.canvas === event.target);
@@ -971,7 +970,7 @@ registerOperators({
   "render.view_show": { run: () => renderHost.viewRender() },
   "screen.info_log_show": { run: () => viewportDock.show("info") },
   "view3d.view_camera": { run: () => { lookThroughFirstCamera(); activeView()?.toggleCameraView(); } },
-  "view3d.toggle_xray": { poll: () => !!activeView(), run: () => { const view = activeView(); view.state.xray = !view.state.xray; view.sync(); } },
+  "view3d.toggle_xray": { reason: "Babylon draws the view, whose settings are the page's", poll: () => !!activeView(), run: () => { const view = activeView(); view.state.xray = !view.state.xray; view.sync(); } },
   "screen.screen_full_area": { run: ({ use_hide_panels }) => viewportDock.maximize(screenArea(), { hidePanels: !!use_hide_panels }) },
   "screen.area_split": { run: ({ direction }) => viewportDock.split(screenArea(), direction === "HORIZONTAL") },
   "screen.area_close": { run: () => viewportDock.close(screenArea()) },
@@ -997,7 +996,6 @@ registerOperators({
         select: (center, r, m) => (blenderSelect() ? blenderSelect().selectCircle(view, center, r, m) : selectRegion(view, circleRegion(center, r), m)) });
     },
   },
-  "wm.toolbar": { poll: () => !!contextView(), run: () => contextView().toolbar.popup(editor.pointer) },
   "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
 });
 // The 3D View's own: other editors run Blender's.
@@ -1013,11 +1011,11 @@ registerOperators({
       return runBlenderOperator(world.mainSync, idname, props, { ...objectOperatorHost, event });
     },
   }])),
-  "bylonder.inspector": { keys: () => (inspectorKey() ? "Shift Ctrl I" : undefined), run: () => inspector() },
 });
 registerOperators({
   // Blender's is Python setting the data path with exec; a path to a property Bylonder does not bind passes through.
   "wm.context_toggle": {
+    reason: "The 3D View's settings are the page's, which Babylon draws by",
     run: ({ data_path }) => {
       const path = data_path.split("."), key = path.pop();
       const owner = path.reduce((data, name) => data?.[name], world.blenderContext(contextView()));

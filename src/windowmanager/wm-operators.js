@@ -20,7 +20,7 @@ export const operatorsRevision = () => revision;
 // (src/makesrna/rna-operators.json), as [identifier, name, description, icon]. One with `unavailable` (the reason) never
 // polls: Blender's menus show it greyed out. One with
 // when() is Bylonder's only while that is true (a session of its own), Blender's otherwise. `reason` says why Bylonder has
-// its own (describeOperators); `blender: true` marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
+// its own where operator-policy.json does not (describeOperators); `blender: true` marks one that runs Blender's code, which Blender's window runs too. One registered for a space type
 // ('GRAPH_EDITOR') runs when the context area is of that space, as Blender's operators act on the context area's space
 // (transform in a Graph Editor moves keys); elsewhere the operator registered without one runs.
 export function registerOperator(idname, operator, space = null) {
@@ -30,8 +30,9 @@ export function registerOperator(idname, operator, space = null) {
   registrations.forEach((fn) => fn(idname));
 }
 
-export function registerOperators(table, space = null) {
-  for (const [idname, operator] of Object.entries(table)) registerOperator(idname, operator, space);
+// `reason`: the one of those that give none.
+export function registerOperators(table, space = null, reason) {
+  for (const [idname, operator] of Object.entries(table)) registerOperator(idname, reason && !operator.reason ? { ...operator, reason } : operator, space);
 }
 // Bylonder's registration of an operator gone, so Blender's own runs (one an add-on registered since).
 export const unregisterOperator = (idname) => { operators.delete(idname); revision++; };
@@ -123,7 +124,7 @@ export const pollOperator = (idname, props = {}) => !!operatorFor(idname, props)
 export function describeOperators() {
   const names = new Set(blender.names()), rows = [];
   const own = (id, space, operator) => rows.push(operator.unavailable ? { id, space, by: 'blender', kind: 'withheld', status: 'missing', reason: operator.unavailable }
-    : { id, space, by: operator.blender ? 'blender' : 'bylonder', kind: operator.blender ? 'default' : names.has(id) ? 'override' : 'addition', reason: operator.reason });
+    : { id, space, by: operator.blender ? 'blender' : 'bylonder', kind: operator.blender ? 'default' : names.has(id) ? 'override' : 'addition', reason: operator.reason ?? policy[id]?.reason });
   for (const [id, operator] of operators) own(id, null, operator);
   for (const [space, table] of spaceOperators) for (const [id, operator] of table) own(id, space, operator);
   for (const id of names) {

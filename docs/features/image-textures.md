@@ -80,9 +80,9 @@ oak boards of the floor and the bench (Oak Boards). It is built by a Blender scr
 
 1. **View an image.** Open the example and pick the Texture Paint workspace: its Image Editor shows Dusk Print. Any
    other Image Editor (Editor Type menu) shows an image picked in its header. Scroll zooms, middle drag pans and Home
-   fits the image (View > Frame All). Image > Open reads a file from your computer with Blender's reader for its
-   format; Image > New makes a generated image (Blank, UV Grid or Color Grid); Image > Save As writes a PNG copy to
-   download. Saving the project or a .blend packs every image into it, since image files live only in the page's
+   fits the image (View > Frame All). Image > Open shows Blender's File Browser over the project's files (From
+   Disk brings one in from your computer) and reads it with Blender's reader for its format; Image > New makes a
+   generated image (Blank, UV Grid or Color Grid); Image > Save As writes it beside the project's files. Saving the project or a .blend packs every image into it, since image files live only in the page's
    memory.
 
    ![The Image Editor showing Dusk Print](../media/features/image-textures/image-editor.png)

@@ -116,15 +116,10 @@ c.space_data.overlay.show_overlays = false;
 assert.equal(view.state.overlays, false);
 assert.ok(['Object.location', 'Scene.frame_current', 'ToolSettings.mesh_select_mode', 'View3DOverlay.show_overlays'].every((u) => updates.includes(u)));
 
-// Blender's Object menu, laid out in a 3D View of its window, runs Bylonder's actions by the operators they name.
+// Blender's Object menu, laid out in a 3D View of its window, runs the operators registered in place of Blender's and Bylonder's own.
 const ran = [];
-const action = (id, blender, keys = []) => ({ id, blender, label: id, keys, run: () => ran.push(id) });
-const registry = {
-  actions: [action('hide', 'object.hide_view_set'), action('rename', 'TOPBAR_PT_name'),
-    action('group'), action('ungroup'), action('edit-text'), action('creation', 'screen.redo_last')],
-  invoke(id) { this.actions.find((a) => a.id === id).run(); },
-};
-registerObjectOperators(registry);
+registerOperator('object.hide_view_set', { run: () => ran.push('hide') });
+registerObjectOperators({ editor: { selection: { size: 2, roots: [] }, group: () => ran.push('group') }, commands: {}, creator: { finish() {} } });
 const SPACE_VIEW3D = 1, main = blenderMain(), area = new AnimArea(main, SPACE_VIEW3D);
 main.setBase(main.add('MESH', 'Cube'), { select: true, active: true });
 area.layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
@@ -134,7 +129,7 @@ const objectMenu = treeMenu(ui.inContext((C) => menuTree(C, 'VIEW3D_MT_object'))
 const entry = (items, label) => items.find((item) => item.label === label);
 assert.deepEqual(['Delete', 'Join', 'Delete Global', 'Apply', 'Link/Transfer Data'].map((label) => entry(objectMenu, label).keys), ['X', 'Ctrl J', 'Shift X', 'Ctrl A', 'Ctrl L'], "shortcuts from Blender's keymap");
 entry(entry(objectMenu, 'Show/Hide').items(), 'Hide Selected').run();
-entry(objectMenu, 'group').run();
+entry(objectMenu, 'Parent to New Empty').run();
 assert.deepEqual(ran, ['hide', 'group']);
 
 // Blender's keymaps, loaded by Blender's own preset with the default Preferences, equal Blender's own, and events run the

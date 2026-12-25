@@ -24,7 +24,7 @@ const BUTTON_OPERATORS = ['anim.keyframe_insert_button', 'anim.keyframe_delete_b
 registerOperators(Object.fromEntries(BUTTON_OPERATORS.map((idname) => [idname, {
   supports: () => !!hovered,
   run: (props) => (hovered.run(idname, props) ? 'FINISHED' : 'CANCELLED'),
-}])));
+}])), null, 'The button under the pointer is one the page draws');
 
 // The User Interface keymap on the hovered button, before any editor's keymaps (as Blender's button handlers run
 // before the region's).

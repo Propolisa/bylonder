@@ -1,15 +1,10 @@
-// Blender's operators run in the 3D View, on Main kept equal to the scene (main-sync.js), and Bylonder's actions
-// (object-actions.js) as the Blender operators they name, so Blender's own 3D View menus and keymaps run them. Actions
-// Blender lacks are `bylonder.*` operators, added to Blender's Object menu as an add-on would.
+// Blender's operators run in the 3D View, on Main kept equal to the scene (main-sync.js), and the `bylonder.*` operators
+// Bylonder adds to Blender's Object menu.
 import { registerOperator, appendMenu, kw, invokeOperator, contextArea, spaceOf, moves } from '../../windowmanager/wm-operators.js';
 import { runModal } from '../space_view3d/view3d-modal.js';
 import { regionView3D } from '../space_view3d/view3d-project.js';
 import { OPERATOR_FINISHED } from '../../bmesh/bmesh-wasm.js';
 
-// Enum items Blender makes from the context (parent_set_enum_itemf in object_relations.cc); the rest are Blender's
-// static items (rna-operators.json).
-const ENUMS = {};
-const isOperator = (id) => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
 //   host: commit() an undo step, wm() the window manager, pointer() its last pointer event, view() the 3D View under it.
 // Runs an operator on Main with the selected objects' geometry given to it, as one undo step: its exec, or invoked with
 // the event that ran it in the 3D View, as Blender's window manager runs it (view3d-modal.js), so a modal operator or
@@ -70,27 +65,20 @@ export function openModulePopup(sync, popup, event, { idname, finish = () => {} 
     enumItems: (prop) => sync.blender.enumItems(idname, prop),
   }));
 }
-const OBJECT_MENU_EXTRAS = ['rename', 'group', 'ungroup'];
 
-export function registerObjectOperators(registry) {
-  const named = (action) => [action.blender ?? []].flat();
-  for (const idname of new Set(registry.actions.flatMap(named).filter(isOperator))) {
-    const action = () => registry.actions.find((a) => named(a).includes(idname));
-    registerOperator(idname, {
-      poll: () => action().enabled?.() ?? true,
-      enumItems: (prop) => action()?.enumItems?.(prop) ?? ENUMS[idname]?.[prop],
-      run: (props) => registry.invoke(action().id, props),
-    });
-  }
-  const extra = (id) => registry.actions.find((action) => action.id === id);
-  const bylonder = (id) => 'bylonder.' + id.replace(/-/g, '_');
-  for (const id of OBJECT_MENU_EXTRAS) {
-    registerOperator(bylonder(id), { poll: () => extra(id).enabled?.() ?? true, run: () => registry.invoke(id) });
-  }
-  // F2's panel (TOPBAR_PT_name) renames the active object in the 3D View.
-  registerOperator('wm.call_panel', { supports: ({ name }) => name === 'TOPBAR_PT_name', poll: () => extra('rename').enabled(), run: () => registry.invoke('rename') }, 'VIEW_3D');
+const LOCAL_VIEW = 'Babylon draws the scene, so the page hides the other objects';
+// The Object menu's entries Blender has no operator for, added as an add-on would: a parent Empty made for the
+// selection, and its children set free. `creator` ends a pending Add first.
+export function registerObjectOperators({ editor, commands, creator }) {
+  const has = () => editor.selection.size > 0;
+  registerOperator('view3d.localview', { reason: LOCAL_VIEW, poll: has, run: () => commands.isolate() });
+  const extras = {
+    'bylonder.group': ['Parent to New Empty', () => editor.selection.size > 1, () => editor.group()],
+    'bylonder.ungroup': ['Clear Empty Parent', () => editor.selection.roots.some((node) => node.metadata?.group), () => editor.ungroup()],
+  };
+  for (const [idname, [, poll, run]] of Object.entries(extras)) registerOperator(idname, { poll, run: () => { creator.finish(); run(); } });
   appendMenu('VIEW3D_MT_object', ({ layout }) => {
     layout.separator();
-    for (const id of OBJECT_MENU_EXTRAS) layout.operator(bylonder(id), kw({ text: extra(id).label }));
+    for (const [idname, [text]] of Object.entries(extras)) layout.operator(idname, kw({ text }));
   });
 }

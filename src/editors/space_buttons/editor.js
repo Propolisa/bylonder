@@ -19,7 +19,6 @@ import './properties-operators.js';
 import { blenderButton } from '../animation/keyframing-button.js';
 import { propertyPanels } from './registry.js';
 import { addonPanels } from './addon-panels.js';
-import { hasMesh } from '../object/identity.js';
 import '../interface/layout-view.css';
 import '../interface/components/tailwind.css';
 
@@ -62,22 +61,13 @@ export function mountProperties(host, { world, editor, history, systems, propert
   });
   const ui = { [RGN_TYPE_HEADER]: regionUI(RGN_TYPE_HEADER), [RGN_TYPE_NAV_BAR]: regionUI(RGN_TYPE_NAV_BAR), [RGN_TYPE_WINDOW]: regionUI(RGN_TYPE_WINDOW) };
 
-  // The tabs Blender offers (the navigation bar's buttons for SpaceProperties.context).
-  let tabs = [];
   // This editor as the context area (wm-operators.js): its menus, and what its operators act on (properties-operators.js).
   const contextArea = {
     space: 'PROPERTIES',
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     get ui() { return ui[RGN_TYPE_WINDOW]; },
     properties: {
-      cycle(step) {
-        const at = tabs.indexOf(space().context);
-        space().context = tabs[(at + step + tabs.length) % tabs.length];
-        refresh();
-      },
-      startFilter: () => host.querySelector('.bl-properties-header input')?.focus(),
-      clearFilter: () => { space().search_filter = ''; refresh(); },
-      canAddModifier: () => space().context === 'MODIFIER' && !!ob() && hasMesh(ob()),
+      startFilter: () => (headerHost ?? host).querySelector('.bl-properties-header input')?.focus(),
       materials: () => {
         const node = ob(), library = world.materials;
         if (!node?.getTotalVertices || !library) return null;
@@ -97,7 +87,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
   const onKeydown = (e) => {
     if (e.target.closest('input,textarea,select') || e.repeat) return;
     const event = { type: keyType(e), value: 'PRESS', shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, oskey: e.metaKey, native: e };
-    if (inArea(contextArea, () => keys(event))) { e.preventDefault(); e.stopPropagation(); }
+    if (inArea(contextArea, () => keys(event))) { e.preventDefault(); e.stopPropagation(); refresh(); }
   };
 
   // Bylonder's panels keep their open state here, as Blender's keep theirs in the region.
@@ -113,7 +103,6 @@ export function mountProperties(host, { world, editor, history, systems, propert
       const header = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)) ?? [];
       const nav = area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
       const main = area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C));
-      tabs = navigationTabs(nav, space());
       const headerView = h('div', { class: 'bl-ui bl-properties-header flex min-w-0 flex-1 items-center' }, keepDrawn(drawnHeader, header, (trees) => trees.map((tree) => h(BlockView, { tree, ui: ui[RGN_TYPE_HEADER], header: true }))));
       const tab = space().context;
       return h('section', { class: 'bl-ui bl-properties flex h-full flex-col overflow-hidden bg-region', 'data-blender': 'PROPERTIES', tabindex: -1, onKeydown,
@@ -143,13 +132,4 @@ export function mountProperties(host, { world, editor, history, systems, propert
     context(id) { space().context = id; state.revision++; },
     dispose() { unsubscribers.forEach((fn) => fn()); observer.disconnect(); app.unmount(); area.dispose(); },
   };
-}
-
-// The tabs the navigation bar's buttons offer (prop_tabs_enum of SpaceProperties.context), in order.
-function navigationTabs(nav, space) {
-  const values = [];
-  const visit = (node) => (node.kind === 'button' ? node.rna?.prop === 'context' && values.push(node.value) : node.children?.forEach(visit));
-  nav.panels.forEach((panel) => panel.parts.forEach((part) => visit(part.layout)));
-  const items = [...space.bl_rna.properties.get('context').enum_items];
-  return values.map((value) => items.find((item) => item.value === value)?.identifier).filter(Boolean);
 }

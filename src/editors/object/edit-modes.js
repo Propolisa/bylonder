@@ -7,6 +7,7 @@ export function createEditModes(mesh, curve) {
   // Edit Mode of the meshes, curves and text Bylonder edits; Blender's object.mode_set on Main runs the other calls:
   // an armature's modes, Object Mode from them.
   registerOperator('object.mode_set', {
+    reason: 'The page draws a mesh, curve or text in Edit Mode and takes its picks',
     supports: ({ mode }) => mode === 'OBJECT' || mode === 'EDIT',
     poll: ({ mode }) => active() || (mode === 'EDIT' && (mesh.editable() || curve.editable())),
     run: ({ mode, toggle }) => (mode === 'EDIT' && !(toggle && active()) ? active() || curve.enter() || mesh.enter() : current().exit()),

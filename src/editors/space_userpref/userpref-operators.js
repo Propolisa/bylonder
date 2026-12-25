@@ -29,6 +29,7 @@ export function registerUserprefOperators({ showArea }) {
       },
     },
     'preferences.keyconfig_activate': {
+      reason: 'The key configurations are compiled with the app, not run from their files',
       run: ({ filepath }) => {
         const name = filepath.split('/').pop().replace(/\.py$/, '');
         if (!keyconfigSet(blenderMain().C, name)) return 'CANCELLED';
