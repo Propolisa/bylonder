@@ -11,7 +11,7 @@ import { loadKeyconfig, RGN_TYPE_WINDOW, RGN_TYPE_UI } from '../src/windowmanage
 import { blenderWindow } from '../src/windowmanager/wm-areas.js';
 import { setFileChooser } from '../src/windowmanager/wm-fileselect.js';
 import { menuTree, regionPanels } from '../src/editors/interface/ui-tree.js';
-import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
+import { blendData, contextStruct, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { startPython, pythonRunning } from '../src/python/python.js';
 import { files } from '../src/port/wasm.js';
 
@@ -48,6 +48,9 @@ const run = (source) => {
   textArea.inContext(RGN_TYPE_WINDOW, () => main.invoke('text.run_script', {}, {}));
 };
 const output = () => blendData().texts.get('out')?.as_string();
+// What the page draws after a script's temp_override has the window's screen.
+run('import bpy\narea = bpy.context.screen.areas[0]\nwith bpy.context.temp_override(area=area, region=area.regions[0]):\n    pass\n');
+assert.ok(textArea.inContext(RGN_TYPE_WINDOW, (C) => contextStruct(C).screen), 'a region drawn after a temp_override has the screen');
 run(`import bpy, sys, numpy as np
 bpy.ops.mesh.primitive_cube_add(size=2)
 mesh = bpy.context.object.data

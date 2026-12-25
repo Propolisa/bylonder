@@ -360,6 +360,7 @@ EXPORT(operator_poll) bool operator_poll(bContext *C, int type)
 /* Whether the page runs an operator itself, outside the window's event handling (drag-drop.cc). */
 namespace blender {
 bool operator_run_by_page = false;
+void asset_listing_kept(bContext *C, FunctionRef<void()> run);
 }
 template<typename Call> static int page_run(Call call)
 {
@@ -375,7 +376,9 @@ EXPORT(operator_exec) int operator_exec(bContext *C, wmOperator *op)
   if (!op->type->exec || !WM_operator_poll(C, op->type)) {
     return 0;
   }
-  return page_run([&]() { return op->type->exec(C, op); });
+  int status = 0;
+  asset_listing_kept(C, [&]() { status = page_run([&]() { return op->type->exec(C, op); }); });
+  return status;
 }
 
 /* The event an operator's invoke or modal gets (wmEvent): its type and value (wmEventType, KM_PRESS...), where it is in

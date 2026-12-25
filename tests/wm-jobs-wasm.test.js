@@ -82,6 +82,7 @@ if (threads > 1) {
   assert.equal(await listed(), after, 'and all once it is there');
   // A file that opens ends the window's jobs: a list it interrupts is read again.
   const file = main.writeBlend();
+  assert.equal(await listed(() => main.writeBlend()), after, 'and all after a save as it read them');
   assert.equal(await listed(() => main.readBlend(file)), after, 'and all after a file opened as it read them');
 }
 

@@ -1108,14 +1108,20 @@ EXPORT(wm_essentials_changed) void wm_essentials_changed(bContext *C)
   ed::asset::list::clear(&essentials, C);
   WM_event_add_notifier(C, NC_ASSET | ND_ASSET_LIST_READING, nullptr);
 }
-/* The window's jobs ended. An asset list whose reading that ends keeps what it had read as if it were all, so it is read again. */
-void window_jobs_end(bContext *C)
+/* run(), which may end the window's jobs (a save does). An asset list whose reading that ends keeps what it had read as if
+ * it were all, so it is read again. */
+void asset_listing_kept(bContext *C, FunctionRef<void()> run)
 {
-  const bool listing = WM_jobs_has_running_type(CTX_wm_manager(C), WM_JOB_TYPE_ASSET_LIBRARY_GLOBAL_LISTING_LOAD);
-  WM_jobs_kill_all(CTX_wm_manager(C));
-  if (listing) {
+  const auto listing = [&]() { return WM_jobs_has_running_type(CTX_wm_manager(C), WM_JOB_TYPE_ASSET_LIBRARY_GLOBAL_LISTING_LOAD); };
+  const bool was_listing = listing();
+  run();
+  if (was_listing && !listing()) {
     wm_essentials_changed(C);
   }
+}
+void window_jobs_end(bContext *C)
+{
+  asset_listing_kept(C, [&]() { WM_jobs_kill_all(CTX_wm_manager(C)); });
 }
 
 /* The window handled with no input, for its timers and notifiers (each animation frame while it has some, wm_pending). */
@@ -1200,9 +1206,13 @@ void WM_event_timer_remove(wmWindowManager *wm, wmWindow * /*win*/, wmTimer *tim
 }
 
 /* Puts the context in an area's region (regiontype), as the window manager does before running a region's handlers;
- * a null area clears both. */
+ * a null area clears both. A script's temp_override that ended took the screen away, as the window's is none of Main's
+ * (bpy_rna_context_temp_override_exit): the window gives it back. */
 EXPORT(wm_area_context_set) void wm_area_context_set(bContext *C, ScrArea *area, int regiontype)
 {
+  if (area && !CTX_wm_screen(C)) {
+    CTX_wm_window_set(C, static_cast<wmWindow *>(CTX_wm_manager(C)->windows.first));
+  }
   CTX_wm_area_set(C, area);
   CTX_wm_region_set(C, area ? BKE_area_find_region_type(area, regiontype) : nullptr);
 }
