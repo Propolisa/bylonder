@@ -1,7 +1,8 @@
 // A patch of a page whose rig runs on the native runtime (BlendScene.patch, pose-constraints.js detach): the rig's
 // entity made again replaces its pose (no second solve left posing with the old inputs), and a skeleton made again is
-// posed and its meshes deformed (no solve left posing the old one); a mesh's data patched alone is put into the rig
-// the page compiled. Each patched page poses and deforms as a new export of the same scene does.
+// posed, played by its animation and its meshes deformed (no solve or track left on the old one); a mesh's data patched
+// alone is put into the rig the page compiled. Each patched page poses and deforms as a new export of the same scene
+// does.
 import assert from 'node:assert/strict';
 import { NullEngine, VertexBuffer } from '@babylonjs/core';
 import { blendData, contextStruct } from '../src/python/bpy_rna.js';
@@ -10,7 +11,7 @@ import { packageState, tablesPatch } from '../src/io_scene_babylon/scene-patch.j
 import { writePackage } from './export-package.js';
 import { openExample } from './open-example.js';
 
-const { world, sync } = openExample('rigged-character');
+const { world, sync } = openExample('rigged-character', { frames: 12 });
 const data = blendData(), C = contextStruct(), rig = data.objects.get('Rig'), body = data.objects.get('Body');
 // An Action constraint, which Blender's constraint kernels do not run, puts the rig on the native runtime.
 const action = Object.assign(rig.pose.bones.get('chest').constraints.new('ACTION'), { use_eval_time: true, eval_time: 0.5, frame_start: 1, frame_end: 21,
@@ -83,6 +84,8 @@ assert.equal(await page.blend.patch({ ...reshaped, buffers: third.made.buffers }
 // The meshes the patch keeps skin with the skeleton made again, not the one it replaced.
 const skinned = page.blend.scene.meshes.filter((mesh) => mesh.skeleton);
 assert.ok(skinned.length && skinned.every((mesh) => page.blend.scene.skeletons.includes(mesh.skeleton)), `the kept meshes take the new skeleton: ${skinned.map((m) => m.name)}`);
+const bones = page.blend.scene.animationGroups.flatMap((group) => group.targetedAnimations).filter(({ target }) => target.getClassName() === 'Bone').map(({ target }) => target);
+assert.ok(bones.length && bones.every((bone) => page.blend.scene.skeletons.some((skeleton) => skeleton.bones.includes(bone))), "the rig's animation plays the new skeleton's bones");
 const refreshed = await loaded(third);
 await same(page.blend, refreshed.blend, 'a skeleton made again');
 refreshed.blend.dispose();

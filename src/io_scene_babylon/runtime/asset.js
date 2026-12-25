@@ -27,19 +27,26 @@ const newest = (list, test) => { for (let i = list.length - 1; i >= 0; i--) if (
 
 /**
  * The scene as a build's Parse calls see it: a lookup by id finds the newest match, the build's own while it runs
- * synchronously, so copies of one asset in one scene do not find each other's objects.
+ * synchronously, so copies of one asset in one scene do not find each other's objects, nor what a patch makes again the
+ * object it replaces.
  * @param {Scene} scene
  */
-function newestFirst(scene) {
-  // Bones too, as Scene.getNodeById finds them: a skeleton's animation targets its bones by id.
-  const nodes = () => [...scene.meshes, ...scene.transformNodes, ...sceneLights(scene), ...scene.cameras, ...scene.skeletons.flatMap((s) => s.bones)];
+export function newestFirst(scene) {
+  /** Bones too, as Scene.getNodeById finds them: a skeleton's animation targets its bones by id. @param {string} id */
+  const node = (id) => {
+    for (const list of [scene.meshes, scene.transformNodes, sceneLights(scene), scene.cameras, ...scene.skeletons.map((s) => s.bones).reverse()]) {
+      const found = newest(list, (n) => n.id === id);
+      if (found) return found;
+    }
+    return null;
+  };
   /** @param {string} id */
   const morphTarget = (id) => {
     for (const manager of [...scene.morphTargetManagers].reverse()) for (let i = 0; i < manager.numTargets; i++) if (manager.getTarget(i).id === id) return manager.getTarget(i);
     return null;
   };
   return lookups(scene, {
-    getNodeById: (/** @type {string} */ id) => newest(nodes(), (n) => n.id === id),
+    getNodeById: node,
     getMeshById: (/** @type {string} */ id) => newest(scene.meshes, (n) => n.id === id),
     getLightById: (/** @type {string} */ id) => newest(sceneLights(scene), (n) => n.id === id),
     getCameraById: (/** @type {string} */ id) => newest(scene.cameras, (n) => n.id === id),

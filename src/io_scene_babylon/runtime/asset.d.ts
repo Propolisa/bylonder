@@ -1,4 +1,11 @@
 /**
+ * The scene as a build's Parse calls see it: a lookup by id finds the newest match, the build's own while it runs
+ * synchronously, so copies of one asset in one scene do not find each other's objects, nor what a patch makes again the
+ * object it replaces.
+ * @param {Scene} scene
+ */
+export function newestFirst(scene: Scene): import("@babylonjs/core").Scene;
+/**
  * What one load added to a scene, as ImportMeshAsync gives a .glb's: meshes[0] is the root.
  * @typedef {Content & { root: import('@babylonjs/core').TransformNode }} Entries
  */

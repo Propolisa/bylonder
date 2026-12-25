@@ -531,7 +531,7 @@ import { sharedPackage } from './bylonder/shared-resources.js';
 // A patch that comes from outside the page (a message), read as BlendScene.patch takes it.
 export { readPatch } from './bylonder/ir.js';
 import { mirrored } from './bylonder/skin-skeleton.js';
-import { addAsset, assetContainer, cloneAsset } from './bylonder/asset.js';${shaded ? `
+import { addAsset, assetContainer, cloneAsset, newestFirst } from './bylonder/asset.js';${shaded ? `
 import { shadings } from './bylonder/shading.js';` : ''}${controlPanel ? `
 import { controlPanel } from './bylonder/control-panel.js';` : ''}
 ${webgpu ? `import { derivativeUniformity } from './bylonder/overrides/webgpu/derivative-uniformity.js';
@@ -743,7 +743,7 @@ ${settings.environment ? `  const env = SCENE.environment;
   // the other materials are made, as Babylon's PBR block leaves out the light of an environment made after it.
   const world = SCENE.world;
   if (world?.material === null) WORLDS.set(scene, worldColor(scene, world.color));
-  const made = addObjects(scene, data), materials = made.materialsByKey;
+  const made = addObjects(scene, data, newestFirst(scene)), materials = made.materialsByKey;
   TABLES.set(scene, made.state);
   if (SCENE.defaultMaterial !== null) scene.defaultMaterial = materials[SCENE.defaultMaterial];
   // A world of nodes the tables did not make first (one not keyed by a World, as code makes it).
@@ -790,7 +790,7 @@ ${CLIP_KEYS_SOURCE}
 ${MORPH_KEYS_SOURCE}
 // The exported objects added to \`scene\` at once, without awaiting: \`lookup\` finds by id what this call made
 // (bylonder/asset.js). Gives the materials by their exported unique ids.
-function addObjects(scene, { buffers, ir }, lookup = scene) {
+function addObjects(scene, { buffers, ir }, lookup) {
   const materials = structuredClone(MATERIALS);
   // A custom block's code is written once for every material that shares it.
   for (const entry of Object.values(materials)) for (const block of entry.blocks ?? []) if (typeof block.options?.code === 'number') block.options.code = CODE[block.options.code];
