@@ -33,7 +33,7 @@ A row says that Blender's code ran, not that its result is right or drawn right.
 
 `node tools/blender-reference/parity.mjs --workspaces` opens every workspace of Blender's startup file and its templates' in the reference Blender and in Bylonder, at the same window size, with the mouse at the same place, and compares each pane three ways (`--ui blender` with Bylonder's additions hidden; names of workspaces compare those only):
 
-- Look: per region, the share of pixels that really differ, with the edges of text and lines that two renderers blend differently counted apart (`compare.mjs`). A main region Babylon draws is scored on its own.
+- Look: per region, the share of pixels that really differ (`compare.mjs`). Counted apart: the edges of text and lines that two renderers blend differently, and flat places in another shade. A region that matches much better one pixel further is named with how far it is off. A main region Babylon draws is scored on its own.
 - Data: areas, regions with their sizes, the header's menus and buttons in order, tools, tabs, panels with whether they are open, the mode and the space's settings, read the same way on both sides.
 - Behavior: the steps of `ui-states.json`, the same keys, clicks and strokes in both, and the scene in numbers after each (`workflows.py`, which both Pythons run).
 

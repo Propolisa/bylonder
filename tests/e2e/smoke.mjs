@@ -96,17 +96,31 @@ const checks = {
       assert.equal(await app.page.locator("dialog.bl-splash[open]").count(), 0, "no splash");
       assert.equal(await app.page.locator("#project option:checked").textContent(), "Rigged Character");
       const additions = async () => Object.entries(await appSeam(app)).filter(([, { kind, stays }]) => kind === "addition" && !stays).length;
+      // What a menu and the operator search list of them, whatever the seam says of itself.
+      const listed = async (name) => {
+        await app.page.click('[data-blender="TOPBAR_MT_file"]');
+        await app.page.getByRole("menuitem", { name: "Open..." }).waitFor();
+        const entries = await app.page.getByRole("menuitem", { name: "Share Project Link..." }).count();
+        await app.page.keyboard.press("Escape");
+        await app.hover(0.3, 0.8);
+        await app.page.keyboard.press("F3");
+        await app.page.keyboard.type(name);
+        await app.settled();
+        const found = await app.frame().getByRole("menuitem", { name }).count();
+        await app.page.keyboard.press("Escape");
+        return [entries, found];
+      };
       const marks = '[data-bylonder]:visible, .bl-icon[style*="logo/bylonder"]:visible';
       const marked = async () => (await app.page.locator(marks).count()) + (await app.locator(marks).count());
       const runtime = app.locator('[data-blender="DATA_PT_bylonder_armature_runtime"]:visible');
-      const editor = async (title, name) => { await app.locator(`.dock-editor-type[title="Editor Type · ${title}"], [data-section="${title}"] [data-blender="ui_type"]`).first().click(); await app.frame().getByRole("menuitem", { name, exact: true }).click(); };
       await app.bylonder((b) => b.editor.selection.replace([b.world.scene.getNodeByName("Rig")]));
       await app.locator('[role="tab"][aria-label="Data"]').click();
       await app.settled();
-      assert.deepEqual([await additions(), await marked(), await runtime.count()], [0, 0, 0], "nothing of Bylonder's shows");
+      assert.deepEqual([await additions(), await marked(), await runtime.count(), ...(await listed("Bake Lightmaps"))], [0, 0, 0, 0, 0], "nothing of Bylonder's shows");
       await menu("TOPBAR_MT_blender", "Show Bylonder's Features");
       await runtime.waitFor();
       assert.ok(await additions() > 40 && await marked() > 0, "all of it shows again");
+      assert.ok((await listed("Bake Lightmaps")).every(Boolean), "in the menus and the search too");
       assert.equal(await app.page.evaluate(() => location.hash), "", "the choice made ends the address's");
     },
   },

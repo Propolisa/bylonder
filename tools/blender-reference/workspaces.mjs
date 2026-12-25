@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openApp } from "../../tests/e2e/app.mjs";
-import { comparePanes, contactSheet, DIFFERENT, EDGE } from "./compare.mjs";
+import { comparePanes, contactSheet, DIFFERENT, EDGE, SHADE } from "./compare.mjs";
 import { blenderKey, blenderText } from "./keys.mjs";
 
 const SUMMARY = readFileSync(new URL("workflows.py", import.meta.url), "utf8");
@@ -101,7 +101,7 @@ except Exception:
 
 // Blender's window has an area for every editor of the scene window, those not shown with no size.
 const AREAS = `result = {'workspace': bpy.context.workspace.name, 'mode': bpy.context.mode, 'areas': [
-    {'ui_type': a.ui_type, 'rect': [a.x, a.y, a.width, a.height], 'regions': [[r.type, r.x - a.x, a.y + a.height - r.y - r.height, r.width, r.height] for r in a.regions],
+    {'ui_type': a.ui_type, 'rect': [a.x, bpy.context.window.height - a.y - a.height, a.width, a.height], 'regions': [[r.type, r.x - a.x, a.y + a.height - r.y - r.height, r.width, r.height] for r in a.regions],
      'settings': settings(a.spaces.active)} for a in bpy.context.screen.areas]}`;
 // The regions Blender's code draws whole, which the page's elements do not name.
 const DRAWN = ["CHANNELS", "PREVIEW", "SCRUBBING"];
@@ -118,7 +118,10 @@ async function screenData(app) {
   const types = await app.bylonder((b, sections) => sections.map((id) => b.dock.place(id)?.ui_type ?? id), areas.map(({ section }) => section));
   const bpy = await python(app, AREAS);
   // The one of the area's type laid out over it, else (a type the page draws itself) that type's.
-  const own = (type, { rect: [x, , w] }) => bpy.areas.filter(({ ui_type }) => ui_type === type).sort((a, b) => Math.abs(a.rect[0] - x) + Math.abs(a.rect[2] - w) - Math.abs(b.rect[0] - x) - Math.abs(b.rect[2] - w))[0];
+  const own = (type, { rect }) => {
+    const apart = (area) => area.rect.reduce((sum, value, i) => sum + Math.abs(value - rect[i]), 0);
+    return bpy.areas.filter(({ ui_type }) => ui_type === type).sort((a, b) => apart(a) - apart(b))[0];
+  };
   return {
     workspace: bpy.workspace, mode: bpy.mode, areas: areas.map((area, i) => {
       const { regions = [], settings = null } = own(types[i], area) ?? {}, [left, top] = area.rect;
@@ -346,9 +349,8 @@ function compareArea(a, b, sidebarOnly) {
   const ra = regionsOf(a), rb = regionsOf(b), sized = ["HEADER", "TOOL_HEADER", "UI", "FOOTER", "NAVIGATION_BAR", "CHANNELS", "ASSET_SHELF"].filter((type) => ra[type] && rb[type]);
   const besidesMain = (regions) => Object.keys(regions).filter((type) => type !== "WINDOW").sort();
   const thickness = ({ rect: [, , w, h] }) => Math.min(w, h);
-  const rounded = (rect, other) => place(rect.map((v, i) => (Math.abs(v - other[i]) <= 2 ? other[i] : v)));
   return [
-    compareValues("area", place(a.rect), rounded(b.rect, a.rect)),
+    compareValues("area", place(a.rect), place(b.rect)),
     compareNames("region", besidesMain(ra), besidesMain(rb)),
     compareValues("region size", Object.fromEntries(sized.map((type) => [type, thickness(ra[type])])), Object.fromEntries(sized.map((type) => [type, Math.abs(thickness(ra[type]) - thickness(rb[type])) <= 1 ? thickness(ra[type]) : thickness(rb[type])]))),
     ...["HEADER", "TOOL_HEADER", "FOOTER"].map((type) => compareNames(type.toLowerCase().replace("_", " "), a.headers[type], identified(a.headers[type], a.labels, b.headers[type]))),
@@ -381,6 +383,7 @@ function compareSteps(steps, blender, bylonder) {
 
 const percent = (share) => `${(share * 100).toFixed(1)}%`;
 const share = (regions, key) => { const all = regions.reduce((n, { pixels }) => n + pixels, 0); return all ? regions.reduce((n, region) => n + region[key] * region.pixels, 0) / all : 0; };
+const shares = (regions) => Object.fromEntries(["differ", "real", "shade"].map((key) => [key, share(regions, key)]));
 
 async function reportWorkspace(page, dir, { id, name, steps }) {
   const blender = read(join(dir, "blender.json")), bylonder = read(join(dir, "bylonder.json"));
@@ -395,7 +398,7 @@ async function reportWorkspace(page, dir, { id, name, steps }) {
     const mine = a ? behavior.steps.filter((step) => { const [type, index = 0] = step.in.split(" "); return type === a.ui_type && order(type)[index] === a; }) : [];
     return {
       pane: a?.ui_type ?? bars(blender.start)[i].ui_type, rect, shown: !a || !!b, regions: all,
-      look: { ui: { differ: share(own, "differ"), real: share(own, "real") }, ...(main.length && { main: { differ: share(main, "differ"), real: share(main, "real") } }) },
+      look: { ui: shares(own), ...(main.length && { main: shares(main) }) },
       data: a ? joined([...compareArea(a, b), ...compareArea(...sidebars[i - top], true)]) : joined(i ? [] : [compareNames("top bar", blender.start.topbar, bylonder.start.topbar)]),
       steps: { same: mine.filter(({ rows }) => !rows.length).length, all: mine.length },
     };
@@ -407,18 +410,20 @@ async function reportWorkspace(page, dir, { id, name, steps }) {
   return result;
 }
 
-const lookText = ({ look: { ui, main } }) => `${percent(ui.real)} (${percent(ui.differ - ui.real)} edges)${main ? `, Babylon's main ${percent(main.real)}` : ""}`;
+const shadeText = ({ shade }) => (shade >= 0.001 ? `, ${percent(shade)} shade` : "");
+const movedText = (regions) => regions.filter(({ moved }) => moved).map(({ type, moved }) => `, ${type.toLowerCase()} off by ${moved.join(" ")} px`).join("");
+const lookText = ({ look: { ui, main }, regions }) => `${percent(ui.real)} (${percent(ui.differ - ui.real)} edges${shadeText(ui)})${main ? `, Babylon's main ${percent(main.real)}${shadeText(main)}` : ""}${movedText(regions)}`;
 export const tableRows = (reports) => reports.flatMap(({ name, panes }) => panes.map((pane) => ({
   workspace: name, pane: pane.pane, look: pane.shown ? lookText(pane) : "not shown", data: `${pane.data.same}/${pane.data.all}`, behavior: pane.steps.all ? `${pane.steps.same}/${pane.steps.all}` : "", worst: worst(pane),
 }))).sort((a, b) => b.worst - a.worst);
 // How far a pane is from Blender's, its worst of the three.
-const worst = ({ shown, look, data, steps }) => (shown ? Math.max(look.ui.real, look.main?.real ?? 0, data.all ? 1 - data.same / data.all : 0, steps.all ? 1 - steps.same / steps.all : 0) : 1);
+const worst = ({ shown, look, data, steps }) => (shown ? Math.max(look.ui.real, look.ui.shade, look.main?.real ?? 0, look.main?.shade ?? 0, data.all ? 1 - data.same / data.all : 0, steps.all ? 1 - steps.same / steps.all : 0) : 1);
 
 const show = (value) => { const text = typeof value === "string" ? value : JSON.stringify(value); return text?.length > 70 ? `${text.slice(0, 70)}...` : text ?? "none"; };
 async function sheet(page, dir, { name, panes, behavior, screen, errors }, steps) {
   const png = (file) => (existsSync(join(dir, `${file}.png`)) ? readFileSync(join(dir, `${file}.png`)) : null);
   const three = (state, label) => ({ height: 500, items: [{ png: png(`blender-${state}`), label: `Blender, ${label}` }, { png: png(`bylonder-${state}`), label: `Bylonder, ${label}` },
-    { png: png(`diff-${state}`), label: "Pane over pane: pink differs, yellow is an edge drawn otherwise" }] });
+    { png: png(`diff-${state}`), label: "Pane over pane: pink differs, yellow is an edge drawn otherwise, blue another shade" }] });
   const pairs = steps.map((step, i) => [{ png: png(`blender-${i}`), label: `${i + 1}. ${step.name}: Blender` }, { png: png(`bylonder-${i}`), label: behavior.steps[i].rows.length ? `Bylonder: ${behavior.steps[i].rows.length} numbers differ` : "Bylonder: same" }]);
   const rows = [
     { text: [name] }, three("start", "as it opens"), three("sidebars", "sidebars open"),
@@ -447,7 +452,7 @@ export async function compareWorkspaces({ out, workspaces, runBlender, recapture
     try {
       if (!captured) await captureBylonder({ browser: await browser(), url: await url(), dir, workspace, blender: read(join(dir, "blender.json")), options, log });
       all[workspace.id] = await reportWorkspace(page, dir, workspace);
-      write(path, { differ: `channels off by more than ${DIFFERENT} in sum`, edge: `such a pixel whose color each picture has within 1 pixel, ${EDGE} to spare per channel`, workspaces: all });
+      write(path, { differ: `channels off by more than ${DIFFERENT} in sum`, edge: `such a pixel whose color each picture has within 1 pixel, ${EDGE} to spare per channel`, shade: `off by more than ${SHADE} in sum where neither has an edge`, workspaces: all });
       log("compared");
     } catch (error) {
       log(`failed: ${error.stack}`);

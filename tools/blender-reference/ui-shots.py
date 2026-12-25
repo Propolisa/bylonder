@@ -57,7 +57,7 @@ def save_window(path):
             bpy.ops.screen.screenshot(filepath=path)
         reads_window = os.path.getsize(path) > BLANK or not shutil.which("import")
     if not reads_window:
-        subprocess.run(["import", "-window", "root", "-depth", "8", path], check=True)
+        subprocess.run(["import", "-window", "root", "-depth", "8", "-strip", path], check=True)
 
 
 def area(kind):
@@ -641,11 +641,24 @@ def tag_all():
         area.tag_redraw()
 
 
+def read_bytes(path):
+    with open(path, "rb") as file:
+        return file.read()
+
+
 def picture(path):
-    """Saves the window once what the last events changed is drawn."""
+    """Saves the window once what the last events changed is drawn, a view EEVEE renders once it changes no more: its
+    shaders compile and its samples add up over many frames."""
     tag_all()
     yield 0.5
     save_window(path)
+    if any(a.type == "VIEW_3D" and a.spaces.active.shading.type in {"MATERIAL", "RENDERED"} for a in window().screen.areas):
+        for _ in range(60):
+            before = read_bytes(path)
+            yield 1.0
+            save_window(path)
+            if read_bytes(path) == before:
+                break
 
 
 def move_mouse(x, y):
