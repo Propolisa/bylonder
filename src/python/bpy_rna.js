@@ -651,7 +651,7 @@ function pythonArguments(args) {
 // None is a value given (objects.new(name, object_data=None)), a keyword left out undefined.
 const keyword = (keywords, name) => keywords[[name, 'py_' + name, name === 'type' && 'py_metatype'].find((key) => key && Object.hasOwn(keywords, key))];
 
-function setParameter(parms, index, [, kind, , , length, , subtype], value) {
+function setParameter(parms, index, [, kind, , , length, holds, subtype], value) {
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       // A boolean is Python's truth of the value (poll returning the object it found).
@@ -667,7 +667,9 @@ function setParameter(parms, index, [, kind, , , length, , subtype], value) {
       return;
     case POINTER: {
       if (value != null && !pointerOf(value)) throw py_TypeError(`expected a bpy_struct, not ${typeof value}`);
-      const [type, id, data] = pointerOf(value) ?? [0, 0, 0];
+      // An operator stands for its properties (layout.prop(self, "filepath")), as pyrna_py_to_prop has it.
+      const own = holds === 'AnyType' && value && isOperator(pointerOf(value)[0]) ? value.properties : value;
+      const [type, id, data] = pointerOf(own) ?? [0, 0, 0];
       x.bpy_param_pointer_set(parms, index, type, id, data);
       return;
     }

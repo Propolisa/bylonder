@@ -11,7 +11,7 @@ __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
 import {_open} from './io.js';
-import {_bound, _ellipsis, _filled, _float, _joined, _truth} from './_helpers.js';
+import {_bound, _ellipsis, _filled, _float, _joined, _merged, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.wm';
 export var _rna_path_prop_search_for_context_impl = function* (context, edit_text, unique_attrs) {
 	if (arguments.length) {
@@ -2719,8 +2719,48 @@ export var WM_OT_properties_edit =  __class__ ('WM_OT_properties_edit', [Operato
 	bl_idname: 'wm.properties_edit',
 	bl_label: 'Edit Property',
 	bl_options: new set (['REGISTER', 'INTERNAL']),
-	subtype_items_cb: _WM_OT_properties_edit_subtype_items_cb,
-	property_type_update_cb: _WM_OT_properties_edit_property_type_update_cb,
+	get subtype_items_cb () {return __get__ (this, function (self) {
+		var kwargs = dict ();
+		if (arguments.length) {
+			var __ilastarg0__ = arguments.length - 1;
+			if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+				var __allkwargs0__ = arguments [__ilastarg0__--];
+				for (var __attrib0__ in __allkwargs0__) {
+					switch (__attrib0__) {
+						case 'self': var self = __allkwargs0__ [__attrib0__]; break;
+						default: kwargs [__pyname__ (__attrib0__)] = __allkwargs0__ [__attrib0__];
+					}
+				}
+				delete kwargs.__kwargtrans__;
+			}
+			var args = tuple ([].slice.apply (arguments).slice (1, __ilastarg0__ + 1));
+		}
+		else {
+			var args = tuple ();
+		}
+		return __call__ (_WM_OT_properties_edit_subtype_items_cb, null, self, ...args, __kwargtrans__ (__call__ (_merged, null, kwargs)));
+	});},
+	get property_type_update_cb () {return __get__ (this, function (self) {
+		var kwargs = dict ();
+		if (arguments.length) {
+			var __ilastarg0__ = arguments.length - 1;
+			if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+				var __allkwargs0__ = arguments [__ilastarg0__--];
+				for (var __attrib0__ in __allkwargs0__) {
+					switch (__attrib0__) {
+						case 'self': var self = __allkwargs0__ [__attrib0__]; break;
+						default: kwargs [__pyname__ (__attrib0__)] = __allkwargs0__ [__attrib0__];
+					}
+				}
+				delete kwargs.__kwargtrans__;
+			}
+			var args = tuple ([].slice.apply (arguments).slice (1, __ilastarg0__ + 1));
+		}
+		else {
+			var args = tuple ();
+		}
+		return __call__ (_WM_OT_properties_edit_property_type_update_cb, null, self, ...args, __kwargtrans__ (__call__ (_merged, null, kwargs)));
+	});},
 	enum_items: null,
 	get _convert_new_value_single () {return function (old_value, new_type) {
 		if (arguments.length) {
@@ -7014,7 +7054,7 @@ WM_OT_drop_blend_file.__annotations__ = dict ({'filepath': __call__ (StringPrope
 export var classes = tuple ([WM_OT_context_collection_boolean_set, WM_OT_context_cycle_array, WM_OT_context_cycle_enum, WM_OT_context_cycle_int, WM_OT_context_menu_enum, WM_OT_context_modal_mouse, WM_OT_context_pie_enum, WM_OT_context_scale_float, WM_OT_context_scale_int, WM_OT_context_set_boolean, WM_OT_context_set_enum, WM_OT_context_set_float, WM_OT_context_set_id, WM_OT_context_set_int, WM_OT_context_set_string, WM_OT_context_set_value, WM_OT_context_toggle, WM_OT_context_toggle_enum, WM_OT_doc_view, WM_OT_doc_view_manual, WM_OT_drop_blend_file, WM_OT_operator_cheat_sheet, WM_OT_operator_pie_enum, WM_OT_path_open, WM_OT_properties_add, WM_OT_properties_context_change, WM_OT_properties_edit, WM_OT_properties_edit_value, WM_OT_properties_remove, WM_OT_sysinfo, WM_OT_owner_disable, WM_OT_owner_enable, WM_OT_url_open, WM_OT_url_open_preset, WM_OT_tool_set_by_id, WM_OT_tool_set_by_index, WM_OT_tool_set_by_brush_type, WM_OT_toolbar, WM_OT_toolbar_fallback_pie, WM_OT_toolbar_prompt, BatchRenameAction, WM_OT_batch_rename, WM_MT_splash_quick_setup, WM_MT_splash, WM_MT_splash_about, WM_MT_region_toggle_pie]);
 
 //# sourceMappingURL=bl_operators.wm.map
-export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _bound, _ellipsis, _filled, _float, _globals, _import, _joined, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, i18n_contexts, iface_, n_, rpt_, tip_};
+export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _bound, _ellipsis, _filled, _float, _globals, _import, _joined, _lazy, _member, _merged, _module, _open, _py_eval, _py_exec, _truth, i18n_contexts, iface_, n_, rpt_, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

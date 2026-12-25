@@ -628,12 +628,12 @@ Blender's startup, which registers its classes (2094: every menu, panel, header 
   geometry are Blender's in the module (`mathutils-api.cc`). `Context.temp_override` (`context-override.cc`),
   `bpy.data.libraries.load` (`library-load-api.cc`), custom properties with their UI data (`idprop-api.cc`) and
   `keyframe_insert` are Blender's functions too.
-- Operators that use `bmesh`, `libraries.write` or `zipfile` (Select Next and Previous, Follow Active Quads, Align
-  Rotation, Randomize UVs, Copy Pose as Asset, Convert
-  Volume to Mesh, installing a template) run in the module's CPython, which their first run starts (`python/cpython-operators.js`).
+- Operators that use `bmesh`, `libraries.write`, `zipfile` or `xml` (Select Next and Previous, Follow Active Quads, Align
+  Rotation, Randomize UVs, Convert Volume to Mesh, Copy Pose as Asset, installing a template, loading and saving a theme)
+  run in the module's CPython, which their first run starts (`python/cpython-operators.js`).
 - Blender's other presets (`scripts/presets/framerate`, `camera`, `cloth`, ...) ship as their sources, not compiled:
   `script.execute_preset` runs one with `bpy.utils.execfile` each time it is chosen, and the boundary's `importlib.util`
-  runs its lines (imports and assignments such as `bpy.context.scene.render.fps = 60`) in `_py_eval`.
+  runs its lines (imports and assignments such as `bpy.context.scene.render.fps = 60`, some under an `if`) in `_py_eval`.
 
 Consumers and running:
 

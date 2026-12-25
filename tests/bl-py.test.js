@@ -63,6 +63,12 @@ run('mesh.primitive_cube_add', {});
 run('wm.properties_add', { data_path: 'object' });
 assert.equal(run('wm.properties_add', { data_path: 'object' }).status, FINISHED);
 assert.deepEqual([context.object.keys(), context.object.__getitem__('prop').__class__?.__name__], [['prop', 'prop1'], 'float'], 'Custom Properties > New, twice');
+// A dialog shows the operator's own properties (layout.prop(self, ...)), and OK applies them.
+const { popup, dialog } = blender.invoke('wm.properties_edit', { data_path: 'object', property_name: 'prop1' }, {});
+assert.deepEqual(['property_type', 'property_name', 'min_float', 'subtype'].filter((name) => !popup.text.includes(`"prop":"${name}"`)), [], 'Edit Property');
+Object.assign(pointerStruct(structFind('Operator'), 0, dialog).properties, { property_type: 'INT', property_name: 'count' });
+assert.equal(blender.finishPopup(dialog, true).status, FINISHED);
+assert.deepEqual([context.object.keys(), context.object.__getitem__('count')], [['prop', 'count'], 1], 'a property renamed and made an integer');
 assert.equal(run('wm.context_set_string', { data_path: 'object.name', value: 'Cube.7' }).status, FINISHED, 'a data path that ends in name');
 
 // What only some of an operator's options reach: a pattern with groups (Batch Rename), a preset with an if, moving a set.

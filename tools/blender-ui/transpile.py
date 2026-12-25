@@ -173,7 +173,7 @@ def class_scope_loads(statement):
 def class_scopes(module):
     """Names a class body defines and later reads in its own scope (a tuple of tools built from others, a function a
     decorator gets), which Transcrypt compiles as module names, defined at module level before the class as
-    _Class_name, and the class's own name for them assigned from those."""
+    _Class_name, and the class's own name for them assigned from those, or a method that calls the function."""
     body = []
     for node in module.body:
         if not isinstance(node, ast.ClassDef):
@@ -190,13 +190,15 @@ def class_scopes(module):
         for name, statement in sorted(hoisted.items(), key=lambda item: node.body.index(item[1])):
             alias = f'_{node.name}_{name}'
             index = node.body.index(statement)
+            method = isinstance(statement, ast.FunctionDef) and not statement.decorator_list
             if isinstance(statement, ast.FunctionDef):
                 statement.decorator_list = [d for d in statement.decorator_list if getattr(d, 'id', None) != 'staticmethod']
                 statement.name = alias
             else:
                 statement.targets = [ast.Name(alias, ast.Store())]
             body.append(statement)
-            node.body[index] = ast.Assign(targets=[ast.Name(name, ast.Store())], value=ast.Name(alias, ast.Load()), lineno=0)
+            node.body[index] = (ast.parse(f'def {name}(self, *args, **kwargs):\n    return {alias}(self, *args, **kwargs)').body[0] if method
+                                else ast.Assign(targets=[ast.Name(name, ast.Store())], value=ast.Name(alias, ast.Load()), lineno=0))
         body.append(node)
     module.body = body
     return ast.parse(ast.unparse(module))
