@@ -323,6 +323,9 @@ can be maintained on its own:
   namespaces as prefixes, resource accessors as globals, references as `inout`, buffer reads as data texture reads,
   and named fixes where GLSL ES is stricter (`FIXES`). A prelude in each user stands in for what a shader's create
   info declares.
+- The overlay layer over a view, its flat background with it, shows theme colors as Blender's viewport merges them: in
+  linear light, then a power of 1 / 2.2 (`src/draw/overlay-blend.js`), so `#3D3D3D` shows as `#3F3F3F`. The scene's own
+  colors, renders and exports do not go through it.
 - **Babylon's own mechanisms** for drawing them: thin instances (instanced objects, particle shapes, their data in the
   instance buffer), `ShaderMaterial` (the overlay, Workbench), `MaterialPluginBase` (`CurvesPlugin` puts the curves
   vertex stage and EEVEE's cylinder normal into a PBR or Standard material, for Material Preview and Rendered), node

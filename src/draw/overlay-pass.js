@@ -11,17 +11,24 @@ import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { createFullscreenPass } from './fullscreen-pass.js';
 import { setRenderList } from '../overrides/babylon/render-list.js';
+import { view_3d as theme } from '../editors/interface/userdef-default-theme.js';
+import { BLEND_GLSL } from './overlay-blend.js';
 
 const SCENE_LAYERS = 0x0fffffff;
 export const OVERLAY_LAYER = 0x20000000;
 
 // blender-port: intern/opencolorio/gpu_shader_display_fragment.glsl OCIO_main: the overlay is premultiplied, so the
-// display-transformed render keeps 1 - its alpha.
+// display-transformed render keeps 1 - its alpha. Its colors are shown as Blender's viewport shows them (overlay-blend.js),
+// exactly where they are opaque or over the theme's background.
 const MERGE_FRAGMENT = `precision highp float;
 uniform sampler2D overlay_tx;
 uniform vec4 region;
+uniform vec3 back;
+${BLEND_GLSL}
 void main() {
-  gl_FragColor = texelFetch(overlay_tx, clamp(ivec2(gl_FragCoord.xy), ivec2(region.xy), ivec2(region.zw)), 0);
+  vec4 overlay = texelFetch(overlay_tx, clamp(ivec2(gl_FragCoord.xy), ivec2(region.xy), ivec2(region.zw)), 0);
+  float kept = 1.0 - overlay.a;
+  gl_FragColor = overlay.a > 0.0 ? vec4(shown(overlay.rgb + kept * back) - kept * shown(back), overlay.a) : overlay;
 }`;
 
 // The scene's depth into the overlay target's own (multisampled, so it cannot share the scene's).
@@ -41,7 +48,7 @@ export function createOverlayPass(scene) {
     generateDepthBuffer: true, doNotChangeAspectRatio: true, samples: Math.min(SAMPLES, engine.getCaps().maxMSAASamples ?? SAMPLES),
   });
   Object.assign(target, { renderParticles: false, renderSprites: false });
-  const merge = pass.effect('overlayMerge', MERGE_FRAGMENT, [], ['overlay_tx']);
+  const merge = pass.effect('overlayMerge', MERGE_FRAGMENT, ['back'], ['overlay_tx']);
   const copyDepth = pass.effect('overlayDepth', DEPTH_FRAGMENT, [], ['scene_depth']);
   let camera = null, film = null, sceneDepth = null;
   // Cleared, then the scene's depth, which the overlays test against.
@@ -75,7 +82,7 @@ export function createOverlayPass(scene) {
   const mergeOverlays = scene.onAfterCameraRenderObservable.add((rendered) => {
     if (!film || rendered !== camera || !merge.effect.isReady()) return;
     engine.setAlphaMode(Constants.ALPHA_PREMULTIPLIED);
-    pass.draw(merge, camera, (effect) => effect.setTexture('overlay_tx', target));
+    pass.draw(merge, camera, (effect) => { effect.setTexture('overlay_tx', target); effect.setFloat3('back', ...theme.background.slice(0, 3)); });
     engine.setAlphaMode(Constants.ALPHA_DISABLE);
   });
 

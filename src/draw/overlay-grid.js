@@ -11,6 +11,7 @@ import { Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { view_3d as theme, user_interface, colorShade, colorBlendShade } from '../editors/interface/userdef-default-theme.js';
 import { drawView, DRAW_VIEW_GLSL } from './draw-view.js';
+import { BLEND_GLSL } from './overlay-blend.js';
 
 const STEPS_LEN = 8, STEPS_DRAW = 3, ITER_LEN = 4;
 const SHOW_GRID = 1, SHOW_AXES = 2, AXIS_X = 4, AXIS_Y = 8, AXIS_Z = 16, PLANE_XY = 32, PLANE_XZ = 64, PLANE_YZ = 128, GRID_ALIGNED = 256, GRID_BEHIND_GEOMETRY = 4096;
@@ -154,6 +155,7 @@ uniform vec4 colorEmphasis;
 uniform vec4 colorAxisX;
 uniform vec4 colorAxisY;
 uniform vec4 colorAxisZ;
+uniform vec3 back;
 varying vec3 vPos;
 varying vec2 vCoord;
 flat varying float vEmphasis;
@@ -161,6 +163,7 @@ flat varying float vAlpha;
 flat varying vec2 vEdgeStart;
 varying vec2 vEdgePos;
 bool flag_test(int flag, int bit) { return (flag & bit) != 0; }
+${BLEND_GLSL}
 void main() {
   int grid_flag = int(gridFlag);
   const float eps = 2e-7;
@@ -188,7 +191,9 @@ void main() {
   if (color.a < fade_start && color.a / fade_start < fract(distance(vEdgeStart, vEdgePos) / dash_width)) discard;
   // Lower iterations are given stronger alpha (additive_alpha: 1, 0.5, 0.25, 0.125).
   if (persp != 0.0) color.a *= exp2(-gridIter);
-  gl_FragColor = color;
+  // Over the background, blended in linear light.
+  vec3 mixed = display(mix(linear(back), linear(color.rgb), color.a));
+  gl_FragColor = vec4(back + (mixed - back) / max(color.a, 1e-4), color.a);
 }`;
 
 // Grid steps for metric units in a user view (view3d_grid_steps_ex): one meter and up, ten times larger each.
@@ -208,7 +213,7 @@ export function createGridOverlay(scene) {
   };
   const material = new ShaderMaterial('__gridOverlay', scene, { vertexSource: VERTEX, fragmentSource: FRAGMENT }, {
     attributes: ['position'], needAlphaBlending: true,
-    uniforms: ['viewProjection', 'steps', 'offset', 'clipRect', 'level', 'numLines', 'gridFlag', 'viewPosition', 'viewForward', 'persp', 'gridIter', 'pixelFac', 'sizeViewport', 'farClip', ...Object.keys(colors)],
+    uniforms: ['viewProjection', 'steps', 'offset', 'clipRect', 'level', 'numLines', 'gridFlag', 'viewPosition', 'viewForward', 'persp', 'gridIter', 'pixelFac', 'sizeViewport', 'farClip', 'back', ...Object.keys(colors)],
   });
   material.backFaceCulling = false;
   material.disableDepthWrite = true;
@@ -217,6 +222,7 @@ export function createGridOverlay(scene) {
   material.alphaMode = Constants.ALPHA_LAYER_ACCUMULATE;
   material.setArray4('steps', [...STEPS]);
   for (const [name, c] of Object.entries(colors)) material.setColor4(name, new Color4(...c));
+  material.setArray3('back', theme.background.slice(0, 3));
   const part = (name, count, flags) => {
     const mesh = new Mesh(name, scene);
     // Each vertex holds its index: Blender's shader reads gl_VertexID, which crashed Chromium's software GL here.

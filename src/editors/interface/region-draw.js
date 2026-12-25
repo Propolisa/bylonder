@@ -6,6 +6,7 @@ import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { iconSvg } from './icon.js';
 import { svgSize } from './svg-context.js';
 import { fontFamily, textMetrics, textWidth } from './text-width.js';
+import { shown } from '../../draw/overlay-blend.js';
 
 const { exports: x, cString } = blenderModule;
 const decoder = new TextDecoder();
@@ -37,6 +38,8 @@ export function parseRecording(text) {
 }
 
 const css = ([r, g, b, a]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
+// A color drawn over a view, as Blender's viewport shows it (overlay-blend.js): black as dark as it is in linear light.
+const overView = ([r, g, b, a]) => css([...shown([r, g, b]).slice(0, 3), r || g || b ? a : 1 - (1 - a) ** (1 / 2.2)]);
 
 // UI_CNR_*: which corners of a round box are round.
 const CNR_TOP_LEFT = 1, CNR_TOP_RIGHT = 2, CNR_BOTTOM_RIGHT = 4, CNR_BOTTOM_LEFT = 8;
@@ -162,8 +165,9 @@ function drawLink(ctx, { points, start, end, shadow, alpha, width, dash, dashAlp
 
 // Draws a recording ({ draw: [...] }) on a context (svg-context.js) for a region `height` pixels high, in Blender's
 // order. An icon is drawn as blf_glyph_cache_add_svg places it: `size / 1600` of its document, in its size-square.
-export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScale = 1 }) {
-  const y = (v) => height - v;
+// `view`: a region Blender draws over a view, through its viewport.
+export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScale = 1, view = false }) {
+  const y = (v) => height - v, paint = view ? overView : css;
   for (const op of draw) {
     ctx.save();
     if (op.clip) {
@@ -173,7 +177,7 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
       ctx.clip();
     }
     if (op.op === 'clear') {
-      ctx.fillStyle = css(op.color);
+      ctx.fillStyle = paint(op.color);
       ctx.fillRect(0, 0, ctx.width, ctx.height);
     } else if (op.op === 'tris') {
       ctx.beginPath();
@@ -183,7 +187,7 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
         ctx.lineTo(op.points[i + 4], y(op.points[i + 5]));
         ctx.closePath();
       }
-      ctx.fillStyle = css(op.color);
+      ctx.fillStyle = paint(op.color);
       ctx.fill();
     } else if (op.op === 'lines') {
       ctx.beginPath();
@@ -194,7 +198,7 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
       }
       if (op.dash) ctx.setLineDash(op.dash);
       ctx.lineWidth = op.width;
-      ctx.strokeStyle = css(op.color);
+      ctx.strokeStyle = paint(op.color);
       ctx.stroke();
     } else if (op.op === 'roundbox') {
       const [x0, y0, x1, y1] = op.rect, w = op.outlineWidth;
@@ -202,13 +206,13 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
         ctx.beginPath();
         roundRect(ctx, x0, y(y1), x1, y(y0), op.radius, op.corners);
         roundRect(ctx, x0 + w, y(y1) + w, x1 - w, y(y0) - w, op.radius - w, op.corners);
-        ctx.fillStyle = css(op.outline);
+        ctx.fillStyle = paint(op.outline);
         ctx.fill('evenodd');
       }
       if (op.inner[3] > 0) {
         ctx.beginPath();
         roundRect(ctx, x0 + w, y(y1) + w, x1 - w, y(y0) - w, op.radius - w, op.corners);
-        ctx.fillStyle = css(op.inner);
+        ctx.fillStyle = paint(op.inner);
         ctx.fill();
       }
     } else if (op.op === 'keys') {
@@ -224,7 +228,7 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
         ctx.clip();
       }
       ctx.font = fontOf(op.size, !!op.mono);
-      ctx.fillStyle = css(op.color);
+      ctx.fillStyle = paint(op.color);
       // Monospace text in Blender's cells: each character at its column.
       if (op.mono) [...op.text].forEach((c, i) => c !== ' ' && ctx.fillText(c, Math.round(op.at[0] + i * op.mono), Math.round(y(op.at[1]))));
       else ctx.fillText(op.text, Math.round(op.at[0]), Math.round(y(op.at[1])));
@@ -242,7 +246,7 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height, linkScal
         const left = Math.round(op.at[0]) + Math.max((op.size - width * s) / 2, -100 * s);
         const top = y(Math.round(op.at[1]) + Math.max((op.size + h * s) / 2, h * s - 100 * s));
         ctx.globalAlpha = op.multicolor ? op.color[3] : 1;
-        ctx.icon(op.icon, left, top, width * s, h * s, css(op.color), op.multicolor ? editSource(source, iconColors) : null);
+        ctx.icon(op.icon, left, top, width * s, h * s, paint(op.color), op.multicolor ? editSource(source, iconColors) : null);
       }
     }
     ctx.restore();

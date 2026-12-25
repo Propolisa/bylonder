@@ -1,12 +1,13 @@
 // What Blender's overlay engine draws over the Image and UV Editor's image (draw/engines/overlay), through the region's
 // View2D: the grid of the 0..1 tiles and their outline (overlay_grid.hh init_space_image), and the UVs being edited with
 // their outlined edges and points (overlay_mesh.hh MeshUVs, overlay_edit_uv_*.glsl), or the active object's as a wireframe.
-// Colors are linear: the scene shows them through its display transform (image-view.js).
+// Colors are linear: the scene shows them as sRGB (image-view.js), as Blender's viewport shows a theme's (overlay-blend.js).
 import { Constants, Effect, Mesh, ShaderMaterial, VertexBuffer, VertexData } from '@babylonjs/core';
 import { colorShade } from '../editors/interface/userdef-default-theme.js';
+import { linear, shown } from './overlay-blend.js';
 import { pointSprites, setPoints, POINT_SPRITE_FRAGMENT, POINT_SPRITE_OPTIONS, POINT_SPRITE_VERTEX } from './point-sprites.js';
 
-export const toLinear = (c) => [...Array.from(c).slice(0, 3).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)), c[3] ?? 1];
+export const toLinear = (c) => { const [r, g, b, a] = shown(c); return [...[r, g, b].map(linear), a]; };
 
 Effect.ShadersStore.blImageFlatVertexShader = `precision highp float;
 attribute vec3 position; attribute vec4 color; uniform mat4 worldViewProjection; varying vec4 vColor;

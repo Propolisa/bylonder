@@ -14,6 +14,7 @@ import { shadedChange, studioLights, view3dColors, workbenchWorld } from '../../
 import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
 import { contextStruct } from '../../python/bpy_rna.js';
 import { createFilm } from '../../render/film.js';
+import { shown } from '../../draw/overlay-blend.js';
 import { createBrushCursor } from '../screen/brush-cursor.js';
 // Blender's axes as Babylon directions (Babylon's (x, y, z) is Blender's (x, z, y)) and the view each axis's ball
 // aligns to (the opposite view for its negative ball).
@@ -30,7 +31,7 @@ const mixColor = (a, b, t) => cssColor([0, 1, 2].map((i) => a[i] + (b[i] - a[i])
 // The keymaps an Object Mode 3D View's handlers run, in order.
 const KEYMAPS = ['Object Mode', 'Object Non-modal', '3D View', '3D View Generic', 'Frames', 'Screen', 'Window'];
 
-const background = new Color4(...view_3d.background), CLEAR = new Color4(0, 0, 0, 0);
+const background = new Color4(...shown(view_3d.background)), CLEAR = new Color4(0, 0, 0, 0);
 // V3D_LIGHTING_MATCAP.
 const LIGHTING_MATCAP = 2;
 // Blender's startup 3D View (startup.blend: region_3d view_rotation, view_distance and view_location) as an orbit

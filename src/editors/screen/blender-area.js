@@ -53,6 +53,8 @@ const { exports: x, withString } = blenderModule;
 const SVG = 'http://www.w3.org/2000/svg';
 // The spaces whose main region has an overlay of its own (ARegionType.draw_overlay: the current frame, the scrollers).
 const OVERLAY = new Set(['DOPESHEET_EDITOR', 'GRAPH_EDITOR', 'NLA_EDITOR', 'SEQUENCE_EDITOR']);
+// The regions that Blender draws over a picture, through a viewport.
+const VIEWS = { IMAGE_EDITOR: RGN_TYPE_WINDOW, SEQUENCE_EDITOR: RGN_TYPE_PREVIEW };
 // wmEventModifierFlag.
 const modifiers = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 2 : 0) | (e.altKey ? 4 : 0);
 const isRename = ({ type, active }) => type === BUT_TEXT && active;
@@ -140,7 +142,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     const blenders = recording(type);
     if (blenders) {
       const ctx = new SvgContext(width, height);
-      drawRecording(ctx, blenders, { height });
+      drawRecording(ctx, blenders, { height, view: VIEWS[name] === type });
       ctx.flush(canvases[type]);
       renames[type] ??= blenders.buttons.find(isRename) && markRaw({ ...blenders.buttons.find(isRename), bottom: height });
       laidOver[type] = blenders.draw.filter(({ op }) => op === 'layout').map((block) => ({ ...block, bottom: height }));
