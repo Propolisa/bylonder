@@ -4,7 +4,8 @@
 // catalogs once the window, handled until no job runs (wm_jobs_running), has ended the job. On one thread
 // (Preferences > System > Bylonder > Threads Off, a page that is not cross-origin isolated) the same job runs to its end
 // where it starts instead of never running. Then motion tracking on those threads (Blender's libmv, with Ceres): the
-// features of a made shot detected, tracked over its frames, and its camera solved.
+// features of a made shot detected, tracked over its frames, and its camera solved; an undo
+// ends the job.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -64,7 +65,8 @@ Object.assign(scene, { frame_start: 1, frame_end: FRAMES });
 const RECT = { x: 0, y: 0, width: 800, height: 600 }, area = blenderWindow().area(20);
 blenderWindow().size = RECT;
 area.layout(RECT, { 0: RECT });
-pointerStruct(structFind('Area'), 0, area.pointer).spaces.active.clip = clip;
+const space = pointerStruct(structFind('Area'), 0, area.pointer).spaces.active;
+space.clip = clip;
 const track = (idname, props = {}) => area.inContext(0, () => assert.equal(main.run(idname, props).status, 4, idname));
 track('clip.detect_features', { min_distance: 12, margin: 12, threshold: 0.05 });
 assert.ok(tracking.tracks.length >= 16, `${tracking.tracks.length} features of the shot's marks are detected`);
@@ -76,6 +78,29 @@ Object.assign(tracking.objects[0], { keyframe_a: 1, keyframe_b: FRAMES });
 track('clip.solve_camera');
 const { is_valid: solved, average_error: error } = tracking.reconstruction;
 assert.ok(solved && error < 0.3, `the camera solves (${error} px)`);
+// An undo while tracking ends the job and leaves none of its markers, though the clip is the same in both steps, and
+// though a step undone before is still there to redo.
+track('clip.clear_track_path', { action: 'ALL', clear_active: false });
+main.frame = 1;
+main.undoInit();
+const markers = () => [...tracking.tracks].reduce((sum, each) => sum + each.markers.length, 0), untracked = markers();
+const cleared = main.undoPush('Clear Track Path');
+scene.frame_end = FRAMES - 1;
+const shorter = main.undoPush('End');
+for (const run of ['first', 'after a redo']) {
+  assert.ok(blenderWindow().invoke(area, 'clip.track_markers', { backwards: false, sequence: true }).modal, 'tracking runs as a job');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.ok(main.undoLoad(cleared));
+  assert.deepEqual([x.wm_jobs_running(main.C), scene.frame_end, markers()], [0, FRAMES, untracked], `an undo ends the tracking job without its markers, ${run}`);
+  blenderWindow().tick();
+  assert.ok(main.undoLoad(shorter), 'and leaves the step to redo');
+}
+// An undo past the opening of a clip leaves its editor without one, and another's clip where it was.
+const editor = pointerStruct(structFind('Area'), 0, blenderWindow().area(20).pointer).spaces.active;
+editor.clip = blendData().movieclips.load('/tmp/shot_2.bmp');
+main.undoPush('Open Clip');
+main.undoLoad(cleared);
+assert.deepEqual([editor.clip, space.clip?.name], [null, clip.name]);
 
 if (threads === '1') {
   console.log(times);

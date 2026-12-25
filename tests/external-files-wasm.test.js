@@ -48,6 +48,9 @@ assert.deepEqual([...keptImages()], [image.name], 'a save leaves the project\'s 
 // A movie clip's image sequence is every frame's file.
 main.readBlend(await readFile(new URL('../examples/motion-tracking/motion-tracking.blend', import.meta.url)));
 assert.deepEqual(externalFiles().map((ref) => ref.path), Array.from({ length: 24 }, (_, i) => `//footage/shot_${String(i + 1).padStart(4, '0')}.jpg`), 'the footage\'s 24 frames');
+// Its Movie Clip Editors open in the views the file keeps.
+const { areas } = main.fileWorkspaces().workspaces.find(({ name }) => name === 'Motion Tracking');
+assert.deepEqual(areas.filter(({ ui_type }) => ui_type === 'CLIP_EDITOR').map(({ space }) => space.view).sort(), ['CLIP', 'DOPESHEET', 'GRAPH']);
 // The Sequencer's image strips name their files too.
 blendData().scenes[0].sequence_editor_create().strips.new_image('Still', '//stills/poster.png', 1, 1);
 assert.deepEqual(externalFiles().filter((ref) => ref.kind === 'Video Sequencer Strip').map((ref) => ref.path), ['//stills/poster.png'], 'a strip\'s picture');

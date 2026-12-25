@@ -87,7 +87,10 @@ Babylon was the truth and Main a second model kept equal both ways. Where the co
   Bylonder's modifier stack, curve data while a curve is edited, and an armature's record.
 - **Undo between pushes.** Bylonder can change Main after the last step without a push of its own; loading a step from
   the last one pushes Main as it is first (`undo-api.cc`), so the memfile step reuses only the data-blocks unchanged
-  from it, as Blender's editors make sure by pushing after every change.
+  from it, as Blender's editors make sure by pushing after every change. What a running job's operator changed
+  (tracking's markers) is pushed so too, once the undo has ended the job.
+- **What the editors show** (an area's image or movie clip) follows an undo or a file's opening by session uid, as in
+  Blender, whose own code does it for screens in Main only: the page's is outside it (`EditorLinks`, `undo-api.cc`).
 - **Edit Mode** is Blender's on Main's object: `object.mode_set` gives the Mesh its BMEditMesh, Blender's window runs
   the Mesh keymap and its mesh operators on Main's context, Blender's menus and header are drawn, the view draws the
   edit mesh and its overlay (`view-api.cc` `view_edit_mesh_extract`), and undo loads Blender's edit-mode steps.
@@ -448,7 +451,7 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
 - **Who runs an operator** is one rule (`windowmanager/wm-operators.js`): Bylonder's entry for the space the context area
   is of, else Bylonder's entry for every space, else Blender's own. Where Bylonder's entry does not support or poll a
   call, Blender's own gets it, but not where an entry for the space does not poll: that editor asked in the event's
-  region. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
+  region. While a job locks the interface (tracking), none of Blender's polls but those that bypass the lock. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
   status and reason: `page` (the page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and
   `missing` (the module cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a
   function the module lacks is withheld for the rest of the session. A Python operator that throws is cancelled, so it

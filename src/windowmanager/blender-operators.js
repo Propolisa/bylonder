@@ -3,7 +3,7 @@
 // Blender's buttons, menus and bpy.ops call them (WM_operator_call_py), in the area's context.
 import { blenderMain, blenderModule, hasExec, hasOperator, newOperator, POPUPS, takeOperatorPopup, OPERATOR_FINISHED, OPERATOR_RUNNING_MODAL } from '../bmesh/bmesh-wasm.js';
 import { isOwnType, moduleOperators, registered } from '../python/bpy_interface.js';
-import { onOperatorError } from '../python/bpy_rna.js';
+import { contextStruct, onOperatorError } from '../python/bpy_rna.js';
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { openModulePopup, runBlenderOperator } from '../editors/object/object-operators.js';
 import { guard } from './wm-guard.js';
@@ -13,7 +13,7 @@ import { setWindowHost, tick } from './wm-areas.js';
 import { provided } from '../port/wasm.js';
 
 const { exports: x, withString, cString } = blenderModule;
-const OPTYPE_UNDO = 1 << 1, OPTYPE_UNDO_GROUPED = 1 << 10;
+const OPTYPE_UNDO = 1 << 1, OPTYPE_LOCK_BYPASS = 1 << 9, OPTYPE_UNDO_GROUPED = 1 << 10;
 // wm::OpCallContext.
 const INVOKE_DEFAULT = 0, EXEC_DEFAULT = 6;
 
@@ -39,6 +39,17 @@ provided.view3d_standins_fill = () => !!scene?.sync.fillStandins();
 
 onOperatorError(operatorFailed);
 const polls = (C, idname, context) => !!withString(idname, (p) => x.bpy_operator_poll(C, p, context));
+// Whether a job locks the interface against an operator, as it does for the window's events
+// (wm_operator_check_locked_interface): tracking reads the tracks that others would delete.
+function locked(idname) {
+  if (!contextStruct().window_manager?.is_interface_locked) return false;
+  const op = newOperator(idname, {});
+  try {
+    return !(x.operator_type_flag(op) & OPTYPE_LOCK_BYPASS);
+  } finally {
+    x.operator_free(op);
+  }
+}
 
 // Blender's context for a call: a layout tree's (`at.C`: tree-menu.js runs its buttons' operators in their region), else
 // the context area's.
@@ -120,7 +131,7 @@ function blenderOperator(idname) {
     poll: (props, event) => {
       scene?.sync.flush();
       try {
-        return guard(idname, () => inContext(event, (C) => polls(C, idname, callContext(event))));
+        return guard(idname, () => !locked(idname) && inContext(event, (C) => polls(C, idname, callContext(event))));
       } catch (error) {
         // Told by the error tray, not to what asked: a menu drawing its entries.
         queueMicrotask(() => { throw error; });

@@ -48,7 +48,6 @@ tests:
 limits:
   - A clip is an image sequence; movie files (MP4, MOV) do not open, as the module has no FFmpeg. Save the footage as images first.
   - The footage does not show behind the scene in the 3D View or a render, as cameras' background images are not drawn yet; the Movie Clip Editor shows it.
-  - A Movie Clip Editor starts in its Clip view; the Graph and Dopesheet views are picked in its header, whatever the .blend showed.
   - Tracking and solving use the page's processors, and one thread where the page is not cross-origin isolated, which takes longer.
 ---
 # Motion Tracking

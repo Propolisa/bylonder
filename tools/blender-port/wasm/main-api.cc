@@ -109,6 +109,7 @@
 #include "RNA_prototypes.hh"
 #include "WM_api.hh"
 
+#include "editor-links.hh"
 #include "extraction.hh"
 
 #include <algorithm>
@@ -1723,8 +1724,8 @@ EXPORT(main_context_refresh) void main_context_refresh(BlenderMain *ctx)
 
 /* The file's workspaces as File > Open with Load UI shows them, recorded before setup_app_data swaps them for the open
  * ones (G_FILE_NO_UI): its window's active workspace, then each workspace's name, object mode and screen, whose areas
- * have their vertices' rectangle (x1, y1, x2, y2 from the bottom left), Area.ui_type, a 3D View's shading and
- * their regions' visibility.
+ * have their vertices' rectangle (x1, y1, x2, y2 from the bottom left), Area.ui_type, a 3D View's shading, a Movie Clip
+ * Editor's view and mode and their regions' visibility.
  * Empty when the file has no window. */
 static std::string file_workspaces;
 static std::string json_string(const char *text)
@@ -1758,6 +1759,15 @@ static std::string property_json(bContext *C, PointerRNA ptr, const char *name)
 static const char *VIEW3D_SHADING[] = {"type", "light", "studio_light", "studiolight_rotate_z", "studiolight_intensity", "studiolight_background_alpha",
                                        "studiolight_background_blur", "use_scene_world", "use_scene_lights", "use_scene_world_render",
                                        "use_scene_lights_render"};
+/* Settings by their RNA names, as a JSON object. */
+static std::string settings_json(bContext *C, const PointerRNA &ptr, Span<const char *> names)
+{
+  std::string settings;
+  for (const char *name : names) {
+    settings += (settings.empty() ? "" : ",") + json_string(name) + ":" + property_json(C, ptr, name);
+  }
+  return "{" + settings + "}";
+}
 static std::string area_json(bContext *C, bScreen *screen, ScrArea &area)
 {
   std::string regions;
@@ -1770,17 +1780,16 @@ static std::string area_json(bContext *C, bScreen *screen, ScrArea &area)
   const auto rect = [](const ScrArea &a) {
     return std::to_string(a.v1->vec.x) + "," + std::to_string(a.v1->vec.y) + "," + std::to_string(a.v3->vec.x) + "," + std::to_string(a.v3->vec.y);
   };
-  std::string shading;
+  std::string settings;
   if (area.spacetype == SPACE_VIEW3D) {
     View3D *v3d = static_cast<View3D *>(area.spacedata.first);
-    const PointerRNA ptr = RNA_pointer_create_discrete(&screen->id, RNA_View3DShading, &v3d->shading);
-    for (const char *name : VIEW3D_SHADING) {
-      shading += (shading.empty() ? ",\"shading\":{" : ",") + json_string(name) + ":" + property_json(C, ptr, name);
-    }
-    shading += "}";
+    settings = ",\"shading\":" + settings_json(C, RNA_pointer_create_discrete(&screen->id, RNA_View3DShading, &v3d->shading), Span<const char *>(VIEW3D_SHADING, ARRAY_SIZE(VIEW3D_SHADING)));
+  }
+  else if (area.spacetype == SPACE_CLIP) {
+    settings = ",\"space\":" + settings_json(C, RNA_pointer_create_discrete(&screen->id, RNA_SpaceClipEditor, area.spacedata.first), Span<const char *>({"view", "mode"}));
   }
   return "{\"rect\":[" + rect(area) + "],\"ui_type\":" + property_json(C, RNA_pointer_create_discrete(&screen->id, RNA_Area, &area), "ui_type") +
-         shading + ",\"regions\":{" + regions + "}}";
+         settings + ",\"regions\":{" + regions + "}}";
 }
 /* A file's window manager as record_file_workspaces reads it: its windows, with the scene, workspace and screen of each.
  * The module's own, which alone has a runtime, keeps to the type's defaults (modifier-api.cc IDType_ID_WM): its window's
@@ -1889,10 +1898,12 @@ EXPORT(main_open) const char *main_open(BlenderMain *ctx, const char *filepath)
     /* The Main the file replaces, which setting it up frees, keeping its window manager (wm_file_read_setup_wm_init),
      * whose jobs reading it (an asset list's) end first. */
     WM_jobs_kill_all(ctx->wm);
+    const EditorLinks links(ctx->bmain);
     G_MAIN = ctx->bmain;
     BlendFileReadWMSetupData wm_setup_data = {ctx->wm};
     BKE_blendfile_read_setup_readfile(ctx->C, bfd, &params, &wm_setup_data, &read_report, false, nullptr);
     main_context_refresh(ctx);
+    links.restore(ctx->C);
     /* Objects saved in a mode enter it again (Edit Mode's edit mesh made anew), as wm_file_read_post does. */
     ED_editors_init(ctx->C);
     /* The file's drivers and registered texts in Python (python.cc starts it first where scripts may run). */

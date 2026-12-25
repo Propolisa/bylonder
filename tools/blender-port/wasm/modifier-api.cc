@@ -77,9 +77,13 @@ static void addons_init()
   MEM_delete(defaults);
 }
 
+/* As intern/libmv/intern/logging.h declares it. */
+extern "C" void libmv_initLogging(const char *argv0);
+
 /* What Blender's main initializes (creator.cc), in its order, without the window system and Python. */
 static void blender_init()
 {
+  libmv_initLogging("blender");
   BLI_threadapi_init();
   DNA_sdna_current_init();
   BKE_blender_globals_init();
