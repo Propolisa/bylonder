@@ -308,16 +308,18 @@ const checks = {
     await area.locator('iframe[title="Export"]').contentFrame().locator('[data-bylonder="control-panel"]').waitFor({ state: "attached", timeout: 120000 });
   } },
 
-  // The mode menu switches a Package area to Game, which plays.
+  // The mode menu switches a Package area to Game, which plays, and again after Stop.
   "the Export editor's mode menu switches to Game": { page: "Export editor", async run() {
     await app.bylonder((b) => { b.bylonderPreferences().play_fullscreen = false; });
     await showExport("PACKAGE");
     await app.locator('[data-blender="EXPORT_mode"]').click();
     await app.frame().getByRole("menuitem", { name: "Game", exact: true }).click();
     await app.until((b) => b.exports.area("export").area.mode === "GAME");
-    await app.bylonder((b) => b.runOperator("bylonder.game_play"));
-    await app.until((b) => b.game?.drawing, null, 120000);
-    await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
+    for (let i = 0; i < 2; i++) {
+      await app.bylonder((b) => b.runOperator("bylonder.game_play"));
+      await app.until((b) => b.game?.drawing, null, 120000);
+      await app.bylonder((b) => b.runOperator("bylonder.game_stop"));
+    }
   } },
 
   // Window pulls the area out into a window of its own, the game's canvas with it; closing the window docks it back.

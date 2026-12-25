@@ -8,7 +8,7 @@
 // game code (`code`, game-code.js) is the editor's, shared by its areas.
 import * as core from '@babylonjs/core';
 import { lowLatencyContext } from '../../render/low-latency.js';
-import { reactive } from 'vue';
+import { reactive, shallowRef } from 'vue';
 import { createGameRun } from './game-run.js';
 import { createPackagePreview } from './package-preview.js';
 import { packagedFiles } from '../../io_scene_babylon/export.js';
@@ -41,9 +41,10 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
     made.dataset.gameInput = '';
     return made;
   };
-  let canvas = newCanvas();
+  // Reactive, as the area shows each run's (ExportView.vue).
+  const canvas = shallowRef(newCanvas());
   // At the resolution the 3D View is set to (Viewport resolution), when one is set.
-  const game = createGameRun({ appModule, exportAgain: () => preview.reload(), engine: async (createEngine) => scaled(await createEngine(canvas, lowLatencyContext())) });
+  const game = createGameRun({ appModule, exportAgain: () => preview.reload(), engine: async (createEngine) => scaled(await createEngine(canvas.value, lowLatencyContext())) });
   // The area's size is the game's, as a page's canvas is its engine's.
   // The new size is taken at the start of the next frame, never between a frame's encoding and its submit, where a
   // WebGPU canvas texture the resize replaced would be submitted.
@@ -56,8 +57,8 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
   const loop = areaRenderLoop(render, { engine: () => game.engine, wanted: () => state.running });
   const watch = () => {
     unwatch();
-    const resized = new ResizeObserver(() => { resize = true; }), hidden = watchShown(canvas, (now) => { inArea = now; loop.shown(now || outside); });
-    resized.observe(canvas);
+    const resized = new ResizeObserver(() => { resize = true; }), hidden = watchShown(canvas.value, (now) => { inArea = now; loop.shown(now || outside); });
+    resized.observe(canvas.value);
     unwatch = () => { resized.disconnect(); hidden(); };
   };
   watch();
@@ -99,7 +100,7 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
     stopGame();
     await code.ready;
     if (game.blend !== blend) return;
-    const started = await runGame(blend, code, { canvas, assets, engine: game.engine, havok, paused: () => state.paused, report: (error, where) => report(`${where}: ${error?.message ?? error}`) });
+    const started = await runGame(blend, code, { canvas: canvas.value, assets, engine: game.engine, havok, paused: () => state.paused, report: (error, where) => report(`${where}: ${error?.message ?? error}`) });
     if (game.blend !== blend || played) return started.dispose();
     played = started;
     // The game's code goes before its scene does (a fresh load), while the bodies and nodes it lets go of still exist.
@@ -155,7 +156,7 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
     loop.update();
     report('Playing');
     // Play is the intent to play: the game takes the keys at once.
-    canvas.focus();
+    canvas.value.focus();
   });
   const reset = run('Reset', async () => {
     held = '';
@@ -177,7 +178,7 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
     game.dispose();
     if (base) await removeRun(base);
     base = null;
-    canvas = newCanvas();
+    canvas.value = newCanvas();
     watch();
     audioContext()?.suspend();
     report('Stopped');
@@ -197,7 +198,7 @@ export function createGameMode({ world, options, live, code, assets, fullscreen 
   });
   return {
     state,
-    get canvas() { return canvas; },
+    get canvas() { return canvas.value; },
     play, pause, stop, reset, evaluate, report,
     regenerate: () => (state.running ? preview.reload() : play()),
     changed: () => {
