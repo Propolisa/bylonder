@@ -345,9 +345,9 @@ function widgetNode(b, env) {
   }
 }
 
-// Whether a menu's or popover's button draws its arrow: a popover showing its icon alone has no room for one
-// (popover_widget_type), and a button that shows nothing else centers it.
-const menuArrow = (b, shown, iconName) => (b.type === 'POPOVER' && !shown && iconName && b.w < b.h + 0.1 ? false : !shown && !iconName && b.w <= b.h * 1.1 ? 'narrow' : true);
+// Whether a menu's or popover's button draws its arrow: one showing its icon alone has no room for it
+// (popover_widget_type), and one that shows nothing else centers it.
+const menuArrow = (b, shown, iconName) => (!shown && iconName && b.w < b.h + 0.1 ? false : !shown && !iconName && b.w <= b.h * 1.1 ? 'narrow' : true);
 
 const unitSize = (b) => ({ width: `calc(var(--bl-row) * ${b.w})`, height: `calc(var(--bl-row) * ${b.h})` });
 
@@ -420,7 +420,8 @@ function layoutNode(node, env) {
   let before = null, placed = false;
   const children = node.children.map((child) => {
     const drawn = layoutNode(child, inner), space = spacing(child, before, node, horizontal);
-    if (space) { before = child; placed = true; }
+    if (space) placed = true;
+    if (space && drawn) before = child;
     if (drawn) drawn.props = { ...drawn.props, style: { ...drawn.props?.style, ...childStyle(child, node, inner), ...space } };
     return drawn;
   }).filter(Boolean);

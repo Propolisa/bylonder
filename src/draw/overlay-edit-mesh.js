@@ -100,6 +100,8 @@ export function createEditMeshOverlay(owner) {
     return mesh;
   };
   const faces = part('edit faces', { fillMode: Material.TriangleFillMode, alpha: true, ndcOffset: 0.5 });
+  // Past its slope within a pixel: the overlay pass tests its samples against one scene depth per pixel (overlay-pass.js).
+  faces.material.zOffset = -1;
   const edges = part('edit edges', { fillMode: Material.LineListDrawMode, ndcOffset: 1 });
   const verts = part('edit verts', { fillMode: Material.PointListDrawMode, pointSize: Math.max(2, theme.vertex_size * Math.SQRT2), ndcOffset: 1.5, round: 1 });
   pointSprites(verts);

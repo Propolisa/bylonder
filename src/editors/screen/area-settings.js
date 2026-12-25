@@ -56,11 +56,13 @@ function structSettings(space, struct = space, path = '') {
 // The regions the page shows Blender's drawing of, which scrolls and zooms in Blender; it scrolls the others itself.
 const DRAWN = ['WINDOW', 'PREVIEW', 'CHANNELS'], VIEW_LENGTH = 22;
 const pointer = (region) => pointerOf(region)[2];
-const RGN_FLAG_HIDDEN = 1;
+const RGN_FLAG_HIDDEN = 1, RGN_FLAG_HIDDEN_BY_USER = 1 << 7;
+// A tool header also carries that the user hid it, as a new area's does, which show_region_tool_header reads and sets.
+const hiddenFlag = (type) => (type === 'TOOL_HEADER' ? RGN_FLAG_HIDDEN | RGN_FLAG_HIDDEN_BY_USER : RGN_FLAG_HIDDEN);
 const REGION_SETTINGS = {
   shown: {
     get: (_, region) => !(x.anim_region_flag(region) & RGN_FLAG_HIDDEN),
-    set: (region, shown) => { const flag = x.anim_region_flag(region); x.anim_region_flag_set(region, shown ? flag & ~RGN_FLAG_HIDDEN : flag | RGN_FLAG_HIDDEN); },
+    set: (region, shown, type) => { const flag = x.anim_region_flag(region); x.anim_region_flag_set(region, shown ? flag & ~hiddenFlag(type) : flag | hiddenFlag(type)); },
   },
   view: {
     get: ({ type }, region) => (DRAWN.includes(type) ? withArrays([new Float32Array(VIEW_LENGTH)], ([p]) => (x.wm_region_view(region, p) ? plain(new Float32Array(x.memory.buffer, p >>> 0, VIEW_LENGTH)) : null)) : null),
@@ -121,7 +123,7 @@ export function setAreaSettings(area, settings) {
     const names = path.split('.'), name = names.pop();
     if (names[0] === 'regions') {
       const region = [...area.regions].find(({ type }) => type === names[1]);
-      if (region) REGION_SETTINGS[name].set(pointer(region), value);
+      if (region) REGION_SETTINGS[name].set(pointer(region), value, names[1]);
       continue;
     }
     if (path in AREA_SETTINGS) {

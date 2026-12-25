@@ -111,6 +111,9 @@ struct Root {
   Node node;
 };
 static std::map<const Block *, Vector<Root>> recorded;
+/* Those nothing asked for: a region Blender lays out itself as an operator ends (the redo panel's) frees its blocks
+ * later, and another block may then stand at their address. */
+void layouts_forget() { recorded.clear(); }
 
 static Node record(const Item *item)
 {
@@ -769,6 +772,7 @@ static Popup &popup_new(const bContext *C, const bool is_menu, const StringRef r
 }
 static Block *popup_block_new(const bContext *C, const char *name, EmbossType emboss, const bool is_menu, const StringRef root)
 {
+  layouts_forget();
   return block_begin(C, CTX_data_scene(C), CTX_wm_window(C), popup_new(C, is_menu, root).region, name, emboss);
 }
 static Block *menu_block_new(const bContext *C, const char *name, EmbossType emboss, const StringRef root)
@@ -799,7 +803,7 @@ static std::string menu_root(const Block *block)
 static ARegion *region_drawn(bContext *C)
 {
   ARegion *region = CTX_wm_region(C);
-  recorded.clear();
+  layouts_forget();
   region->runtime->visible = true;
   return region;
 }

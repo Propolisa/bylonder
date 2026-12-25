@@ -181,4 +181,6 @@ canvas,.bl-area-main,.bl-outliner{--bl-touch:list;touch-action:none}
 *{scrollbar-width:thin;scrollbar-color:#5a5a5a transparent}
 /* Blender Only (windowmanager/blender-only.js): what Bylonder adds to the page, marked or by its icon; menus leave their own entries out. */
 .bl-blender-only :is([data-bylonder],:is(button,label):not(.bl-menu-item):has(>.bl-icon[style*="logo/bylonder"])){display:none!important}
+/* Blender's headers do not fade where more of them is beyond the edge. */
+.bl-blender-only :is(#appbar,.bl-statusbar,.dock-header-content){mask-image:none}
 #status-hints{display:flex;gap:16px}.bl-statusbar kbd{font:var(--bl-font);font-size:10px;padding:0 3px;border:1px solid #555;border-radius:3px;color:var(--bl-text)}

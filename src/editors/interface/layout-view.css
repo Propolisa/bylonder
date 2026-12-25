@@ -47,7 +47,7 @@
 .bl-flat-menu.bl-widget{background:none;box-shadow:none}
 .bl-flat-menu::after{opacity:.75}
 /* Blender's scripts indent a text with spaces (a tool's name after its icon). */
-.bl-label{white-space:pre}
+.bl-label>.bl-widget-text{white-space:pre}
 .bl-browse::after{right:calc(var(--bl-row)*.15);width:calc(var(--bl-row)*.3);height:calc(var(--bl-row)*.2)}
 .bl-text{background:var(--bl-wcol-text)}
 .bl-text:focus-within{background:var(--bl-wcol-text-sel);box-shadow:inset 0 0 0 1px var(--bl-select)}

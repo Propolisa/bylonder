@@ -176,11 +176,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   const toolSettings = () => (view.canvas.clientWidth && toolHeader.isConnected && !toolHeader.hidden ? blenderHeader(RGN_TYPE_TOOL_HEADER, toolHeader, 'top') : []);
   const showRegion = (setting) => { space(false)[setting] = true; after(); };
   const apps = [
-    mount(tabs, null, () => {
-      if (!view.canvas.clientWidth) return [];
-      toSpace();
-      return regionTabs(area(false).hiddenRegions(), showRegion);
-    }),
+    mount(tabs, null, () => (view.canvas.clientWidth ? regionTabs(area().hiddenRegions(), showRegion) : [])),
     mount(headerRegion, RGN_TYPE_HEADER, () => blenderHeader(RGN_TYPE_HEADER)),
     // The tool settings are the workspace's tools' (WorkSpace.tools) in every mode.
     mount(toolHeader, RGN_TYPE_TOOL_HEADER, toolSettings),

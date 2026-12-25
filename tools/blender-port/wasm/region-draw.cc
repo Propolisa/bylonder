@@ -1349,6 +1349,7 @@ void BLF_draw_svg_icon(uint icon_id,
 
 namespace blender::ui {
 
+void layouts_forget();
 std::string block_layout_json(const Block *block, rctf *r_rect);
 void block_layouts_forget();
 std::string number_layout_json(Button *but);
@@ -1537,6 +1538,7 @@ bool blender::ED_preview_id_render_is_supported(const ID *id, const char **r_dis
 /* Starts recording a region's draw, `winx` by `winy` pixels; the last draw's blocks go. */
 extern "C" void region_draw_begin(int winx, int winy)
 {
+  ui::layouts_forget();
   if (ui::drawn.region) {
     ui::blocklist_free(ui::drawn.C, ui::drawn.region);
     ui::drawn = {};
