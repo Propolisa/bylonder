@@ -39,6 +39,7 @@ void DRW_module_init() {}
 void DRW_module_exit() {}
 void DRW_engines_free() {}
 bool DRW_gpu_context_try_enable() { return false; }
+bool DRW_gpu_context_is_enabled() { return false; }
 /* port-override: an engine Blender renders in the module (Cycles) gets no draw GPU context, and no Grease Pencil pass
  * from the draw module, which is past the seam. */
 bool DRW_render_check_grease_pencil(Depsgraph * /*depsgraph*/, View3D * /*v3d*/) { return false; }

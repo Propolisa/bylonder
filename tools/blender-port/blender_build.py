@@ -442,8 +442,11 @@ def wrapped(objects):
 
 NULL_DATA = os.path.join(WASM, 'null-data.txt')
 # Libraries whose Blender definitions the API's seam implementations replace (window manager, UI layout and drawing,
-# fonts, video, Grease Pencil's offscreen rendering); everywhere else Blender's definition wins over the API's stand-in.
-SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_windowmanager', 'bf_imbuf_movie', 'bf_editor_grease_pencil'}
+# fonts, video, Grease Pencil's offscreen rendering, what a GPU does of GPU batches, image display and previews, and the
+# Sequencer's rendering ahead);
+# everywhere else Blender's definition wins over the API's stand-in.
+SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_windowmanager', 'bf_imbuf_movie', 'bf_editor_grease_pencil',
+                  'bf_gpu', 'bf_imbuf', 'bf_editor_render', 'bf_sequencer'}
 
 
 # The side module's seams: its start, its display driver in place of Blender's (which draws with the GPU module) and its

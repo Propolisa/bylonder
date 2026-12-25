@@ -3,11 +3,11 @@
 // object with the mouse until a click confirms, as in Blender. A top orthographic view of 100 pixels per unit. Then a
 // Graph Editor area of the same window moves keys the same way.
 import assert from 'node:assert/strict';
-import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
-import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
+import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
+import { blendData, contextStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
 import { provided } from '../src/port/wasm.js';
-import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
+import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
 import { regionHeader, regionPanels, panelClosedSet } from '../src/editors/interface/ui-tree.js';
@@ -92,36 +92,45 @@ const undo = key('KeyZ', 'z');
 window.event('keyup', [0], { code: 'ControlLeft', key: 'Control' });
 assert.deepEqual([undo.unhandled.map(({ type, value }) => [type, value]), undo.finished], [[['Z', 'PRESS']], []], 'Ctrl Z is the page\'s');
 
-// A function the module lacks (the depth under the pointer, view3d.view_center_pick without its policy row) is a failure
-// of the operator the press ran, which is withheld from then on, and the window goes on.
-delete policy['view3d.view_center_pick'];
-window.allow([]);
-window.space = 'VIEW_3D';
+// A function the module lacks is a failure of the operator that reached it (Snap, without what runs its Python), which is
+// withheld from then on, and the window goes on.
+const scripts = (stand, run) => {
+  const own = provided.bpy_class_call;
+  provided.bpy_class_call = stand;
+  try {
+    return run();
+  } finally {
+    provided.bpy_class_call = own;
+  }
+};
+const held = (modifier, run) => {
+  window.event('keydown', [0], { code: `${modifier}Left`, key: modifier });
+  try {
+    return run();
+  } finally {
+    window.event('keyup', [0], { code: `${modifier}Left`, key: modifier });
+  }
+};
 move(700, 500);
-window.event('keydown', [0], { code: 'AltLeft', key: 'Alt' });
-window.event('buttondown', [1]);
-window.event('buttonup', [1]);
-window.event('keyup', [0], { code: 'AltLeft', key: 'Alt' });
-assert.deepEqual([...new Set(operatorFailures.map(({ id, space, kind }) => `${id} ${space} ${kind}`))], ['view3d.view_center_pick VIEW_3D gap'], 'the gap names its operator');
-assert.equal(windowRuns('view3d.view_center_pick', 'VIEW_3D'), false, 'which is withheld');
+held('Shift', () => scripts(undefined, () => key('Tab', 'Tab')));
+assert.deepEqual(operatorFailures.map(({ id, space, kind }) => `${id} ${space} ${kind}`), ['wm.context_toggle VIEW_3D gap'], 'the gap names its operator');
+assert.equal(windowRuns('wm.context_toggle', 'VIEW_3D'), false, 'which is withheld');
 
-// Code of Blender's that stops (Zoom Region, at the end of its box, where that depth would be read) ends its event only:
-// the operator is named and withheld, its box and handler are gone, and the next key runs as ever.
-delete policy['view3d.zoom_border'];
-provided._ZN7blender19GPU_viewport_createEv = () => { throw new WebAssembly.RuntimeError('unreachable'); };
-window.allow([]);
-window.space = 'VIEW_3D';
-window.event('keydown', [0], { code: 'ShiftLeft', key: 'Shift' });
-key('KeyB', 'B');
-window.event('keyup', [0], { code: 'ShiftLeft', key: 'Shift' });
-window.event('buttondown', [0]);
-move(800, 600);
-assert.throws(() => window.event('buttonup', [0]), /unreachable/, 'the page is told');
-delete provided._ZN7blender19GPU_viewport_createEv;
-assert.deepEqual([operatorFailures.at(-1).id, operatorFailures.at(-1).kind], ['view3d.zoom_border', 'trap'], 'the trap names its operator');
-assert.deepEqual([window.modalOperator, window.gestures, windowRuns('view3d.zoom_border', 'VIEW_3D')], [null, [], false], 'which is over and withheld');
-assert.equal(key('KeyG', 'g').modal, true, 'the window goes on');
-key('Escape', 'Escape');
+// Code that stops, as an operator starts and as it runs modally, ends its event only: the operator is named, its handler
+// and gestures are gone, and the next key runs as ever.
+const stops = () => { throw new WebAssembly.RuntimeError('unreachable'); };
+const valueDrag = () => window.invoke(view, 'wm.context_modal_mouse', { data_path_iter: 'selected_editable_objects', data_path_item: 'empty_display_size' });
+for (const [idname, run] of [
+  ['wm.batch_rename', () => held('Control', () => scripts(stops, () => key('F2', 'F2')))],
+  ['wm.context_modal_mouse', () => { assert.equal(valueDrag().modal, true); scripts(stops, () => move(600, 500)); }],
+]) {
+  assert.throws(run, /unreachable/, `${idname}: the page is told`);
+  assert.deepEqual([operatorFailures.at(-1).id, operatorFailures.at(-1).kind], [idname, 'trap'], 'the trap names its operator');
+  assert.deepEqual([window.modalOperator, window.gestures], [null, []], 'which is over');
+  window.event('keyup', [0], { code: 'F2', key: 'F2' });
+  assert.equal(key('KeyG', 'g').modal, true, 'the window goes on');
+  key('Escape', 'Escape');
+}
 
 // An operator Bylonder owns in one space is Blender's in the others: G is the page's in the 3D View here, and moves keys
 // in the Graph Editor below.
@@ -249,5 +258,36 @@ for (const { uiType, spacetype, subtype } of types) {
   }
 }
 window.tick();
+
+// Blender's Sequencer: strips draw their bodies (sequencer_strips_batch.cc) and its preview the frame, a text strip's
+// text included, which Blender's own font code draws.
+await datafiles;
+const sequencer = types.find(({ uiType }) => uiType === 'SEQUENCE_EDITOR'), strips = window.area(sequencer.spacetype, sequencer.subtype);
+const script = (fn) => strips.inContext(RGN_TYPE_WINDOW, (C) => inPythonContext(C, () => fn(contextStruct())));
+script(({ workspace, scene, space_data: space }) => {
+  workspace.sequencer_scene = scene;
+  space.view_type = 'SEQUENCER_PREVIEW';
+  const made = scene.sequence_editor_create().strips, color = made.new_effect('Color', 'COLOR', 1, 1, 50);
+  color.color = [1, 0, 0];
+  made.new_effect('Text', 'TEXT', 2, 1, 50).text = 'MMMM';
+  scene.view_settings.view_transform = 'Standard';
+});
+const widths = Object.fromEntries(areaRegions(strips.pointer).map(({ type, units }) => [type, units]));
+assert.deepEqual([widths[RGN_TYPE_CHANNELS], widths[RGN_TYPE_UI]], [8, 18.2], 'its side regions have the widths Blender prefers');
+const seen = { x: 0, y: 0, width: 800, height: 400 };
+strips.regionsShown([RGN_TYPE_WINDOW, RGN_TYPE_PREVIEW]);
+strips.layout({ ...seen, height: 800 }, { [RGN_TYPE_WINDOW]: seen, [RGN_TYPE_PREVIEW]: { ...seen, y: 400 } });
+strips.refresh();
+script(({ scene }) => { [...scene.sequence_editor.strips_all].forEach((strip) => { strip.select = true; }); });
+const timeline = strips.draw(RGN_TYPE_WINDOW).draw, bodies = timeline.filter(({ op, inner }) => op === 'roundbox' && inner[3] > 0);
+assert.ok(bodies.some(({ inner }) => inner[0] > 0.9 && inner[1] < 0.1), `the color strip's band is its color (${JSON.stringify(bodies.map(({ inner }) => round(inner)))})`);
+assert.ok(timeline.some(({ op, outline, inner }) => op === 'roundbox' && inner[3] === 0 && outline[3] > 0), 'selected strips have their outlines');
+strips.draw(RGN_TYPE_PREVIEW);
+const frame = strips.draw(RGN_TYPE_PREVIEW).draw.find(({ op }) => op === 'image');
+assert.ok(frame, 'the preview draws the frame');
+const colors = new Set();
+for (let i = 0; i < frame.pixels.length; i += 4) colors.add(frame.pixels.slice(i, i + 3).join(' '));
+assert.ok(colors.has('255 0 0') && colors.has('255 255 255'), `the red strip under the white text (${[...colors].slice(0, 8)})`);
+strips.free();
 
 console.log('window manager: G, mouse moves and a click move an object in a 3D View and keys in a Graph Editor through Blender\'s own handlers');

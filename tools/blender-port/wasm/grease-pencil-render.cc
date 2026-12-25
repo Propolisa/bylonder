@@ -171,8 +171,3 @@ void draw_grease_pencil_strokes(const RegionView3D &rv3d, const int2 & /*win_siz
 }
 
 }  // namespace blender::ed::greasepencil::image_render
-
-namespace blender {
-/* The offscreen's depth writes are the page's render target's (grease-pencil-render.js). */
-void GPU_depth_mask(bool /*depth*/) {}
-}  // namespace blender

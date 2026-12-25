@@ -1,0 +1,48 @@
+--- a/src/smooth/ftgrays.c
++++ b/src/smooth/ftgrays.c
+@@ -510,7 +510,7 @@
+     FT_Raster_Span_Func  render_span;
+     void*                render_span_data;
+ 
+-    ft_jmp_buf  jump_buffer;
++    int  overflow;           /* the cells of the band did not fit        */
+ 
+   } gray_TWorker, *gray_PWorker;
+ 
+@@ -615,7 +615,13 @@
+       /* insert new cell */
+       cell = ras.cell_free++;
+       if ( cell >= ras.cell_null )
+-        ft_longjmp( ras.jump_buffer, 1 );
++      {
++        /* WASI has no setjmp: the rest goes to the dumpster, and the band is bisected */
++        ras.cell_free = ras.cell_null;
++        ras.cell      = ras.cell_null;
++        ras.overflow  = 1;
++        return;
++      }
+ 
+       cell->x     = ex;
+       cell->area  = 0;
+@@ -1703,13 +1709,15 @@
+     volatile int  error;
+ 
+ 
+-    if ( ft_setjmp( ras.jump_buffer ) == 0 )
++    ras.overflow = 0;
++    if ( continued )
++      FT_Trace_Disable();
++    error = FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
++    if ( continued )
++      FT_Trace_Enable();
++
++    if ( !ras.overflow )
+     {
+-      if ( continued )
+-        FT_Trace_Disable();
+-      error = FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+-      if ( continued )
+-        FT_Trace_Enable();
+ 
+       FT_TRACE7(( "band [%d..%d]: %td cell%s remaining\n",
+                   ras.min_ey,

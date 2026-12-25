@@ -84,8 +84,6 @@ void blender::DRW_gpu_context_disable()
     view3d_matrices_restore(*std::exchange(selecting_view, nullptr));
   }
 }
-void blender::GPU_depth_test(GPUDepthTest /*test*/) {}
-void blender::GPU_matrix_frustum_set(float /*left*/, float /*right*/, float /*bottom*/, float /*top*/, float /*near*/, float /*far*/) {}
 
 /* port-override: the draw module is past the seam. One selection pass, as DRW_draw_select_loop's with the Select-Next
  * engine: the hits of the armatures in Edit or Pose Mode the object filter lets through, drawn into the rectangle of

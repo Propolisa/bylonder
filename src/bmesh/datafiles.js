@@ -13,6 +13,7 @@ export const DATAFILES = [
   ['assets/brushes/essentials_brushes-gp_sculpt.blend', new URL('./datafiles/assets/brushes/essentials_brushes-gp_sculpt.blend', import.meta.url)],
   ['assets/brushes/essentials_brushes-gp_weight.blend', new URL('./datafiles/assets/brushes/essentials_brushes-gp_weight.blend', import.meta.url)],
   ['assets/brushes/essentials_brushes-gp_vertex.blend', new URL('./datafiles/assets/brushes/essentials_brushes-gp_vertex.blend', import.meta.url)],
+  ['fonts/DejaVuSansMono.woff2', new URL('./datafiles/fonts/DejaVuSansMono.woff2', import.meta.url)],
   ['studiolights/matcap/basic_bright.exr', new URL('./datafiles/studiolights/matcap/basic_bright.exr', import.meta.url)],
   ['studiolights/matcap/basic_dark.exr', new URL('./datafiles/studiolights/matcap/basic_dark.exr', import.meta.url)],
   ['studiolights/matcap/basic_grey.exr', new URL('./datafiles/studiolights/matcap/basic_grey.exr', import.meta.url)],

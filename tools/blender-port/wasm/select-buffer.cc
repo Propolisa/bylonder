@@ -13,7 +13,7 @@
 #include "DNA_screen_types.h"
 #include "DNA_view3d_types.h"
 #include "DRW_select_buffer.hh"
-#include "GPU_framebuffer.hh"
+#include "dummy/dummy_framebuffer.hh"
 #include "bmesh.hh"
 
 #include <algorithm>
@@ -195,24 +195,29 @@ void DRW_draw_select_id(Depsgraph * /*depsgraph*/, ARegion *region, View3D * /*v
   }
 }
 
-/* The GPU calls draw_select_buffer.cc's DRW_select_buffer_read makes, on the CPU image: its frame buffer is the image,
- * read as GPU_framebuffer_read_color reads a rectangle of it; there is no GPU context to enable or frame buffer to bind. */
-void DRW_gpu_context_enable_ex(bool /*restore*/) {}
-void DRW_gpu_context_disable_ex(bool /*restore*/) {}
-void GPU_framebuffer_bind(gpu::FrameBuffer * /*fb*/) {}
-void GPU_framebuffer_restore() {}
-gpu::FrameBuffer *DRW_engine_select_framebuffer_get() { return reinterpret_cast<gpu::FrameBuffer *>(&image); }
-void GPU_framebuffer_read_color(gpu::FrameBuffer * /*fb*/, int x, int y, int w, int h, int /*channels*/, int /*slot*/,
-                                eGPUDataFormat /*format*/, void *data)
-{
-  uint *out = static_cast<uint *>(data);
-  for (int row = 0; row < h; row++) {
-    for (int col = 0; col < w; col++) {
-      const int ix = x + col, iy = y + row;
-      const bool inside = ix >= 0 && iy >= 0 && ix < image.width && iy < image.height;
-      out[row * w + col] = inside ? image.ids[iy * image.width + ix] : 0;
+/* port-override: the frame buffer draw_select_buffer.cc's DRW_select_buffer_read reads a rectangle of is the CPU image;
+ * there is no draw GPU context to enable. */
+class SelectFrameBuffer : public gpu::DummyFrameBuffer {
+ public:
+  using DummyFrameBuffer::DummyFrameBuffer;
+  void read(GPUFrameBufferBits /*planes*/, eGPUDataFormat /*format*/, const int area[4], int /*channels*/, int /*slot*/, void *data) override
+  {
+    uint *out = static_cast<uint *>(data);
+    for (int row = 0; row < area[3]; row++) {
+      for (int col = 0; col < area[2]; col++) {
+        const int x = area[0] + col, y = area[1] + row;
+        const bool inside = x >= 0 && y >= 0 && x < image.width && y < image.height;
+        out[row * area[2] + col] = inside ? image.ids[y * image.width + x] : 0;
+      }
     }
   }
+};
+void DRW_gpu_context_enable_ex(bool /*restore*/) {}
+void DRW_gpu_context_disable_ex(bool /*restore*/) {}
+gpu::FrameBuffer *DRW_engine_select_framebuffer_get()
+{
+  static SelectFrameBuffer frame_buffer("select ids");
+  return &frame_buffer;
 }
 
 }  // namespace blender

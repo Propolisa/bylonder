@@ -940,6 +940,15 @@ EXPORT(wm_context_restore) void wm_context_restore(bContext *C, ScrArea *area, A
   CTX_wm_region_set(C, region);
 }
 
+/* An area's region type: the width it prefers in pixels of the interface at 1x (ARegionType.prefsizex), and whether it
+ * lies over the main region (ED_region_is_overlap). */
+EXPORT(wm_region_prefsizex) int wm_region_prefsizex(ScrArea *area, int regiontype)
+{
+  const ARegion *region = BKE_area_find_region_type(area, regiontype);
+  return region && region->runtime->type ? region->runtime->type->prefsizex : 0;
+}
+EXPORT(wm_region_is_overlap) bool wm_region_is_overlap(ScrArea *area, int regiontype) { return ED_region_is_overlap(area->spacetype, regiontype); }
+
 /* A region of an area drawn by its type's draw callback (or its overlay's, draw_overlay), with the area and region the
  * context's as wm_draw.cc draws them, recorded by region-draw.cc: returns the recording's JSON. */
 EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, int regiontype, bool overlay)

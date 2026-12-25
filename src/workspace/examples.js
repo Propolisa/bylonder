@@ -53,6 +53,7 @@ export const examples = [
   { id: "shader-gallery", title: "Shader Node Gallery" },
   { id: "python", title: "Python Scripts and Add-ons" },
   { id: "nla", title: "Nonlinear Animation" },
+  { id: "video-sequencer", title: "Video Sequencer" },
   { id: "shape-keys", title: "Shape Keys" },
   { id: "geometry-nodes", title: "Geometry Nodes Planet" },
   { id: "import-export", title: "Import and Export" },

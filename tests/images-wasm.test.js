@@ -3,7 +3,7 @@
 // in Blender and give Blender's pixels, color space and settings.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
+import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { files } from '../src/port/wasm.js';
 import { blendData, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { Window, RGN_TYPE_WINDOW, SPACE_IMAGE } from '../src/windowmanager/wm-window.js';
@@ -28,6 +28,13 @@ for (const [name, want] of Object.entries(expected)) {
   // OpenColorIO's CPU processor rounds differently without SIMD (16 bit files become scene linear through it).
   assert.ok(error < 5e-5, `${name}: its pixels are Blender's within ${error}`);
 }
+
+// Image > New's Color Grid: its labels are drawn by Blender's own font code (checker_board_text), black in white outlines
+// over each cell's color.
+await datafiles;
+assert.equal(main.run('image.new', { name: 'Grid', width: 256, height: 256, generated_type: 'COLOR_GRID' }).status, 4);
+const grid = [...blendData().images.get('Grid').pixels], cell = Array.from({ length: 128 * 128 }, (_, i) => grid.slice((Math.floor(i / 128) * 256 + (i % 128)) * 4, (Math.floor(i / 128) * 256 + (i % 128)) * 4 + 3));
+assert.ok(cell.some((c) => c.every((v) => v < 0.02)) && cell.some((c) => c.every((v) => v > 0.98)), 'a color grid has its labels');
 
 // Blender's writers: a generated image saved in each lossless format (with its resolution and the format's settings as
 // metadata, the PNG text chunks among them) opens again with the same pixels; OpenEXR from a float image, whose

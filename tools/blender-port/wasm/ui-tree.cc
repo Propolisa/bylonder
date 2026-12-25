@@ -22,6 +22,7 @@
 #include "BKE_modifier.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
+#include "BKE_preview_image.hh"
 #include "BKE_screen.hh"
 #include "BLI_listbase.h"
 #include "BLI_math_color.h"
@@ -253,13 +254,58 @@ static void rect_json(std::ostringstream &out, const rctf &rect)
 /* A number JSON can hold: an infinite range (a property without bounds) as the largest double, NaN as 0. */
 static double json_number(const double value) { return std::isnan(value) ? 0.0 : std::clamp(value, -DBL_MAX, DBL_MAX); }
 
+/* An icon's own pixels: an ID's or asset's preview loaded from its file, or an image, `big` for the size a tile shows
+ * it at, else an icon's, or the other where only that is loaded (icon_draw_size). */
+struct IconPixels {
+  const uint *rect = nullptr;
+  int size[2] = {};
+  int64_t version = 0;
+};
+static IconPixels icon_pixels_get(const Icon &icon, const bool big)
+{
+  if (icon.obj_type == ICON_DATA_IMBUF) {
+    const ImBuf *ibuf = static_cast<const ImBuf *>(icon.obj);
+    return {reinterpret_cast<const uint *>(ibuf->byte_data()), {ibuf->x, ibuf->y}, 1};
+  }
+  const PreviewImage *preview = icon.obj_type == ICON_DATA_ID ? BKE_previewimg_id_get(static_cast<const ID *>(icon.obj)) :
+                                icon.obj_type == ICON_DATA_PREVIEW ? static_cast<const PreviewImage *>(icon.obj) : nullptr;
+  for (const eIconSizes size : {big ? ICON_SIZE_PREVIEW : ICON_SIZE_ICON, big ? ICON_SIZE_ICON : ICON_SIZE_PREVIEW}) {
+    if (preview && preview->rect[size] && !BKE_previewimg_is_rendering(preview, size)) {
+      return {preview->rect[size], {int(preview->w[size]), int(preview->h[size])}, preview->changed_timestamp[size] * NUM_ICON_SIZES + size + 1};
+    }
+  }
+  return {};
+}
+/* The icon's pixels as RGBA bytes with straight alpha (Blender's previews are premultiplied), bottom row first. */
+EXPORT(icon_pixels) const uchar *icon_pixels(const int icon, const bool big, int r_size[2])
+{
+  static std::vector<uchar> straight;
+  const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
+  const IconPixels pixels = data ? icon_pixels_get(*data, big) : IconPixels{};
+  if (!pixels.rect) {
+    return nullptr;
+  }
+  r_size[0] = pixels.size[0], r_size[1] = pixels.size[1];
+  straight.assign(reinterpret_cast<const uchar *>(pixels.rect), reinterpret_cast<const uchar *>(pixels.rect + size_t(r_size[0]) * r_size[1]));
+  for (size_t i = 0; i < straight.size(); i += 4) {
+    for (int c = 0; c < 3 && straight[i + 3]; c++) {
+      straight[i + c] = uchar(std::min(255, (int(straight[i + c]) * 255 + straight[i + 3] / 2) / straight[i + 3]));
+    }
+  }
+  return straight.data();
+}
+
 /* What an icon previews: the ID (id_icon_get: a material's, world's, light's, texture's or image's), which the page
- * renders (editors/render/render-preview.js) where Blender renders it on the GPU, or a studio light (its icon drawn by
- * studiolight_icon_pixels). */
-static void icon_id_json(std::ostringstream &out, const int icon)
+ * renders (editors/render/render-preview.js) where Blender renders it on the GPU; a studio light (its icon drawn by
+ * studiolight_icon_pixels); or another icon with pixels of its own (icon_pixels), with their version. */
+static void icon_id_json(std::ostringstream &out, const int icon, const bool big)
 {
   const Icon *data = icon > BIFICONID_LAST_STATIC ? BKE_icon_get(icon) : nullptr;
-  if (data && data->obj_type == ICON_DATA_ID) {
+  const bool rendered = data && data->obj_type == ICON_DATA_ID && ELEM(data->id_type, ID_MA, ID_WO, ID_LA, ID_TE, ID_IM);
+  if (const IconPixels pixels = data && !rendered ? icon_pixels_get(*data, big) : IconPixels{}; pixels.rect) {
+    out << ",\"icon_pixels\":[" << icon << ',' << big << ',' << pixels.version << ']';
+  }
+  else if (data && data->obj_type == ICON_DATA_ID) {
     key(out, "icon_id");
     pointer_json(out, RNA_id_pointer_create(static_cast<ID *>(data->obj)));
   }
@@ -397,7 +443,7 @@ static void button_json(std::ostringstream &out, Button *but)
   if (const int icon = button_icon(but)) {
     key(out, "icon");
     quote(out, ui_icon_name(icon));
-    icon_id_json(out, icon);
+    icon_id_json(out, icon, but->flag & BUT_ICON_PREVIEW);
   }
   if (!but->tip.is_empty()) {
     key(out, "tip");
@@ -1328,7 +1374,7 @@ EXPORT(ui_button_search) const char *ui_button_search(bContext *C, Button *but, 
     if (item.icon) {
       key(out, "icon");
       quote(out, ui_icon_name(item.icon));
-      icon_id_json(out, item.icon);
+      icon_id_json(out, item.icon, false);
     }
     if (item.flag & BUT_DISABLED) {
       out << ",\"disabled\":true";

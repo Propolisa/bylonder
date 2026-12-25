@@ -214,3 +214,11 @@ extern "C" void __wrap___wait(volatile int *addr, volatile int *waiters, int val
     __atomic_fetch_sub(waiters, 1, __ATOMIC_SEQ_CST);
   }
 }
+
+namespace blender::seq {
+struct RenderData;
+/* port-override: the Sequencer renders frames ahead in a thread pool's thread that waits until the page asks for more;
+ * the module runs a pool's work where it is inserted (platform.cc), where that wait would never end: each frame is
+ * rendered when it is shown. */
+void seq_prefetch_start(const RenderData * /*context*/, float /*timeline_frame*/) {}
+}  // namespace blender::seq

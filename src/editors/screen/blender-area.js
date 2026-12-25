@@ -19,6 +19,7 @@ import { operatorIdname } from '../../makesrna/rna.js';
 import { areaRegions, editorType, spaceKeymaps, spaceName, toolbarPanel } from './editor-types.js';
 import '../space_view3d/view3d-regions.css';
 import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
+import { colorManagementFiles } from '../../imbuf/colormanagement.js';
 import { SvgContext } from '../interface/svg-context.js';
 import '../interface/layout-view.css';
 import '../interface/components/tailwind.css';
@@ -43,6 +44,9 @@ const isRename = ({ type, active }) => type === BUT_TEXT && active;
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER];
 // The regions drawn whole by their type's draw; the others are laid out by Blender's uiLayout.
 const DRAWN = [RGN_TYPE_WINDOW, RGN_TYPE_PREVIEW, RGN_TYPE_CHANNELS, RGN_TYPE_SCRUBBING];
+// The spaces whose regions draw footage through Blender's color management: they wait for its files, as OpenColorIO
+// stops the module on one that is missing.
+const FOOTAGE = new Set(['CLIP_EDITOR', 'SEQUENCE_EDITOR']);
 const pageRect = (element) => {
   const r = element.getBoundingClientRect();
   return { x: r.left, y: r.top, width: r.width, height: r.height };
@@ -55,8 +59,7 @@ const tellError = (error) => windowReport('ERROR', error.message ?? String(error
 
 //   uiType: its editor type (Area.ui_type); header: the element its header goes in, false for none; without: its region
 //   types not to show; space: its space data's settings at first ({ view: 'GRAPH' }); init(area): before Blender first
-//   lays the area out; recorded(area, recording): the main region's recording with what Blender's leaves
-//   out; drawn(main): after its main region drew, for what Babylon draws under it (main: the region's element); finished(ops): after operators finished in it;
+//   lays the area out; drawn(main): after its main region drew, for what Babylon draws under it (main: the region's element); finished(ops): after operators finished in it;
 //   edited(): after an operator that ends or runs in it, or a button, changed its data; context: what the page's own operators read of it as the
 //   context area (wm-operators.js); window: whether it is in a window of its own (wm-areas.js keeps);
 //   respaced: its space's refresh runs before each redraw (the Graph Editor's sets its curves' colors, which undo reads
@@ -64,7 +67,7 @@ const tellError = (error) => windowReport('ERROR', error.message ?? String(error
 //   operator runs modally; changed(name): after a button's edit, in place of an undo step; runs(run): runs an operator of
 //   its menus and buttons; adjust(tree): a menu before it opens (tree-menu.js); headerTrees(trees), headerEnd(): the
 //   header's layouts as the editor shows them, and what it adds after them.
-export function mountBlenderArea(section, { uiType, header: headerHost, without = [], space = {}, init = () => {}, recorded = (each, recording) => recording, drawn = () => {}, finished = () => {}, edited: changedData = () => {}, report = tellError, context: own = {}, window = false,
+export function mountBlenderArea(section, { uiType, header: headerHost, without = [], space = {}, init = () => {}, drawn = () => {}, finished = () => {}, edited: changedData = () => {}, report = tellError, context: own = {}, window = false,
   respaced = false, pageMain = false, changed = null, runs = (run) => run(), adjust, headerTrees: shownTrees = (trees) => trees, headerEnd = () => null }) {
   const { spacetype, subtype } = editorType(uiType);
   const area = markRaw(blenderWindow().area(spacetype, subtype));
@@ -120,7 +123,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     const blenders = recording(type);
     if (blenders) {
       const ctx = new SvgContext(width, height);
-      drawRecording(ctx, type === RGN_TYPE_WINDOW ? recorded(area, blenders) : blenders, { height });
+      drawRecording(ctx, blenders, { height });
       ctx.flush(canvases[type]);
       renames[type] ??= blenders.buttons.find(isRename) && markRaw({ ...blenders.buttons.find(isRename), bottom: height });
       laidOver[type] = blenders.draw.filter(({ op }) => op === 'layout').map((block) => ({ ...block, bottom: height }));
@@ -164,9 +167,11 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') finishRename(type, e.target.value); else if (e.key === 'Escape') finishRename(type, null); },
     onBlur: (e) => finishRename(type, e.target.value),
   });
+  let colors = !FOOTAGE.has(name);
   const drawMain = () => {
     if (!elements[RGN_TYPE_WINDOW] || !showing()) return;
     layout();
+    if (!colors) return void colorManagementFiles().then(() => { colors = true; tagRedraw(); });
     for (const type of DRAWN) if (elements[type]?.isConnected && shown(type)) drawCanvas(type);
   };
   // An area that does not show draws nothing; it draws when it shows again (resized). One an operator closed as it

@@ -61,7 +61,7 @@ A license-free export path, which routes each feature to a form without Blender'
 | Files | License | From |
 |---|---|---|
 | `public/fonts/Inter.woff2` | OFL-1.1 | The Inter Project Authors |
-| `public/fonts/DejaVuSansMono.woff2` | Bitstream-Vera AND LicenseRef-Arev-Fonts | Bitstream, Tavmjong Bah, DejaVu |
+| `public/fonts/DejaVuSansMono.woff2`, `src/bmesh/datafiles/fonts` | Bitstream-Vera AND LicenseRef-Arev-Fonts | Bitstream, Tavmjong Bah, DejaVu |
 | `examples/compositor/fonts`, `tests/fixtures/fonts` | OFL-1.1 | Poiret One, Zen Maru Gothic, Sacramento |
 | `examples/compositor/models/animated-woman.glb` | CC0-1.0 | Quaternius |
 | `src/bmesh/datafiles/assets`, `src/bmesh/datafiles/studiolights` | CC0-1.0 | Blender's Essentials assets, Poly Haven |

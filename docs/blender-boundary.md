@@ -100,7 +100,12 @@ Babylon was the truth and Main a second model kept equal both ways. Where the co
 - **GPU selection.** Blender's `view3d_gpu_select_ex` (a click, box select and the picks of objects' parts) runs on
   Blender's `gpu_select.cc` and `gpu_select_next.cc`, compiled in `gpu-select.cc`; the draw loop that would render
   select ids into the selection rectangle is that file's seam, answered for armatures in Edit and Pose Mode from the
-  overlay's own sync (`armature-draw.cc` `armature_select_hits`). Other object types draw no select ids yet.
+  overlay's own sync and for metaballs' elements in Edit Mode from the circles it draws (`armature-draw.cc`
+  `armature_select_hits`, `metaball_select_hits`). Other object types draw no select ids yet.
+- **Depth under the pointer.** Blender's operators that act on the surface under the pointer (`view3d.view_center_pick`,
+  `view3d.zoom_border`, `view3d.cursor3d`, navigation with Depth on, curve and annotation drawing) read a depth buffer
+  (`ED_view3d_depth_override`, then `ED_view3d_autodist` or a `ViewDepths`). `select-buffer.cc` wraps the two functions that draw and read it, and draws it on the CPU when
+  one asks: the evaluated meshes of the depsgraph's visible objects and instances, in the view the page gave last.
 
 ### .blend files
 
@@ -277,6 +282,14 @@ sse2neon; branch `cycles-simd128-reference`) rendered Window Light the same and 
 at 5.2.3: SIMDe's `_mm_dp_ps`, behind every dot product, has no WebAssembly SIMD path, and BVH2 traversal is scalar code. `wasm/cycles-api.cc` starts it as Blender's
 `main()` does and puts its Python module `_cycles` in `sys.modules` before enabling its add-on.
 
+### Motion tracking
+
+The Movie Clip Editor detects, tracks and solves by Blender's own code: `intern/libmv` with Blender's glog and gflags, and
+Ceres with the Abseil it uses at Blender's pins, built by their own CMake (`tools/blender-port/deps/ceres.sh`). Ceres' thread
+pool gives its tasks to oneTBB (`ceres-wasi.patch`), as the module has one thread per processor of the page. Its
+fixed-size Schur complements are left out (Blender's `WITH_LIBMV_SCHUR_SPECIALIZATIONS`): solves give the same result with
+the general one. Footage is an image sequence, as the module reads no movie files (it has no FFmpeg).
+
 ### Adding a subsystem
 
 - Its Blender sources go in the module's `libraries` (`tools/blender-port/manifest.json`); operators defined in a source listed under `operators` are registered by their own functions. A source that needs header directories of its own lists them as the library's `includes`, so the rest of the build stays cached.
@@ -342,6 +355,21 @@ can be maintained on its own:
   (`glsl-conversions.js`, by the GLSL spec's rules) and clamp to border sampling. Shaders whose invocations share memory,
   and recordings that read a texture back (Fog Glow's FFT), are not replayed. The mesh draw extraction's vertex
   buffers are Blender's dummy backend's on the same backend.
+- **Regions on the same backend.** Outside a recording the backend's context is a region's, and Blender's immediate
+  mode, batches, matrices, state, frame buffers and builtin shaders run on it as they are. Each draw call reaches
+  `region-draw.cc` with its vertices and bound shader, which records the shapes that shader draws, in region pixels, for
+  the page to draw as SVG: triangles, lines, points, keyframes, images, the Sequencer's strips and thumbnails. An image
+  (the Sequencer's preview, a movie clip, a preview icon) is sampled at the region's pixels, through Blender's own color
+  transform on the CPU. A region's viewport holds two frame buffers, the region's own and the image under it, which
+  shows where the region is cut open to it. Compute shaders do not run, so the Sequencer's waveform, parade and
+  vectorscope show their scales only and its zebra stripes do not show; the histogram is the CPU's.
+- **Text in images.** The page's fonts draw the interface. Text Blender draws into an image (a Color Grid's labels,
+  render stamps, the Sequencer's text strips) and fonts read from files are Blender's own blenfont with FreeType, under
+  font ids of their own (`region-draw.cc` `file_font`).
+- **Previews.** Previews saved in .blend files, images and thumbnails load as in Blender, on the CPU
+  (`icon_pixels`). A material's, world's, light's, texture's, object's or collection's preview needs a render engine on
+  a GPU: the page renders those of materials, worlds, lights, textures and images it shows
+  (`editors/render/render-preview.js`), and the operators that make a preview are off for the types Blender would render.
 
 What could not be reused is copied, and marked `blender-port: <Blender file and function>` where it is
 (`grep -rn blender-port src tools/blender-port/wasm`): a few lines each, such as the weight ramp, a hair radius, the
@@ -357,12 +385,10 @@ alpha and emission color.
 ### Unresolved module imports
 
 Blender functions the module calls but does not define end in `src/port/wasm.js` `gap()`, which throws "Blender's ...
-is not in this WebAssembly module" (`BLENDER_WASM_MISSING=log` lists them in Node). Of the about 250 left, the font
+is not in this WebAssembly module" (`BLENDER_WASM_MISSING=log` lists them in Node). Of the about 150 left, the font
 API the interface reaches is defined in `region-draw.cc` over the page's text metrics (`BLF_svg_icon_bitmap` with
 Blender's nanosvg, `BLF_string_wrap`, the cursor, selection and width-to-length queries). Known gaps no interface path
-reaches yet: text drawn into image buffers (`BLF_buffer`, `BLF_draw_buffer`, render stamps), font previews
-(`BLF_thumb_preview`, `BLF_display_name_from_file`), GPU draw calls of code drawn elsewhere (`GPU_*`, `imm*`), GPU
-selection (`gpu_select_*`), EEVEE light baking, OpenVDB file IO, motion tracking (`libmv_*`), TIFF and OpenEXR
+reaches yet: GPU offscreens (`GPU_offscreen_*`), EEVEE light baking, OpenVDB file IO, TIFF and OpenEXR
 helpers, process calls (`fork`, `execvp`).
 
 ### Animation
@@ -380,7 +406,7 @@ Decided 2026-10-28. The Outliner is Blender's `space_outliner` and `space_outlin
 - **Collections are Blender's.** Main holds them (children, objects, exclude and visibility flags, the active layer collection), so the View Layer tree, the exclude checkbox and the restriction toggles are Blender's own `layer.cc` results. The collections slice reads them back after every change (`collections.assign`).
 - **Objects come back through the view** after each operator or button (`sync.view`): the selection and active object from the bases, hidden, the synced flags, names, parents, and objects Blender's code deleted (`outliner.delete`), which are deleted in Bylonder and leave the Scene Collection (`main_collection_master_clean`, since the module's scene is not one of Main's).
 - **DNA by name.** `tools/blender-port/modifier_dna.py` also writes `src/makesrna/dna-outliner.json` (Object, Base, Collection, LayerCollection and SpaceOutliner fields, with their RNA icons and enum items), read in place by `makesrna/dna-struct.js`. The header's `space_data` is the module's SpaceOutliner through it.
-- **Drawing.** `region-draw.cc` stands in for the GPU module, BLF and the button layer: `imm*`, the round box, text and icons are recorded as JSON with Blender's coordinates, text is measured by JS (`region_text_width`), and `editors/interface/region-draw.js` draws the recording as SVG (`editors/interface/svg-context.js`): shapes as paths, text in the theme's font, and Blender's SVG icons, a monochrome one as a luminance mask in its color (its coverage, as `blf_glyph_cache_add_svg` gives it). No region is drawn on a canvas and nothing rasterizes icons: the browser does. Buttons (the toggles, the rename field) are recorded with their rectangles; a press runs `ui_apply_but` as Blender's handlers do (`region_button_press`, `region_button_text`), and dragging over a toggle column sets them alike.
+- **Drawing.** `region-draw.cc` stands in for BLF and the button layer, on the recording GPU backend (Drawing above): draw calls, the round box, text and icons are recorded as JSON with Blender's coordinates, text is measured by JS (`region_text_width`), and `editors/interface/region-draw.js` draws the recording as SVG (`editors/interface/svg-context.js`): shapes as paths, text in the theme's font, and Blender's SVG icons, a monochrome one as a luminance mask in its color (its coverage, as `blf_glyph_cache_add_svg` gives it). No region is drawn on a canvas and nothing rasterizes icons: the browser does. Buttons (the toggles, the rename field) are recorded with their rectangles; a press runs `ui_apply_but` as Blender's handlers do (`region_button_press`, `region_button_text`), and dragging over a toggle column sets them alike.
 - **Events.** The region makes Blender's event values (PRESS, RELEASE, CLICK, DOUBLE_CLICK within 350 ms, CLICK_DRAG past 3 px) and runs the keymaps of the main region (`Outliner`, `View2D Buttons List`, `Screen`, `Window`) with the Outliner as the context area. Box gestures run through `startGestureBox`; a menu an operator calls (`WM_menu_name_call`, port-override) opens through `drawMenu`.
 - **Drag and drop.** `wm_dragdrop.cc` and `object_relations.cc` are compiled; `drag-drop.cc` runs the main region's dropbox handlers as `wm_event_system.cc` does, for the region JS gives (`drag_update`, `drag_drop`). Dropping on an object moves it into that object's collection, Shift parents it, Ctrl links it; dropping on a collection moves it there.
 - **Scene sync.** The module's Scene is not in Main's scenes, so `BKE_main_collection_sync` does not resync its view layer after an ID is deleted or remapped: the area resyncs it after every operator (`syncCollections`). Main's ID remapping reaches the area's tree store through `BKE_library_callback_remap_editor_id_reference_set`.
@@ -591,7 +617,20 @@ Blender's startup, which registers its classes (2094: every menu, panel, header 
   (registered classes' callbacks, Run Script, the Python Console). `bl_rna` is `blRna(struct)` from the same RNA data.
 - Python's library modules Transcrypt lacks are at the boundary (`boundary/`), as small as Blender's scripts need;
   values Blender's C reports (`bpy.app`, handlers, translation contexts, file extensions) are copied from the
-  reference binary. `os` is a read-only file system of Blender's scripts in Blender's layout (`_files`).
+  reference binary. `os`, `io`, `shutil` and `pathlib` are over Blender's scripts in Blender's layout (`_files`,
+  read-only) and the module's file system, where scripts write under `/user/5.2` (Blender's user directory, which the
+  browser keeps: presets a user saves) and `/tmp`.
+- What Python raises where JS throws is raised as Python's (`runtime.js` `__pyexcept__`, called where a script catches):
+  an attribute of None is an `AttributeError`, so the except clauses of Blender's scripts hold. Dicts keep keys that are
+  not strings, sets and lists compare by value, and `str.format` knows Python's format specifications.
+- `mathutils` is `src/python/mathutils.js`: RNA's float arrays are its Vector, Matrix, Euler, Quaternion and Color by
+  subtype, as `pyrna_math_object_from_array` makes them, written through when they change; rotations, inverses and
+  geometry are Blender's in the module (`mathutils-api.cc`). `Context.temp_override` (`context-override.cc`),
+  `bpy.data.libraries.load` (`library-load-api.cc`), custom properties with their UI data (`idprop-api.cc`) and
+  `keyframe_insert` are Blender's functions too.
+- Operators that use `bmesh`, `libraries.write` or `zipfile` (Select Next and Previous, Follow Active Quads, Align
+  Rotation, Randomize UVs, Copy Pose as Asset, Convert
+  Volume to Mesh, installing a template) run in the module's CPython, which their first run starts (`python/cpython-operators.js`).
 - Blender's other presets (`scripts/presets/framerate`, `camera`, `cloth`, ...) ship as their sources, not compiled:
   `script.execute_preset` runs one with `bpy.utils.execfile` each time it is chosen, and the boundary's `importlib.util`
   runs its lines (imports and assignments such as `bpy.context.scene.render.fps = 60`) in `_py_eval`.
@@ -738,10 +777,10 @@ The toolbar, tool settings, header transform settings and sidebar are Blender's 
 
 Decided 2026-10-28. A tool is what Blender's is: its keymap, its gizmo group and its stored settings. Its operators are registered by Blender idname; nothing is wired to a tool by name.
 
-- Gizmo map: `windowmanager/wm-gizmo-map.js` shows the active tool's gizmo group, highlights the part under the pointer and runs the group's handler before the region's keymaps, as `wm_gizmo_map.cc` does. Its state (shown, highlighted) feeds the tool system's keymap order. The groups are ports: `VIEW3D_GGT_ruler`, `VIEW3D_GGT_placement`, `VIEW3D_GGT_tool_generic_handle_free` and `_normal` (a handle runs the tool's own keymap, as `gz->keymap` does) and `VIEW3D_GGT_xform_extrude`. Babylon's gizmos stay the transform gizmos. Gizmos, rulers, annotations and the placement grid draw on one 2D canvas per view (`draw/overlay-tool.js`) in the theme's colors.
-- Object Mode tools: `editors/space_view3d/view3d-tools.js` registers `view3d.cursor3d` (`view3d-cursor.js`, with Blender's surface depth and orientations), `transform.from_gizmo`, `view3d.ruler_add` and `view3d.ruler_remove` (`view3d-gizmo-ruler.js`), `gpencil.annotate` (`editors/gpencil/annotate.js`, all four modes) and `view3d.interactive_add` (`view3d-placement.js`). The cursor is `scene.cursor` (`View3DCursor`), drawn by `draw/overlay-cursor.js`.
+- Gizmo map: `windowmanager/wm-gizmo-map.js` shows the active tool's gizmo group, highlights the part under the pointer and runs the group's handler before the region's keymaps, as `wm_gizmo_map.cc` does. Its state (shown, highlighted) feeds the tool system's keymap order. The groups are ports: `VIEW3D_GGT_ruler`, `VIEW3D_GGT_placement`, `VIEW3D_GGT_tool_generic_handle_free` and `_normal` (a handle runs the tool's own keymap, as `gz->keymap` does) and `VIEW3D_GGT_xform_extrude`. Babylon's gizmos stay Object Mode's transform gizmos. In the other modes the Move, Rotate, Scale, Scale Cage, Transform and Shear tools show Blender's own (`VIEW3D_GGT_xform_gizmo`, `_cage` and `_shear`): `view3d-gizmos.cc` keeps the tool's group, and its gizmos' own `draw` and `draw_select` draw in the view's matrices through the regions' GPU backend, whose draw calls `region-draw.cc` records, or tests against the pointer; `view3d-gizmo-xform.js` draws the recording and runs the operator a gizmo names. Gizmos, rulers, annotations and the placement grid draw on one 2D canvas per view (`draw/overlay-tool.js`) in the theme's colors.
+- Object Mode tools: `editors/space_view3d/view3d-tools.js` registers `transform.from_gizmo`, `view3d.ruler_add` and `view3d.ruler_remove` (`view3d-gizmo-ruler.js`), `gpencil.annotate` (`editors/gpencil/annotate.js`, all four modes) and `view3d.interactive_add` (`view3d-placement.js`). The cursor is `scene.cursor` (`View3DCursor`), drawn by `draw/overlay-cursor.js`.
 - Annotations are Blender's data model in a document slice (`blenkernel/gpencil/annotations.js`): layers holding frames of strokes. Rulers are strokes of the hidden `RulerData3D` layer, as Blender stores them.
-- Gizmo bridge: the module's regions have a stand-in gizmo map with no groups (`editor-context.cc`); the gizmos are Bylonder's (`view3d-gizmo-mesh.js`), each group type's properties a struct named after it (`GIZMO_GROUP_PROPERTIES` in `rna-bylonder.js`), so tool settings draw them. Edit Mode on Main has no preselection gizmo yet, so Poly Build and the Loop Cut preview do not run, and the redo gizmos operators ask for (Spin's, Bisect's) are not shown.
+- Gizmo bridge: the module's regions have a stand-in gizmo map with no groups (`editor-context.cc`); the other gizmos are Bylonder's (`view3d-gizmo-mesh.js`), each group type's properties a struct named after it (`GIZMO_GROUP_PROPERTIES` in `rna-bylonder.js`), so tool settings draw them. Edit Mode on Main has no preselection gizmo yet, so Poly Build and the Loop Cut preview do not run, and the redo gizmos operators ask for (Spin's, Bisect's) are not shown.
 - Straight-line gestures are `wm_gesture_ops.cc`'s (`gesture-api.cc`); in Edit Mode on Main Bylonder does not draw their line, or the mouse line of Inset and Bevel, yet.
 - A drag event (CLICK_DRAG) carries the mouse where the drag passed the threshold, as Blender's does; `dragStart(event)` gives the press, for what Blender places at the drag's start (rulers, placement, box gestures, the cursor's transform, gizmo highlighting). An operator returning `FINISHED|PASS_THROUGH` (Set 3D Cursor) handles a press as Blender's `WM_HANDLER_HANDLED` does: no click follows, a drag still can.
 - `tests/tools-wasm.test.js` drags the Edit Mode tools on Blender's startup cube as `tools/blender-reference/tool-fixtures.py` drags them in Blender (real input, Drag: Active Tool) and compares the meshes.

@@ -135,11 +135,3 @@ EXPORT(view_edit_mesh_extract) const ExtractionHeader *view_edit_mesh_extract(Ob
 }
 /* Its select mode (SCE_SELECT_*), as its overlay draws it. */
 EXPORT(view_edit_mesh_selectmode) int view_edit_mesh_selectmode(Object *ob) { return BKE_editmesh_from_object(ob)->selectmode; }
-
-namespace blender {
-/* port-override: the GPU module is past the seam (the browser draws), so an operator that sets the region's viewport
- * and matrices before it projects (view3d_operator_needs_gpu) has none to set: it projects by the view's own. */
-void wmViewport(const rcti * /*winrct*/) {}
-void GPU_matrix_projection_set(const float (*/*m*/)[4]) {}
-void GPU_matrix_set(const float (*/*m*/)[4]) {}
-}  // namespace blender

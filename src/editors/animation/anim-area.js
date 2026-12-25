@@ -72,6 +72,8 @@ export class AnimArea {
     if (region) x.anim_region_layout(this.main.C, region, left, bottom, width, height);
   }
   sync() { x.anim_area_sync(this.pointer); }
+  // The width a region's type prefers, in pixels at 1x (ARegionType.prefsizex).
+  preferredWidth(type) { return x.wm_region_prefsizex(this.pointer, type); }
   // A region drawn by its own draw callback, or its overlay's, as region-draw.cc records it ({ draw, buttons }).
   draw(type, overlay = false) { return parseRecording(cString(x.wm_region_draw(this.main.C, this.pointer, type, overlay))); }
   // A button of a region's last draw pressed as Blender's handlers apply it (a toggle flipped), with the keys held.

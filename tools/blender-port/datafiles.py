@@ -26,7 +26,9 @@ FILES = ['assets/blender_assets.cats.txt', 'assets/nodes/geometry_nodes_essentia
          'assets/brushes/essentials_brushes-mesh_weight.blend', 'assets/brushes/essentials_brushes-mesh_texture.blend',
          'assets/brushes/essentials_brushes-mesh_vertex.blend', 'assets/brushes/essentials_brushes-gp_draw.blend',
          'assets/brushes/essentials_brushes-gp_sculpt.blend', 'assets/brushes/essentials_brushes-gp_weight.blend',
-         'assets/brushes/essentials_brushes-gp_vertex.blend']
+         'assets/brushes/essentials_brushes-gp_vertex.blend',
+         # The font of the text Blender draws into images (blf_mono_font_render: color grids, stamps, text strips).
+         'fonts/DejaVuSansMono.woff2']
 # Color management (its config is in the module from its snapshot, which ran colormanagement_init): what its processors
 # and OpenImageIO read, fetched when first needed.
 COLOR_MANAGEMENT = ['colormanagement/config.ocio', 'colormanagement/luts/*', 'colormanagement/filmic/*', 'colormanagement/icc/*.icc']

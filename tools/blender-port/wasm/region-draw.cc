@@ -1,6 +1,6 @@
-/* A region drawn without a GPU. What Blender's drawing code draws (immediate mode, round boxes, text, SVG icons) is
- * recorded in region pixels (y up), and the buttons its blocks define are listed, both written as JSON that JS draws and
- * hit-tests (src/editors/interface/region-draw.js). Interface code above these calls is Blender's own:
+/* A region drawn without a GPU. What Blender's drawing code draws (its GPU module's draw calls, gpu-record.cc, and round
+ * boxes, text, SVG icons) is recorded in region pixels (y up), and the buttons its blocks define are listed, both
+ * written as JSON that JS draws and hit-tests (src/editors/interface/region-draw.js). Interface code above these calls is Blender's own:
  * resources.cc gives the theme, interface_style.cc the fonts' styles, interface_icons.cc the icons' sizes and colors.
  * Text is measured by JS, which draws it with the browser's fonts. */
 #include <cstring>
@@ -14,21 +14,30 @@
 #include "BLI_map.hh"
 #include "BKE_screen.hh"
 #include "BLF_api.hh"
+#include "BLI_array_utils.hh"
 #include "BLI_math_color.h"
 #include "BLI_math_geom.h"
-#include "BLI_math_matrix.h"
+#include "BLI_math_matrix.hh"
 #include "BLI_math_vector.h"
 #include "BLI_rect.h"
 #include "BLI_string.h"
 #include "BLI_string_utf8.h"
+#include "BLI_task.hh"
 #include "BLI_listbase_iterator.hh"
+#include "DNA_color_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_userdef_types.h"
+#include "DNA_view3d_types.h"
+#include "ED_render.hh"
 #include "GPU_framebuffer.hh"
 #include "GPU_immediate.hh"
 #include "GPU_matrix.hh"
 #include "GPU_state.hh"
-#include "GPU_vertex_format.hh"
+#include "GPU_shader_builtin.hh"
+#include "GPU_shader_shared.hh"
+#include "GPU_viewport.hh"
+#include "IMB_colormanagement.hh"
+#include "OCIO_colorspace.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_access.hh"
 #include "UI_interface_c.hh"
@@ -42,6 +51,8 @@
 #include "WM_types.hh"
 #include "interface_intern.hh"
 
+#include "gpu-record.hh"
+
 using namespace blender;
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
@@ -54,28 +65,32 @@ IMPORT(region_mono_width) float region_mono_width(float size);
 IMPORT(region_font_descender) float region_font_descender(float size);
 
 /* The JSON of what one region draw recorded. */
-struct Recording {
+struct RegionRecording {
   std::string draw, buttons;
+  /* What is drawn into the image under the region (its viewport's render frame buffer), shown where the region is cut
+   * open to it (GPU_BLEND_OVERLAY_MASK_FROM_ALPHA), and what goes into textures, which nothing shows. */
+  std::string render, unseen;
   /* The theme colors of multicolor icons' groups (blender_* ids), as "id":"rrggbbaa". */
   std::string icon_colors;
   int winx = 0, winy = 0;
-  /* The projection (wmOrtho2): which view rectangle maps to the region's pixels. */
-  rctf ortho = {};
-  rcti scissor = {};
-  bool scissored = false;
-  float line_width = 1.0f;
-  /* The model-view matrix in the plane: x' = x * axes[0] + y * axes[1] + offset. */
-  float2 axes[2] = {float2(1.0f, 0.0f), float2(0.0f, 1.0f)};
-  float2 offset = float2(0.0f);
+  /* The images' pixels, RGBA bytes, bottom row first, which JS copies as it reads the recording. */
+  Vector<Array<uchar4>> images;
 };
-static Recording rec;
+static RegionRecording rec;
 
-static void number(std::string &s, float v)
-{
-  char buf[32];
-  SNPRINTF(buf, "%.6g", v);
-  s += buf;
-}
+/* Picking in a circle of a 3D View, while on, instead of recording: the select ids drawn in it with their nearest depths. */
+static struct {
+  bool on = false;
+  float2 center;
+  float radius;
+  blender::Map<int, float> hits;
+} pick;
+namespace blender {
+/* The select id Blender's drawing loaded last (gpu-select.cc). */
+extern int gpu_select_id;
+}  // namespace blender
+
+static void number(std::string &s, float v) { gpu::json_number(s, v); }
 
 static void color_json(std::string &s, const float c[4])
 {
@@ -109,47 +124,78 @@ static void string_json(std::string &s, StringRef text)
   s += '"';
 }
 
-/* A point of the current projection in region pixels. */
-static float2 to_region(float x, float y)
+/* A point of the current matrices in region pixels, with its depth from 0 to 1, and behind the view (a 3D one's) what
+ * is not drawn, negative. */
+static float3 to_region(const float3 &co)
 {
-  const rctf &o = rec.ortho;
-  const float2 p = rec.axes[0] * x + rec.axes[1] * y + rec.offset;
-  x = p.x;
-  y = p.y;
-  return {(x - o.xmin) / (o.xmax - o.xmin) * rec.winx, (y - o.ymin) / (o.ymax - o.ymin) * rec.winy};
+  float4x4 matrix;
+  GPU_matrix_model_view_projection_get(matrix.ptr());
+  const float4 p = matrix * float4(co, 1.0f);
+  if (p.w <= 0.0f) {
+    return float3(0.0f, 0.0f, -1.0f);
+  }
+  int view[4];
+  GPU_viewport_size_get_i(view);
+  const float2 at = (float2(p) / p.w * 0.5f + 0.5f) * float2(view[2], view[3]) + float2(view[0], view[1]);
+  return float3(at.x, at.y, std::max(p.z / p.w * 0.5f + 0.5f, 0.0f));
+}
+static float2 to_region(float x, float y) { return float2(to_region(float3(x, y, 0.0f))); }
+
+/* What the scissor leaves of the region. */
+static rcti scissor_rect()
+{
+  const rcti region = {0, rec.winx, 0, rec.winy};
+  if (!gpu::region_scissored()) {
+    return region;
+  }
+  int scissor[4];
+  GPU_scissor_get(scissor);
+  const rcti rect = {scissor[0], scissor[0] + scissor[2], scissor[1], scissor[1] + scissor[3]};
+  rcti shown;
+  BLI_rcti_isect(&rect, &region, &shown);
+  return shown;
+}
+
+/* Where draw commands go: the region's, or those of the frame buffer bound. */
+static std::string &target()
+{
+  switch (gpu::region_target()) {
+    case gpu::RegionTarget::Region:
+      return rec.draw;
+    case gpu::RegionTarget::Render:
+      return rec.render;
+    case gpu::RegionTarget::Texture:
+      break;
+  }
+  return rec.unseen;
 }
 
 /* Starts a draw command: {"op":kind, "clip":[...]?, ...}. */
-static std::string &command(const char *op)
+static std::string &command(const char *op, const rcti &clip)
 {
-  std::string &s = rec.draw;
+  std::string &s = target();
   if (!s.empty()) {
     s += ',';
   }
   s += "{\"op\":\"";
   s += op;
   s += '"';
-  if (rec.scissored) {
-    s += ",\"clip\":[";
-    number(s, rec.scissor.xmin);
-    s += ',';
-    number(s, rec.scissor.ymin);
-    s += ',';
-    number(s, rec.scissor.xmax);
-    s += ',';
-    number(s, rec.scissor.ymax);
-    s += ']';
+  if (clip.xmin > 0 || clip.ymin > 0 || clip.xmax < rec.winx || clip.ymax < rec.winy) {
+    s += ",\"clip\":[" + std::to_string(clip.xmin) + ',' + std::to_string(clip.ymin) + ',' + std::to_string(clip.xmax) + ',' +
+         std::to_string(clip.ymax) + ']';
   }
   return s;
 }
+static std::string &command(const char *op) { return command(op, scissor_rect()); }
 
+/* Points in region pixels. */
 static void points_json(std::string &s, const char *key, Span<float2> points)
 {
   s += ",\"";
   s += key;
   s += "\":[";
   for (const int i : points.index_range()) {
-    const float2 p = to_region(points[i].x, points[i].y);
+    const float2 p = points[i];
     if (i) {
       s += ',';
     }
@@ -205,475 +251,596 @@ EXPORT(icon_release) void icon_release(int icon_id)
 
 namespace blender {
 
-/* GPU state and matrices: the projection is the one wmOrtho2 sets, the model-view matrix stays the identity. */
+/* The GPU module's draw calls (gpu-record.cc), as the shapes their shaders draw. */
 
-void wmOrtho2(float x1, float x2, float y1, float y2) { rec.ortho = {x1, x2, y1, y2}; }
-void wmOrtho2_region_pixelspace(const ARegion *region) { wmOrtho2(0.0f, region->winx, 0.0f, region->winy); }
-/* The model-view matrix is an affine map of the plane (widgets drawn about a center or scaled: a pie menu, a direction
- * ball, a curve's view), kept as a stack; depth is not drawn. */
-struct ModelView {
-  float2 axes[2], offset;
-};
-static Vector<ModelView> &model_views()
+namespace gpu {
+
+void region_clear(const float4 &color)
 {
-  static Vector<ModelView> stack;
-  return stack;
-}
-void GPU_matrix_reset()
-{
-  rec.axes[0] = float2(1.0f, 0.0f);
-  rec.axes[1] = float2(0.0f, 1.0f);
-  rec.offset = float2(0.0f);
-}
-void GPU_matrix_identity_set() { GPU_matrix_reset(); }
-void GPU_matrix_push() { model_views().append({{rec.axes[0], rec.axes[1]}, rec.offset}); }
-void GPU_matrix_pop()
-{
-  if (model_views().is_empty()) {
-    GPU_matrix_reset();
-    return;
-  }
-  const ModelView view = model_views().pop_last();
-  rec.axes[0] = view.axes[0];
-  rec.axes[1] = view.axes[1];
-  rec.offset = view.offset;
-}
-void GPU_matrix_translate_2f(float x, float y) { rec.offset += rec.axes[0] * x + rec.axes[1] * y; }
-void GPU_matrix_translate_2fv(const float vec[2]) { GPU_matrix_translate_2f(vec[0], vec[1]); }
-void GPU_matrix_translate_3f(float x, float y, float /*z*/) { GPU_matrix_translate_2f(x, y); }
-void GPU_matrix_translate_3fv(const float vec[3]) { GPU_matrix_translate_2f(vec[0], vec[1]); }
-void GPU_matrix_scale_2f(float x, float y)
-{
-  rec.axes[0] *= x;
-  rec.axes[1] *= y;
-}
-void GPU_matrix_scale_2fv(const float vec[2]) { GPU_matrix_scale_2f(vec[0], vec[1]); }
-/* port-override: gpu_matrix.cc keeps a GPU context's 4x4 stacks; regions here record in their plane (the model-view
- * above), so a matrix multiplies it there: a 2D gizmo's (button2d_gizmo.cc). */
-void(GPU_matrix_mul)(const float m[4][4])
-{
-  const float2 x = rec.axes[0], y = rec.axes[1];
-  rec.offset += x * m[3][0] + y * m[3][1];
-  rec.axes[0] = x * m[0][0] + y * m[0][1];
-  rec.axes[1] = x * m[1][0] + y * m[1][1];
-}
-void GPU_matrix_scale_1f(float factor) { GPU_matrix_scale_2f(factor, factor); }
-void GPU_matrix_scale_3f(float x, float y, float /*z*/) { GPU_matrix_scale_2f(x, y); }
-void GPU_matrix_rotate_2d(float deg)
-{
-  const float c = cosf(DEG2RADF(deg)), s = sinf(DEG2RADF(deg));
-  const float2 x = rec.axes[0], y = rec.axes[1];
-  rec.axes[0] = x * c + y * s;
-  rec.axes[1] = y * c - x * s;
-}
-void GPU_matrix_ortho_set(float left, float right, float bottom, float top, float /*near*/, float /*far*/) { wmOrtho2(left, right, bottom, top); }
-void GPU_point_size(float /*size*/) {}
-void GPU_program_point_size(bool /*enable*/) {}
-float GPU_line_width_get() { return rec.line_width; }
-/* The projection is the ortho rectangle (wmOrtho2): pushed and popped as a stack. */
-static Vector<rctf> &projections()
-{
-  static Vector<rctf> stack;
-  return stack;
-}
-void GPU_matrix_push_projection() { projections().append(rec.ortho); }
-void GPU_matrix_pop_projection() { rec.ortho = projections().pop_last(); }
-/* The projection (the ortho rectangle) as a matrix, which blocks take their aspect from; the model-view's identity. */
-const float (*(GPU_matrix_projection_get)(float m[4][4]))[4]
-{
-  orthographic_m4(m, rec.ortho.xmin, rec.ortho.xmax, rec.ortho.ymin, rec.ortho.ymax, -100.0f, 100.0f);
-  return m;
-}
-const float (*(GPU_matrix_model_view_get)(float m[4][4]))[4]
-{
-  unit_m4(m);
-  return m;
-}
-void GPU_blend(GPUBlend /*blend*/) {}
-GPUBlend GPU_blend_get() { return GPU_BLEND_ALPHA; }
-void GPU_line_smooth(bool /*enable*/) {}
-void GPU_polygon_smooth(bool /*enable*/) {}
-void GPU_line_width(float width) { rec.line_width = width; }
-void GPU_scissor(int x, int y, int width, int height)
-{
-  rec.scissor = {x, x + width, y, y + height};
-  rec.scissored = !(x == 0 && y == 0 && width >= rec.winx && height >= rec.winy);
-}
-void GPU_scissor_get(int coords[4])
-{
-  if (rec.scissored) {
-    coords[0] = rec.scissor.xmin;
-    coords[1] = rec.scissor.ymin;
-    coords[2] = BLI_rcti_size_x(&rec.scissor);
-    coords[3] = BLI_rcti_size_y(&rec.scissor);
-  }
-  else {
-    coords[0] = coords[1] = 0;
-    coords[2] = rec.winx;
-    coords[3] = rec.winy;
-  }
-}
-void GPU_viewport_size_get_f(float coords[4])
-{
-  coords[0] = coords[1] = 0.0f;
-  coords[2] = rec.winx;
-  coords[3] = rec.winy;
-}
-void GPU_clear_color(float red, float green, float blue, float alpha)
-{
-  const float color[4] = {red, green, blue, alpha};
   color_json(command("clear") += ",\"color\":", color);
-  rec.draw += '}';
+  target() += '}';
 }
 
-/* Immediate mode: a primitive's vertices (2D positions) with one uniform color; keyframe shapes (points) with their
- * attributes per vertex. */
-
-/* A keyframe shape's attributes, as gpu_shader_keyframe_shape_vert.glsl reads them. */
-struct KeyframePoint {
-  float size = 0.0f;
-  uchar color[4] = {}, outline[4] = {};
-  uint flags = 0;
-};
-enum KeyframeAttr { KEY_ATTR_NONE, KEY_ATTR_SIZE, KEY_ATTR_COLOR, KEY_ATTR_OUTLINE, KEY_ATTR_FLAGS };
-
-static struct {
-  GPUVertFormat format;
-  GPUBuiltinShader shader;
-  GPUPrimType prim;
-  Vector<float2> verts;
-  float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-  float dash_factor = 1.0f, dash_width = 8.0f;
-  /* Which keyframe attribute each attribute id of the immediate format is. */
-  KeyframeAttr attrs[GPU_VERT_ATTR_MAX_LEN] = {};
-  KeyframePoint point;
-  Vector<KeyframePoint> points;
-} imm;
-
-GPUVertFormat *immVertexFormat()
+static float4 constant_color(const StringRefNull name, const float4 &fallback)
 {
-  imm.format = {};
-  std::fill_n(imm.attrs, GPU_VERT_ATTR_MAX_LEN, KEY_ATTR_NONE);
-  return &imm.format;
+  const Span<float> value = region_constant(name);
+  return value.size() == 4 ? float4(value.data()) : fallback;
 }
-uint GPU_vertformat_attr_add(GPUVertFormat *format, StringRef name, gpu::VertAttrType /*type*/)
+static float constant_float(const StringRefNull name, const float fallback)
 {
-  const uint id = std::min<uint>(format->attr_len, GPU_VERT_ATTR_MAX_LEN - 1);
-  format->attr_len = id + 1;
-  if (format == &imm.format) {
-    imm.attrs[id] = name == "size"         ? KEY_ATTR_SIZE :
-                    name == "color"        ? KEY_ATTR_COLOR :
-                    name == "outlineColor" ? KEY_ATTR_OUTLINE :
-                    name == "flags"        ? KEY_ATTR_FLAGS :
-                                             KEY_ATTR_NONE;
+  const Span<float> value = region_constant(name);
+  return value.is_empty() ? fallback : value[0];
+}
+
+/* Corners of a call's primitives, by element: three to a triangle, two to a line. */
+static Vector<int> corners(const GPUPrimType prim, const int num)
+{
+  Vector<int> list;
+  switch (prim) {
+    case GPU_PRIM_TRI_FAN:
+      for (int i = 2; i < num; i++) {
+        list.extend({0, i - 1, i});
+      }
+      break;
+    case GPU_PRIM_TRI_STRIP:
+      for (int i = 2; i < num; i++) {
+        list.extend({i - 2, i - 1, i});
+      }
+      break;
+    case GPU_PRIM_LINE_STRIP:
+    case GPU_PRIM_LINE_LOOP:
+      for (int i = 1; i < num; i++) {
+        list.extend({i - 1, i});
+      }
+      if (prim == GPU_PRIM_LINE_LOOP && num > 2) {
+        list.extend({num - 1, 0});
+      }
+      break;
+    default:
+      list.resize(num);
+      array_utils::fill_index_range<int>(list);
   }
-  return id;
-}
-static bool keyframe_shapes() { return imm.shader == GPU_SHADER_KEYFRAME_SHAPE; }
-void immBindBuiltinProgram(GPUBuiltinShader shader_id)
-{
-  imm.shader = shader_id;
-  imm.dash_factor = 1.0f;
-}
-void immUnbindProgram() {}
-void immUniform1i(const char * /*name*/, int /*x*/) {}
-void immUniform1f(const char *name, float x)
-{
-  if (STREQ(name, "udash_factor")) {
-    imm.dash_factor = x;
-  }
-  else if (STREQ(name, "dash_width")) {
-    imm.dash_width = x;
-  }
-}
-void immUniform2f(const char * /*name*/, float /*x*/, float /*y*/) {}
-void immUniform4f(const char *name, float x, float y, float z, float w)
-{
-  /* A checkerboard (GPU_SHADER_2D_CHECKER, behind transparent colors) records as its first color. */
-  if (STREQ(name, "color") || (STREQ(name, "color1") && imm.shader == GPU_SHADER_2D_CHECKER)) {
-    immUniformColor4f(x, y, z, w);
-  }
-}
-void immUniform4fv(const char *name, const float data[4]) { immUniform4f(name, data[0], data[1], data[2], data[3]); }
-void immUniform2fv(const char * /*name*/, const float /*data*/[2]) {}
-void immUniformColor4f(float r, float g, float b, float a)
-{
-  imm.color[0] = r;
-  imm.color[1] = g;
-  imm.color[2] = b;
-  imm.color[3] = a;
-}
-void immUniformColor4fv(const float rgba[4]) { immUniformColor4f(rgba[0], rgba[1], rgba[2], rgba[3]); }
-void immUniformColor3f(float r, float g, float b) { immUniformColor4f(r, g, b, 1.0f); }
-void immUniformColor3fv(const float rgb[3]) { immUniformColor4f(rgb[0], rgb[1], rgb[2], 1.0f); }
-void immUniformColor3fvAlpha(const float rgb[3], float a) { immUniformColor4f(rgb[0], rgb[1], rgb[2], a); }
-
-/* As gpu_immediate.cc defines them. */
-void immUniformColor3ub(uchar r, uchar g, uchar b)
-{
-  const float scale = 1.0f / 255.0f;
-  immUniformColor4f(scale * r, scale * g, scale * b, 1.0f);
-}
-void immUniformColor4ub(uchar r, uchar g, uchar b, uchar a)
-{
-  const float scale = 1.0f / 255.0f;
-  immUniformColor4f(scale * r, scale * g, scale * b, scale * a);
-}
-void immUniformColor3ubv(const uchar rgb[3]) { immUniformColor3ub(rgb[0], rgb[1], rgb[2]); }
-void immUniformColor3ubvAlpha(const uchar rgb[3], uchar alpha) { immUniformColor4ub(rgb[0], rgb[1], rgb[2], alpha); }
-void immUniformColor4ubv(const uchar rgba[4]) { immUniformColor4ub(rgba[0], rgba[1], rgba[2], rgba[3]); }
-void immUniformThemeColor(int color_id)
-{
-  float color[4];
-  ui::theme::get_color_4fv(color_id, color);
-  immUniformColor4fv(color);
-}
-void immUniformThemeColorAlpha(int color_id, float a)
-{
-  float color[4];
-  ui::theme::get_color_3fv(color_id, color);
-  color[3] = a;
-  immUniformColor4fv(color);
-}
-void immUniformThemeColor3(int color_id)
-{
-  float color[3];
-  ui::theme::get_color_3fv(color_id, color);
-  immUniformColor3fv(color);
-}
-void immUniformThemeColorShade(int color_id, int offset)
-{
-  float color[4];
-  ui::theme::get_color_shade_4fv(color_id, offset, color);
-  immUniformColor4fv(color);
-}
-void immUniformThemeColorShadeAlpha(int color_id, int color_offset, int alpha_offset)
-{
-  float color[4];
-  ui::theme::get_color_shade_alpha_4fv(color_id, color_offset, alpha_offset, color);
-  immUniformColor4fv(color);
-}
-void immUniformThemeColorBlendShade(int color_id1, int color_id2, float fac, int offset)
-{
-  float color[4];
-  ui::theme::get_color_blend_shade_4fv(color_id1, color_id2, fac, offset, color);
-  immUniformColor4fv(color);
-}
-void immUniformThemeColorBlend(int color_id1, int color_id2, float fac)
-{
-  uint8_t color[3];
-  ui::theme::get_color_blend_3ubv(color_id1, color_id2, fac, color);
-  immUniformColor3ubv(color);
-}
-void immThemeColorShadeAlpha(int colorid, int coloffset, int alphaoffset)
-{
-  uchar col[4];
-  ui::theme::get_color_shade_alpha_4ubv(colorid, coloffset, alphaoffset, col);
-  immUniformColor4ub(col[0], col[1], col[2], col[3]);
+  return list;
 }
 
-void immBegin(GPUPrimType prim, uint vertex_len)
+/* The color transform of a frame's draw (IMB_colormanagement_setup_glsl_draw_from_space, which binds its shader). */
+static std::optional<ColormanageProcessor> image_transform;
+static bool image_transform_predivide = false;
+
+/* An image drawn on a rectangle (its corners' positions and texture coordinates), sampled where the region shows it, no
+ * finer than its own pixels. */
+static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &color, const float desaturate, const rcti &clip)
 {
-  imm.prim = prim;
-  imm.verts.clear();
-  imm.verts.reserve(vertex_len);
-  imm.points.clear();
-}
-void immBeginAtMost(GPUPrimType prim, uint vertex_len) { immBegin(prim, vertex_len); }
-void immVertex2f(uint /*attr_id*/, float x, float y)
-{
-  imm.verts.append({x, y});
-  if (keyframe_shapes()) {
-    imm.points.append(imm.point);
-  }
-}
-void immVertex2fv(uint attr_id, const float data[2]) { immVertex2f(attr_id, data[0], data[1]); }
-void immVertex3f(uint attr_id, float x, float y, float /*z*/) { immVertex2f(attr_id, x, y); }
-void immVertex3fv(uint attr_id, const float data[3]) { immVertex2f(attr_id, data[0], data[1]); }
-/* A vertex color attribute colors the primitive (the last one given): gradients draw flat. */
-void immAttr4f(uint /*attr_id*/, float r, float g, float b, float a) { immUniformColor4f(r, g, b, a); }
-void immAttr4fv(uint attr_id, const float data[4]) { immAttr4f(attr_id, data[0], data[1], data[2], data[3]); }
-void immAttr3fv(uint attr_id, const float data[3]) { immAttr4f(attr_id, data[0], data[1], data[2], 1.0f); }
-void immAttr4ub(uint attr_id, uchar r, uchar g, uchar b, uchar a)
-{
-  if (!keyframe_shapes()) {
-    immUniformColor4ub(r, g, b, a);
+  const float2 low = math::min(pos[0], pos[1]), high = math::max(pos[0], pos[1]), span = pos[1] - pos[0];
+  const float2 from = math::max(math::round(low), float2(clip.xmin, clip.ymin));
+  const float2 to = math::min(math::round(high), float2(clip.xmax, clip.ymax));
+  if (!(from.x < to.x && from.y < to.y)) {
     return;
   }
-  uchar *color = imm.attrs[attr_id] == KEY_ATTR_OUTLINE ? imm.point.outline : imm.point.color;
-  color[0] = r;
-  color[1] = g;
-  color[2] = b;
-  color[3] = a;
+  region_image([&](const RegionImage &image) {
+    const float2 texels_per_pixel = math::abs((uv[1] - uv[0]) / span) * float2(image.size);
+    const int2 size = math::max(int2(math::ceil((to - from) * math::min(texels_per_pixel, float2(1.0f)))), int2(1));
+    const float2 step = (to - from) / float2(size);
+    Array<float4> texels(int64_t(size.x) * size.y);
+    /* A shrunk image's pixel is the mean of up to 4 by 4 of the texels it covers. */
+    const int2 samples = image.linear ? math::clamp(int2(math::ceil(texels_per_pixel)), int2(1), int2(4)) : int2(1);
+    threading::parallel_for(IndexRange(size.y), 16, [&](const IndexRange rows) {
+      for (const int y : rows) {
+        for (const int x : IndexRange(size.x)) {
+          float4 sum(0.0f);
+          for (const int sy : IndexRange(samples.y)) {
+            for (const int sx : IndexRange(samples.x)) {
+              const float2 at = from + step * float2(x + (sx + 0.5f) / samples.x, y + (sy + 0.5f) / samples.y);
+              const float2 texel = (uv[0] + (at - pos[0]) / span * (uv[1] - uv[0])) * float2(image.size);
+              sum += image.texel(clamp_i(int(floorf(texel.x)), 0, image.size.x - 1), clamp_i(int(floorf(texel.y)), 0, image.size.y - 1));
+            }
+          }
+          texels[int64_t(y) * size.x + x] = sum / float(samples.x * samples.y);
+        }
+      }
+    });
+    if (image_transform) {
+      image_transform->apply(&texels[0].x, size.x, size.y, 4, image_transform_predivide);
+    }
+    const bool premultiplied = GPU_blend_get() == GPU_BLEND_ALPHA_PREMULT || (image_transform && image.is_float);
+    const bool opaque = GPU_blend_get() == GPU_BLEND_NONE && region_target() == RegionTarget::Region;
+    Array<uchar4> pixels(texels.size());
+    for (const int64_t i : texels.index_range()) {
+      float4 c = texels[i] * color;
+      if (desaturate != 0.0f) {
+        c = math::interpolate(c, float4(float3(math::dot(float3(c), float3(0.2126f, 0.7152f, 0.0722f))), c.w), desaturate);
+      }
+      if (premultiplied && c.w > 0.0f) {
+        c = float4(float3(c) / c.w, c.w);
+      }
+      if (opaque) {
+        c.w = 1.0f;
+      }
+      rgba_float_to_uchar(pixels[i], c);
+    }
+    std::string &s = command("image", clip);
+    points_json(s, "rect", {from, to});
+    s += ",\"size\":[" + std::to_string(size.x) + ',' + std::to_string(size.y) + "],\"pixels\":" + std::to_string(uintptr_t(pixels.data())) + '}';
+    rec.images.append(std::move(pixels));
+  });
 }
-void immAttr4ubv(uint attr_id, const uchar data[4]) { immAttr4ub(attr_id, data[0], data[1], data[2], data[3]); }
-void immAttr1f(uint attr_id, float x)
-{
-  if (imm.attrs[attr_id] == KEY_ATTR_SIZE) {
-    imm.point.size = x;
-  }
-}
-void immAttr1u(uint attr_id, uint x)
-{
-  if (imm.attrs[attr_id] == KEY_ATTR_FLAGS) {
-    imm.point.flags = x;
-  }
-}
-void immAttrSkip(uint /*attr_id*/) {}
 
-/* Triangles of a strip or fan, as the GPU assembles them. */
-static Vector<float2> triangles(GPUPrimType prim, Span<float2> v)
+/* The box a strip's shape is within: Blender's rounding of it to pixels (gpu_shader_sequencer_lib.glsl strip_box). */
+static rctf strip_box(const SeqStripDrawData &strip, float &r_radius)
 {
-  Vector<float2> tris;
-  for (int i = 2; i < v.size(); i++) {
-    if (prim == GPU_PRIM_TRI_FAN) {
-      tris.extend({v[0], v[i - 1], v[i]});
+  const auto *context = static_cast<const SeqContextDrawData *>(region_uniform_buffer("context_data"));
+  rctf box = {roundf(strip.left_handle), roundf(strip.right_handle), roundf(strip.bottom), roundf(strip.top)};
+  box.xmax = std::max(box.xmax, box.xmin + 1.0f);
+  r_radius = context->round_radius > BLI_rctf_size_x(&box) / 2.0f ? 0.0f : context->round_radius;
+  return box;
+}
+
+/* blender-port: gpu_shader_sequencer_strips_frag.glsl main, a strip's body, handles and outlines, each area its shader
+ * colors apart as a round box of the strip within a clip. */
+static void strip_draw(const SeqStripDrawData &strip, const SeqContextDrawData &context)
+{
+  float radius;
+  const rctf box = strip_box(strip, radius);
+  const rcti scissor = scissor_rect();
+  const auto flag = [&](const uint bit) { return (strip.flags & bit) != 0; };
+  const auto unpack = [](const uint packed) {
+    float4 color;
+    rgba_uchar_to_float(color, reinterpret_cast<const uchar *>(&packed));
+    return color;
+  };
+  const auto shade = [](const float4 &c, const float offset) {
+    return float4(math::clamp(float3(c) + offset / 255.0f, float3(0.0f), float3(1.0f)), c.w);
+  };
+  /* The strip's shape inset by `inset`, filled within a part of it. */
+  const auto fill = [&](const float4 &color, const float xmin, const float xmax, const float ymin, const float ymax) {
+    rcti part = {int(roundf(xmin)), int(roundf(xmax)), int(roundf(ymin)), int(roundf(ymax))}, clip;
+    if (color.w <= 0.0f || !BLI_rcti_isect(&part, &scissor, &clip) || BLI_rcti_is_empty(&clip)) {
+      return;
+    }
+    std::string &s = command("roundbox", clip);
+    points_json(s, "rect", {{box.xmin, box.ymin}, {box.xmax, box.ymax}});
+    number(s += ",\"radius\":", radius);
+    color_json(s += ",\"corners\":15,\"inner\":", color);
+    s += ",\"outline\":[0,0,0,0],\"outlineWidth\":0}";
+  };
+  /* A ring of the shape between two distances inside its edge, in pixels of the interface's scale. */
+  const auto ring = [&](const float from, const float to, const float4 &color, const rctf &shape) {
+    const float inset = from * context.pixelsize;
+    std::string &s = command("roundbox");
+    points_json(s, "rect", {{shape.xmin + inset, shape.ymin + inset}, {shape.xmax - inset, shape.ymax - inset}});
+    number(s += ",\"radius\":", std::max(radius - inset, 0.0f));
+    color_json(s += ",\"corners\":15,\"inner\":[0,0,0,0],\"outline\":", color);
+    number(s += ",\"outlineWidth\":", (to - from) * context.pixelsize);
+    s += '}';
+  };
+  const float top = strip.strip_content_top, content_start = std::clamp(strip.content_start, box.xmin, box.xmax),
+              content_end = std::clamp(strip.content_end, content_start, box.xmax);
+  if (flag(GPU_SEQ_FLAG_BACKGROUND)) {
+    const float4 background = unpack(strip.col_background);
+    const bool band = flag(GPU_SEQ_FLAG_COLOR_BAND), transition = flag(GPU_SEQ_FLAG_TRANSITION);
+    /* The still regions of a strip that holds its first and last image are darker. */
+    const auto body = [&](const float xmin, const float xmax, const float4 &color, const bool content) {
+      fill(color, xmin, xmax, band || (transition && content) ? top : box.ymin, box.ymax);
+    };
+    if (flag(GPU_SEQ_FLAG_SINGLE_IMAGE)) {
+      body(box.xmin, box.xmax, background, false);
     }
     else {
-      tris.extend({v[i - 2], v[i - 1], v[i]});
+      body(box.xmin, content_start, shade(background, -35.0f), false);
+      body(content_start, content_end, background, true);
+      body(content_end, box.xmax, shade(background, -35.0f), false);
+    }
+    if (band) {
+      const float4 color(float3(unpack(strip.col_color_band)), background.w);
+      fill(color, box.xmin, box.xmax, box.ymin, top - 1.0f);
+      fill(shade(color, -20.0f), box.xmin, box.xmax, top - 1.0f, top);
+    }
+    if (transition) {
+      for (const bool in : {true, false}) {
+        std::string &s = command("tris");
+        points_json(s, "points", {{content_start, top}, {content_end, box.ymin}, in ? float2(content_start, box.ymin) : float2(content_end, top)});
+        color_json(s += ",\"color\":", float4(float3(unpack(in ? strip.col_transition_in : strip.col_transition_out)), background.w));
+        s += '}';
+      }
     }
   }
-  return tris;
-}
-
-/* Segments of a line strip or loop, as pairs. */
-static Vector<float2> segments(GPUPrimType prim, Span<float2> v)
-{
-  Vector<float2> lines;
-  for (int i = 1; i < v.size(); i++) {
-    lines.extend({v[i - 1], v[i]});
+  if (flag(GPU_SEQ_FLAG_MISSING_TITLE)) {
+    fill(float4(112.0f / 255.0f, 0.0f, 0.0f, 230.0f / 255.0f), box.xmin, box.xmax, top, box.ymax);
   }
-  if (prim == GPU_PRIM_LINE_LOOP && v.size() > 2) {
-    lines.extend({v.last(), v[0]});
+  if (flag(GPU_SEQ_FLAG_MISSING_CONTENT)) {
+    fill(float4(64.0f / 255.0f, 0.0f, 0.0f, 230.0f / 255.0f), box.xmin, box.xmax, box.ymin, top);
   }
-  return lines;
-}
-
-void immEnd()
-{
-  Span<float2> v = imm.verts;
-  if (ELEM(imm.prim, GPU_PRIM_TRIS, GPU_PRIM_TRI_FAN, GPU_PRIM_TRI_STRIP)) {
-    std::string &s = command("tris");
-    points_json(s, "points", imm.prim == GPU_PRIM_TRIS ? Vector<float2>(v) : triangles(imm.prim, v));
-    color_json(s += ",\"color\":", imm.color);
-    s += '}';
-  }
-  else if (ELEM(imm.prim, GPU_PRIM_LINES, GPU_PRIM_LINE_STRIP, GPU_PRIM_LINE_LOOP)) {
-    std::string &s = command("lines");
-    points_json(s, "points", imm.prim == GPU_PRIM_LINES ? Vector<float2>(v) : segments(imm.prim, v));
-    color_json(s += ",\"color\":", imm.color);
-    number(s += ",\"width\":", rec.line_width);
-    if (imm.shader == GPU_SHADER_3D_LINE_DASHED_UNIFORM_COLOR && imm.dash_factor < 1.0f) {
-      number(s += ",\"dash\":[", imm.dash_width * imm.dash_factor);
-      number(s += ",", imm.dash_width * (1.0f - imm.dash_factor));
-      s += ']';
+  rcti content = {int(box.xmin), int(box.xmax), int(box.ymin), int(roundf(top))};
+  if (flag(GPU_SEQ_FLAG_LOCKED) && BLI_rcti_isect(&content, &scissor, &content) && !BLI_rcti_is_empty(&content)) {
+    /* Diagonal stripes, 4 pixels of every 12. */
+    Vector<float2> stripes;
+    const float height = BLI_rcti_size_y(&content);
+    for (float x = floorf((content.xmin + content.ymin) / 12.0f) * 12.0f + 8.0f; x < content.xmax + content.ymax; x += 12.0f) {
+      const float2 a(x - content.ymin, content.ymin), b = a + float2(4.0f, 0.0f), up(-height, height);
+      stripes.extend({a, b, b + up, a, b + up, a + up});
     }
-    s += '}';
+    std::string &s = command("tris", content);
+    points_json(s, "points", stripes);
+    s += ",\"color\":[0,0,0,0.25]}";
   }
-  else if (imm.prim == GPU_PRIM_POINTS && keyframe_shapes()) {
-    /* Each key's size, fill and outline (RGBA, 0 to 255) and shape flags (GPU_KEYFRAME_SHAPE_*). */
-    std::string &s = command("keys");
-    points_json(s, "points", v);
-    s += ",\"keys\":[";
-    for (const int i : imm.points.index_range()) {
-      const KeyframePoint &p = imm.points[i];
-      char buf[96];
-      SNPRINTF(buf, "%s%.6g,%u,%u,%u,%u,%u,%u,%u,%u,%u", i ? "," : "", p.size, p.color[0], p.color[1], p.color[2], p.color[3],
-               p.outline[0], p.outline[1], p.outline[2], p.outline[3], p.flags);
-      s += buf;
+  if (flag(GPU_SEQ_FLAG_HIGHLIGHT)) {
+    fill(float4(1.0f, 1.0f, 1.0f, 48.0f / 255.0f), box.xmin, box.xmax, box.ymin, box.ymax);
+  }
+  const float4 outline = unpack(strip.col_outline);
+  const bool selected = flag(GPU_SEQ_FLAG_SELECTED);
+  if (flag(GPU_SEQ_FLAG_ANY_HANDLE)) {
+    const float center = BLI_rctf_cent_x(&box);
+    if (flag(GPU_SEQ_FLAG_SELECTED_LH)) {
+      fill(outline, box.xmin, std::min(box.xmin + strip.handle_width, center), box.ymin, box.ymax);
     }
-    s += "]}";
+    if (flag(GPU_SEQ_FLAG_SELECTED_RH)) {
+      fill(outline, std::max(box.xmax - strip.handle_width, center), box.xmax, box.ymin, box.ymax);
+    }
   }
-  imm.verts.clear();
-  imm.points.clear();
+  if (!flag(GPU_SEQ_FLAG_BORDER)) {
+    return;
+  }
+  if (selected) {
+    ring(1.0f, 3.0f, outline, box);
+    ring(3.0f, 4.0f, float4(0.0f, 0.0f, 0.0f, 0.33f), box);
+  }
+  else if (flag(GPU_SEQ_FLAG_ACTIVE)) {
+    ring(1.0f, 2.0f, outline, box);
+  }
+  if (flag(GPU_SEQ_FLAG_OVERLAP) || flag(GPU_SEQ_FLAG_CLAMPED)) {
+    ring(1.0f, 3.0f, outline, box);
+  }
+  ring(0.0f, 1.0f, unpack(context.col_back), box);
 }
 
-/* gpu_immediate_util.cc's shapes (Blender's, in the module) draw through these: an attribute the recording ignores, a
- * color attribute as the vertex color, integer vertices as float ones. */
-void immAttr2f(uint /*attr_id*/, float /*x*/, float /*y*/) {}
-void immAttr3f(uint attr_id, float r, float g, float b) { immAttr4f(attr_id, r, g, b, 1.0f); }
-void immVertex2i(uint attr_id, int x, int y) { immVertex2f(attr_id, float(x), float(y)); }
-
-namespace ui {
-
-/* Round boxes: what interface_draw.cc draws with the widget shader, a box filled inside its outline. */
-
-static int roundboxtype = CNR_ALL;
-void draw_roundbox_corner_set(int type) { roundboxtype = type; }
-
-void draw_roundbox_4fv_ex(const rctf *rect,
-                          const float inner1[4],
-                          const float inner2[4],
-                          float /*shade_dir*/,
-                          const float outline[4],
-                          float outline_width,
-                          float rad)
+/* A strip's thumbnail (gpu_shader_sequencer_thumbs_frag.glsl), in the box of its strip. */
+static void thumb_draw(const SeqStripThumbData &thumb)
 {
+  const float2 pos[2] = {{thumb.x1, thumb.y1}, {thumb.x2, thumb.y2}}, uv[2] = {{thumb.u1, thumb.v1}, {thumb.u2, thumb.v2}};
+  const rcti strip = {int(roundf(thumb.left)), int(roundf(thumb.right)), int(roundf(thumb.bottom)), int(roundf(thumb.top))}, scissor = scissor_rect();
+  rcti clip;
+  if (BLI_rcti_isect(&strip, &scissor, &clip)) {
+    image_draw(pos, uv, float4(thumb.tint_color), 0.0f, clip);
+  }
+}
+
+/* A widget's box (interface_draw.cc, interface_widgets.cc, gpu_shader_2D_widget_base.bsl.hh): filled inside its outline;
+ * its shading in its mean color, its emboss and a scroller's arrows left out. */
+static void widget_draw(const ui::WidgetBaseParameters &widget)
+{
+  const auto point = [](float x, float y) { return to_region(x, y); };
+  int corners = 0;
+  for (const auto &[i, corner] : {std::pair{0, ui::CNR_BOTTOM_LEFT}, {1, ui::CNR_BOTTOM_RIGHT}, {2, ui::CNR_TOP_RIGHT}, {3, ui::CNR_TOP_LEFT}}) {
+    corners |= widget.round_corners[i] ? int(corner) : 0;
+  }
   std::string &s = command("roundbox");
-  points_json(s, "rect", {{rect->xmin, rect->ymin}, {rect->xmax, rect->ymax}});
-  number(s += ",\"radius\":", rad);
-  number(s += ",\"corners\":", roundboxtype);
-  const float none[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  color_json(s += ",\"inner\":", inner1 ? inner1 : none);
-  if (inner2) {
-    color_json(s += ",\"inner2\":", inner2);
-  }
-  color_json(s += ",\"outline\":", outline ? outline : inner1 ? inner1 : none);
-  number(s += ",\"outlineWidth\":", outline_width);
+  points_json(s, "rect", {point(widget.rect.xmin, widget.rect.ymin), point(widget.rect.xmax, widget.rect.ymax)});
+  number(s += ",\"radius\":", widget.rad);
+  s += ",\"corners\":" + std::to_string(corners);
+  color_json(s += ",\"inner\":", math::midpoint(float4(widget.color_inner1), float4(widget.color_inner2)));
+  color_json(s += ",\"outline\":", widget.color_outline);
+  number(s += ",\"outlineWidth\":", widget.recti.xmin - widget.rect.xmin);
   s += '}';
 }
 
-/* As interface_draw.cc defines them. */
-void draw_roundbox_3ub_alpha(const rctf *rect, bool filled, float rad, const uchar col[3], uchar alpha)
+/* Each key's size, fill and outline (RGBA, 0 to 255) and shape flags (GPU_KEYFRAME_SHAPE_*), as
+ * gpu_shader_keyframe_shape_vert.glsl reads them. */
+static void keys_draw(const RegionDraw &draw, const Span<float2> positions)
 {
-  const float colv[4] = {col[0] / 255.0f, col[1] / 255.0f, col[2] / 255.0f, alpha / 255.0f};
-  draw_roundbox_4fv_ex(rect, (filled) ? colv : nullptr, nullptr, 1.0f, colv, U.pixelsize, rad);
-}
-void draw_roundbox_3fv_alpha(const rctf *rect, bool filled, float rad, const float col[3], float alpha)
-{
-  const float colv[4] = {col[0], col[1], col[2], alpha};
-  draw_roundbox_4fv_ex(rect, (filled) ? colv : nullptr, nullptr, 1.0f, colv, U.pixelsize, rad);
-}
-void draw_roundbox_aa(const rctf *rect, bool filled, float rad, const float color[4])
-{
-  float colv[4] = {color[0], color[1], color[2], color[3]};
-  if (filled) {
-    colv[3] *= 0.65f;
+  std::string &s = command("keys");
+  points_json(s, "points", positions);
+  s += ",\"keys\":[";
+  for (const int i : positions.index_range()) {
+    float4 size(0.0f), color(0.0f), outline(0.0f), flags(0.0f);
+    draw.attribute("size", i, size);
+    draw.attribute("color", i, color);
+    draw.attribute("outlineColor", i, outline);
+    draw.attribute("flags", i, flags);
+    number(s += i ? "," : "", size.x);
+    for (const float4 &c : {color, outline}) {
+      for (const int channel : IndexRange(4)) {
+        s += ',' + std::to_string(int(roundf(c[channel] * 255.0f)));
+      }
+    }
+    s += ',' + std::to_string(uint(flags.x));
   }
-  draw_roundbox_4fv_ex(rect, (filled) ? colv : nullptr, nullptr, 1.0f, colv, U.pixelsize, rad);
-}
-void draw_roundbox_4fv(const rctf *rect, bool filled, float rad, const float col[4])
-{
-  draw_roundbox_4fv_ex(rect, (filled) ? col : nullptr, nullptr, 1.0f, col, U.pixelsize, rad);
+  s += "]}";
 }
 
-/* A scroller as interface_widgets.cc draws it, its back in the theme's inner color and its slider in the item color,
- * both as flat round boxes (the widget shader's shading is left out). */
-void draw_widget_scroll(uiWidgetColors *wcol, const rcti *rect, const rcti *slider, int /*state*/)
+/* Round points of the point shaders' size, fill and outline. */
+static void points_draw(const RegionDraw &draw, const Span<float2> positions, const FunctionRef<float4(int)> color)
 {
-  const bool horizontal = BLI_rcti_size_x(rect) > BLI_rcti_size_y(rect);
-  const float rad = wcol->roundness * (horizontal ? BLI_rcti_size_y(rect) : BLI_rcti_size_x(rect));
-  const auto box = [&](const rcti *r, const uchar col[4]) {
-    rctf rf;
-    BLI_rctf_rcti_copy(&rf, r);
-    float colv[4], outv[4];
-    rgba_uchar_to_float(colv, col);
-    rgba_uchar_to_float(outv, wcol->outline);
-    draw_roundbox_corner_set(CNR_ALL);
-    draw_roundbox_4fv_ex(&rf, colv, nullptr, 1.0f, outv, U.pixelsize, rad);
+  const float size = constant_float("size", 1.0f), width = constant_float("outlineWidth", 0.0f);
+  const float4 outline = constant_color("outlineColor", float4(0.0f));
+  for (const int i : positions.index_range()) {
+    float4 own;
+    const float radius = (draw.attribute("size", i, own) ? own.x : size) / 2.0f;
+    std::string &s = command("roundbox");
+    points_json(s, "rect", {positions[i] - radius, positions[i] + radius});
+    number(s += ",\"radius\":", radius);
+    color_json(s += ",\"corners\":15,\"inner\":", color(i));
+    color_json(s += ",\"outline\":", outline);
+    number(s += ",\"outlineWidth\":", width);
+    s += '}';
+  }
+}
+
+/* Where the region is cut open to what its viewport holds under it, that is drawn. */
+static bool render_shown()
+{
+  if (GPU_blend_get() != GPU_BLEND_OVERLAY_MASK_FROM_ALPHA || region_target() != RegionTarget::Region) {
+    return false;
+  }
+  if (!rec.render.empty()) {
+    rec.draw += (rec.draw.empty() ? "" : ",") + std::exchange(rec.render, {});
+  }
+  return true;
+}
+
+/* The triangles or lines (corners by index, `size` each) that reach into the picked circle. */
+static void pick_shapes(const Span<float2> positions, const Span<float> depths, const Span<int> list, const int size, const float line_width)
+{
+  const float reach = pick.radius + (size == 2 ? line_width * 0.5f : 0.0f);
+  for (int first = 0; first + size <= list.size(); first += size) {
+    const Span<int> shape = list.slice(first, size);
+    bool hit = size == 3 && isect_point_tri_v2(pick.center, positions[shape[0]], positions[shape[1]], positions[shape[2]]);
+    float depth = FLT_MAX;
+    for (const int i : IndexRange(size)) {
+      hit |= dist_squared_to_line_segment_v2(pick.center, positions[shape[i]], positions[shape[(i + 1) % size]]) <= reach * reach;
+      depth = std::min(depth, depths[shape[i]]);
+    }
+    if (hit) {
+      float &nearest = pick.hits.lookup_or_add(gpu_select_id, FLT_MAX);
+      nearest = std::min(nearest, depth);
+    }
+  }
+}
+
+/* A drawing in a 3D View's space, between region draws, whose last recording is kept aside. */
+static std::string view3d_draw(const RegionView3D &rv3d, const int winx, const int winy, const FunctionRef<void()> draw)
+{
+  RegionRecording region = std::exchange(rec, {});
+  rec.winx = winx;
+  rec.winy = winy;
+  region_begin(winx, winy);
+  GPU_matrix_projection_set(rv3d.winmat);
+  GPU_matrix_set(rv3d.viewmat);
+  draw();
+  region_end();
+  return std::exchange(rec, std::move(region)).draw;
+}
+std::string view3d_record(const RegionView3D &rv3d, const int winx, const int winy, const FunctionRef<void()> draw)
+{
+  return "[" + view3d_draw(rv3d, winx, winy, draw) + "]";
+}
+Map<int, float> view3d_pick(const RegionView3D &rv3d, const int winx, const int winy, const float2 &center, const float radius, const FunctionRef<void()> draw)
+{
+  pick = {true, center, radius, {}};
+  view3d_draw(rv3d, winx, winy, draw);
+  pick.on = false;
+  return std::move(pick.hits);
+}
+
+void region_draw(const RegionDraw &draw)
+{
+  if (render_shown() || region_target() == RegionTarget::Texture) {
+    return;
+  }
+  const StringRefNull shader = region_shader();
+  if (shader == "gpu_shader_sequencer_strips" || shader == "gpu_shader_sequencer_thumbs") {
+    const void *data = region_uniform_buffer(shader == "gpu_shader_sequencer_strips" ? "strip_data" : "thumb_data");
+    for (const int i : IndexRange(draw.instances_num)) {
+      if (shader == "gpu_shader_sequencer_strips") {
+        strip_draw(static_cast<const SeqStripDrawData *>(data)[i], *static_cast<const SeqContextDrawData *>(region_uniform_buffer("context_data")));
+      }
+      else {
+        thumb_draw(static_cast<const SeqStripThumbData *>(data)[i]);
+      }
+    }
+    return;
+  }
+  if (ELEM(shader, "gpu_shader_2D_widget_base", "gpu_shader_2D_widget_base_inst")) {
+    const auto *widgets = reinterpret_cast<const ui::WidgetBaseParameters *>(
+        region_constant(shader == "gpu_shader_2D_widget_base" ? "parameters" : "parameters_inst").data());
+    for (const int i : IndexRange(draw.instances_num)) {
+      widget_draw(widgets[i]);
+    }
+    return;
+  }
+  /* What other shaders draw of no positions (a panel's or popup's shadow) is left out. */
+  if (!draw.has("pos") || draw.elements.is_empty()) {
+    return;
+  }
+  /* The part of a gizmo's dial behind its center is cut (the clipped shaders' ClipPlane). */
+  const Span<float> clip_plane = region_constant("ClipPlane"), clip_model = region_constant("ModelMatrix");
+  const bool clipped = shader.find("clipped") != StringRef::not_found && clip_plane.size() == 4 && clip_model.size() == 16;
+  Array<float2> positions(draw.elements.size());
+  Array<float> depths(draw.elements.size());
+  for (const int i : positions.index_range()) {
+    float4 pos;
+    draw.attribute("pos", i, pos);
+    const float3 at = to_region(float3(pos));
+    const bool cut = clipped && math::dot(float4(clip_plane.data()), float4x4(clip_model.data()) * float4(float3(pos), 1.0f)) < 0.0f;
+    positions[i] = float2(at);
+    depths[i] = cut ? -1.0f : at.z;
+  }
+  /* A checkerboard (behind transparent colors) records as its first color. */
+  const float4 uniform = constant_color("color", constant_color("color1", float4(1.0f)));
+  const auto color_of = [&](const int i) {
+    float4 color;
+    return draw.attribute("color", i, color) ? color : uniform;
   };
-  box(rect, wcol->inner);
-  if (BLI_rcti_size_x(slider) >= 2 && BLI_rcti_size_y(slider) >= 2) {
-    box(slider, wcol->item);
+  if (draw.has("texCoord")) {
+    /* A rectangle's opposite corners. */
+    if (ELEM(shader, "gpu_shader_3D_image", "gpu_shader_3D_image_color", "gpu_shader_2D_image_desaturate_color") && positions.size() >= 4) {
+      float4 uv[2];
+      draw.attribute("texCoord", 0, uv[0]);
+      draw.attribute("texCoord", 2, uv[1]);
+      const float2 pos[2] = {positions[0], positions[2]}, corners_uv[2] = {float2(uv[0]), float2(uv[1])};
+      image_draw(pos, corners_uv, uniform, shader == "gpu_shader_2D_image_desaturate_color" ? constant_float("factor", 0.0f) : 0.0f, scissor_rect());
+    }
+    return;
+  }
+  if (draw.prim == GPU_PRIM_POINTS) {
+    if (shader == "gpu_shader_keyframe_shape") {
+      keys_draw(draw, positions);
+    }
+    else {
+      points_draw(draw, positions, color_of);
+    }
+    return;
+  }
+  /* Primitives of one color after another are one command; a gradient's draws in its mean. */
+  const int size = ELEM(draw.prim, GPU_PRIM_TRIS, GPU_PRIM_TRI_FAN, GPU_PRIM_TRI_STRIP) ? 3 : 2;
+  Vector<int> list = corners(draw.prim, int(positions.size()));
+  if (std::any_of(depths.begin(), depths.end(), [](const float depth) { return depth < 0.0f; })) {
+    Vector<int> shown;
+    for (int first = 0; first + size <= list.size(); first += size) {
+      const Span<int> shape = list.as_span().slice(first, size);
+      if (std::all_of(shape.begin(), shape.end(), [&](const int i) { return depths[i] >= 0.0f; })) {
+        shown.extend(shape);
+      }
+    }
+    list = std::move(shown);
+  }
+  const float line_width = shader.startswith("gpu_shader_3D_polyline") ? constant_float("lineWidth", 1.0f) : GPU_line_width_get();
+  if (pick.on) {
+    pick_shapes(positions, depths, list, size, line_width);
+    return;
+  }
+  const bool colored = draw.has("color");
+  const auto color_at = [&](const int first) {
+    if (!colored) {
+      return uniform;
+    }
+    float4 sum(0.0f);
+    for (const int i : IndexRange(size)) {
+      sum += color_of(list[first + i]);
+    }
+    return sum / float(size);
+  };
+  Vector<float2> points;
+  for (int first = 0; first + size <= list.size();) {
+    const float4 color = color_at(first);
+    points.clear();
+    do {
+      for (const int i : IndexRange(size)) {
+        points.append(positions[list[first + i]]);
+      }
+      first += size;
+    } while (first + size <= list.size() && color_at(first) == color);
+    std::string &s = command(size == 3 ? "tris" : "lines");
+    points_json(s, "points", points);
+    color_json(s += ",\"color\":", color);
+    if (size == 2) {
+      number(s += ",\"width\":", line_width);
+      const float dash = constant_float("udash_factor", 1.0f), dash_width = constant_float("dash_width", 0.0f);
+      if (shader == "gpu_shader_3D_line_dashed_uniform_color" && dash < 1.0f) {
+        number(s += ",\"dash\":[", dash_width * dash);
+        number(s += ",", dash_width * (1.0f - dash));
+        s += ']';
+      }
+    }
+    s += '}';
   }
 }
 
-/* Nothing is batched, so there is nothing to flush before icons draw. */
-void widgetbase_draw_cache_flush() {}
+}  // namespace gpu
 
-}  // namespace ui
+/* A frame drawn in a scene's colors (the Sequencer's preview, a movie clip): Blender's color management binds a shader of
+ * its transform, which here is its CPU processor, applied to the pixels the region shows. */
 
-/* Fonts: each font id's size, position, color and clipping; JS draws and measures the text. */
+static void image_transform_bind(ColormanageProcessor &&processor, const bool predivide)
+{
+  gpu::image_transform.emplace(std::move(processor));
+  gpu::image_transform_predivide = predivide;
+  immBindBuiltinProgram(GPU_SHADER_3D_IMAGE_COLOR);
+  immUniformColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+/* port-override: colormanagement.cc binds OpenColorIO's GPU shader. */
+bool IMB_colormanagement_setup_glsl_draw_from_space(const ColorManagedViewSettings *view_settings,
+                                                    const ColorManagedDisplaySettings *display_settings,
+                                                    const ColorSpace *from_colorspace,
+                                                    float /*dither*/,
+                                                    bool predivide,
+                                                    bool /*do_overlay_merge*/,
+                                                    ColorManagedDisplaySpace display_space,
+                                                    float /*opacity*/)
+{
+  image_transform_bind(ColormanageProcessor::display_processor_new(view_settings, display_settings, display_space, false,
+                                                                   from_colorspace ? from_colorspace->name().c_str() : nullptr),
+                       predivide);
+  return true;
+}
+
+/* port-override: what a region's viewport holds is in scene linear colors, which the viewport displays by the settings it
+ * was given (the scene's); the image goes through both transforms at once. */
+static struct {
+  const ColorManagedViewSettings *view;
+  const ColorManagedDisplaySettings *display;
+} viewport_colors;
+void GPU_viewport_colorspace_set(GPUViewport * /*viewport*/,
+                                 const ColorManagedViewSettings *view_settings,
+                                 const ColorManagedDisplaySettings *display_settings,
+                                 float /*dither*/)
+{
+  viewport_colors = {view_settings, display_settings};
+}
+bool IMB_colormanagement_setup_glsl_draw_to_scene_linear(const char *from_colorspace_name, const bool predivide)
+{
+  image_transform_bind(ColormanageProcessor::display_processor_new(viewport_colors.view, viewport_colors.display, DISPLAY_SPACE_DRAW,
+                                                                   false, from_colorspace_name),
+                       predivide);
+  return true;
+}
+void IMB_colormanagement_finish_glsl_draw()
+{
+  if (gpu::image_transform) {
+    gpu::image_transform.reset();
+    immUnbindProgram();
+  }
+}
+
+/* Fonts: each font id's size, position, color and clipping; JS draws and measures the text.
+ *
+ * Text that goes into an image (a color grid's labels, render stamps, the Sequencer's text strips) and fonts read from
+ * files or data-blocks are Blender's own blenfont, built with its functions renamed vfont_BLF_ (manifest.json): their
+ * ids start at FILE_FONTS. RENDER_FONT is the monospace font Blender keeps apart for images (blf_mono_font_render), read
+ * at its first use, as the interface's style asks for it before the page has put the datafiles in place. */
+
+#define FILE_FONT_API(X) \
+  X(BLF_load) X(BLF_load_unique) X(BLF_load_mem_unique) X(BLF_load_mono_default) X(BLF_unload) X(BLF_unload_id) X(BLF_is_loaded_id) \
+  X(BLF_addref_id) X(BLF_is_builtin) X(BLF_has_glyph) X(BLF_enable) X(BLF_disable) X(BLF_size) X(BLF_position) X(BLF_aspect) \
+  X(BLF_rotation) X(BLF_character_weight) X(BLF_default_weight) X(BLF_has_variable_weight) X(BLF_wordwrap) X(BLF_width) X(BLF_height) \
+  X(BLF_width_max) X(BLF_height_max) X(BLF_ascender) X(BLF_descender) X(BLF_bounds_max) X(BLF_boundbox) X(BLF_info_foreach_glyph) \
+  X(BLF_buffer) X(BLF_buffer_col) X(BLF_draw_buffer) X(BLF_buffer_state_push) X(BLF_buffer_state_pop) X(BLF_buffer_state_free) \
+  X(BLF_thumb_preview) X(BLF_display_name_from_file)
+#define DECLARE_FILE_FONT(name) decltype(name) vfont_##name;
+FILE_FONT_API(DECLARE_FILE_FONT)
+
+constexpr int RENDER_FONT = 4, FILE_FONTS = 8;
+static int render_font = -1;
+/* A font's id in blenfont, or none for a font of the page. */
+static std::optional<int> file_font(const int fontid)
+{
+  if (fontid >= FILE_FONTS) {
+    return fontid - FILE_FONTS;
+  }
+  if (fontid != RENDER_FONT) {
+    return std::nullopt;
+  }
+  if (render_font == -1) {
+    render_font = vfont_BLF_load_mono_default(true);
+  }
+  return render_font;
+}
+static int file_font_id(const int blenfont_id) { return blenfont_id == -1 ? -1 : blenfont_id + FILE_FONTS; }
+/* The call answered by blenfont for one of its fonts. */
+#define IN_FILE_FONT(call, fontid, ...) \
+  if (const std::optional<int> file = file_font(fontid)) { \
+    return vfont_##call(*file, ##__VA_ARGS__); \
+  }
 
 static struct Font {
   float size = 11.0f;
@@ -686,12 +853,23 @@ static struct Font {
 static Font &font(int fontid) { return fonts[clamp_i(fontid, 0, ARRAY_SIZE(fonts) - 1)]; }
 
 int BLF_load_default(bool /*unique*/) { return 0; }
-int BLF_load_mono_default(bool /*unique*/) { return 1; }
-int BLF_load(const char * /*filepath*/) { return 0; }
-int BLF_load_unique(const char * /*filepath*/) { return 1; }
+int BLF_load_mono_default(bool unique) { return unique ? RENDER_FONT : 1; }
+/* The interface's own font chosen in the Preferences stays the page's. */
+int BLF_load(const char *filepath)
+{
+  return STREQ(filepath, U.font_path_ui) || STREQ(filepath, U.font_path_ui_mono) ? 0 : file_font_id(vfont_BLF_load(filepath));
+}
+int BLF_load_unique(const char *filepath) { return file_font_id(vfont_BLF_load_unique(filepath)); }
+int BLF_load_mem_unique(const char *name, const uchar *mem, int mem_size) { return file_font_id(vfont_BLF_load_mem_unique(name, mem, mem_size)); }
 void BLF_unload_all() {}
-/* port-override: the page draws text in the browser's fonts, so there are no font files to unload or glyph caches to clear. */
-bool BLF_unload_id(int /*fontid*/) { return true; }
+/* port-override: the page's text is in the browser's fonts, which have no files to unload or glyph caches to clear. */
+bool BLF_unload_id(int fontid)
+{
+  if (fontid == RENDER_FONT) {
+    return render_font == -1 || vfont_BLF_unload_id(std::exchange(render_font, -1));
+  }
+  return fontid < FILE_FONTS || vfont_BLF_unload_id(fontid - FILE_FONTS);
+}
 void BLF_cache_clear() {}
 void BLF_load_font_stack() {}
 void BLF_default_set(int /*fontid*/) {}
@@ -699,9 +877,17 @@ void BLF_default_size(float size) { fonts[0].size = size; }
 int BLF_default() { return 0; }
 int BLF_set_default() { return 0; }
 void BLF_cache_flush_set_fn(void (* /*cache_flush_fn*/)()) {}
-void BLF_size(int fontid, float size) { font(fontid).size = size; }
-void BLF_character_weight(int /*fontid*/, int /*weight*/) {}
-void BLF_position(int fontid, float x, float y, float /*z*/) { font(fontid).pos = {x, y}; }
+void BLF_size(int fontid, float size)
+{
+  IN_FILE_FONT(BLF_size, fontid, size);
+  font(fontid).size = size;
+}
+void BLF_character_weight(int fontid, int weight) { IN_FILE_FONT(BLF_character_weight, fontid, weight); }
+void BLF_position(int fontid, float x, float y, float z)
+{
+  IN_FILE_FONT(BLF_position, fontid, x, y, z);
+  font(fontid).pos = {x, y};
+}
 void BLF_color4fv(int fontid, const float rgba[4]) { copy_v4_v4(font(fontid).color, rgba); }
 void BLF_color4ubv(int fontid, const uchar rgba[4]) { rgba_uchar_to_float(font(fontid).color, rgba); }
 void BLF_color3ubv(int fontid, const uchar rgb[3])
@@ -709,41 +895,86 @@ void BLF_color3ubv(int fontid, const uchar rgb[3])
   rgb_uchar_to_float(font(fontid).color, rgb);
   font(fontid).color[3] = 1.0f;
 }
-void BLF_enable(int fontid, FontFlags flag) { font(fontid).flag |= flag; }
-void BLF_disable(int fontid, FontFlags flag) { font(fontid).flag &= ~flag; }
+void BLF_enable(int fontid, FontFlags flag)
+{
+  IN_FILE_FONT(BLF_enable, fontid, flag);
+  font(fontid).flag |= flag;
+}
+void BLF_disable(int fontid, FontFlags flag)
+{
+  IN_FILE_FONT(BLF_disable, fontid, flag);
+  font(fontid).flag &= ~flag;
+}
 void BLF_clipping(int fontid, int xmin, int ymin, int xmax, int ymax) { font(fontid).clip = {xmin, xmax, ymin, ymax}; }
 /* port-override: text is drawn without shadows; the browser's text rendering is not Blender's. */
 void BLF_shadow(int /*fontid*/, FontShadowType /*type*/, const float /*rgba*/[4]) {}
 void BLF_shadow_offset(int /*fontid*/, int /*x*/, int /*y*/) {}
-void BLF_rotation(int /*fontid*/, float /*angle*/) {}
+void BLF_rotation(int fontid, float angle) { IN_FILE_FONT(BLF_rotation, fontid, angle); }
 
 static size_t text_length(const char *str, size_t str_len) { return strnlen(str, str_len); }
 
-float BLF_width(int fontid, const char *str, size_t str_len, ResultBLF * /*r_info*/)
+float BLF_width(int fontid, const char *str, size_t str_len, ResultBLF *r_info)
 {
+  IN_FILE_FONT(BLF_width, fontid, str, str_len, r_info);
   return region_text_width(str, int(text_length(str, str_len)), font(fontid).size);
 }
 int BLF_height_max(int fontid)
 {
+  IN_FILE_FONT(BLF_height_max, fontid);
   return int(ceilf(region_font_ascender(font(fontid).size) - region_font_descender(font(fontid).size)));
 }
-int BLF_ascender(int fontid) { return int(region_font_ascender(font(fontid).size)); }
-int BLF_descender(int fontid) { return int(region_font_descender(font(fontid).size)); }
-/* The font's ascender stands in for the text's ink height, which JS does not measure. */
-float BLF_height(int fontid, const char * /*str*/, size_t /*str_len*/, ResultBLF * /*r_info*/)
+int BLF_ascender(int fontid)
 {
+  IN_FILE_FONT(BLF_ascender, fontid);
+  return int(region_font_ascender(font(fontid).size));
+}
+int BLF_descender(int fontid)
+{
+  IN_FILE_FONT(BLF_descender, fontid);
+  return int(region_font_descender(font(fontid).size));
+}
+/* The font's ascender stands in for the text's ink height, which JS does not measure. */
+float BLF_height(int fontid, const char *str, size_t str_len, ResultBLF *r_info)
+{
+  IN_FILE_FONT(BLF_height, fontid, str, str_len, r_info);
   return region_font_ascender(font(fontid).size);
 }
 void BLF_width_and_height(int fontid, const char *str, size_t str_len, float *r_width, float *r_height)
 {
   *r_width = BLF_width(fontid, str, str_len);
-  *r_height = BLF_height_max(fontid);
+  *r_height = file_font(fontid) ? BLF_height(fontid, str, str_len, nullptr) : BLF_height_max(fontid);
 }
 
 /* port-override: the rest of blf.cc's font API over the page's text metrics (region_text_width), as BLF_width is:
  * fonts are the browser's, so loading, batching and glyph caches do nothing, and positions within a string are the
- * measured widths of its prefixes. Text drawn into image buffers (BLF_buffer, BLF_draw_buffer) is not ported. */
-void BLF_aspect(int /*fontid*/, float /*x*/, float /*y*/, float /*z*/) {}
+ * measured widths of its prefixes. Text goes into image buffers by blenfont alone. */
+void BLF_buffer(int fontid, float *fbuf, uchar *cbuf, int w, int h, int channels, const ColorSpace *colorspace) { IN_FILE_FONT(BLF_buffer, fontid, fbuf, cbuf, w, h, channels, colorspace); }
+void BLF_buffer_col(int fontid, const float srgb_color[4]) { IN_FILE_FONT(BLF_buffer_col, fontid, srgb_color); }
+void BLF_draw_buffer(int fontid, const char *str, size_t str_len, ResultBLF *r_info) { IN_FILE_FONT(BLF_draw_buffer, fontid, str, str_len, r_info); }
+BLFBufferState *BLF_buffer_state_push(int fontid)
+{
+  IN_FILE_FONT(BLF_buffer_state_push, fontid);
+  return nullptr;
+}
+void BLF_buffer_state_pop(BLFBufferState *state)
+{
+  if (state) {
+    vfont_BLF_buffer_state_pop(state);
+  }
+}
+void BLF_buffer_state_free(BLFBufferState *state)
+{
+  if (state) {
+    vfont_BLF_buffer_state_free(state);
+  }
+}
+bool BLF_thumb_preview(const char *filepath, uchar *buf, int w, int h, int channels) { return vfont_BLF_thumb_preview(filepath, buf, w, h, channels); }
+char *BLF_display_name_from_file(const char *filepath) { return vfont_BLF_display_name_from_file(filepath); }
+void BLF_info_foreach_glyph(int fontid, const char *str, size_t str_len, FunctionRef<void(int, size_t, int, int)> callback)
+{
+  IN_FILE_FONT(BLF_info_foreach_glyph, fontid, str, str_len, callback);
+}
+void BLF_aspect(int fontid, float x, float y, float z) { IN_FILE_FONT(BLF_aspect, fontid, x, y, z); }
 void BLF_color3f(int fontid, float r, float g, float b) { BLF_color4f(fontid, r, g, b, 1.0f); }
 void BLF_color4f(int fontid, float r, float g, float b, float a)
 {
@@ -755,27 +986,53 @@ void BLF_color3ub(int fontid, unsigned char r, unsigned char g, unsigned char b)
   const uchar rgb[3] = {r, g, b};
   BLF_color3ubv(fontid, rgb);
 }
-void BLF_wordwrap(int /*fontid*/, int /*wrap_width*/, BLFWrapMode /*mode*/) {}
-bool BLF_has_glyph(int /*fontid*/, unsigned int /*unicode*/) { return true; }
-bool BLF_is_builtin(int /*fontid*/) { return true; }
-bool BLF_is_loaded_id(int fontid) { return fontid >= 0 && fontid < int(ARRAY_SIZE(fonts)); }
-void BLF_addref_id(int /*fontid*/) {}
-void BLF_unload(const char * /*filepath*/) {}
+void BLF_wordwrap(int fontid, int wrap_width, BLFWrapMode mode) { IN_FILE_FONT(BLF_wordwrap, fontid, wrap_width, mode); }
+bool BLF_has_glyph(int fontid, unsigned int unicode)
+{
+  IN_FILE_FONT(BLF_has_glyph, fontid, unicode);
+  return true;
+}
+bool BLF_is_builtin(int fontid)
+{
+  IN_FILE_FONT(BLF_is_builtin, fontid);
+  return true;
+}
+bool BLF_is_loaded_id(int fontid)
+{
+  IN_FILE_FONT(BLF_is_loaded_id, fontid);
+  return fontid >= 0;
+}
+void BLF_addref_id(int fontid) { IN_FILE_FONT(BLF_addref_id, fontid); }
+void BLF_unload(const char *filepath) { vfont_BLF_unload(filepath); }
 void BLF_reset_fonts() {}
 void BLF_exit() {}
 void BLF_batch_discard() {}
 void BLF_batch_draw_flush() {}
-int BLF_default_weight(int /*fontid*/) { return 400; }
-bool BLF_has_variable_weight(int /*fontid*/) { return false; }
+int BLF_default_weight(int fontid)
+{
+  IN_FILE_FONT(BLF_default_weight, fontid);
+  return 400;
+}
+bool BLF_has_variable_weight(int fontid)
+{
+  IN_FILE_FONT(BLF_has_variable_weight, fontid);
+  return false;
+}
 /* The widest glyph stands in as the font's "W". */
-int BLF_width_max(int fontid) { return int(ceilf(BLF_width(fontid, "W", 1))); }
+int BLF_width_max(int fontid)
+{
+  IN_FILE_FONT(BLF_width_max, fontid);
+  return int(ceilf(BLF_width(fontid, "W", 1)));
+}
 bool BLF_bounds_max(int fontid, rctf *r_bounds)
 {
+  IN_FILE_FONT(BLF_bounds_max, fontid, r_bounds);
   BLI_rctf_init(r_bounds, 0.0f, float(BLF_width_max(fontid)), region_font_descender(font(fontid).size), region_font_ascender(font(fontid).size));
   return true;
 }
-void BLF_boundbox(int fontid, const char *str, size_t str_len, rcti *r_box, ResultBLF * /*r_info*/)
+void BLF_boundbox(int fontid, const char *str, size_t str_len, rcti *r_box, ResultBLF *r_info)
 {
+  IN_FILE_FONT(BLF_boundbox, fontid, str, str_len, r_box, r_info);
   BLI_rcti_init(r_box, 0, int(ceilf(BLF_width(fontid, str, str_len))), int(region_font_descender(font(fontid).size)), int(region_font_ascender(font(fontid).size)));
 }
 /* The bytes of whole characters from the string's start (or, rstrlen, its end) that fit a width, and their width. */
@@ -857,11 +1114,11 @@ void BLF_draw(int fontid, const char *str, size_t str_len, ResultBLF * /*r_info*
   const Font &f = font(fontid);
   std::string &s = command("text");
   string_json(s += ",\"text\":", StringRef(str, text_length(str, str_len)));
-  points_json(s, "at", {f.pos});
+  points_json(s, "at", {to_region(f.pos.x, f.pos.y)});
   number(s += ",\"size\":", f.size);
   color_json(s += ",\"color\":", f.color);
   if (f.flag & BLF_CLIPPING) {
-    points_json(s, "textClip", {{float(f.clip.xmin), float(f.clip.ymin)}, {float(f.clip.xmax), float(f.clip.ymax)}});
+    points_json(s, "textClip", {to_region(f.clip.xmin, f.clip.ymin), to_region(f.clip.xmax, f.clip.ymax)});
   }
   s += '}';
 }
@@ -879,7 +1136,7 @@ int BLF_draw_mono(int fontid, const char *str, size_t str_len, int cwidth, int t
   }
   std::string &s = command("text");
   string_json(s += ",\"text\":", cells);
-  points_json(s, "at", {f.pos});
+  points_json(s, "at", {to_region(f.pos.x, f.pos.y)});
   number(s += ",\"size\":", f.size);
   number(s += ",\"mono\":", cwidth);
   color_json(s += ",\"color\":", f.color);
@@ -943,7 +1200,7 @@ void BLF_draw_svg_icon(uint icon_id,
   }
   std::string &s = command("icon");
   string_json(s += ",\"icon\":", ui_icon_name(int(icon_id)));
-  points_json(s, "at", {{x, y}});
+  points_json(s, "at", {to_region(x, y)});
   number(s += ",\"size\":", size);
   const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
   color_json(s += ",\"color\":", color ? color : white);
@@ -1070,7 +1327,7 @@ void block_draw(const bContext *C, Block *block)
   const std::string layout = block_layout_json(block, &layout_rect);
   if (!layout.empty()) {
     std::string &s = command("layout");
-    points_json(s, "rect", {{layout_rect.xmin, layout_rect.ymin}, {layout_rect.xmax, layout_rect.ymax}});
+    points_json(s, "rect", {to_region(layout_rect.xmin, layout_rect.ymin), to_region(layout_rect.xmax, layout_rect.ymax)});
     s += ",\"layout\":" + layout + '}';
   }
   for (Button &but : block->buttons()) {
@@ -1087,7 +1344,7 @@ void block_draw(const bContext *C, Block *block)
     char head[96];
     SNPRINTF(head, "{\"index\":%d,\"type\":%d,\"flag\":%d,\"retval\":%d", int(buttons().size()), int(but.type), but.flag, but.retval);
     s += head;
-    points_json(s, "rect", {{but.rect.xmin, but.rect.ymin}, {but.rect.xmax, but.rect.ymax}});
+    points_json(s, "rect", {to_region(but.rect.xmin, but.rect.ymin), to_region(but.rect.xmax, but.rect.ymax)});
     if (!but.tip.is_empty()) {
       string_json(s += ",\"tip\":", but.tip);
     }
@@ -1115,23 +1372,22 @@ void block_draw(const bContext *C, Block *block)
   }
 }
 
-/* port-override: an ID's preview is rendered on the GPU (render_preview.cc draws it offscreen), which is past the seam,
- * and the browser draws icons by name: a preview is made but stays empty, rendered neither when an ID asks for one
- * (Create Pose Asset) nor when a button shows it (a grid view's tile, which shows its item's name instead). */
-void icon_render_id_ex(const bContext * /*C*/, Scene * /*scene*/, ID * /*id_to_render*/, const enum eIconSizes /*size*/,
-                       const bool /*use_job*/, PreviewImage * /*r_preview_image*/)
-{
-}
-void icon_render_id(const bContext * /*C*/, Scene * /*scene*/, ID *id, const enum eIconSizes /*size*/, const bool /*use_job*/)
-{
-  BKE_previewimg_id_ensure(id);
-}
-void icon_ensure_deferred(const bContext * /*C*/, const int /*icon_id*/, const bool /*big*/) {}
-
 }  // namespace blender::ui
 
+/* port-override: render_preview.cc renders a material's, world's, light's, texture's, object's or collection's preview
+ * with a render engine, which needs a GPU (EEVEE, Workbench): the page renders those it shows. An image's is its own
+ * pixels, scaled, and previews saved in files and thumbnails load as Blender loads them (PreviewLoadJob). */
+bool blender::ED_preview_id_render_is_supported(const ID *id, const char **r_disabled_hint)
+{
+  const bool supported = id && GS(id->name) == ID_IM;
+  if (!supported && r_disabled_hint) {
+    *r_disabled_hint = "Previews of this type need a GPU render, which the web version does not make";
+  }
+  return supported;
+}
+
 /* Starts recording a region's draw, `winx` by `winy` pixels; the last draw's blocks go. */
-EXPORT(region_draw_begin) void region_draw_begin(int winx, int winy)
+extern "C" void region_draw_begin(int winx, int winy)
 {
   if (ui::drawn.region) {
     ui::blocklist_free(ui::drawn.C, ui::drawn.region);
@@ -1142,7 +1398,8 @@ EXPORT(region_draw_begin) void region_draw_begin(int winx, int winy)
   rec = {};
   rec.winx = winx;
   rec.winy = winy;
-  rec.ortho = {0.0f, float(winx), 0.0f, float(winy)};
+  gpu::region_begin(winx, winy);
+  wmOrtho2(0.0f, winx, 0.0f, winy);
   /* A region draws from the interface's text size, as Blender's regions find the fonts after its widgets' text: a
    * view's text cache (the NLA's strip names) draws in the default font's last size. */
   for (Font &f : fonts) {
@@ -1161,9 +1418,10 @@ extern "C" void region_draw_free(const bContext *C, ARegion *region)
 }
 
 /* The recording since region_draw_begin, as JSON: what was drawn, the buttons, and the colors of multicolor icons. */
-EXPORT(region_draw_end) const char *region_draw_end()
+extern "C" const char *region_draw_end()
 {
   static std::string json;
+  gpu::region_end();
   json = "{\"draw\":[" + rec.draw + "],\"buttons\":[" + rec.buttons + "],\"iconColors\":{" + rec.icon_colors + "}}";
   return json.c_str();
 }

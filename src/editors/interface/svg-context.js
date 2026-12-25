@@ -1,6 +1,6 @@
 // The part of CanvasRenderingContext2D the editors draw regions with, drawn as SVG instead (flush): paths, rectangles,
-// circles, round rectangles, text and clipping, in drawing order, and Blender's icons (icon). The browser rasterizes;
-// nothing here touches pixels.
+// circles, round rectangles, text and clipping, in drawing order, Blender's icons (icon) and images of its pixels (image).
+// The browser rasterizes the rest.
 import { iconSvg } from './icon.js';
 
 const n = (v) => +v.toFixed(2);
@@ -14,10 +14,19 @@ export const svgSize = (svg) => {
 };
 const dataUrl = (svg) => 'data:image/svg+xml,' + encodeURIComponent(svg);
 
+// Pixels as RGBA with the bottom row first, drawn into a canvas of their size.
+export function putPixels(canvas, pixels, [width, height]) {
+  Object.assign(canvas, { width, height });
+  const image = new ImageData(width, height), row = width * 4;
+  for (let y = 0; y < height; y++) image.data.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+  canvas.getContext('2d').putImageData(image, 0, 0);
+  return canvas;
+}
+
 let contexts = 0, measurer;
 export class SvgContext {
   constructor(width, height) {
-    Object.assign(this, { width, height, id: `s${contexts++}`, body: [], defs: [], clips: new Map(), masks: new Map(), stack: [], path: '' });
+    Object.assign(this, { width, height, id: `s${contexts++}`, body: [], defs: [], clips: new Map(), masks: new Map(), images: [], stack: [], path: '' });
     this.state = { fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, dash: null, globalAlpha: 1, font: '10px sans-serif', textAlign: 'left', clip: '' };
   }
   get fillStyle() { return this.state.fillStyle; }
@@ -101,10 +110,17 @@ export class SvgContext {
     this.emit(`<g transform="translate(${n(x)} ${n(y)})"><rect width="${n(w)}" height="${n(h)}" fill="${color}" mask="url(#${this.masks.get(key)})"/></g>`);
   }
 
+  // An image of `size` pixels, RGBA with its bottom row first, in a box: a canvas among the shapes.
+  image(pixels, size, x, y, w, h) {
+    this.images.push({ pixels, size });
+    this.emit(`<foreignObject x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"><canvas style="display:block;width:100%;height:100%;image-rendering:${size[0] < w ? 'pixelated' : 'auto'}"></canvas></foreignObject>`);
+  }
+
   flush(svg) {
     svg.setAttribute('viewBox', `0 0 ${this.width} ${this.height}`);
     svg.setAttribute('width', this.width);
     svg.setAttribute('height', this.height);
     svg.innerHTML = `<defs>${this.defs.join('')}</defs>${this.body.join('')}`;
+    svg.querySelectorAll('canvas').forEach((canvas, i) => putPixels(canvas, this.images[i].pixels, this.images[i].size));
   }
 }

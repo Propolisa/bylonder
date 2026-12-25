@@ -33,6 +33,7 @@ class ModuleIndexBuf : public IndexBuf {
 };
 
 IndexBuf *module_index_buf_alloc() { return new ModuleIndexBuf; }
+const void *module_indices(const IndexBuf &buffer) { return static_cast<const ModuleIndexBuf &>(buffer).indices(); }
 
 }  // namespace blender::gpu
 

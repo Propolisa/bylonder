@@ -16,7 +16,7 @@ Blender's Curve and Text objects (`OB_CURVES_LEGACY`, `OB_FONT`) in Bylonder: Bl
 
 ## Fonts
 
-- FreeType 2.13.3 (Blender's pinned version) is built into the module as a private dependency: only `blenfont` sees its headers, so the rest of the build stays cached. Blender's `blenfont` is built headless (`WITH_HEADLESS`): glyph outlines (`BLF_character_to_curves`) without drawing.
+- FreeType 2.13.3 (Blender's pinned version) is built into the module as a private dependency: only `blenfont` sees its headers, so the rest of the build stays cached. Blender's `blenfont` is built headless (`WITH_HEADLESS`): glyph outlines (`BLF_character_to_curves`) and text drawn into images. Brotli (Blender's pinned version too) reads the WOFF2 fonts Blender ships.
 - The built-in font is Blender's `bfont.pfb`, embedded as Blender's datatoc embeds it (`datatoc_bfont_pfb`, fetched at the manifest's tag into the build, outside the source tree) and registered with `BKE_vfont_builtin_register` when types are set up. `G_MAIN` is the module's Main, where `BKE_vfont_builtin_ensure` keeps it.
 - Other TrueType, OpenType and Type 1 fonts are a file's bytes packed into a VFont (`curve_vfont_new`, `loadFont` in `curve.js`).
 

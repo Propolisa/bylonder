@@ -34,16 +34,13 @@ provided.region_icon_svg = (name, out, capacity) => {
   return bytes.length;
 };
 
-// What the module links nothing for and a region's draw may leave out: batches the recording has no operation for, and
-// the framebuffers they draw into.
-const LEFT_OUT = ['36GPU_viewport_framebuffer_overlay_getEPNS_11GPUViewportE', '28GPU_framebuffer_bind_no_srgbEPNS_3gpu11FrameBufferE', '26GPU_framebuffer_active_getEv',
-  '19GPU_batch_create_exENS_11GPUPrimTypeEPNS_3gpu7VertBufEPNS1_8IndexBufENS_12GPUBatchFlagE', '29GPU_batch_program_set_builtinEPNS_3gpu5BatchENS_16GPUBuiltinShaderE',
-  '29GPU_shader_get_builtin_shaderENS_16GPUBuiltinShaderE', '21GPU_batch_preset_quadEv', '20GPU_batch_draw_rangeEPNS_3gpu5BatchEii', '29GPU_batch_draw_instance_rangeEPNS_3gpu5BatchEii',
-  '20GPU_batch_set_shaderEPNS_3gpu5BatchEPNS0_6ShaderEPKNS0_6shader23SpecializationConstantsE', '17GPU_batch_discardEPNS_3gpu5BatchE'];
-for (const name of LEFT_OUT) provided[`_ZN7blender${name}`] ??= () => 0;
-
-// A recording from its JSON, in which an empty block's bounds print as inf or nan.
-export const parseRecording = (text) => JSON.parse(text.replace(/([[,:])-?(?:inf|nan)(?=[\],}])/g, '$10'));
+// A recording from its JSON, its images' pixels (rows bottom first) copied from the module's memory, where they stay
+// until the next region draws.
+export function parseRecording(text) {
+  const recording = JSON.parse(text);
+  for (const op of recording.draw) if (op.op === 'image') op.pixels = new Uint8Array(x.memory.buffer, op.pixels, op.size[0] * op.size[1] * 4).slice();
+  return recording;
+}
 
 const css = ([r, g, b, a]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a})`;
 
@@ -179,6 +176,9 @@ export function drawRecording(ctx, { draw, iconColors = {} }, { height }) {
       // Monospace text in Blender's cells: each character at its column.
       if (op.mono) [...op.text].forEach((c, i) => c !== ' ' && ctx.fillText(c, Math.round(op.at[0] + i * op.mono), Math.round(y(op.at[1]))));
       else ctx.fillText(op.text, Math.round(op.at[0]), Math.round(y(op.at[1])));
+    } else if (op.op === 'image') {
+      const [x0, y0, x1, y1] = op.rect;
+      ctx.image(op.pixels, op.size, x0, y(y1), x1 - x0, y1 - y0);
     } else if (op.op === 'icon') {
       const source = iconSvg(op.icon);
       if (source) {
