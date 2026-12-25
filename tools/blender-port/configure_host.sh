@@ -32,7 +32,7 @@ done
 
 OFF="PYTHON_INSTALL FREESTYLE OPENGL_BACKEND VULKAN_BACKEND METAL_BACKEND GHOST_X11 GHOST_WAYLAND GHOST_SDL AUDASPACE CODEC_FFMPEG CODEC_SNDFILE
 OPENAL JACK PULSEAUDIO SDL OPENIMAGEIO OPENCOLORIO OPENEXR IMAGE_OPENJPEG IMAGE_WEBP MOD_FLUID MOD_OCEANSIM
-FFTW3 ALEMBIC USD HYDRA MATERIALX OPENIMAGEDENOISE GMP MANIFOLD QUADRIFLOW POTRACE HARU LIBMV XR_OPENXR INPUT_NDOF INTERNATIONAL
+FFTW3 ALEMBIC USD HYDRA MATERIALX OPENIMAGEDENOISE GMP MANIFOLD QUADRIFLOW POTRACE HARU LIBMV_SCHUR_SPECIALIZATIONS XR_OPENXR INPUT_NDOF INTERNATIONAL
 HARFBUZZ FRIBIDI DRACO MESHOPTIMIZER TESTS GTESTS NANOVDB CPU_CHECK MEM_JEMALLOC BLENDER_THUMBNAILER LIBS_PRECOMPILED STRICT_BUILD_OPTIONS"
 # Cycles is configured for its compile commands (blender_build.py builds it as the side module cycles.wasm), with its CPU
 # device only and without its optional libraries.
@@ -41,11 +41,14 @@ CYCLES_DEVICE_METAL CYCLES_DEVICE_ONEAPI CYCLES_CUDA_BINARIES CYCLES_HIP_BINARIE
 args=()
 # What the shipped module builds with (manifest defines); TBB is the manifest's oneTBB. Python is found at the host's
 # python3.13, whose headers blender_build.py replaces with the module's CPython's (manifest cpython).
-ON="PYTHON BULLET OPENSUBDIV OPENVDB TBB MOD_REMESH CYCLES"
+ON="PYTHON BULLET OPENSUBDIV OPENVDB TBB MOD_REMESH CYCLES LIBMV"
 for o in $OFF; do args+=("-DWITH_$o=OFF"); done
 for o in $ON; do args+=("-DWITH_$o=ON"); done
 args+=("-DPYTHON_ROOT_DIR=$(python3.13 -c 'import sys; print(sys.base_prefix)')")
-mkdir -p "$DIR/build-host"
+# Motion tracking's Ceres is the manifest's, which blender_build.py gives its sources: the configure only looks for the name.
+mkdir -p "$DIR/build-host/ceres"
+echo 'add_library(Ceres::ceres INTERFACE IMPORTED)' >"$DIR/build-host/ceres/CeresConfig.cmake"
+args+=("-DCeres_DIR=$DIR/build-host/ceres")
 cmake -S "$DIR/blender" -B "$DIR/build-host" -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DWITH_HEADLESS=ON -DWITH_COMPOSITOR_CPU=ON -DWITH_IO_WAVEFRONT_OBJ=ON \
   -DWITH_IO_PLY=ON -DWITH_IO_STL=ON -DWITH_IO_FBX=ON -DOpenColorIO_DIR=/usr/lib/x86_64-linux-gnu/cmake/OpenColorIO "${args[@]}" >/dev/null

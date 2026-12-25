@@ -1,0 +1,39 @@
+--- a/internal/ceres/thread_pool.cc
++++ b/internal/ceres/thread_pool.cc
+@@ -33,6 +33,8 @@
+ #include <cmath>
+ #include <limits>
+ 
++#include <oneapi/tbb/task_arena.h>
++
+ #include "ceres/internal/config.h"
+ 
+ namespace ceres::internal {
+@@ -67,24 +69,11 @@
+   }
+ }
+ 
+-void ThreadPool::Resize(int num_threads) {
+-  std::lock_guard<std::mutex> lock(thread_pool_mutex_);
+-
+-  const int num_current_threads = thread_pool_.size();
+-  if (num_current_threads >= num_threads) {
+-    return;
+-  }
+-
+-  const int create_num_threads =
+-      GetNumAllowedThreads(num_threads) - num_current_threads;
+-
+-  for (int i = 0; i < create_num_threads; ++i) {
+-    thread_pool_.emplace_back(&ThreadPool::ThreadMainLoop, this);
+-  }
+-}
++// The module's threads are oneTBB's, one per processor: tasks run on those, and the pool starts none of its own.
++void ThreadPool::Resize(int /*num_threads*/) {}
+ 
+ void ThreadPool::AddTask(const std::function<void()>& func) {
+-  task_queue_.Push(func);
++  tbb::this_task_arena::enqueue(func);
+ }
+ 
+ int ThreadPool::Size() {
