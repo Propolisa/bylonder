@@ -7,6 +7,11 @@ name: Blender WebAssembly build
 # (scripts/module.mjs), which the Pages deploy calls this for when missing.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the module as a release (off to only try the build)
+        type: boolean
+        default: true
   workflow_call:
 
 permissions:
@@ -109,6 +114,7 @@ jobs:
         continue-on-error: true
         run: cd tools/blender-port && python3 host_headers.py ../../work/build-host
       - name: Publish the module
+        if: ${{ inputs.publish != false }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
