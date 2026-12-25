@@ -92,6 +92,12 @@ const rnaName = (key) => (key === 'py_metatype' ? 'type' : key.replace(/^py_/, '
 
 // ---- Types.
 const identifiers = new Map();
+// A type is gone: another may get its address, and its structs those of this one's.
+provided.bpy_struct_free = (type) => {
+  type >>>= 0;
+  for (const known of [identifiers, properties, functions, classOfType]) known.delete(type);
+  for (const key of live.keys()) if (key.startsWith(`${type}:`)) live.delete(key);
+};
 // Only of a type Blender lists: those it makes for a node group's inputs (geometry_nodes_srna.cc) are freed when the
 // group changes, and what is known of one would be read of another at its address.
 export function structIdentifier(type) {
@@ -844,7 +850,6 @@ provided.bpy_class_call = (CPointer, type, owner, data, func, parms) => inPython
   }
 });
 provided.bpy_class_free = (id) => {
-  classOfType.delete(typeOfClass.get(classes[id]));
   typeOfClass.delete(classes[id]);
   classes[id] = null;
 };
@@ -922,7 +927,6 @@ export function registerClass(cls, { addition = true } = {}) {
 export function unregisterClass(cls) {
   const type = typeOfClass.get(cls);
   if (type) x.bpy_unregister(C, type);
-  properties.clear();
 }
 export const classType = (cls) => typeOfClass.get(cls) ?? 0;
 // Types the module's CPython registers, by identifier, wrapped in the page's Python by a class that stands in for their
@@ -982,12 +986,12 @@ function defineProperty(type, name, functionName, kind, kw) {
   const size = /Vector/.test(functionName) ? kw.size ?? 3 : 0;
   const subtype = (SUBTYPES[kw.subtype ?? 'NONE'] ?? 0) | ((UNITS[kw.unit ?? 'NONE'] ?? 0) << 16);
   const options = new Set(kw.options ? Array.from(kw.options) : ['ANIMATABLE']);
-  withText([name, kw.name ?? name, kw.description ?? ''], (n, label, description) => {
+  withText([name, kw.name ?? name, kw.description ?? '', (kind === STRING && kw.default) || ''], (n, label, description, text) => {
     const prop = kind === POINTER || kind === COLLECTION
       ? x.bpy_def_pointer(type, n, kind === COLLECTION, typeOfClass.get(kw.type) ?? structFind(kw.type?.__name__ ?? 'PropertyGroup'), label, description) >>> 0
       : x.bpy_def_property(type, n, kind, subtype, typeof size === 'number' ? size : 0, label, description) >>> 0;
     if (kind === ENUM) defineEnum(prop, kw, options);
-    else if (kind === STRING) withText([kw.default ?? ''], (p) => x.bpy_def_string_default(prop, p, kw.maxlen ?? 0));
+    else if (kind === STRING) x.bpy_def_string_default(prop, text, kw.maxlen ?? 0);
     else if (kind !== POINTER && kind !== COLLECTION) defineNumber(prop, kind, kw);
     const flags = [...options].reduce((bits, option) => bits | (OPTIONS[option] ?? 0), 0);
     x.bpy_def_property_done(type, prop, flags, options.has('ANIMATABLE') ? 0 : OPTIONS.ANIMATABLE);

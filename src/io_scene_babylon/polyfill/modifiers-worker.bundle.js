@@ -405,7 +405,8 @@ function wasiFor(memory) {
   } });
 }
 var unsigned = (call) => (...args) => call(...args.map((a) => typeof a === "number" ? a >>> 0 : a));
-var provided = {};
+var provided = { bpy_struct_free() {
+} };
 var logMissing = globalThis.process?.env?.BLENDER_WASM_MISSING === "log";
 var logged = /* @__PURE__ */ new Set();
 var reached = null;

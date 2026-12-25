@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { BlenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { registered } from '../src/python/bpy_interface.js';
-import { blendData, contextStruct, setContextPointer, registerClass, structFind, structRna, inPythonContext } from '../src/python/bpy_rna.js';
+import { blendData, contextStruct, setContextPointer, registerClass, unregisterClass, structFind, structIdentifier, structRna, inPythonContext } from '../src/python/bpy_rna.js';
 import { __class__, __kwargtrans__, set } from '../src/bl_py/org.transcrypt.__runtime__.js';
 
 // Blender's data and types as bpy gives them to Python, over the module's RNA (bpy_rna.js, rna-bridge.cc).
@@ -79,10 +79,17 @@ const Group = __class__('TestGroup', [types.PropertyGroup], { __annotations__: {
 } });
 const groupType = registerClass(Group);
 const rna = structRna(groupType);
+assert.equal(rna.identifier, 'TestGroup', 'its type keeps its name');
 assert.equal(rna.properties.get('count').default, 3);
 assert.equal(rna.properties.get('count').hard_max, 10);
 assert.equal(rna.properties.get('mode').default, 'B');
 assert.ok(registered, 'Blender\'s scripts loaded');
+// A class registered after another went takes no name of it, though its type may take its address.
+for (const name of ['TEST_PT_gone', 'TEST_PT_after']) {
+  const cls = __class__(name, [types.Panel], { bl_label: name, bl_space_type: 'PROPERTIES', bl_region_type: 'WINDOW', draw(context) {} });
+  assert.equal(structIdentifier(registerClass(cls)), name);
+  unregisterClass(cls);
+}
 
 // A Python operator is Blender's operator type (rna-operator.cc): Blender runs it, its execute is the class's.
 ob.select_set(false);

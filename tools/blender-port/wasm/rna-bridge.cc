@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "BKE_context.hh"
@@ -39,6 +40,7 @@ IMPORT(bpy_class_free) void js_class_free(int cls);
 /* An EnumProperty's items function (bpy_props.cc bpy_prop_enum_itemf_fn): the page calls it on the struct and the
  * context and gives its items back through bpy_enum_items_result. */
 IMPORT(bpy_enum_itemf) void js_enum_itemf(int fn, bContext *C, StructRNA *type, ID *id, void *data);
+IMPORT(bpy_struct_free) void js_struct_free(StructRNA *type);
 
 /* Struct results: type, owner ID, data, then a property and an index for a context member that is one. */
 static uintptr_t out[5];
@@ -144,6 +146,14 @@ extern "C" void WRAP(__wrap_, WM_OPERATOR_FREE)(wmOperator *op)
     operator_instances.erase(found);
   }
   WRAP(__real_, WM_OPERATOR_FREE)(op);
+}
+#define RNA_STRUCT_FREE _ZN7blender15RNA_struct_freeEPNS_10BlenderRNAEPNS_9StructRNAE
+extern "C" void WRAP(__real_, RNA_STRUCT_FREE)(BlenderRNA *brna, StructRNA *type);
+/* port-override: the page forgets what it knows of the type, whose address another may get. */
+extern "C" void WRAP(__wrap_, RNA_STRUCT_FREE)(BlenderRNA *brna, StructRNA *type)
+{
+  WRAP(__real_, RNA_STRUCT_FREE)(brna, type);
+  js_struct_free(type);
 }
 
 /* Context members (bpy_rna's pyrna_struct_getattro for a Context): a pointer (1), a collection (2, its items by
@@ -793,8 +803,16 @@ bool js_extension(const ExtensionRNA &ext) { return ext.call == class_call; }
 static std::string register_error;
 EXPORT(bpy_register_error) const char *bpy_register_error() { return register_error.c_str(); }
 
+/* A string for good, each kept once. */
+static const char *kept(const char *text)
+{
+  static std::unordered_set<std::string> strings;
+  return text ? strings.emplace(text).first->c_str() : nullptr;
+}
+
 /* The new type, or null (the reason in bpy_register_error). Its JS class is JS's to keep: a type's Python slots
- * (StructRNA.py_type, an instance's py_instance) are CPython's, as in Blender. */
+ * (StructRNA.py_type, an instance's py_instance) are CPython's, as in Blender. A PropertyGroup's type reads its name from
+ * `identifier` for as long as it lives, as from Python's class. */
 EXPORT(bpy_register) StructRNA *bpy_register(bContext *C, StructRNA *base, int cls, const char *identifier)
 {
   StructRegisterFunc reg = RNA_struct_register(base);
@@ -804,7 +822,7 @@ EXPORT(bpy_register) StructRNA *bpy_register(bContext *C, StructRNA *base, int c
   }
   ReportList reports;
   BKE_reports_init(&reports, RPT_STORE);
-  StructRNA *srna = reg(C ? CTX_data_main(C) : G_MAIN, &reports, reinterpret_cast<void *>(intptr_t(cls)), identifier, class_validate, class_call, class_free);
+  StructRNA *srna = reg(C ? CTX_data_main(C) : G_MAIN, &reports, reinterpret_cast<void *>(intptr_t(cls)), kept(identifier), class_validate, class_call, class_free);
   char *message = BKE_reports_string(&reports, RPT_ERROR);
   register_error = message ? message : "";
   MEM_SAFE_DELETE(message);
@@ -838,7 +856,6 @@ PropertyRNA *bpy_def_pointer(StructRNA *srna, const char *identifier, bool colle
   return collection ? RNA_def_collection_runtime(srna, identifier, type, name, description) :
                       RNA_def_pointer_runtime(srna, identifier, type, name, description);
 }
-/* An enum's items, from lines of identifier, name, description, icon name and value, tab separated; then its default. */
 /* Enum items from lines of identifier, name, description, icon and value, tab separated; `fields` holds their text. */
 static Vector<EnumPropertyItem> enum_items_parse(const std::string &all, std::vector<std::string> &fields)
 {
@@ -861,6 +878,7 @@ static Vector<EnumPropertyItem> enum_items_parse(const std::string &all, std::ve
   return items;
 }
 
+/* An enum's items, from such lines, and its default. */
 EXPORT(bpy_def_enum_items) void bpy_def_enum_items(PropertyRNA *prop, const char *lines, bool flag, int default_value)
 {
   /* Kept until bpy_def_property_done copies them (RNA_def_property_duplicate_pointers). */
@@ -878,29 +896,17 @@ static std::string enum_itemf_lines;
 EXPORT(bpy_enum_items_result) void bpy_enum_items_result(const char *lines) { enum_itemf_lines = lines; }
 
 /* As bpy_prop_enum_itemf_fn: the property's function called on the struct and the context, its items copied into
- * memory the caller frees, their strings into one block after them. */
+ * memory the caller frees. Their strings outlive them, as Python's do: Blender reads an item's identifier or name after
+ * it freed the items (RNA_property_enum_identifier). */
 static const EnumPropertyItem *enum_itemf(bContext *C, PointerRNA *ptr, PropertyRNA *prop, bool *r_free)
 {
   enum_itemf_lines.clear();
   js_enum_itemf(int(intptr_t(RNA_property_py_data_get(prop))), C, ptr->type, ptr->owner_id, ptr->data);
   std::vector<std::string> fields;
   const Vector<EnumPropertyItem> items = enum_items_parse(enum_itemf_lines, fields);
-  size_t text = 0;
-  for (const std::string &field : fields) {
-    text += field.size() + 1;
-  }
-  EnumPropertyItem *result = static_cast<EnumPropertyItem *>(MEM_new_uninitialized(items.size() * sizeof(EnumPropertyItem) + text, __func__));
-  char *strings = reinterpret_cast<char *>(result + items.size());
-  const auto copy = [&](const char *from) {
-    if (!from) {
-      return static_cast<const char *>(nullptr);
-    }
-    char *to = strings;
-    strings += BLI_strncpy_rlen(to, from, strlen(from) + 1) + 1;
-    return static_cast<const char *>(to);
-  };
+  EnumPropertyItem *result = MEM_new_array_zeroed<EnumPropertyItem>(items.size(), __func__);
   for (const int64_t i : items.index_range()) {
-    result[i] = {items[i].value, copy(items[i].identifier), items[i].icon, copy(items[i].name), copy(items[i].description)};
+    result[i] = {items[i].value, kept(items[i].identifier), items[i].icon, kept(items[i].name), kept(items[i].description)};
   }
   *r_free = true;
   return result;

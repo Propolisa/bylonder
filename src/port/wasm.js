@@ -289,7 +289,8 @@ const unsigned = (call) => (...args) => call(...args.map((a) => (typeof a === 'n
 // symbol the module still lacks (tools/blender-port/wasm_module.py lists them): reaching one is a gap to port. With
 // BLENDER_WASM_MISSING=log (Node), each gap is logged once and returns 0 instead, to list a path's gaps in one run.
 // While Blender's window handles an event (lenient), a gap is told and returns 0 too, so the event ends as Blender ends it.
-export const provided = {};
+// A realm without RNA's structs in JS (bpy_rna.js) keeps nothing of a type that goes.
+export const provided = { bpy_struct_free() {} };
 const logMissing = globalThis.process?.env?.BLENDER_WASM_MISSING === 'log', logged = new Set();
 let reached = null;
 const gap = (name) => {

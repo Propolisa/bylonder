@@ -802,12 +802,20 @@ static void operator_calls_wrap()
     }
   }
 }
+/* Those still registered: an event can unregister some (a script run again), and give others their addresses. */
 static void operator_calls_unwrap()
 {
-  for (auto [ot, calls] : operator_calls().items()) {
-    ot->invoke = calls.invoke;
-    ot->exec = calls.exec;
-    ot->modal = calls.modal;
+  for (wmOperatorType *ot : WM_operatortypes_registered_get()) {
+    const OperatorCalls calls = operator_calls().lookup_default(ot, {});
+    if (ot->invoke == page_invoke) {
+      ot->invoke = calls.invoke;
+    }
+    if (ot->exec == page_exec) {
+      ot->exec = calls.exec;
+    }
+    if (ot->modal == page_modal) {
+      ot->modal = calls.modal;
+    }
   }
   operator_calls().clear();
 }

@@ -80,6 +80,7 @@ bpy_class_free
 bpy_class_validate
 bpy_enum_itemf
 bpy_instance_free
+bpy_struct_free
 chown
 clipboard_image_height
 clipboard_image_read
