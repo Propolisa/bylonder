@@ -118,6 +118,11 @@ const checks = {
       await dataTab();
       await app.settled();
       assert.deepEqual([await additions(), await marked(), await runtime.count(), ...(await listed("Torus Knot"))], [0, 0, 0, 0, 0], "nothing of Bylonder's shows");
+      // Ctrl Tab takes the active rig into Pose Mode and back, through Blender's own operator in the view.
+      for (const mode of ["POSE", "OBJECT"]) {
+        await app.page.keyboard.press("Control+Tab");
+        await app.until((b, mode) => b.modules.bpyRna.contextStruct().mode === mode, mode);
+      }
       await menu("TOPBAR_MT_blender", "Show Bylonder's Features");
       await dataTab();
       await runtime.waitFor();
@@ -526,7 +531,8 @@ const checks = {
     await app.page.waitForFunction(() => window.bylonderPlace.files().some(([path]) => path === "Untitled.blend"), null, { timeout: 30000 });
     await menu("TOPBAR_MT_file", "Save As...");
     await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Browser Storage...", exact: true }).click();
-    await app.frame().getByRole("button", { name: "Save As", exact: true }).click();
+    // The copy is there under the same name.
+    await app.frame().getByRole("button", { name: "Overwrite", exact: true }).click();
     await app.page.locator("[data-place=opfs]").waitFor();
     await app.page.locator("[data-save-state=saved]").waitFor();
   } },
@@ -1362,14 +1368,9 @@ const checks = {
 
   // Overlays follow the view when Solid's Outline pass draws first (its input is the view's targets): View Selected
   // moves the selection outline out to the framed cube's silhouette.
+  // Solid's Outline (Viewport Shading) is on from the start, as in Blender.
   async "the selection outline follows View Selected with Solid's Outline on"() {
     await app.click();
-    await app.locator('[data-blender="VIEW3D_PT_shading"]').first().click();
-    await app.locator(".bl-popover-block").last().getByText("Outline", { exact: true }).first().click();
-    // An empty place in the 3D View's header closes the popover.
-    const header = await app.locator(".bl-view3d-header").first().boundingBox();
-    await app.page.mouse.click(header.x + header.width * 0.7, header.y + header.height / 2);
-    await app.until(() => !document.querySelector(".bl-popover-block"));
     await app.hover(0.25, 0.75);
     const span = async () => {
       const runs = await selectionOutlineRuns();

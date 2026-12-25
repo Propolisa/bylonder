@@ -30,7 +30,7 @@ import { createWorkbench } from "./draw/workbench.js";
 import { windowCapture } from "./windowmanager/mouse-capture";
 import { createEventSystem } from "./windowmanager/wm-event-system.js";
 import { createView3DWindow } from "./editors/space_view3d/view3d-window.js";
-import { RGN_TYPE_TOOLS } from "./windowmanager/wm-window.js";
+import { RGN_TYPE_TOOLS, RGN_TYPE_WINDOW } from "./windowmanager/wm-window.js";
 import { onBack, exposeBack } from "./windowmanager/wm-back.js";
 import * as BABYLON from "@babylonjs/core";
 import "./style.css";
@@ -700,10 +700,12 @@ onBlenderOnly((on) => {
 });
 if (blenderModule.threadsError) report("WARNING", blenderModule.threadsError);
 registerUserprefOperators({ showArea: () => viewportDock.show("preferences", true) });
-// The 3D View under the pointer as the context area, with its regions' `ui` for its menus and its view (space) for tools.
+// The 3D View under the pointer as the context area, with its regions' `ui` for its menus, its view (space) for tools and
+// Blender's context of its window region for Blender's operators.
 const view3dArea = {
   get space() { return activeView(); },
   get ui() { return activeView()?.regions.blenderUI; },
+  get inContext() { const view = activeView(); return view && ((fn) => world.view3dArea(view, false).inContext(RGN_TYPE_WINDOW, fn)); },
 };
 view3dWindow = createView3DWindow({ views: viewports, context: view3dArea, wake: () => views.wake(), acted: toolMayChange });
 // File > Import, Export, Link and Append: Main made current (an export's meshes filled) for the operator the file dialog
