@@ -269,7 +269,7 @@ function buttonNode(b, env) {
   if (vnode && b.h > 1.5 && b.type !== 'PREVIEW_TILE' && isRendered(iconSource(b))) vnode = cloneVNode(vnode, { class: 'bl-icon-view' });
   if (!vnode || !b.rna || !env.ui.button) return vnode;
   const button = env.ui.button(b);
-  return cloneVNode(vnode, { onPointerenter: () => hoverButton(button), onPointerleave: () => leaveButton(button),
+  return cloneVNode(vnode, { onPointerenter: (e) => hoverButton(button, e.currentTarget), onPointerleave: (e) => leaveButton(e.currentTarget),
     onContextmenu: (e) => { e.preventDefault(); button.menu(e); } });
 }
 

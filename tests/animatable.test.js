@@ -53,10 +53,13 @@ assert.deepEqual(labels(), ['Insert Keyframe', 'Clear Keyframes', 'Copy Data Pat
 assert.equal(button.items()[0].keys, 'I', "the User Interface keymap's shortcut");
 tint.value.g = 0.25;
 // I over the row runs the User Interface keymap's operator on the hovered button.
-hoverButton(button);
+const row = { isConnected: true };
+hoverButton(button, row);
 assert.equal(invokeOperator('anim.keyframe_insert_button', {}), 'FINISHED');
-leaveButton(button);
+leaveButton(row);
 assert.equal(invokeOperator('anim.keyframe_insert_button', {}), false, 'no button under the pointer');
+hoverButton(button, { isConnected: false });
+assert.equal(invokeOperator('anim.keyframe_insert_button', {}), false, 'nor one no longer in the page');
 assert.deepEqual(anim.fcurves(ma).map((f) => f.rna_path).sort(), ['["Tint.b"]', '["Tint.g"]', '["Tint.r"]']);
 assert.equal(animation.state(red), 'keyed');
 assert.deepEqual(labels(), ['Replace Keyframe', 'Delete Keyframe', 'Clear Keyframes', 'Copy Data Path']);

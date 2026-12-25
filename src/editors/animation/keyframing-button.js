@@ -13,9 +13,12 @@ import { OPERATOR_FINISHED } from './anim-area.js';
 const { exports: x, cString } = blenderModule;
 const POPUP_LAYOUT = 4;
 
+// Told by the element that shows it: drawn again under the pointer its button is another, and an element taken from the
+// page is left without a word.
 let hovered = null;
-export const hoverButton = (button) => { hovered = button; };
-export const leaveButton = (button) => { if (hovered === button) hovered = null; };
+export const hoverButton = (button, element) => { hovered = { button, element }; };
+export const leaveButton = (element) => { if (hovered?.element === element) hovered = null; };
+const underPointer = () => (hovered?.element.isConnected ? hovered.button : null);
 
 // The operators Blender's button context menu and the User Interface keymap run on the active button.
 const BUTTON_OPERATORS = ['anim.keyframe_insert_button', 'anim.keyframe_delete_button', 'anim.keyframe_clear_button', 'anim.driver_button_add',
@@ -23,15 +26,15 @@ const BUTTON_OPERATORS = ['anim.keyframe_insert_button', 'anim.keyframe_delete_b
   'anim.view_curve_in_graph_editor', 'ui.reset_default_button', 'ui.unset_property_button', 'ui.copy_data_path_button', 'ui.copy_as_driver_button',
   'ui.copy_to_selected_button', 'ui.override_idtemplate_make'];
 registerOperators(Object.fromEntries(BUTTON_OPERATORS.map((idname) => [idname, {
-  supports: () => !!hovered,
-  run: (props) => (hovered.run(idname, props) ? 'FINISHED' : 'CANCELLED'),
+  supports: () => !!underPointer(),
+  run: (props) => (underPointer().run(idname, props) ? 'FINISHED' : 'CANCELLED'),
 }])), null, 'The button under the pointer is one the page draws');
 
 // The User Interface keymap on the hovered button, before any editor's keymaps (as Blender's button handlers run
 // before the region's).
 const keys = keymapHandler(['User Interface']);
 globalThis.addEventListener?.('keydown', (e) => {
-  if (!hovered || e.repeat || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+  if (!underPointer() || e.repeat || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
   // Blender's other button operators act on the button active in Blender's region, which the page's hovered one is not.
   const event = { pageOnly: true, type: keyType(e), value: 'PRESS', shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, oskey: e.metaKey, native: e };
   if (keys(event)) { e.preventDefault(); e.stopPropagation(); }

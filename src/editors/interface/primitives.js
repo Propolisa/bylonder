@@ -27,7 +27,7 @@ export const PropertyRow=defineComponent({props:['field','animation','commit'],s
     else if(number)control=h(NumberField,{modelValue:current,meta:numberMeta(field),disabled:!!disabled,display,editText:v=>editText(v,field.unit),parse:t=>parse(t,field.unit),
       'onUpdate:modelValue':v=>set(v,false),onCommit:()=>{field.set(value(),true);props.commit?.();}});
     else control=h('input',{value:current,title,disabled,'aria-label':field.label,onChange:e=>set(e.target.value),onKeydown:e=>{e.stopPropagation();if(e.key==='Enter')e.target.blur();}});
-    return h('div',{class:['bl-property',{'bl-checkbox-row':typeof current==='boolean'}],'data-animation':status,title,onContextmenu:context,onPointerenter:()=>hoverButton(button),onPointerleave:()=>leaveButton(button)},[
+    return h('div',{class:['bl-property',{'bl-checkbox-row':typeof current==='boolean'}],'data-animation':status,title,onContextmenu:context,onPointerenter:e=>hoverButton(button,e.currentTarget),onPointerleave:e=>leaveButton(e.currentTarget)},[
       h('label',field.label),control,
       field.lock?iconButton(field.lock.get()?'LOCKED':'UNLOCKED',`${field.lock.get()?'Unlock':'Lock'} ${field.label}`,()=>{field.lock.set(!field.lock.get());props.commit?.();}):null,
       list.length?h('button',{class:'bl-decorator',title:`${status==='keyed'?'Delete':'Insert'} Keyframe · ${field.label}\n${title}`,'aria-label':`Keyframe ${field.label}`,onClick:()=>button.run(status==='keyed'?'anim.keyframe_delete_button':'anim.keyframe_insert_button')},status==='none'?'•':status==='keyed'?'◆':'◇'):h('span',{class:'bl-decorator-space'})
