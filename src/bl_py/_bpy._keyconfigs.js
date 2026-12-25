@@ -471,7 +471,10 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 		}
 		else {
 		}
-		self.keymaps = [];
+		(function () {
+			var __accu0__ = self;
+			return __call__ (__accu0__.py_clear, __accu0__);
+		}) ();
 	});},
 	get __iter__ () {return __get__ (this, function (self) {
 		if (arguments.length) {
@@ -545,21 +548,11 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 		}
 		else {
 		}
-		return __call__ (py_next, null, __call__ (py_iter, null, (function () {
-			var __accu0__ = [];
-			var __iterable0__ = self.keymaps;
-			__iterable0__ = __i__ (__iterable0__);
-			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-				var km = __getitem__ (__iterable0__, __index0__);
-				if (__eq__ (km.py_name, py_name)) {
-					(function () {
-						var __accu1__ = __accu0__;
-						return __call__ (__accu1__.append, __accu1__, km);
-					}) ();
-				}
-			}
-			return __accu0__;
-		}) ()), py_default);
+		var found = (function () {
+			var __accu0__ = self.named;
+			return __call__ (__accu0__.py_get, __accu0__, py_name);
+		}) ();
+		return (__call__ (_truth, null, found) ? __getitem__ (found, 0) : py_default);
 	});},
 	get find () {return __get__ (this, function (self, py_name, space_type, region_type) {
 		if (typeof space_type == 'undefined' || (space_type != null && globalThis.Object.hasOwn (space_type, "__kwargtrans__"))) {;
@@ -586,11 +579,14 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 		}
 		return __call__ (py_next, null, __call__ (py_iter, null, (function () {
 			var __accu0__ = [];
-			var __iterable0__ = self.keymaps;
+			var __iterable0__ = __call__ (list, null, (function () {
+				var __accu1__ = self.named;
+				return __call__ (__accu1__.py_get, __accu1__, py_name, []);
+			}) ());
 			__iterable0__ = __i__ (__iterable0__);
 			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 				var km = __getitem__ (__iterable0__, __index0__);
-				if (__eq__ (km.py_name, py_name) && __eq__ (km.space_type, space_type) && __eq__ (km.region_type, region_type)) {
+				if (__eq__ (km.space_type, space_type) && __eq__ (km.region_type, region_type)) {
 					(function () {
 						var __accu1__ = __accu0__;
 						return __call__ (__accu1__.append, __accu1__, km);
@@ -637,11 +633,14 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 		}
 		return __call__ (py_next, null, __call__ (py_iter, null, (function () {
 			var __accu0__ = [];
-			var __iterable0__ = self.keymaps;
+			var __iterable0__ = __call__ (list, null, (function () {
+				var __accu1__ = self.named;
+				return __call__ (__accu1__.py_get, __accu1__, py_name, []);
+			}) ());
 			__iterable0__ = __i__ (__iterable0__);
 			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 				var km = __getitem__ (__iterable0__, __index0__);
-				if (__eq__ (km.py_name, py_name) && __call__ (_truth, null, km.is_modal)) {
+				if (__call__ (_truth, null, km.is_modal)) {
 					(function () {
 						var __accu1__ = __accu0__;
 						return __call__ (__accu1__.append, __accu1__, km);
@@ -692,6 +691,13 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 				var __accu0__ = self.keymaps;
 				return __call__ (__accu0__.append, __accu0__, found);
 			}) ();
+			(function () {
+				var __accu0__ = (function () {
+					var __accu1__ = self.named;
+					return __call__ (__accu1__.py_setdefault, __accu1__, py_name, []);
+				}) ();
+				return __call__ (__accu0__.append, __accu0__, found);
+			}) ();
 		}
 		return found;
 	});},
@@ -714,6 +720,10 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 			var __accu0__ = self.keymaps;
 			return __call__ (__accu0__.remove, __accu0__, keymap);
 		}) ();
+		(function () {
+			var __accu0__ = __getitem__ (self.named, keymap.py_name);
+			return __call__ (__accu0__.remove, __accu0__, keymap);
+		}) ();
 	});},
 	get py_clear () {return __get__ (this, function (self) {
 		if (arguments.length) {
@@ -730,6 +740,7 @@ export var KeyMaps =  __class__ ('KeyMaps', [object], {
 		else {
 		}
 		self.keymaps = [];
+		self.named = dict ({});
 	});}
 });
 export var KeyConfig =  __class__ ('KeyConfig', [object], {

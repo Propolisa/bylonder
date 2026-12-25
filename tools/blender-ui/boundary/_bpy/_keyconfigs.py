@@ -79,7 +79,7 @@ class KeyMap:
 
 class KeyMaps:
     def __init__(self):
-        self.keymaps = []
+        self.clear()
 
     def __iter__(self):
         return iter(self.keymaps)
@@ -91,16 +91,17 @@ class KeyMaps:
         return self.keymaps[index] if isinstance(index, int) else self.get(index)
 
     def get(self, name, default=None):
-        return next((km for km in self.keymaps if km.name == name), default)
+        found = self.named.get(name)
+        return found[0] if found else default
 
     def find(self, name, space_type='EMPTY', region_type='WINDOW'):
-        return next((km for km in self.keymaps if km.name == name and km.space_type == space_type and km.region_type == region_type), None)
+        return next((km for km in self.named.get(name, []) if km.space_type == space_type and km.region_type == region_type), None)
 
     def find_match(self, keymap):
         return self.find(keymap.name, keymap.space_type, keymap.region_type)
 
     def find_modal(self, name):
-        return next((km for km in self.keymaps if km.name == name and km.is_modal), None)
+        return next((km for km in self.named.get(name, []) if km.is_modal), None)
 
     def new(self, name, space_type='EMPTY', region_type='WINDOW', modal=False, tool=False):
         # WM_keymap_ensure: an existing keymap of the same name and region is returned.
@@ -108,13 +109,17 @@ class KeyMaps:
         if found is None:
             found = KeyMap(name, space_type, region_type, modal, tool)
             self.keymaps.append(found)
+            self.named.setdefault(name, []).append(found)
         return found
 
     def remove(self, keymap):
         self.keymaps.remove(keymap)
+        self.named[keymap.name].remove(keymap)
 
     def clear(self):
         self.keymaps = []
+        # By name, as every tool looks its own up when it registers.
+        self.named = {}
 
 
 class KeyConfig:

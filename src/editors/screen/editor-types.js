@@ -39,11 +39,20 @@ export function areaRegions(area) {
 // The toolbar's panel class of a space (IMAGE_PT_tools_active), or undefined for one without tools.
 export const toolbarPanel = (space) => Object.entries(registered).find(([idname, type]) => idname.endsWith('_PT_tools_active') && type.bl_space_type === space)?.[1];
 
+// Blender's keymaps by the editor they belong to, walked once for the editors made together; tools registered later are in the next walk.
+let hierarchy = null;
+function keymapHierarchy() {
+  if (!hierarchy) {
+    hierarchy = globalThis.__py_modules['bl_keymap_utils.keymap_hierarchy'].generate();
+    setTimeout(() => { hierarchy = null; });
+  }
+  return hierarchy;
+}
 // The keymaps of a space's own (bl_keymap_utils.keymap_hierarchy), its generic ones first, as its regions add them.
 export function spaceKeymaps(space) {
   const names = (entries) => entries.flatMap(([name, spaceType, , children]) => [...(spaceType === space ? [name] : []), ...names(children)]);
   const generic = (name) => (/ Generic$/.test(name) ? 0 : 1);
-  return [...new Set(names(globalThis.__py_modules['bl_keymap_utils.keymap_hierarchy'].generate()))].filter((name) => !/ Tool: /.test(name)).sort((a, b) => generic(a) - generic(b));
+  return [...new Set(names(keymapHierarchy()))].filter((name) => !/ Tool: /.test(name)).sort((a, b) => generic(a) - generic(b));
 }
 // The space an area shows, in Blender's identifiers (TEXT_EDITOR), and its space data.
 export const spaceName = (area) => areaStruct(area).type;
