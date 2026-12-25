@@ -20,7 +20,7 @@ await record("preferences", { example: "chess", node: null }, async (r) => {
   await app.settled();
   await r.shot("open");
   await section("Input");
-  for (const description of ["Emulate Middle Mouse with Alt+Left Mouse", "Main 1 to 0 keys act as the numpad ones"]) await prefs.locator(`label[title^="${description}"]`).click();
+  for (const description of ["Emulate Middle Mouse with Alt+Left Mouse", "Main 1 to 0 keys act as the numpad ones"]) await prefs.locator(`label[title*="${description}"]`).click();
   await app.settled();
   await r.shot("input", WINDOW);
   await section("Keymap");

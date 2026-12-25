@@ -2441,7 +2441,7 @@ const checks = {
     await fromDisk(fileURLToPath(new URL("../../examples/python/scatter_cubes.py", import.meta.url)));
     await region.getByText("Scatter Cubes").first().waitFor({ timeout: 30000 });
     await app.until((b) => b.modules.bpyRna.contextStruct().preferences.addons.get("scatter_cubes"), null, 30000);
-    await prefs.press("Escape").catch(() => {});
+    await prefs.getByRole("button", { name: "Close" }).click();
     await app.hover(0.5, 0.5);
     await app.page.keyboard.press("Shift+A");
     await app.frame().getByRole("menuitem", { name: "Scatter Cubes" }).first().waitFor();
