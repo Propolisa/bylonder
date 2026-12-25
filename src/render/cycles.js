@@ -8,19 +8,21 @@ import { startPython } from '../python/python.js';
 import { unzip } from '../python/unzip.js';
 import { pointerStruct, structFind } from '../python/bpy_rna.js';
 import { showBlenderPanels } from './cycles-panels.js';
+import { startWebGPUDevice } from './cycles-webgpu/device.js';
 import { report } from '../windowmanager/wm-reports.js';
 
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);
 const ADDON = new URL('../bmesh/cycles.zip', import.meta.url);
 
-let loading = null, warm = Promise.resolve();
+let loading = null, module = null, warm = Promise.resolve();
 const loaded = [];
 // fn() once Cycles is loaded (its add-on's panels registered), at once if it is.
 export function whenCyclesLoads(fn) {
   if (loading) loading.then(fn, () => {});
   else loaded.push(fn);
 }
-// Cycles' side module's exports, once it is loaded.
+// Cycles' side module's exports once it is loaded, else null.
+export const cyclesModule = () => module;
 export function loadCycles() {
   return (loading ??= (async () => {
     // Its session renders on a thread of its own.
@@ -29,7 +31,10 @@ export function loadCycles() {
     const [bytes, addon] = await Promise.all([read(MODULE), read(ADDON), startPython()]);
     for (const [name, data] of await unzip(addon)) files.set(`/blender/scripts/${name}`, data);
     const cycles = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers);
+    // Its GPU first: a render or a 3D View's session that waits for it holds up the page, and with it the browser's answer.
+    await startWebGPUDevice(blenderModule.exports.memory, cycles.cycles_webgpu_channel() >>> 0);
     cycles.cycles_start();
+    module = cycles;
     // Its kernel warmed up meanwhile, by a small render of Cycles' own (wasm/cycles-warm-up.cc).
     cycles.cycles_warm_up();
     warm = (async () => {

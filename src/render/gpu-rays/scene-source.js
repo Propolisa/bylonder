@@ -57,11 +57,3 @@ export function withArrays(meta, arrays) {
   for (const object of meta.objects) Object.assign(object, { positions: take(object.triangles * 9), normals: take(object.triangles * 9) });
   return meta;
 }
-
-/** The scene's instances now, as `scene`'s objects (readScene's) index them; null where one draws another object. */
-export function readInstances(blender, scene) {
-  const index = new Map(scene.objects.map(({ key }, i) => [key, i]));
-  const instances = sceneCall(blender, 'instance_list()');
-  if (instances.some(({ key }) => !index.has(key))) return null;
-  return instances.map(({ key, matrix, inverse }) => ({ object: index.get(key), matrix, inverse }));
-}

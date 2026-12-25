@@ -77,6 +77,7 @@
 #include "BLI_set.hh"
 #include "BLI_string.h"
 #include "BLI_string_utf8.h"
+#include "BLI_threads.h"
 #include "BPY_extern_python.hh"
 #include "DEG_depsgraph.hh"
 #include "DEG_depsgraph_build.hh"
@@ -599,8 +600,15 @@ EXPORT(main_pivot_point_set) void main_pivot_point_set(BlenderMain *ctx, int piv
  * (IDRecalcFlag), as the editors' update callback sees them before they are cleared (ED_render_scene_update). */
 static Map<ID *, unsigned int> updates;
 static Vector<ID *> taken;
+static void (*evaluated_listener)(Depsgraph *depsgraph) = nullptr;
+/* What else hears of each evaluation then: Cycles' 3D Views (cycles-view.cc). */
+void main_evaluated_listener_set(void (*listener)(Depsgraph *depsgraph)) { evaluated_listener = listener; }
 static void scene_updated(const DEGEditorUpdateContext *update_ctx, bool updated)
 {
+  /* Not from a job's thread, as ED_render_scene_update leaves the engines out then. */
+  if (evaluated_listener && BLI_thread_is_main()) {
+    evaluated_listener(update_ctx->depsgraph);
+  }
   if (!updated) {
     return;
   }

@@ -1,8 +1,8 @@
 // Cycles as the side module cycles.wasm (src/render/cycles.js, src/port/side-modules.js): loaded into Blender's module
 // on first use, its add-on enabled, and Blender's render operator rendering Window Light (examples/rendering) with it at
 // a few samples into a Render Result read through the view transform (wasm/render-api.cc), as desktop Blender 5.2's
-// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same; and faces of two
-// materials each in its own.
+// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same; faces of two
+// materials each in its own; and the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -11,7 +11,7 @@ process.env.BYLONDER_THREADS ??= '4';
 const { blenderMain, blenderModule } = await import('../src/bmesh/bmesh-wasm.js');
 await import('../src/python/bpy_interface.js');
 const { pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
-const { loadCycles } = await import('../src/render/cycles.js');
+const { cyclesWarm, loadCycles } = await import('../src/render/cycles.js');
 const { files } = await import('../src/port/wasm.js');
 
 const { exports: x } = blenderModule;
@@ -19,7 +19,11 @@ const OPERATOR_FINISHED = 1 << 2;
 const main = blenderMain();
 setContextPointer(main.C);
 main.readBlend(await readFile(new URL('../examples/rendering/rendering.blend', import.meta.url)));
-await loadCycles();
+const cycles = await loadCycles();
+await cyclesWarm();
+// The WebGPU device's kernels are made for this Cycles.
+const kernels = JSON.parse(await readFile(new URL('../src/bmesh/cycles-kernels.json', import.meta.url), 'utf8'));
+assert.equal(kernels.constants.layout, cycles.cycles_webgpu_layout() >>> 0, 'cycles-kernels.json is of another build than cycles.wasm: node tools/blender-port/cycles-webgpu/build.mjs');
 // Every worker of the thread pool, spares too, loaded Cycles before the bytes it loads them from were freed (a page that
 // rendered before reuses that memory at once).
 const loads = new Int32Array(x.memory.buffer, x.side_modules_list() >>> 0, 1)[0];
@@ -105,5 +109,38 @@ const strips = render(), at = (x, y) => strips.slice((y * 64 + x) * 4, (y * 64 +
 const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > b ? 0 : 1; });
 assert.deepEqual(seen, PATTERN, `each strip renders its own material: ${seen.join('')}, not ${PATTERN.join('')}`);
 x.free(size);
+// The 3D View looking down on the strips, 8 by 1 units, refines to all its samples, and again after the strips moved up
+// out of the lower half, without asking for more than Blender's viewport does (view_update, view_draw).
+scene.cycles.preview_samples = 2;
+scene.cycles.use_preview_denoising = false;
+const [W, H] = [64, 48], half = 4;
+main.view = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -4, -0.5, -5, 1], winmat: [1 / half, 0, 0, 0, 0, W / H / half, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 1],
+  winx: W, winy: H, persp: false, ofs: [-4, -0.5, 0], dist: (half * 50) / 36 };
+const view = cycles.cycles_view_start(main.C, W, H, false);
+// Its next image once refined: the red or blue of each strip across its middle row, and whether the first, red, is in a row below it.
+let shown = 0;
+async function refined() {
+  for (let tries = 0; tries < 400; tries++) {
+    const [pixels, width, height, generation, status] = new Int32Array(x.memory.buffer, cycles.cycles_view_draw(view, main.C, W, H) >>> 0, 6);
+    if (generation !== shown && Buffer.from(x.memory.buffer, status >>> 0, 14).toString() === 'Rendering Done' && !cycles.cycles_view_pending(view)) {
+      shown = generation;
+      const halves = new Uint16Array(x.memory.buffer, pixels >>> 0, width * height * 4), texel = (px, py) => halves.slice((py * width + px) * 4, (py * width + px) * 4 + 3);
+      return { strips: PATTERN.map((_, i) => { const [r, , b] = texel(i * 8 + 4, 24); return r > b ? 0 : 1; }), below: texel(4, 21)[0] > 0 && !texel(4, 21)[2] };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw Error('the 3D View did not finish refining');
+}
+const first = await refined();
+assert.deepEqual(first.strips, PATTERN, 'the 3D View shows each strip');
+assert.ok(first.below, 'and them below its middle');
+files.set('/move.py', new TextEncoder().encode(`import bpy
+bpy.data.objects['Strips'].location.y = 0.45
+bpy.context.view_layer.update()
+`));
+main.run('script.python_file_run', { filepath: '/move.py' });
+const moved = await refined();
+assert.ok(!moved.below && moved.strips.join() === PATTERN.join(), 'the 3D View follows the strips moved up');
+cycles.cycles_view_stop(view);
 console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255 per channel; each face its own material`);
 process.exit(0);

@@ -5,6 +5,8 @@ import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { checkThreads, files } from '../../port/wasm.js';
 import { blendData, pointerStruct, structFind } from '../../python/bpy_rna.js';
 import { cyclesWarm, loadCycles } from '../../render/cycles.js';
+import { compilingKernels, takeFailure, withhold } from '../../render/cycles-webgpu/device.js';
+import { report } from '../../windowmanager/wm-reports.js';
 
 const { exports: x } = blenderModule;
 
@@ -83,9 +85,9 @@ export async function cyclesSource(world) {
   const cycles = await loadCycles();
   const blender = world.mainSync.blender, scene = () => blender.scene;
   let stopped = false, rendering = null;
-  async function render(progress, show) {
-    await cyclesWarm();
-    if (stopped) throw cancelled();
+  // What the render is at, with the kernels the GPU still compiles, which a first render on it waits for.
+  const status = (done) => `Rendering ${Math.round(done * 100)}%${compilingKernels() ? `, GPU kernels to compile: ${compilingKernels()}` : ''}`;
+  async function run(progress, show) {
     const updates = displayUpdates(cycles, scene);
     // Cycles renders Main: Babylon's changes and its own meshes are written there first.
     const job = world.mainSync.withMeshes(() => blender.invoke('render.render', {}, { type: 'F12' }));
@@ -93,7 +95,8 @@ export async function cyclesSource(world) {
       if (!(job.status & (OPERATOR_RUNNING_MODAL | OPERATOR_FINISHED))) throw Error(job.report || 'Cycles did not render');
       while (x.render_job_running(blender.C, scene())) {
         checkThreads(x);
-        if (!stopped) progress?.(x.render_job_progress(blender.C, scene()), 1, `Rendering ${Math.round(x.render_job_progress(blender.C, scene()) * 100)}%`);
+        const done = x.render_job_progress(blender.C, scene());
+        if (!stopped) progress?.(done, 1, status(done));
         if (show && !stopped) await updates.show(show);
         await new Promise((resolve) => setTimeout(resolve, stopped ? 20 : 200));
       }
@@ -101,6 +104,18 @@ export async function cyclesSource(world) {
       updates.dispose();
       // The job's end ends the operator (screen_render_modal).
       if (job.op) blender.modal(job.op, { type: 'TIMER' });
+    }
+  }
+  async function render(progress, show) {
+    await cyclesWarm();
+    if (stopped) throw cancelled();
+    takeFailure();
+    await run(progress, show);
+    const failure = !stopped && takeFailure();
+    if (failure) {
+      report('WARNING', `Cycles' WebGPU device stopped (${failure}): rendering on the CPU`);
+      const release = withhold();
+      try { await run(progress, show); } finally { release(); }
     }
     if (stopped) throw cancelled();
     return resultImage(scene());

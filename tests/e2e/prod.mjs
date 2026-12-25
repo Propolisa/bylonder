@@ -192,7 +192,7 @@ try {
   // Cycles (render/cycles.js) is fetched when the render engine becomes Cycles, so the site must serve it.
   await step("serves Cycles", async () => {
     const assets = readdirSync(new URL("../../dist/assets/", import.meta.url));
-    for (const name of ["cycles.wasm", "cycles.zip"]) {
+    for (const name of ["cycles.wasm", "cycles.zip", "cycles-kernels.json"]) {
       const [base, extension] = name.split(".");
       const built = assets.find((file) => file.startsWith(`${base}-`) && file.endsWith(`.${extension}`));
       assert.ok(built, `${name} is not in the build: run npm run module before npm run build`);

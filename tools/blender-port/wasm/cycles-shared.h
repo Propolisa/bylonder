@@ -17,7 +17,7 @@ template<typename T, int NumCol, int NumRow, int Alignment> struct BYLONDER_SHAR
 namespace math {
 template<typename T> struct BYLONDER_SHARED QuaternionBase;
 }
-enum class eAlpha;
+enum class BYLONDER_SHARED eAlpha;
 template<eAlpha Alpha> class BYLONDER_SHARED ColorSceneLinear4f;
 template<eAlpha Alpha> class BYLONDER_SHARED ColorSceneLinearByteEncoded4b;
 template<typename T> class BYLONDER_SHARED VArrayImpl;

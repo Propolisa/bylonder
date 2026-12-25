@@ -85,6 +85,9 @@ hand-written WGSL copies. Elsewhere a compute path is added only when a measured
 no compute shaders and keeps fragment-pass versions of the same steps. None of these compute paths exists yet: every
 feature still runs its WebGL 2 version on WebGPU.
 
+Cycles is apart from both: its WebGPU device runs Cycles' own kernels in a worker with a GPU device of its own, whatever
+the views draw with (`docs/notes/cycles-webgpu-status.md`).
+
 ## Limits
 
 - Grease Pencil's Fill tool renders on a WebGL 2 engine of its own beside WebGPU.

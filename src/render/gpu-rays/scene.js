@@ -241,8 +241,7 @@ function buildObject({ positions, normals }) {
 
 /**
  * The scene on `device`, kept as bylonder_gpu_scene gives it: `update(source)` takes a whole scene (building only the
- * objects whose geometry changed), `move(instances)` only new instance transforms (the instances' hierarchy built again,
- * no object's); `bindGroup(pipeline)` binds it as a kernel's group 0, again after either.
+ * objects whose geometry changed); `bindGroup(pipeline)` binds it as a kernel's group 0, again after an update.
  */
 export function createGpuScene(device) {
   const objects = new Map(); // key -> { hash, blas }
@@ -322,13 +321,6 @@ export function createGpuScene(device) {
       replace('materials', materials);
       replace('lights', lightData(source.lights));
       placeInstances(next.instances);
-    },
-    /** New transforms of the same instances: false where they are not the same (an update is needed). */
-    move(instances) {
-      if (!source || instances.length !== source.instances.length || instances.some((instance, i) => instance.object !== source.instances[i].object)) return false;
-      source.instances = instances;
-      placeInstances(instances);
-      return true;
     },
     bindGroup(pipeline) {
       const cached = groups.get(pipeline);

@@ -190,7 +190,6 @@ def write(path):
     scene, depsgraph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
     found, surfaces = objects(depsgraph)
     index = {ob['key']: i for i, ob in enumerate(found)}
-    camera = scene.camera
     with open(path + '.f32', 'wb') as file:
         for ob in found:
             file.write(ob['positions'].tobytes() + ob['normals'].tobytes())
@@ -200,15 +199,8 @@ def write(path):
             'instances': [{'object': index[i['key']], 'matrix': i['matrix'], 'inverse': i['inverse']} for i in instances(depsgraph)],
             'surfaces': surfaces, 'lights': lights(scene), 'world': world_color(scene.world) or [0.0, 0.0, 0.0],
             'issues': issues(scene),
-            'camera': camera and {'matrix': rows(camera.matrix_world), 'angle': camera.data.angle},
-            'resolution': [scene.render.resolution_x, scene.render.resolution_y],
             'bounces': min(scene.cycles.max_bounces, scene.cycles.diffuse_bounces) if hasattr(scene, 'cycles') else 4,
             'clamp': [scene.cycles.sample_clamp_direct, scene.cycles.sample_clamp_indirect] if hasattr(scene, 'cycles') else [0, 10],
             'blur_glossy': scene.cycles.blur_glossy if hasattr(scene, 'cycles') else 1.0,
         }, file)
     return sum(len(ob['materials']) for ob in found)
-
-
-def instance_list():
-    """The instances (instances) with their keys, as a moved scene gives them without its geometry read again."""
-    return instances(bpy.context.evaluated_depsgraph_get())

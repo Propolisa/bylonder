@@ -187,9 +187,9 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Blender Authors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# Patches to Apache-2.0 files: Blender's glTF add-on, OpenImageIO.
+# Patches to Apache-2.0 files: Blender's glTF add-on, Cycles, OpenImageIO.
 [[annotations]]
-path = ["tools/blender-port/wasm/patches/gltf_ctypes.patch", "tools/blender-port/wasm/patches/deps/openimageio-wasi.patch"]
+path = ["tools/blender-port/wasm/patches/gltf_ctypes.patch", "tools/blender-port/wasm/patches/cycles_webgpu_device.patch", "tools/blender-port/wasm/patches/deps/openimageio-wasi.patch"]
 precedence = "override"
 SPDX-FileCopyrightText = ["Blender Authors", "Contributors to the OpenImageIO project", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0"
@@ -223,6 +223,20 @@ path = "tools/blender-port/runtimes/llvm-wasm-eh.patch"
 precedence = "override"
 SPDX-FileCopyrightText = ["LLVM Project contributors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0 WITH LLVM-exception"
+
+# Cycles' WebGPU device: what its kernels are compiled with and its host side, after Cycles' own devices and kernels.
+[[annotations]]
+path = ["tools/blender-port/cycles-webgpu/device/**", "tools/blender-port/wasm/cycles-webgpu.cc"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Blender Authors", "2026 Chris Stanley"]
+SPDX-License-Identifier = "Apache-2.0"
+
+# Its Perlin noise, after Cycles', which is Open Shading Language's.
+[[annotations]]
+path = "tools/blender-port/cycles-webgpu/device/overrides/fractal_noise.h"
+precedence = "override"
+SPDX-FileCopyrightText = ["Sony Pictures Imageworks Inc., et al.", "Blender Authors", "2026 Chris Stanley"]
+SPDX-License-Identifier = "BSD-3-Clause AND Apache-2.0"
 
 # Babylon.js: its node editors' block catalogs, forked by tools/babylon-editor/vendor.mjs, and its type declarations.
 [[annotations]]

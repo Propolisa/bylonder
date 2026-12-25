@@ -80,7 +80,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   const label = Object.assign(document.createElement('div'), { className: 'view-label' });
   const name = Object.assign(document.createElement('span'), { className: 'view-name' });
   const detail = Object.assign(document.createElement('span'), { className: 'view-detail' });
-  // The render engine's info (EEVEE's info_append: shaders left to compile).
+  // The render engine's info (EEVEE's info_append: shaders left to compile; Cycles' status, view.engineInfo).
   const info = Object.assign(document.createElement('span'), { className: 'view-info', hidden: true });
   // Its Statistics overlay (ED_info_draw_stats).
   const stats = Object.assign(document.createElement('div'), { className: 'view-stats', hidden: true });
@@ -357,7 +357,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     toolOverlay.tick();
     if (navigates()) drawGizmo();
     const progress = view.rendered || view.preview ? ctx.shaderCompile.progress : null, queued = !!progress;
-    const text = progress ? `Compiling shaders ${progress.done}/${progress.total}` : '';
+    const text = progress ? `Compiling shaders ${progress.done}/${progress.total}` : view.engineInfo ?? '';
     // The view draws until what it waits on has compiled, and until Solid's film holds all its samples.
     if (queued || (solidFilm && !solidFilm.converged && view.cssSize()[0])) views.wake();
     if (info.textContent !== text) Object.assign(info, { textContent: text, hidden: !text });

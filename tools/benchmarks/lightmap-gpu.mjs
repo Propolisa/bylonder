@@ -79,7 +79,7 @@ const browser = await chromium.launch({ args: GL_ARGS, executablePath: E2E_CHROM
 try {
   const page = await browser.newPage();
   page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
-  await page.goto(`http://localhost:${server.address().port}/tools/benchmarks/gpu-rays.html`);
+  await page.goto(`http://localhost:${server.address().port}/README.md`);
   const floats = async (name) => [...new Float32Array((await readFile(join(out, name))).buffer.slice(0))];
   const sceneArrays = await floats('scene.f32');
   const bakes = [];

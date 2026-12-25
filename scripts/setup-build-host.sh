@@ -15,7 +15,7 @@ if ! node --version 2>/dev/null | grep -q '^v22'; then
 fi
 # The module's libc and libc++, with threads (wasi-sdk's sysroot); Ubuntu's wasi-libc builds the per-function units.
 bash "$(dirname "$0")/../tools/blender-port/wasi-sysroot.sh"
-for tool in clang clang++ wasm-ld llvm-ar llvm-nm; do
+for tool in clang clang++ opt wasm-ld llvm-ar llvm-nm; do
   [ -e /usr/bin/$tool ] || ln -s /usr/bin/$tool-18 /usr/bin/$tool
 done
 if ! command -v python3.13 >/dev/null; then

@@ -1,8 +1,8 @@
 ---
 id: cycles
 title: Cycles
-summary: Render Image with Blender's own Cycles path tracer, run in the page on all its processors and fetched the first time the render engine becomes Cycles.
-expect: A still renders as Blender's Cycles renders it on the CPU (the same image for the same samples and seed), several times slower than desktop Blender, without denoising; the page stays usable while it renders. Rendered shading in the 3D Viewport can path-trace on the GPU with WebGPU (an opt-in setting) and refines as Cycles' viewport does, about 50 times faster than the CPU, but shades metal, glass, emission and textures as plain Principled base colours until Cycles' own kernels run there.
+summary: Blender's own Cycles path tracer in the page, for Render Image and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.
+expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, without denoising. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -15,13 +15,14 @@ media:
   - cycles/engine.png
   - cycles/render-image.gif
   - cycles/render-result.png
-  - cycles/viewport-gpu.gif
-  - cycles/viewport-gpu.png
+  - cycles/viewport.gif
+  - cycles/viewport.png
 ui:
   - PROPERTIES
   - RENDER_PT_context
   - TOPBAR_MT_render
   - CYCLES_RENDER_PT_sampling_viewport
+  - USERPREF_PT_system_cycles_devices
 operators:
   - render.render
 code:
@@ -31,32 +32,39 @@ code:
   - tools/blender-port/wasm/cycles-api.cc
   - tools/blender-port/wasm/cycles-display.cc
   - tools/blender-port/wasm/render-api.cc
-  - src/render/cycles-gpu-view.js
-  - src/render/gpu-rays/scene.js
-  - src/render/gpu-rays/trace.wgsl.js
-  - src/render/gpu-rays/bvh.js
-  - src/render/gpu-rays/path-trace.js
-  - src/render/gpu-rays/bylonder_gpu_scene.py
+  - src/render/cycles-view.js
+  - src/render/cycles-webgpu/device.js
+  - src/render/cycles-webgpu/gpu-worker.js
+  - src/render/cycles-webgpu/link.js
+  - tools/blender-port/wasm/cycles-webgpu.cc
+  - tools/blender-port/wasm/cycles-view.cc
+  - tools/blender-port/cycles-webgpu/build.mjs
 tests:
   - tests/cycles-wasm.test.js
   - tests/threads-wasm.test.js
-  - tests/gpu-rays-bvh.test.js
+  - tests/cycles-webgpu-ir.test.js
+  - tests/cycles-webgpu-kernels.test.js
 limits:
   - Cycles needs threads, so a cross-origin isolated page and Preferences > System > Bylonder > Threads on Auto; Safari, which cannot isolate a page this way, has no Cycles.
-  - The CPU device only, with Embree, on Cycles' plain (scalar) kernel; slower than desktop Blender's CPU render; no GPU devices.
-  - Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured 1 to 6% faster at first and 0.82x at 5.2.3, so it is not used.
-  - No denoising (OpenImageDenoise), no Open Shading Language, no path guiding and no NanoVDB volumes yet.
+  - The CPU device runs Cycles' plain (scalar) kernel with Embree, slower than desktop Blender's. Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured 1 to 6% faster at first and 0.82x at 5.2.3, so it is not used.
+  - The GPU device needs a browser with WebGPU. The first render of a scene with nodes or BSDFs not used before waits while the browser compiles kernels for them; the browser keeps what it compiled.
+  - On the GPU the scene and its images take at most 1 GB each, or less where the browser's limit for one buffer is lower.
+  - No denoising (OpenImageDenoise), no Open Shading Language, no path guiding and no NanoVDB volumes yet, on either device.
+  - Cycles renders three 3D Views at a time; more in Rendered shading are drawn as with EEVEE until one leaves it.
+  - A mesh a project's code builds shows in the 3D Views' Cycles as it was when it came or got its geometry; vertices the code moves in place show the next time the view turns to Rendered shading.
   - Render Image of a still only; Render Animation is not done yet.
-  - The 3D Viewport's Rendered shading (Render properties > Sampling > Viewport > GPU, off by default while in progress) is Bylonder's WebGPU path tracer, not Cycles' own kernels yet: it shades Diffuse and dielectric Principled BSDFs, sun and point lights and a uniform world with Cycles' light paths, ray visibility and clamping. Metal, glass, emission, textures and other nodes show as their Principled base colour, other lights and non-uniform worlds are left out, and the GPU panel and the Info editor list what the scene has of them.
-  - Turning a view to Rendered reads the scene from Blender on the page's thread, a hitch of about a third of a second on Window Light; tracing and its shader compiles run in a worker of their own (on Babylon's device when the editor draws with WebGPU), and moving objects afterwards only rebuilds the instances' hierarchy.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
 ---
 # Cycles
 
 Cycles is Blender's path tracer, built from Blender's own sources as a module of its own that the page fetches the
-first time the render engine becomes Cycles (about 1 MB compressed, with its add-on). It runs Blender's render job on
-a thread of its own and traces on all the processors the page has, while the page goes on; Render Image shows the
-render refining in the Render Result window as Cycles traces, through the scene's view transform, as Blender shows it.
+first time the render engine becomes Cycles (about 3.5 MB compressed, with its add-on and GPU kernels). It runs Blender's render job on
+a thread of its own while the page goes on; Render Image shows the render refining in the Render Result window as
+Cycles traces, through the scene's view transform, as Blender shows it. In the 3D Viewport, Rendered shading shows
+Cycles' own interactive render of the view.
+
+It traces on all the processors the page has, or on the GPU: Cycles' own GPU kernels, compiled to WebGPU's shading
+language, with all its materials, textures and lights. Both give the same picture.
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=rendering)
 
@@ -81,13 +89,15 @@ of the EEVEE look.
 
    ![The Render Result window](../media/features/cycles/render-result.png)
 
-4. **Rendered shading on the GPU.** Properties > Render > Sampling > Viewport > GPU on, then in the 3D Viewport,
-   Z > Rendered (Shift Z) path-traces the view on the GPU and refines it a sample a frame up to Max Samples, starting
-   over when the view or the scene changes.
+4. **The GPU.** Properties > Render > Device: GPU Compute renders on the GPU, in Render Image and in the 3D Viewport.
+   Edit > Preferences > System > Cycles Render Devices has WebGPU picked where the browser offers it.
 
-   ![Rendered shading with Cycles on the GPU](../media/features/cycles/viewport-gpu.gif)
+5. **Rendered shading.** In the 3D Viewport, Z > Rendered (Shift Z) renders the view with Cycles and refines it up to
+   Sampling > Viewport > Max Samples, starting over when the view or the scene changes.
 
-   ![The refined view](../media/features/cycles/viewport-gpu.png)
+   ![Rendered shading with Cycles](../media/features/cycles/viewport.gif)
+
+   ![The refined view](../media/features/cycles/viewport.png)
 
 ## Project files
 

@@ -81,7 +81,7 @@ import { registerRenderExtensions } from "./draw/render-extension-settings.js";
 import { registerExportSettings } from "./io_scene_babylon/export-settings.js";
 import { registerBehaviorTypes } from "./editors/space_buttons/behaviors-panel.js";
 import { registerBakeLightmaps } from "./render/bake-lightmaps.js";
-import { registerCyclesGpuView } from "./render/cycles-gpu-view.js";
+import { registerCyclesView } from "./render/cycles-view.js";
 import { waitWhileMade } from "./overrides/webgpu/async-pipelines.js";
 import { cancelJob } from "./windowmanager/wm-jobs.js";
 import { blendNames } from "./editors/space_export/game-types.js";
@@ -661,7 +661,7 @@ registerBehaviorTypes({
 });
 // Render properties > Bake > Lightmaps (Cycles' panel, once Cycles is loaded).
 registerBakeLightmaps({ icon: bylonderIcon(), blender: () => world.mainSync.blender, changed: () => { world.mainSync.view(); commit(); refreshUI(); } });
-registerCyclesGpuView({ world, scene, wake: () => views.wake(), icon: bylonderIcon() });
+registerCyclesView({ world, scene, views: viewports, wake: () => views.wake() });
 // WebGPU's render pipelines arrive asynchronously (overrides/webgpu/async-pipelines.js): the views draw again with them.
 waitWhileMade(scene);
 engine.onPipelinesReadyObservable?.add(() => { world.renderSettings.resetFilms(); views.wake(); });

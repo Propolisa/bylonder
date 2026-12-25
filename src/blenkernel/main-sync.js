@@ -714,12 +714,15 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   function fill(nodes) {
     for (const node of nodes) {
       const entry = objects.get(node);
-      if (entry?.type === 'MESH' && !entry.owned) blender.setMesh(entry.ob, objectMesh(node));
+      if (entry?.type !== 'MESH' || entry.owned) continue;
+      blender.setMesh(entry.ob, objectMesh(node));
+      entry.filled = node.geometry;
     }
   }
-  // The stand-ins of all meshes the views draw, filled: whether there are any.
-  function fillStandins() {
-    const nodes = [...objects].filter(([node, { type, owned }]) => type === 'MESH' && !owned && node.isEnabled() && node.isVisible && node.getTotalVertices());
+  // The stand-ins of all meshes the views draw, filled; `changed`, those only whose mesh has another geometry since they
+  // last were: whether there are any.
+  function fillStandins(changed = false) {
+    const nodes = [...objects].filter(([node, { type, owned, filled }]) => type === 'MESH' && !owned && node.isEnabled() && node.isVisible && node.getTotalVertices() && !(changed && filled === node.geometry));
     fill(nodes.map(([node]) => node));
     return nodes.length > 0;
   }
@@ -749,6 +752,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   // The records of what an undo step's Main read again at another address (an ID it brought back), found again by
   // name; one that is gone is made again when Babylon still has it, but a material, which the view drops (main-view.js).
   function relink() {
+    for (const entry of objects.values()) entry.filled = null;
     const byName = (code) => new Map(blender.ids(code).map((id) => [blender.name(id), id]));
     const again = (records, code, field, nameOf) => {
       const held = byName(code), alive = new Set(held.values());
@@ -859,6 +863,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     // The scene's display transform as a color grading lattice (render/display-lut.js).
     displayLut: createDisplayLut(world.scene, blender, () => world.views?.wake()),
     flush,
+    jobHoldsMain,
     run,
     // Babylon drawn from Main after Blender's code ran (main-view.js), for editors that run it over several events (the
     // Outliner's modal operators and drags).

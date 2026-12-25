@@ -451,7 +451,7 @@ SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_
 
 # The side module's seams: its start, its display driver in place of Blender's (which draws with the GPU module) and its
 # kernel's warm-up.
-CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc', 'cycles-warm-up.cc')
+CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc', 'cycles-view.cc', 'cycles-warm-up.cc', 'cycles-webgpu.cc')
 CYCLES_REPLACED = ('intern/cycles/blender/display_driver.cpp',)
 
 
@@ -595,6 +595,10 @@ def link_module(host, out, entries, extra, archives, module_libraries, side_impo
     # The module the app loads starts initialized (wasm_snapshot.py): Blender's RNA and node types are in its data.
     wasm_snapshot.snapshot(module, os.path.join(out, 'bylonder.wasm'), named=os.path.join(out, 'bylonder-names.wasm'))
     cycles = [os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree)] if side_imports else []
+    if cycles:
+        # Cycles' kernels for its WebGPU device (cycles-kernels.json), before the module they are installed beside: without
+        # them nothing is installed.
+        subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles')}, check=True)
     install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), *cycles])
 
 
