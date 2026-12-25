@@ -176,16 +176,14 @@ const __dict_methods__ = {
     py_update (...others) { for (const other of others) __dict_update__ (this, other); },
     py_copy () { const out = dict (); __dict_update__ (out, this); return out; },
 };
-const __dict_descriptors__ = Object.fromEntries (Reflect.ownKeys (__dict_methods__).map ((name) => [name, { value: __dict_methods__ [name], writable: true, configurable: true }]));
+const __dict_prototype__ = Object.create (Object.prototype, Object.fromEntries (Reflect.ownKeys (__dict_methods__).map ((name) => [name, { value: __dict_methods__ [name], writable: true, configurable: true }])));
 dict = function (source) {
-    // A literal's object becomes the dict; pairs and other dicts are copied.
-    const literal = source && !__is_dict__ (source) && typeof source [Symbol.iterator] != 'function', out = literal ? source : {};
-    Object.defineProperties (out, __dict_descriptors__);
-    if (!literal && source) __dict_update__ (out, source);
+    const out = Object.create (__dict_prototype__);
+    if (source) __dict_update__ (out, source);
     return out;
 };
 Object.assign (dict, { __name__: 'dict', __bases__: [object], py_fromkeys: (keys, value = null) => dict (Array.from (__items_of__ (keys), (key) => [key, value])) });
-__dict_descriptors__.__class__ = { value: dict, writable: true, configurable: true };
+Object.defineProperty (__dict_prototype__, '__class__', { value: dict, writable: true, configurable: true });
 
 // Tuples and sets of any iterable; sets hold tuples by value.
 tuple = (iterable) => Object.assign (Array.from (iterable == null ? [] : __items_of__ (iterable)), { __class__: tuple });
