@@ -2,7 +2,7 @@
 // Mesh arrays extracted as Blender's draw cache extracts its buffers.
 import { gunzipSync } from 'fflate';
 import { files, instantiate, read } from '../port/wasm.js';
-import { DATAFILES } from './datafiles.js';
+import { DATAFILES, NODE_ASSETS } from './datafiles.js';
 import { createMesh } from '../blenkernel/mesh/mesh.js';
 import { BMESH_WASM } from './bmesh-module.js';
 import { ATTRIBUTE_TYPES, DOMAINS, MAIN_NAMES, moduleMesh } from './module-mesh.js';
@@ -14,6 +14,15 @@ const [{ exports: x, threads, threadsError, workers }] = await Promise.all([inst
 // Blender's datafiles (its Essentials asset libraries) at its system directory (ghost-paths.cc), read in once the module
 // starts; what reads assets (the asset menus, object.modifier_add_node_group) waits for them.
 export const datafiles = Promise.all(DATAFILES.filter((file) => !isCatalogs(file)).map(datafile));
+// The node groups of a tree type's Essentials that only its editor lists, read in once that shows; false where there are none
+// or they were asked for before.
+const nodeAssetsAsked = new Set();
+export async function nodeAssets(treeType) {
+  if (!NODE_ASSETS[treeType] || nodeAssetsAsked.has(treeType)) return false;
+  nodeAssetsAsked.add(treeType);
+  await datafile(NODE_ASSETS[treeType]);
+  return true;
+}
 const { withArrays, cString, withString, meshArrays, extractedMesh, attachedMesh, setModifiers, evaluateModifiers } = moduleMesh(x, createMesh);
 // A detached extraction ({counts, buffers}) as the Mesh it was; Blender's modifier stack on a Mesh (modifier-api.cc),
 // whose result's arrays are valid until the next evaluation, with each modifier's error or null.

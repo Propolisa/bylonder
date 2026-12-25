@@ -39,10 +39,9 @@ operators:
   - node.view_all
   - node.link
 code:
-  - src/editors/space_node/main-node-tree.js
+  - src/editors/space_node/node-drawing.js
   - src/editors/space_node/node-editor-controller.js
   - src/editors/space_node/node-add-menu.js
-  - src/editors/space_node/node-buttons.js
   - src/editors/space_node/node-editor.js
   - src/editors/space_node/contexts.js
 tests:
@@ -54,9 +53,9 @@ limits:
 # Geometry Node Editor
 
 The Geometry Node Editor shows the node group of the active object's active Geometry Nodes modifier, as in Blender.
-The tree is Blender's, held in Main, and evaluated by Blender's geometry nodes; the editor reads it through RNA and
-edits it with Blender's own operators, so each edit is an undo step and the 3D Viewport updates
-(`docs/node-editors.md`, decision 10).
+The tree is Blender's, held in Main, evaluated by Blender's geometry nodes and drawn from Blender's own node drawing; the
+mouse and the keys over it run Blender's operators, so each edit is an undo step and the 3D Viewport updates
+(`docs/node-editors.md`, decisions 10 and 12).
 
 [Open in Bylonder](https://propolisa.github.io/bylonder/#example=geometry-node-editor)
 

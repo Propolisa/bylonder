@@ -37,8 +37,9 @@ export function readAuthoredWorld(scene, defaults) {
 const LOOKDEV = { threshold: 10, angle: (0.526 * Math.PI) / 180 };
 
 // `studioLight`: Material Preview's default studio light (its image's URL); `studioImage(url)`: a studio light's pixels
-// as Blender reads them (a function giving a promise of them), null for another image.
-export function createWorldRenderer(scene, { asset = path => path, studioLight, studioImage = () => null } = {}) {
+// as Blender reads them (a function giving a promise of them), null for another image. `loaded()`: after an environment
+// image loaded and was filtered, which the views drew without until then.
+export function createWorldRenderer(scene, { asset = path => path, studioLight, studioImage = () => null, loaded = () => {} } = {}) {
   const authoredTexture = scene.environmentTexture;
   const authoredSkyboxes = scene.meshes.filter(m => m.infiniteDistance && !m.name.startsWith('__'));
   const textures = new Map(authoredTexture ? [['scene', authoredTexture]] : []);
@@ -62,6 +63,7 @@ export function createWorldRenderer(scene, { asset = path => path, studioLight, 
         : /\.exr$/i.test(key) ? new PrefilteredEXRCubeTexture(url, scene, 256)
         : CubeTexture.CreateFromPrefilteredData(url, scene);
       tex.name = key;
+      tex.onLoadObservable.addOnce(loaded);
       textures.set(key, tex);
     }
     return textures.get(key);

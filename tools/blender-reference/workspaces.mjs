@@ -35,6 +35,8 @@ async function openWorkspace(browser, url, { id, template }, options) {
 // Until the views have drawn to rest, or half a minute passed (a software renderer over a heavy material).
 const rested = async (app) => {
   await app.until((b) => b.views.idle, null, 30000).catch(() => {});
+  // The Python Console shows once Python has started.
+  await app.until((b) => !document.querySelector('.dock-content[data-section="console"]')?.clientWidth || document.querySelector('[data-blender="CONSOLE"]'), null, 60000);
   await app.settled();
 };
 

@@ -153,7 +153,7 @@ export function createCompositor(world, { commit = () => {}, notify = console.wa
   const api = {
     get graph() { return graph; },
     get enabled() { return enabled; },
-    // Whether the graph is Main's compositing node group, which the Compositor edits as Blender's (main-node-tree.js).
+    // Whether the graph is Main's compositing node group, which the Compositor edits as Blender's (node-drawing.js).
     get main() { return !!shown; },
     // Main's compositing node group, as Blender's RNA reads it.
     get group() { return shown ? mainScene().compositing_node_group : null; },

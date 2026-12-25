@@ -162,10 +162,7 @@ Typed values, the Global and Local cycling of repeated axis keys and the header 
 Shift A opens Blender's own Add menu (`node_add_menu*.py`, transpiled), with search as you type. On a tree of Main's it adds every node Blender has, on a graph of Babylon's the ones Bylonder runs; Babylon's blocks are in a Babylon sub-menu of each category. See `docs/node-editors.md`.
 
 ## node.select
-Click, Shift click and box selection of nodes work in every Node Editor, by the editor's own pointer handling (`node-editor-controller.js`, after node_select.cc), as do the toolbar's lasso and circle select, not by Blender's operator with its properties.
-
-## node.link
-Dragging from a socket to another links them, replacing a single input's link, by the editor's own pointer handling (`node-editor-controller.js`, after node_relationships.cc), not by Blender's operator.
+On Blender's trees selecting, moving, linking and cutting are Blender's operators in its window, on the nodes as `node_draw.cc` placed them. A graph of Babylon's blocks has no tree for them: there the page picks, moves and links the nodes (`node-editor-controller.js`, after node_select.cc and node_relationships.cc).
 
 ## TIMELINE
 The Timeline and the Dope Sheet run Blender's `space_action` and `editors/animation` code in the module; see `docs/blender-boundary.md` (Animation). Markers are the scene's (Scene.timeline_markers in the module), saved with the animation. The header's mode menu switches between the Dope Sheet, Action Editor, Shape Key Editor, Grease Pencil, Mask and Cache File modes through rna_space.cc's own mode update; The Timeline's summary shows Grease Pencil layers' keys; Bylonder has no shape keys, masks or cache files yet, so those modes list nothing. A Dope Sheet keeps the Timeline's collapsed summary wherever it is opened, as when Blender switches the Timeline's area, so in another area it differs from Blender's new Dope Sheet.

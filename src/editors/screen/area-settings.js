@@ -1,10 +1,10 @@
 // What a screen keeps of an area, by path: its space's settings through RNA (`mode`, `dopesheet.show_only_selected`,
 // `region_3d.view_distance`: the space's own editable values and those of the structs it holds), the data-blocks it shows
 // (`image`: their collection and name, as names outlive a file's reading), which of its regions show
-// (`regions.UI.shown`), the view of each region Blender draws whole (`regions.WINDOW.view`) and its sidebar's tab
-// (`regions.UI.tab`). A screen's areas are described by them (screens.json, file-workspaces.js), and an area several
-// screens share has each one's own (screenSettings). A 3D View's matrices, which its place, rotation and distance give,
-// are left out.
+// (`regions.UI.shown`), the view of each region Blender draws whole (`regions.WINDOW.view`), its sidebar's tab and a side
+// region's width (`regions.UI.tab`, `regions.UI.width`) and its asset shelves' look (`regions.ASSET_SHELF.shelves`). A
+// screen's areas are described by them (screens.json, file-workspaces.js), and an area several screens share has each
+// one's own (screenSettings). A 3D View's matrices, which its place, rotation and distance give, are left out.
 import { AttributeError, isinstance, py_TypeError, tuple } from '../../bl_py/org.transcrypt.__runtime__.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, inPythonContext, pointerOf, structNames } from '../../python/bpy_rna.js';
@@ -65,6 +65,13 @@ const REGION_SETTINGS = {
   view: {
     get: ({ type }, region) => (DRAWN.includes(type) ? withArrays([new Float32Array(VIEW_LENGTH)], ([p]) => (x.wm_region_view(region, p) ? plain(new Float32Array(x.memory.buffer, p >>> 0, VIEW_LENGTH)) : null)) : null),
     set: (region, view) => withArrays([Float32Array.from(view)], ([p]) => x.wm_region_view_set(pointer(contextStruct()), region, p)),
+  },
+  // A side region's width, 0 for its type's.
+  width: { get: ({ alignment }, region) => (['LEFT', 'RIGHT'].includes(alignment) ? x.wm_region_sizex(region) : null), set: (region, width) => x.wm_region_sizex_set(region, width) },
+  // Its asset shelves' preview sizes, names and rows, each with its type's idname before them.
+  shelves: {
+    get: (_, region) => { const shelves = JSON.parse(cString(x.wm_region_shelves(region))); return shelves.length ? shelves : null; },
+    set(region, shelves) { for (let i = 0; i < shelves.length; i += 4) withString(shelves[i], (p) => x.wm_region_shelf_set(region, p, ...shelves.slice(i + 1, i + 4))); },
   },
   tab: { get: ({ type }, region) => (type === 'UI' && cString(x.wm_region_category(region))) || null, set: (region, tab) => withString(tab, (p) => x.wm_region_category_set(region, p)) },
 };

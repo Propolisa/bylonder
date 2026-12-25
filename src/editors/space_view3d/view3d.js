@@ -230,7 +230,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   // Solid and Wireframe as Blender's space has them: Solid's Lighting (Studio, MatCap or Flat; the MatCap's images read
   // when it changes), its Single color and Backface Culling, and the background (its Theme, World or Viewport color,
   // display linear as overlay_background.hh draws it).
-  let matcapShown = null, viewBackground = background;
+  let matcapShown = null, viewBackground = background, studioDrawn = null;
   // Solid and Wireframe anti-alias as Blender's Workbench does (workbench_effect_antialiasing.cc): the view's samples,
   // jittered, added up by a film of the view's camera (render/film.js), as many as Preferences > Viewport >
   // Anti-Aliasing asks (U.viewport_aa; Off and FXAA draw one).
@@ -329,9 +329,12 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
       cameraBorder.classList.toggle('passepartout', frame.passepartout > 0);
       cameraBorder.classList.toggle('guides', !!state.overlays);
     }
-    world.beforeViewRender({ rendered, sceneWorld, preview: !!film && (view.preview || studioWorld), background, compositor: view.wantsCompositor, frame, studio: {
-      viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
-      intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: studioWorld } });
+    const studio = { viewRotation: state.use_studiolight_view_rotation, rotateZ: state.studiolight_rotate_z, light: studioLightURL(state.studio_light) ?? undefined,
+      intensity: state.studiolight_intensity, opacity: state.studiolight_background_alpha, blur: state.studiolight_background_blur, preview: studioWorld };
+    // The view's samples start again with its studio light's settings, as EEVEE's do.
+    if (JSON.stringify(studio) !== studioDrawn) { studioDrawn = JSON.stringify(studio); film?.reset(); }
+    world.beforeViewRender({ rendered, sceneWorld, preview: !!film && (view.preview || studioWorld), background, compositor: view.wantsCompositor, frame, studio });
+    ctx.lookdevSpheres.use(view.preview && state.overlays && state.show_look_dev ? { camera: view.camera, size: [width, height], ...regions.covered() } : null);
     // Rendered and Material Preview draw the overlays after the film (and the compositor), as Blender does; a compositor graph of Babylon's own
     // that draws the scene has no pass for them.
     ctx.overlays.setEnabled(state.overlays && (!rendered || !!film), state);
@@ -342,6 +345,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     if (authored) scene.clearColor = authored;
     authored = null;
     overlaysDrawn?.(); materialsDrawn?.();
+    ctx.lookdevSpheres.use(null);
     overlaysDrawn = materialsDrawn = null;
   };
   view.tick = () => {

@@ -40,10 +40,11 @@ const ffmpegRun = (...args) => execFileSync(ffmpeg, ["-y", "-loglevel", "error",
 if (wanted("steps")) await record("compositor", { size: SIZE }, async (r) => {
   const { app, page } = r;
   await workspace(r, "compositing");
-  // New: Blender's new compositing node group, Render Layers into the Group Output, the render on the backdrop.
+  // New: Blender's new compositing node group, Render Layers into the Group Output; Backdrop: the render behind it.
   await r.gif("new", AREA, async () => {
-    await app.locator(AREA).getByRole("button", { name: "New" }).first().click();
+    await app.locator(`.dock-heading [data-blender="node.new_compositing_node_group"]`).click();
     await nodes(r, "CompositorNodeRLayers").waitFor();
+    await app.locator('.dock-heading [data-blender="show_backdrop"]').click();
     await app.settled();
     await frameAll(r);
   }, { hold: 2000, part: [0.22, 0, 0.78, 1] });

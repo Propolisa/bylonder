@@ -62,7 +62,7 @@ if (wanted("steps")) await record("shader-nodes", { size: SIZE }, async (r) => {
   });
   await workspace(r, "shading");
   await r.gif("land-and-sea", undefined, async () => {
-    await app.frame().getByRole("button", { name: "New Material" }).click();
+    await app.locator('.dock-heading [data-blender="material.new"]').click();
     const nodes = (idname) => app.frame().locator(`[data-node="${idname}"]`);
     await nodes("ShaderNodeOutputMaterial").waitFor();
     await addNode(r, "Texture Coordinate", 0.03, 0.2);

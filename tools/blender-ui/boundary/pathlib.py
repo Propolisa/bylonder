@@ -9,6 +9,9 @@ class Path:
     def __str__(self):
         return self.path
 
+    def __eq__(self, other):
+        return isinstance(other, Path) and self.path == other.path
+
     def __truediv__(self, other):
         return Path(self.path, str(other))
 

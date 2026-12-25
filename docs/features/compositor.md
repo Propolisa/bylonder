@@ -51,7 +51,7 @@ code:
   - src/nodes/blender/compositor-nodes.js
   - src/nodes/blender/compositor-io.js
   - src/nodes/blender/gpu-graph.js
-  - src/editors/space_node/main-node-tree.js
+  - src/editors/space_node/node-drawing.js
   - src/editors/space_node/compositor-backdrop.js
   - tools/blender-port/wasm/compositor-api.cc
   - tools/blender-port/wasm/gpu-material-api.cc
@@ -93,7 +93,7 @@ tree and render.
 ## Steps
 
 1. **A compositing node group.** Click the Compositing tab and New in the Compositor: Blender's new node group,
-   Render Layers into the Group Output. The backdrop shows the render through the camera.
+   Render Layers into the Group Output. Backdrop in the header shows the render through the camera behind the nodes.
 
    ![Compositing > New](../media/features/compositor/new.gif)
 

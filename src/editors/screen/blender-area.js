@@ -10,10 +10,11 @@ import { blenderWindow, edited, registerArea, runWindow, tick, ticking, windowMo
 import { inArea, invokeOperator, unavailableReason } from '../../windowmanager/wm-operators.js';
 import { report as windowReport } from '../../windowmanager/wm-reports.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
-import { regionHeader, regionLayout, regionPanels, panelClosedSet } from '../interface/ui-tree.js';
+import { regionHeader, regionLayout, regionPanels, panelClosedSet, viewItemDrag } from '../interface/ui-tree.js';
 import { icon } from '../interface/layout-view.js';
 import { BlockView, keepDrawn, PanelsView, sidebarView } from '../interface/block-view.js';
 import { createToolbar } from '../space_view3d/view3d-toolbar.js';
+import { blenderButton } from '../animation/keyframing-button.js';
 import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { contextStruct, idStruct, inPythonContext, structNames } from '../../python/bpy_rna.js';
 import { operatorIdname } from '../../makesrna/rna.js';
@@ -40,8 +41,12 @@ const REGION_KEYMAPS = {
 };
 const ONE_REGION = new Set(['Clip Editor', 'Clip Graph Editor', 'Clip Dopesheet Editor', 'Sequencer', 'Preview']);
 
-// The spaces with zoom and pan buttons over their main region (VIEW2D_GGT_navigate_impl), by their operators' prefix.
-const NAVIGATE = { IMAGE_EDITOR: 'image', CLIP_EDITOR: 'clip' };
+// The spaces with zoom and pan buttons over a region (VIEW2D_GGT_navigate_impl), with their operators.
+const NAVIGATE = {
+  IMAGE_EDITOR: { region: RGN_TYPE_WINDOW, zoom: 'image.view_zoom', pan: 'image.view_pan' },
+  CLIP_EDITOR: { region: RGN_TYPE_WINDOW, zoom: 'clip.view_zoom', pan: 'clip.view_pan' },
+  SEQUENCE_EDITOR: { region: RGN_TYPE_PREVIEW, zoom: 'view2d.zoom', pan: 'view2d.pan' },
+};
 
 const { exports: x, withString } = blenderModule;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -72,12 +77,11 @@ const tellError = (error) => windowReport('ERROR', error.message ?? String(error
 //   edited(): after an operator that ends or runs in it, or a button, changed its data; context: what the page's own operators read of it as the
 //   context area (wm-operators.js); window: whether it is in a window of its own (wm-areas.js keeps);
 //   respaced: its space's refresh runs before each redraw (the Graph Editor's sets its curves' colors, which undo reads
-//   again); pageMain: the page draws the main region (drawn(main) then does) and takes its input, Blender's window only while an
-//   operator runs modally; changed(name): after a button's edit, in place of an undo step; runs(run): runs an operator of
-//   its menus and buttons; adjust(tree): a menu before it opens (tree-menu.js); headerTrees(trees), headerEnd(): the
-//   header's layouts as the editor shows them, and what it adds after them.
+//   again); pageMain: the page draws the main region (drawn(main) then does), and pageInput() tells whether it takes its
+//   input too, Blender's window only while an operator runs modally; adjust(tree): a menu before it opens (tree-menu.js);
+//   headerTrees(trees), headerEnd(): the header's layouts as the editor shows them, and what it adds after them.
 export function mountBlenderArea(section, { uiType, header: headerHost, without = [], place = null, init = () => {}, drawn = () => {}, finished = () => {}, edited: changedData = () => {}, report = tellError, context: own = {}, window = false,
-  respaced = false, pageMain = false, changed = null, runs = (run) => run(), adjust, headerTrees: shownTrees = (trees) => trees, headerEnd = () => null }) {
+  respaced = false, pageMain = false, pageInput = () => false, adjust, headerTrees: shownTrees = (trees) => trees, headerEnd = () => null }) {
   const { spacetype, subtype } = editorType(uiType);
   const area = markRaw(blenderWindow().area(spacetype, subtype));
   const inOwnArea = (fn) => area.inContext(RGN_TYPE_WINDOW, (C) => withContextArea(C, fn)), settle = screenSettings(inOwnArea);
@@ -210,7 +214,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     ...own,
   };
   const run = (idname, props = {}, event = {}) => {
-    runs(() => inArea(context, () => invokeOperator(idname, props, event)));
+    inArea(context, () => invokeOperator(idname, props, event));
     // The events it queued (the File Browser's execute) are handled now, as after the window's own input.
     tick();
     refresh();
@@ -222,12 +226,19 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     get edits() { return state.revision; },
     refresh,
     // An operator's File Browser edits the operator, no data.
-    undoPush: (label, button) => { if (changed) { changed(label); refresh(); } else if (!window && makesUndo(button)) edited(changedData); },
+    undoPush: (label, button) => { if (!window && makesUndo(button)) edited(changedData); },
     adjust,
     unavailable: (idname) => inArea(context, () => unavailableReason(idname)),
     run,
     keys: (idname, props) => blenderKeys(keymapNames(), idname, props),
     panelClosed: (id, closed) => area.inContext(type, (C) => panelClosedSet(C, id, closed)),
+    // The operator an item's drag calls runs from there; any other drag (an asset's) goes on in Blender's window, which drops it.
+    dragged(b, e) {
+      const call = area.inContext(type, (C) => viewItemDrag(C, b));
+      if (call) run(call.operator, Object.fromEntries(Object.entries(call.properties).filter(([, value]) => value !== null)), { type: 'leftmouse', value: 'PRESS', x: e.clientX, y: e.clientY, clientX: e.clientX, clientY: e.clientY, invoke: true });
+      else section.setPointerCapture(e.pointerId);
+    },
+    button: (b) => blenderButton(area, type, b, () => { if (!window && makesUndo(b)) edited(changedData); refresh(); }),
     report,
   }));
   // Blender's scripts in a region's context: fn(context).
@@ -282,6 +293,17 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   };
   // A drawn region draws again at each size it gets (a region beside it opened or closed).
   const drawnSize = new ResizeObserver(() => drawMain());
+  // A press invokes the button's operator as its gizmo does, which runs in Blender's window until the release.
+  const navigate = (idname, props = {}) => ({ 'data-blender': idname, type: 'button', class: 'bl-icon-button', onPointerdown: (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    section.setPointerCapture(e.pointerId);
+    runWindow((w) => { w.event('pointermove', [e.clientX, e.clientY]); return w.invoke(area, idname, props, NAVIGATE[name].region); }, { area: context, status: () => area.status });
+  } });
+  const navigation = () => made && python(({ space_data: data }) => data.show_gizmo && data.show_gizmo_navigate) && h('div', { class: 'bl-ui bl-area-layout nav-buttons is-2d' }, [
+    h('button', { ...navigate(NAVIGATE[name].zoom, { use_cursor_init: false }), title: 'Zoom in/out in the view (drag)' }, icon('VIEW_ZOOM')),
+    h('button', { ...navigate(NAVIGATE[name].pan), title: 'Move the view (drag)' }, icon('VIEW_PAN')),
+  ]);
   // A region drawn whole: Blender's drawing over what Babylon draws under it.
   const canvas = (type, className, style) => h('div', { key: type, class: className, style, ref: (refs[type] ??= (el) => {
     if (el && el !== elements[type]) {
@@ -291,16 +313,18 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     elements[type] = el;
   }) }, [renames[type] && renameField(type, renames[type]), ...(laidOver[type] ?? []).map(({ rect: [x0, , x1, y1], layout: trees, bottom }) => h('div', {
     class: 'bl-area-layout absolute z-1 flex items-center', style: { left: x0 + 'px', top: bottom - y1 + 'px', width: x1 - x0 + 'px' },
-  }, trees.map((tree) => h(BlockView, { tree: tree.kind === 'root' ? { ...tree, kind: 'placed' } : tree, ui: regionUI(type) }))))]);
+  }, trees.map((tree) => h(BlockView, { tree: tree.kind === 'root' ? { ...tree, kind: 'placed' } : tree, ui: regionUI(type) })))), NAVIGATE[name]?.region === type && navigation()]);
   // A region of panels (ED_region_panels), a side one's with the tabs of its categories where it has some.
   const panels = (type) => region(type, ['bl-ui relative flex min-w-0 flex-1 bg-region', regionOf(type).edge === 'left' && 'bl-left-region flex-row-reverse'], () => {
     const laidOut = area.inContext(type, (C) => regionPanels(C));
     return regionOf(type).units && laidOut.categories?.length ? sidebarView(regionUI(type)) : [h('div', { class: 'min-w-0 flex-1 overflow-y-auto' }, [h(PanelsView, { panels: laidOut.panels, ui: regionUI(type) })])];
   });
-  const side = ({ type, units }) => {
+  const wide = ({ units }) => units && { width: `calc(var(--bl-row) * ${units})` };
+  const side = (each) => {
+    const { type } = each;
     if (type === RGN_TYPE_TOOL_HEADER) return h('div', { class: 'bl-area-bar flex h-(--bl-header-h) shrink-0 bg-header' }, [bar(type)]);
     if (type === RGN_TYPE_TOOLS && toolbar) return h('div', { key: 'toolbar', class: 'bl-area-view relative shrink-0 bg-region', style: { width: toolbar.el.style.width }, ref: (el) => { if (el && toolbar.el.parentElement !== el) el.append(toolbar.el); } });
-    const width = units && { width: `calc(var(--bl-row) * ${units})` };
+    const width = wide(each);
     if (DRAWN.includes(type)) return canvas(type, ['relative shrink-0 overflow-hidden', type === RGN_TYPE_PREVIEW && 'flex-1'], width ?? (type === RGN_TYPE_SCRUBBING && { height: `${heights[type]}px` }));
     return h('div', { key: type, class: 'bl-area-side flex shrink-0', style: width }, [panels(type)]);
   };
@@ -315,17 +339,6 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       return trees.map((tree) => h(BlockView, { tree, ui: regionUI(RGN_TYPE_ASSET_SHELF) }));
     }, { height: `${heights[RGN_TYPE_ASSET_SHELF]}px` }),
   ]);
-  // A press invokes the button's operator as its gizmo does, which runs in Blender's window until the release.
-  const navigate = (idname) => ({ 'data-blender': idname, type: 'button', class: 'bl-icon-button', onPointerdown: (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    section.setPointerCapture(e.pointerId);
-    runWindow((w) => { w.event('pointermove', [e.clientX, e.clientY]); return w.invoke(area, idname, { use_cursor_init: false }); }, { area: context, status: () => area.status });
-  } });
-  const navigation = () => made && NAVIGATE[name] && shown(RGN_TYPE_WINDOW) && python(({ space_data: data }) => data.show_gizmo && data.show_gizmo_navigate) && h('div', { class: 'bl-ui bl-area-layout nav-buttons is-2d' }, [
-    h('button', { ...navigate(`${NAVIGATE[name]}.view_zoom`), title: 'Zoom in/out in the view (drag)' }, icon('VIEW_ZOOM')),
-    h('button', { ...navigate(`${NAVIGATE[name]}.view_pan`), title: 'Move the view (drag)' }, icon('VIEW_PAN')),
-  ]);
   const over = (type) => shown(type) && regionOf(type).overlap;
   // Some views of a space show its preview region in place of the main one (the Movie Clip Editor's graph).
   const preview = () => shown(RGN_TYPE_PREVIEW) && !regionOf(RGN_TYPE_PREVIEW).edge;
@@ -337,19 +350,19 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       if (toolbar) toolbar.el.hidden = !shown(RGN_TYPE_TOOLS);
       layout();
       const headerView = headerHost === false ? [] : [bar(RGN_TYPE_HEADER), headerEnd()];
-      return h('div', { class: 'bl-ui flex h-full min-h-0 flex-col', 'data-blender': name, 'data-editor': uiType }, [
+      return h('div', { class: 'bl-ui flex h-full min-h-0 select-none flex-col', 'data-blender': name, 'data-editor': uiType }, [
         ...(headerHost ? [h(Teleport, { to: headerHost }, headerView)] : headerView),
         h('div', { class: 'relative flex min-h-0 flex-1' }, [
           ...along('left'),
           h('div', { class: 'flex min-w-0 flex-1 flex-col' }, [
             ...along('top'),
-            h('div', { key: 'view', class: ['bl-area-view relative min-h-0 flex-1 overflow-hidden', over(RGN_TYPE_TOOL_HEADER) && 'tool-header-shown', !shown(RGN_TYPE_WINDOW) && !preview() && 'hidden'],
+            h('div', { key: 'view', class: ['bl-area-view relative min-h-0 flex-1 overflow-hidden', over(RGN_TYPE_TOOL_HEADER) && 'tool-header-shown', over(RGN_TYPE_UI) && 'sidebar-shown', !shown(RGN_TYPE_WINDOW) && !preview() && 'hidden'],
+              style: over(RGN_TYPE_UI) && { '--bl-sidebar-w': wide(regionOf(RGN_TYPE_UI)).width },
               ref: (el) => { if (toolbar && regionOf(RGN_TYPE_TOOLS).overlap && el && toolbar.el.parentElement !== el) el.append(toolbar.el); } }, [
               canvas(RGN_TYPE_WINDOW, ['bl-area-main absolute inset-0', !shown(RGN_TYPE_WINDOW) && 'invisible']),
               preview() ? canvas(RGN_TYPE_PREVIEW, 'bl-area-main absolute inset-0') : null,
               over(RGN_TYPE_TOOL_HEADER) ? region(RGN_TYPE_TOOL_HEADER, 'bl-ui bl-tool-header', () => headerTrees(RGN_TYPE_TOOL_HEADER, 'top')) : null,
-              over(RGN_TYPE_UI) ? region(RGN_TYPE_UI, 'bl-ui bl-sidebar', () => sidebarView(regionUI(RGN_TYPE_UI))) : null,
-              navigation() || null,
+              over(RGN_TYPE_UI) ? region(RGN_TYPE_UI, 'bl-ui bl-sidebar', () => sidebarView(regionUI(RGN_TYPE_UI)), wide(regionOf(RGN_TYPE_UI))) : null,
               shelf() || null,
               shown(RGN_TYPE_HUD) ? region(RGN_TYPE_HUD, 'bl-area-layout bl-hud', () => [redoPanel(regionUI(RGN_TYPE_HUD))], redoPlace({ toolbar: regionOf(RGN_TYPE_TOOLS)?.overlap && toolbar?.el, shelf: elements[RGN_TYPE_ASSET_SHELF]?.parentElement })) : null,
             ]),
@@ -365,12 +378,14 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   app.mount(section);
   setPlace(place);
   const inLayout = (e) => !!e.target.closest?.('.bl-area-layout');
+  // Over the buttons in a drawn region the view still zooms and pans, and the pointer's place is Blender's too.
+  const throughLayout = (e) => e.type === 'wheel' || e.button === 1 || (e.type === 'pointermove' && !(e.buttons & 1));
   const drawnAt = (e) => !inLayout(e) && DRAWN.find((type) => elements[type]?.contains(e.target));
   // Keys go to the area under the pointer, as Blender's do.
   section.tabIndex = -1;
   const entered = () => { if (!section.contains(document.activeElement)) section.focus({ preventScroll: true }); };
   // A drag in a drawn region keeps going to Blender off the area; the other regions' buttons take their own clicks.
-  const pressed = (e) => { if (!pageMain && drawnAt(e)) section.setPointerCapture?.(e.pointerId); };
+  const pressed = (e) => { if (!pageInput() && drawnAt(e)) section.setPointerCapture?.(e.pointerId); };
   const noMenu = (e) => e.preventDefault();
   // Its screen's settings, each time the screen is switched to (screen/dock.js).
   const placed = ({ detail }) => setPlace(detail);
@@ -390,7 +405,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     context,
     window,
     layout,
-    takes: (native) => (!pageMain || !!windowModal()) && (!(native instanceof MouseEvent) || (!inLayout(native) && !pageRegions().some((element) => element?.contains(native.target)))),
+    takes: (native) => (!pageInput() || !!windowModal()) && (!(native instanceof MouseEvent) || ((!inLayout(native) || throughLayout(native)) && !pageRegions().some((element) => element?.contains(native.target)))),
     button: (native) => { const type = !pageMain && native.button === 0 && drawnAt(native); return !!type && type !== RGN_TYPE_WINDOW && pressDrawn(type, native); },
     // A region with no element yet is one that starts to show.
     redraw: (types) => (types.some((type) => !DRAWN.includes(type) || !elements[type]) ? refresh() : drawMain()),

@@ -10,7 +10,6 @@ import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { contextStruct, idStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import { Window, loadKeyconfig, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_FOOTER } from '../src/windowmanager/wm-window.js';
 import { regionPanels } from '../src/editors/interface/ui-tree.js';
-import { createMainNodeTree } from '../src/editors/space_node/main-node-tree.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { sceneMain } from './scene-main.js';
 import { ID_MA } from '../src/blenkernel/main-view.js';
@@ -79,9 +78,9 @@ assert.equal(box.getTotalVertices(), 0, 'the evaluated geometry has no mesh');
 
 // A link from the Group Input's empty socket to Radius makes Radius a group input, which the modifier shows as its
 // input in Properties > Modifiers; its value there sizes the points.
-const editorTree = createMainNodeTree(group, { changed: () => sync.redraw() }), editorNode = (type) => editorTree.nodes().find((n) => n.blender === type);
-const extend = editorNode('NodeGroupInput').outputs.find((s) => s.id === '__extend__');
-assert(editorTree.link(extend.point, editorNode('GeometryNodeMeshToPoints').inputs.find((s) => s.id === 'Radius').point));
+const socketOf = (node, side, id) => [...[...group.nodes].find((n) => n.bl_idname === node)[side]].find((s) => s.identifier === id);
+assert(group.links.new(socketOf('NodeGroupInput', 'outputs', '__extend__'), socketOf('GeometryNodeMeshToPoints', 'inputs', 'Radius'), true, true));
+sync.redraw();
 const radius = [...group.interface.items_tree].find((item) => item.name === 'Radius');
 assert.equal(radius?.in_out, 'INPUT', 'Radius is a group input');
 assert.equal(modifier.properties.inputs[radius.identifier].value, 0.25, 'with the value its socket had');

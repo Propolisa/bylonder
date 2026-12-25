@@ -20,8 +20,6 @@
 #include "IMB_colormanagement.hh"
 #include "BKE_idprop.hh"
 #include "BKE_modifier.hh"
-#include "BKE_node.hh"
-#include "BKE_node_runtime.hh"
 #include "BKE_preview_image.hh"
 #include "BKE_screen.hh"
 #include "BLI_listbase.h"
@@ -32,7 +30,6 @@
 #include "BLI_rect.h"
 #include "BLI_string.h"
 #include "DNA_modifier_types.h"
-#include "DNA_node_types.h"
 #include "DNA_object_types.h"
 #include "DNA_screen_types.h"
 #include "DNA_view3d_types.h"
@@ -684,6 +681,9 @@ std::string block_layout_json(const Block *block, rctf *r_rect)
   return out.str() + ']';
 }
 
+/* The layouts recorded of blocks a region laid out and did not draw (a node out of view), which go with their region. */
+void block_layouts_forget() { recorded.clear(); }
+
 /* A number button a region's code places in a block without a layout (a channel's slider), as a row of its own. */
 std::string number_layout_json(Button *but)
 {
@@ -721,6 +721,8 @@ struct Popup {
   ARegion *region;
   /* An enum menu's items return their value through it to the button that opened it. */
   std::unique_ptr<PopupBlockHandle> handle;
+  PointerRNA opener;
+  PropertyRNA *opener_prop = nullptr;
   /* What a popup block's buttons read until the popup goes, and what frees it; whether one of them closed it. */
   void *arg = nullptr;
   FreeArgFunc arg_free = nullptr;
@@ -994,32 +996,6 @@ EXPORT(ui_region_layout) const char *ui_region_layout(bContext *C)
 
 /* Node bodies. */
 
-/* A node's buttons as its editor lays them out (node_draw.cc node_update_basis_buttons: its type's draw_buttons, in
- * the node's width), or an empty string for a node that draws none. The page edits what they show through RNA, so
- * the block goes once written. */
-EXPORT(ui_node_buttons) const char *ui_node_buttons(bContext *C, bNodeTree *ntree, bNode *node)
-{
-  static std::string json;
-  if (!node->typeinfo->draw_buttons || !(node->flag & NODE_OPTIONS)) {
-    return "";
-  }
-  PointerRNA nodeptr = RNA_pointer_create_discrete(&ntree->id, RNA_Node, node);
-  Block *block = block_begin(C, CTX_data_scene(C), CTX_wm_window(C), nullptr, "node_buttons", EmbossType::Emboss);
-  Layout &layout = block_layout(block, LayoutDirection::Vertical, LayoutType::Panel, 0, 0, node->width - U.widget_unit, 0, 0, style_get_dpi());
-  if (node->is_muted()) {
-    layout.active_set(false);
-  }
-  layout.context_ptr_set("node", &nodeptr);
-  node->typeinfo->draw_buttons(layout, C, &nodeptr);
-  block_align_end(block);
-  block_layout_resolve(block);
-  block_end(C, block);
-  json = block_json(block, "node");
-  recorded.erase(block);
-  block_free(C, block);
-  return json.c_str();
-}
-
 /* Menus and popovers. */
 
 /* The block ended in the context it was made in, where its operator buttons poll. */
@@ -1088,35 +1064,41 @@ EXPORT(menu_type_label) const char *menu_type_label(const char *name)
 /* Whether a button JS names is still one of a live block's: the context region's, or any region of the window's screen,
  * its areas' or its menus' and popups'. A layout drawn again frees the buttons a page may still show, so a click on one
  * is dropped rather than read from freed memory. */
-static bool button_live(const bContext *C, const Button *but)
+static Button *button_find(const bContext *C, const FunctionRef<bool(const Button &)> matches)
 {
-  const auto in_region = [&](const ARegion &region) {
+  const auto in_region = [&](const ARegion &region) -> Button * {
     for (const Block &block : region.runtime->uiblocks) {
       for (const std::unique_ptr<Button> &held : block.buttons_ptrs) {
-        if (held.get() == but) {
-          return true;
+        if (matches(*held)) {
+          return held.get();
         }
       }
     }
-    return false;
+    return nullptr;
   };
-  if (const ARegion *region = CTX_wm_region(C); region && in_region(*region)) {
-    return true;
+  if (const ARegion *region = CTX_wm_region(C)) {
+    if (Button *but = in_region(*region)) {
+      return but;
+    }
   }
   const bScreen *screen = window_screen(C);
   for (const ScrArea &area : screen->areabase) {
     for (const ARegion &region : area.regionbase) {
-      if (in_region(region)) {
-        return true;
+      if (Button *but = in_region(region)) {
+        return but;
       }
     }
   }
   for (const ARegion &region : screen->regionbase) {
-    if (in_region(region)) {
-      return true;
+    if (Button *but = in_region(region)) {
+      return but;
     }
   }
-  return false;
+  return nullptr;
+}
+static bool button_live(const bContext *C, const Button *but)
+{
+  return button_find(C, [&](const Button &each) { return &each == but; }) != nullptr;
 }
 
 EXPORT(ui_button_menu) const char *ui_button_menu(bContext *C, Button *but)
@@ -1144,7 +1126,8 @@ EXPORT(ui_button_menu) const char *ui_button_menu(bContext *C, Button *but)
       Popup &popup = *popup_of(block);
       popup.handle = std::make_unique<PopupBlockHandle>();
       popup.handle->region = popup.region;
-      popup.handle->popup_create_vars.but = but;
+      popup.opener = but->rnapoin;
+      popup.opener_prop = but->rnaprop;
       block->handle = popup.handle.get();
     }
     /* The button's context goes with what it opens (ui_popup_menu_create_block): a collection's sub-menu of Move to
@@ -1219,10 +1202,14 @@ EXPORT(ui_button_press) int ui_button_press(bContext *C, Button *but, int value)
   }
   button_applied(C, but);
   button_update(but);
-  /* A menu item's value goes to the menu button that opened it (handle_button_return_submenu). */
+  /* A menu item's value goes to the menu button that opened it (handle_button_return_submenu), by what it edits: its
+   * region may have drawn again since. */
   if (but->type == ButtonType::ButMenu && but->block->handle) {
-    Button *opener = but->block->handle->popup_create_vars.but;
-    if (opener && button_live(C, opener) && opener->type == ButtonType::Menu) {
+    const Popup *popup = popup_of(but->block);
+    Button *opener = button_find(C, [&](const Button &each) {
+      return each.type == ButtonType::Menu && each.rnaprop == popup->opener_prop && each.rnapoin.data == popup->opener.data;
+    });
+    if (opener) {
       button_value_set(opener, double(but->block->handle->retvalue));
       button_applied(C, opener);
       button_update(opener);
@@ -1372,7 +1359,7 @@ static Vector<SearchItem> search_items(bContext *C, ButtonSearch *but, const cha
   alignas(8) static char empty[256] = {};
   Vector<SearchItem> items;
   listed = &items;
-  but->items_update_fn(C, but->arg, text, reinterpret_cast<SearchItems *>(empty), !but->changed);
+  but->items_update_fn(C, but->arg, text, reinterpret_cast<SearchItems *>(empty), !*text);
   listed = nullptr;
   return items;
 }

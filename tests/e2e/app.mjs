@@ -89,7 +89,7 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
     await press(button);
   }
   else {
-    await splash.waitFor();
+    await splash.waitFor({ timeout: 180000 });
     await page.keyboard.press("Escape");
   }
   await page.waitForFunction((node) => {

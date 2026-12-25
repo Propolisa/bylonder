@@ -4,7 +4,7 @@
 // (babylon/*-blocks.js).
 import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { registerMenu } from '../../python/bpy_interface.js';
-import { spaceStruct } from './node-buttons.js';
+import { spaceStruct } from './node-drawing.js';
 import { AnimArea, RGN_TYPE_WINDOW } from '../animation/anim-area.js';
 import { menuTree, inMenuMode, MENU_SEARCH, MENU_POPUP } from '../interface/ui-tree.js';
 import { menuEntries, treeMenu } from '../interface/tree-menu.js';
@@ -36,7 +36,7 @@ const label = (name) => name.replace(/Block$/, '').replace(/([a-z0-9])([A-Z])/g,
 
 // A Babylon sub-menu at the end of each Blender category Babylon has blocks for, as an add-on adds its own menus.
 const babylonMenus = new Set();
-function addBabylonMenus(tree) {
+export function addBabylonMenus(tree) {
   for (const [category, catalogs] of Object.entries(BABYLON_CATEGORIES[tree.kind] ?? {})) {
     const menu = `${category}_babylon`;
     const names = catalogs.flatMap((c) => tree.catalog.categories[c] ?? []);
@@ -54,9 +54,9 @@ const buttons = (node) => (node.kind === 'button' ? [node] : (node.children ?? [
 const added = (tree) => new Set([...Object.keys(tree.blenderClasses), 'NodeReroute', 'NodeFrame', ...Object.values(tree.catalog.categories).flat()]);
 export function greyMissingNodes(menu, tree) {
   addBabylonMenus(tree);
-  const types = added(tree), runs = tree.runs ?? ((type) => types.has(type));
+  const types = added(tree);
   // A graph of Babylon's own is no tree of Blender's, whose poll asks for one: what it runs is all that counts.
-  buttons(menu).forEach((b) => { if (b.operator === 'node.add_node') b.disabled = !runs(b.properties?.type) || (!!tree.operate && !!b.disabled); });
+  buttons(menu).forEach((b) => { if (b.operator === 'node.add_node') b.disabled = !types.has(b.properties?.type); });
 }
 
 // The region contract the editor's menus run through: its area's (blender-area.js), or for an editor without one an
@@ -67,11 +67,9 @@ function addMenuUI(editor) {
   addBabylonMenus(tree);
   if (editor.menuUI) return editor.menuUI;
   if (areas.has(editor)) return areas.get(editor);
-  const area = tree.area ?? new AnimArea(blenderMain(), SPACE_NODE);
-  if (!tree.area) {
-    area.layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
-    spaceStruct(area).tree_type = TREE_TYPES[tree.kind];
-  }
+  const area = new AnimArea(blenderMain(), SPACE_NODE);
+  area.layout(RGN_TYPE_WINDOW, 0, 0, 800, 600);
+  spaceStruct(area).tree_type = TREE_TYPES[tree.kind];
   const ui = {
     inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn),
     runs: (idname) => idname === 'node.add_node' || SEARCH.has(idname),

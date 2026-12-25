@@ -208,7 +208,8 @@ Collections, Select, Active Collection and the others), as Blender's File Browse
 Blender's Essentials asset libraries are its datafiles (`tools/blender-port/datafiles.py` copies them from a Blender
 install at the manifest's tag into `src/bmesh/datafiles/`; the node groups, the curve and mesh sculpt brushes): the module's realm puts them in its file system at Blender's
 system directory (`ghost-paths.cc`), and Blender's asset system reads them as it reads its install: the asset list,
-its indexer (index files in the caches directory) and catalogs, then `object.modifier_add_node_group` and
+its indexer (index files in the caches directory) and catalogs. The Compositor's and the Shader Editor's libraries are
+fetched when their editor first shows (`nodeAssets`, `bmesh-wasm.js`). Then `object.modifier_add_node_group` and
 `object.curves_empty_hair_add` append or link the node groups. The Add Modifier menu's asset catalogs are Blender's C
 menu (`OBJECT_MT_modifier_add_root_catalogs`). Blender's geometry nodes evaluate the Geometry Nodes modifier in Main:
 fields, zones, closures, bundles and simulation zones (Hair Dynamics' XPBD solver). A frame jumped to steps the

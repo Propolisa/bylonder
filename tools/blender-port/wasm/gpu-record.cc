@@ -600,13 +600,16 @@ class RecordUniformBuf : public UniformBuf {
   const void *bytes() const { return bytes_.data(); }
 };
 
+class RecordStorageBuf;
+
 /* port-override: the textures bound to each sampler and image unit, which each dispatch records. */
 class RecordStateManager : public StateManager {
  public:
   Map<int, std::string> samplers, images;
-  /* What a region's draw samples and reads: the first unit's texture, the uniform buffers by slot. */
+  /* What a region's draw samples and reads: the first unit's texture, the uniform and storage buffers by slot. */
   const RecordTexture *first_texture = nullptr;
   Map<int, const RecordUniformBuf *> uniform_buffers;
+  Map<int, const RecordStorageBuf *> storage_buffers;
 
   void apply_state() override {}
   void force_state() override {}
@@ -767,6 +770,9 @@ void RecordBatch::draw(int vertex_first, int vertex_count, int /*instance_first*
 {
   const VertBuf *vertices = verts[0];
   if (!vertices) {
+    /* Its shader makes the vertices (a node's sockets). */
+    static const GPUVertFormat none = {};
+    region_draw({prim_type, none, nullptr, 0, {}, instance_count});
     return;
   }
   Vector<int> elements(vertex_count);
@@ -890,12 +896,22 @@ void region_begin(int winx, int winy)
 
 void region_end() { region_context().texture_pool->reset(true); }
 
-/* port-override: a storage buffer is not replayed; a shader that uses one is listed as unsupported. */
+/* port-override: a storage buffer is not replayed; a recorded shader that uses one is listed as unsupported. A region's
+ * draw reads it (region_storage_buffer). */
 class RecordStorageBuf : public StorageBuf {
+  Array<uchar> bytes_;
+
  public:
-  RecordStorageBuf(size_t size, const char *name) : StorageBuf(size, name) {}
-  void update(const void * /*data*/) override {}
-  void bind(int /*slot*/) override { record.unsupported.add("storage buffer"); }
+  RecordStorageBuf(size_t size, const char *name) : StorageBuf(size, name), bytes_(size, uchar(0)) {}
+  void update(const void *data) override { memcpy(bytes_.data(), data, bytes_.size()); }
+  void bind(int slot) override
+  {
+    if (record.context) {
+      record.unsupported.add("storage buffer");
+    }
+    static_cast<RecordStateManager *>(Context::get()->state_manager)->storage_buffers.add_overwrite(slot, this);
+  }
+  const void *bytes() const { return bytes_.data(); }
   void unbind() override {}
   void clear(uint32_t /*clear_value*/) override {}
   void copy_sub(VertBuf * /*src*/, uint /*dst_offset*/, uint /*src_offset*/, uint /*copy_size*/) override {}
@@ -907,6 +923,12 @@ class RecordStorageBuf : public StorageBuf {
   void async_flush_to_host() override {}
   void sync_as_indirect_buffer() override {}
 };
+
+const void *region_storage_buffer(const int slot)
+{
+  const RecordStorageBuf *buffer = bound_state().storage_buffers.lookup_default(slot, nullptr);
+  return buffer ? buffer->bytes() : nullptr;
+}
 
 /* port-override: the module's GPU backend (GPU_BACKEND_NONE, as in background mode): vertex buffers are Blender's dummy
  * backend's, index buffers draw-mesh.cc's, everything else recorded. Shaders compile on the calling thread. */

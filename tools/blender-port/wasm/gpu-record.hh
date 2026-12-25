@@ -53,10 +53,11 @@ struct RegionDraw {
   bool has(StringRefNull name) const;
 };
 
-/* The bound shader: its create info's name, a push constant as set last (empty before), a uniform buffer's data. */
+/* The bound shader: its create info's name, a push constant as set last (empty before), a uniform and a storage buffer's data. */
 StringRefNull region_shader();
 Span<float> region_constant(StringRefNull name);
 const void *region_uniform_buffer(StringRefNull name);
+const void *region_storage_buffer(int slot);
 
 /* The texture bound to the first unit, when it has pixels. */
 struct RegionImage {

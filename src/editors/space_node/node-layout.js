@@ -4,7 +4,7 @@
 // a point.
 export const U = 20;
 export const HEADER = U, ROW = 22, SOCKET_RADIUS = 5;
-const TOP = 4, BOTTOM = 6, VECTOR_ROWS = 4, RAMP_ROWS = 4, LAYOUT_PAD = 6;
+const TOP = 4, BOTTOM = 6, VECTOR_ROWS = 4, RAMP_ROWS = 4;
 
 // Blender's node classes (color_tag) as the theme colors of their headers (theme.css --bl-node-*).
 const TAGS = {
@@ -17,8 +17,6 @@ export const socketColor = (type) => `var(--bl-socket-${type.toLowerCase().repla
 export const socketKey = (side, point) => `${side}:${point.ownerBlock?.uniqueId}:${point.name}`;
 
 // A vector's label row and a row per component (a 2D vector's two: Blender 5's compositor positions and sizes).
-// Blender's layout of a node's buttons: as tall as it drew (NodeButtons.vue), before that as tall as Blender laid it out.
-const layoutHeight = ({ height, tree }) => height ?? Math.max(...tree.children.map((c) => c.h ?? 0)) * U + LAYOUT_PAD;
 const rowHeight = (socket) => (socket.value && !socket.linked && socket.type === 'VECTOR' ? ROW * (1 + (socket.value.socket.size ?? VECTOR_ROWS - 1)) : ROW);
 
 export function nodeLayout(node) {
@@ -37,7 +35,6 @@ export function nodeLayout(node) {
   node.outputs.filter((s) => !inputs.has(s.align)).forEach((s) => add('output', s));
   node.outputs.filter((s) => s.value).forEach((s) => add('value', s, rowHeight({ ...s, linked: false })));
   node.buttons.forEach((b) => add('button', b));
-  if (node.layout) add('layout', node.layout, layoutHeight(node.layout));
   if (node.ramp) add('ramp', node.ramp, ROW * RAMP_ROWS);
   node.inputs.forEach((s) => add('input', s, rowHeight(s)));
   const height = node.hidden ? HEADER : y + BOTTOM;

@@ -1,30 +1,35 @@
-// Blender's node editor behaviour over a node tree (node-tree.js): selection (node_select.cc), moving nodes
-// (transform's node translate), links (node_relationships.cc: link drag, links_cut, add_reroute, link_make), and
-// node_edit.cc's mute, hide, delete, join, duplicate and view operators. The view draws what `state` holds; pointer
-// input comes in as press, move and release in view pixels, keys as Blender's operators by idname (run).
+// Blender's node editor behaviour over a graph of Babylon's (node-tree.js), which is not Blender's to edit: selection
+// (node_select.cc), moving nodes (transform's node translate), links (node_relationships.cc: link drag, links_cut,
+// add_reroute, link_make), and node_edit.cc's mute, hide, delete, join, duplicate and view operators. The view draws what
+// `state` holds; pointer input comes in as press, move and release in view pixels, keys as Blender's operators by idname (run).
 import { reactive, markRaw } from 'vue';
 import { nodeLayout, linkPoints, crossing, HEADER, U } from './node-layout.js';
 import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
 import { addSettings } from './node-add-settings.js';
 
-// The Node Editor's operators Bylonder runs in place of Blender's, on the Node Editor that is the context area. Blender
-// runs all others, on the tree Main holds.
+// The Node Editor's operators that run on a graph of Babylon's where the context area shows one: Blender's own run on its
+// trees (node-editor.js), but for adding one of Babylon's blocks to a material's.
 const nodeEditor = () => contextArea()?.nodeEditor;
-const override = (idname, reason, when) => [idname, { reason, when, poll: () => !!nodeEditor(), run: (props) => nodeEditor().run(idname, props) }];
-const CANVAS = ['node.select_box', 'node.select_lasso', 'node.select_circle', 'node.add_node', 'node.duplicate_move',
-  'node.translate_attach', 'transform.translate', 'node.links_cut', 'node.links_mute', 'node.add_reroute', 'wm.search_single_menu'];
-const GRAPH = ['node.view_all', 'node.view_selected', 'node.select_all', 'node.mute_toggle', 'node.hide_toggle', 'node.hide_socket_toggle', 'node.delete', 'node.delete_reconnect', 'node.join', 'node.join_named', 'node.link_make'];
-registerOperators(Object.fromEntries([
-  ...CANVAS.map((idname) => override(idname, 'The page draws the nodes, so it picks, moves and links them')),
-  ...GRAPH.map((idname) => override(idname, "A graph of Babylon's is not Blender's to edit; Blender's own runs on its own trees", () => !nodeEditor()?.tree.operate)),
-]), 'NODE_EDITOR');
+const babylonBlocks = () => contextArea()?.babylonBlocks;
+const isBabylonBlock = (type) => Object.values(babylonBlocks()?.catalog.categories ?? {}).flat().includes(type);
+const GRAPH = ['node.select_box', 'node.select_lasso', 'node.select_circle', 'node.duplicate_move', 'node.translate_attach', 'transform.translate',
+  'node.links_cut', 'node.add_reroute', 'node.view_all', 'node.view_selected', 'node.select_all', 'node.mute_toggle', 'node.hide_toggle', 'node.hide_socket_toggle',
+  'node.delete', 'node.delete_reconnect', 'node.join', 'node.join_named', 'node.link_make', 'wm.search_single_menu'];
+registerOperators({
+  ...Object.fromEntries(GRAPH.map((idname) => [idname, { when: () => !!nodeEditor(), run: (props) => nodeEditor().run(idname, props) }])),
+  'node.add_node': {
+    when: () => !!nodeEditor() || !!babylonBlocks(),
+    supports: ({ type }) => !!nodeEditor() || isBabylonBlock(type),
+    run: (props) => (nodeEditor() ? nodeEditor().run('node.add_node', props) : babylonBlocks().add(props.type)),
+  },
+}, 'NODE_EDITOR', "A graph of Babylon's is not Blender's to edit; Blender's own runs on its own trees");
 
 const DRAG_THRESHOLD = 3;
 const SOCKET_HIT = 10;
 // Circle select's radius (WM_gesture_circle_invoke's default).
 const CIRCLE_RADIUS = 25;
 // What a press of each toolbar tool starts (space_toolsystem_toolbar.py _defs_node_select, _defs_node_edit).
-const TOOL_GESTURES = { 'builtin.select_lasso': 'lasso', 'builtin.select_circle': 'circle', 'builtin.links_cut': 'cut', 'builtin.links_mute': 'mute', 'builtin.add_reroute': 'reroute' };
+const TOOL_GESTURES = { 'builtin.select_lasso': 'lasso', 'builtin.select_circle': 'circle', 'builtin.links_cut': 'cut', 'builtin.add_reroute': 'reroute' };
 const inside = ([x, y], path) => path.reduce((within, [x1, y1], i) => {
   const [x0, y0] = path.at(i - 1);
   return (y0 > y) !== (y1 > y) && x < ((x1 - x0) * (y - y0)) / (y1 - y0) + x0 ? !within : within;
@@ -32,14 +37,12 @@ const inside = ([x, y], path) => path.reduce((within, [x1, y1], i) => {
 // A frame's margin around its nodes and its label's height (node_draw.cc, frame_node_prepare_for_draw).
 export const FRAME_MARGIN = U / 2, FRAME_LABEL = U;
 
-export function createNodeEditorController(tree, { openAddMenu = () => {}, viewport = () => ({ width: 800, height: 600 }), selected = () => {}, toolPress = () => false } = {}) {
+export function createNodeEditorController(tree, { openAddMenu = () => {}, viewport = () => ({ width: 800, height: 600 }), selected = () => {} } = {}) {
   const state = reactive({ version: 0, view: { x: 0, y: 0, zoom: 1 }, selected: new Set(), active: null, modal: null, pointer: [0, 0], tool: 'builtin.select_box' });
-  let cache = { version: -1 }, press = null, nodes = null, gesture = null;
-  const refresh = () => { nodes = null; state.version++; };
-  // The nodes laid out again without reading them from the tree (a node's buttons measured).
-  const relayout = () => { state.version++; };
+  let cache = { version: -1 }, press = null, gesture = null;
+  const refresh = () => { state.version++; };
   const layouts = () => {
-    if (cache.version !== state.version) cache = { version: state.version, list: (nodes ??= tree.nodes()).map((n) => markRaw(nodeLayout(n))) };
+    if (cache.version !== state.version) cache = { version: state.version, list: tree.nodes().map((n) => markRaw(nodeLayout(n))) };
     return cache.list;
   };
   const layoutOf = (block) => layouts().find((l) => l.node.block === block);
@@ -73,36 +76,16 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
   const frameAt = (p) => frames().find((f) => p[0] >= f.x && p[0] <= f.x + f.width && p[1] >= f.y && p[1] <= f.y + f.height);
 
   const selectedBlocks = () => tree.blocks().filter((b) => state.selected.has(b.uniqueId));
-  // The selection made Main's where Blender holds the tree, for its operators and the sidebar.
-  const push = () => { tree.selection?.set(state.selected, state.active); selected(); };
-  // Selecting is an undo step of its own, as node.select's, once its gesture ends.
-  let stepped = '';
-  const picked = () => (state.selected.size ? [state.active, ...state.selected].join() : '');
-  const selectStep = () => {
-    if (state.modal || picked() === stepped) return;
-    stepped = picked();
-    tree.selection?.step();
-  };
   const select = (ids, { extend = false } = {}) => {
     if (!extend) state.selected.clear();
     ids.forEach((id) => state.selected.add(id));
     if (ids.length) state.active = ids.at(-1);
-    push();
+    selected();
   };
-  const deselect = (ids = [...state.selected]) => { ids.forEach((id) => state.selected.delete(id)); push(); };
+  const deselect = (ids = [...state.selected]) => { ids.forEach((id) => state.selected.delete(id)); selected(); };
 
   const editor = {
-    state, tree, layouts, frames, links, toWorld, refresh, relayout,
-    nodeAt: (at) => nodeAt(toWorld(at))?.node ?? null,
-
-    // The selection as Main has it, after Blender's operators.
-    pullSelection() {
-      if (!tree.selection) return;
-      const { ids, active } = tree.selection.get(), before = picked();
-      if (ids.length !== state.selected.size || ids.some((id) => !state.selected.has(id))) state.selected = new Set(ids);
-      state.active = active;
-      if (picked() !== before) stepped = picked();
-    },
+    state, tree, layouts, frames, links, toWorld, refresh,
 
     // node.select_all
     selectAll(action = 'SELECT') {
@@ -218,7 +201,7 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
       }
       const p = toWorld(at), started = e.button === 0 && (gesture ?? TOOL_GESTURES[state.tool]);
       if (e.button === 1) return (press = { kind: 'pan', at });
-      if (e.button === 2) return (press = { kind: e.ctrlKey ? (e.altKey ? 'mute' : 'cut') : e.shiftKey ? 'reroute' : 'none', at, p });
+      if (e.button === 2) return (press = { kind: e.ctrlKey ? 'cut' : e.shiftKey ? 'reroute' : 'none', at, p });
       if (started) {
         gesture = null;
         if (started === 'circle') {
@@ -229,13 +212,6 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
         return (press = started === 'box' || started === 'lasso' ? { kind: started, at, extend: e.shiftKey, subtract: e.ctrlKey } : { kind: started, at, p });
       }
       if (e.button !== 0) return;
-      // Blender's operator draws the annotation, from the press or the drag its tool's keymap has; the path shows until
-      // it is done.
-      if (tree.annotations && state.tool.startsWith('builtin.annotate')) {
-        if (toolPress(e, 'PRESS')) state.modal = { type: 'annotate', path: [p] };
-        else press = { kind: 'annotate', at, p, e };
-        return;
-      }
       const socket = socketAt(p), layout = !socket && nodeAt(p), frame = !socket && !layout && frameAt(p);
       if (socket) return (press = { kind: 'link', at, socket, ctrl: e.ctrlKey });
       if (layout || frame) {
@@ -244,8 +220,7 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
         if (e.shiftKey) {
           if (already && state.active === ids[0]) deselect(ids); else select(ids, { extend: true });
         } else if (!already) select(ids);
-        else { state.active = ids.at(-1); push(); }
-        selectStep();
+        else { state.active = ids.at(-1); selected(); }
         press = { kind: 'node', at, ids, passthrough: already && !e.shiftKey };
         return;
       }
@@ -272,20 +247,11 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
       if (started.kind === 'node') return editor.startMove(started.at, true), editor.pointerMove(at);
       if (started.kind === 'box') state.modal = { type: 'box', from: started.at, to: at, extend: started.extend, subtract: started.subtract };
       if (started.kind === 'lasso') state.modal = { type: 'lasso', path: [toWorld(started.at), toWorld(at)], extend: started.extend, subtract: started.subtract };
-      if (['cut', 'reroute', 'mute'].includes(started.kind)) state.modal = { type: started.kind, path: [started.p, toWorld(at)] };
-      if (started.kind === 'annotate') {
-        state.pointer = started.at;
-        if (toolPress(started.e, 'CLICK_DRAG')) state.modal = { type: 'annotate', path: [started.p, toWorld(at)] };
-        state.pointer = at;
-      }
+      if (['cut', 'reroute'].includes(started.kind)) state.modal = { type: started.kind, path: [started.p, toWorld(at)] };
       if (started.kind === 'link') startLink(started.socket, started.ctrl, at);
     },
 
-    pointerUp(at, e) {
-      const kind = release(at, e);
-      selectStep();
-      return kind;
-    },
+    pointerUp: release,
 
     // Keys a modal handler takes before the keymaps: Escape cancels, Enter confirms.
     modalKey(key) {
@@ -314,7 +280,7 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
       'node.translate_attach': () => editor.startMove(state.pointer, false),
       'transform.translate': () => editor.startMove(state.pointer, false),
       // A gesture asked for by a key or a menu: the next press starts it.
-      ...Object.fromEntries(Object.entries({ select_box: 'box', select_lasso: 'lasso', select_circle: 'circle', links_cut: 'cut', links_mute: 'mute', add_reroute: 'reroute' })
+      ...Object.fromEntries(Object.entries({ select_box: 'box', select_lasso: 'lasso', select_circle: 'circle', links_cut: 'cut', add_reroute: 'reroute' })
         .map(([name, kind]) => [`node.${name}`, () => { gesture = kind; }])),
       'node.add_node': ({ type, settings }) => editor.add(type, addSettings(settings)),
       'wm.search_single_menu': () => editor.openAddSearch?.(),
@@ -336,9 +302,8 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
     if (modal?.type === 'link') return finishLink(at);
     if (modal?.type === 'box') return finishBox(modal);
     if (modal?.type === 'lasso') return finishLasso(modal);
-    if (['circle', 'annotate'].includes(modal?.type)) return void (state.modal = null);
+    if (modal?.type === 'circle') return void (state.modal = null);
     if (modal?.type === 'cut') return finishCut(modal.path);
-    if (modal?.type === 'mute') return finishMute(modal.path);
     if (modal?.type === 'reroute') return finishReroute(modal.path);
     // A click: on a selected node selects it alone (select_passthrough); on empty space deselects all.
     if (started?.kind === 'node' && started.passthrough && !e.shiftKey) select(started.ids);
@@ -346,7 +311,7 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
     return started?.kind;
   }
 
-  const confirmMove = () => { state.modal = null; stepped = picked(); tree.moved(); refresh(); };
+  const confirmMove = () => { state.modal = null; tree.moved(); refresh(); };
   const cancelMove = () => {
     for (const [block, origin] of state.modal.origin) tree.setLocation(block, origin.x, origin.y);
     state.modal = null;
@@ -414,14 +379,6 @@ export function createNodeEditorController(tree, { openAddMenu = () => {}, viewp
     state.modal = null;
     const cut = crossings(path).map(({ link }) => link);
     if (cut.length) tree.unlink(cut);
-    refresh();
-  }
-
-  // node.links_mute: the links crossed are muted or not, on Blender's trees.
-  function finishMute(path) {
-    state.modal = null;
-    const crossed = crossings(path).map(({ link }) => link);
-    if (crossed.length) tree.muteLinks?.(crossed);
     refresh();
   }
 

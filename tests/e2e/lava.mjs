@@ -27,13 +27,13 @@ export async function displacedSphere(app) {
   await app.frame().getByRole("button", { name: "Clouds" }).waitFor();
 }
 
-// The Shading workspace, New Material, and the lava nodes added with Shift A and linked by dragging: Texture Coordinate's
+// The Shading workspace, a new material, and the lava nodes added with Shift A and linked by dragging: Texture Coordinate's
 // Object into two 4D Noise Textures, the first through a Color Ramp (black at 0.5 to orange) into Principled BSDF's
 // Emission Color and Strength, the second (Detail 8) through Bump into its Normal; a dark Base Color.
 export async function lavaMaterial(app) {
   await app.page.click('[data-workspace="shading"]');
   await app.until((b) => b.views.input.state.shading === "material");
-  await app.frame().getByRole("button", { name: "New Material" }).click();
+  await app.locator('.dock-heading [data-blender="material.new"]').click();
   const nodes = (idname) => app.frame().locator(`[data-node="${idname}"]`);
   await nodes("ShaderNodeOutputMaterial").waitFor();
   const box = await app.frame().locator(".bl-node-editor").boundingBox();
@@ -54,11 +54,17 @@ export async function lavaMaterial(app) {
     await app.page.mouse.click(at[0] + 4, at[1] + 4);
     await app.settled();
   };
-  await add("Texture Coordinate", 0.02, 0.2);
-  await add("Noise Texture", 0.12, 0.05);
-  await add("Color Ramp", 0.24, 0.05);
-  await add("Noise Texture", 0.12, 0.55);
-  await add("Bump", 0.24, 0.6);
+  // The new material's nodes dragged aside by the middle button, for room at their left (away from the edge, which pans).
+  await app.page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.1);
+  await app.page.mouse.down({ button: "middle" });
+  await app.page.mouse.move(box.x + box.width * 0.36, box.y + box.height * 0.1, { steps: 4 });
+  await app.page.mouse.up({ button: "middle" });
+  await app.settled();
+  await add("Texture Coordinate", 0.1, 0.2);
+  await add("Noise Texture", 0.2, 0.05);
+  await add("Color Ramp", 0.33, 0.05);
+  await add("Noise Texture", 0.2, 0.55);
+  await add("Bump", 0.33, 0.6);
   const socket = (node, side, id) => node.locator(`[data-socket="${side}:${id}"]`);
   const link = async (from, output, to, input) => {
     const a = await socket(from, "out", output).boundingBox(), b = await socket(to, "in", input).boundingBox();
@@ -74,9 +80,13 @@ export async function lavaMaterial(app) {
     await app.frame().getByRole("menuitem", { name: "4D" }).click();
   }
   // A click on a number field types its value.
-  await detail.getByRole("button", { name: /^Detail/ }).click();
+  await detail.getByRole("spinbutton", { name: /^Detail/ }).click();
   await detail.locator("input:not([type])").fill("8");
   await app.page.keyboard.press("Enter");
+  // The Principled's Emission panel is closed, as Blender makes the node.
+  const panel = await principled.getByText("Emission", { exact: true }).boundingBox();
+  await app.page.mouse.click(panel.x + 5, panel.y + panel.height / 2);
+  await socket(principled, "in", "Emission Color").waitFor({ state: "attached" });
   await link(coord, "Object", noise, "Vector");
   await link(coord, "Object", detail, "Vector");
   await link(noise, "Fac", ramp, "Fac");

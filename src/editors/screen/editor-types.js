@@ -27,12 +27,12 @@ const WIDGET_UNIT = 20;
 
 let regionTypes = null;
 // An area's regions in its order: [{ type: its eRegion_Type, edge: 'left', 'right', 'top', 'bottom' or null for a main
-// one, overlap: whether it lies over the main region, units: a left or right one's width in widget units }].
+// one, overlap: whether it lies over the main region, units: a left or right one's width now in widget units }].
 export function areaRegions(area) {
   return [...areaStruct(area).regions].map((region) => {
     regionTypes ??= Object.fromEntries([...region.bl_rna.properties.get('type').enum_items].map((item) => [item.identifier, item.value]));
     const type = regionTypes[region.type], edge = region.alignment === 'NONE' ? null : region.alignment.toLowerCase();
-    return { type, edge, overlap: !!x.wm_region_is_overlap(area, type), units: ['left', 'right'].includes(edge) ? x.wm_region_prefsizex(area, type) / WIDGET_UNIT : undefined };
+    return { type, edge, overlap: !!x.wm_region_is_overlap(area, type), get units() { return ['left', 'right'].includes(edge) ? x.wm_region_prefsizex(area, type) / WIDGET_UNIT : undefined; } };
   });
 }
 

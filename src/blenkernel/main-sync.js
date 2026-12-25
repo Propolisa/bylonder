@@ -61,6 +61,8 @@ const meshData = (node) => !!(node.metadata?.wbCreation?.mesh || node.metadata?.
 const SHADER_OUTPUTS = { ShaderNodeBsdfPrincipled: 'BSDF', ShaderNodeBackground: 'Background', ShaderNodeVolumeScatter: 'Volume', ShaderNodeEmission: 'Emission' };
 const WIDTHS = { ShaderNodeBsdfPrincipled: 240 };
 
+// Where ED_node_shader_default puts the output of a new material or world, and how far left of it what it draws.
+const OUTPUT_AT = [200, 100], NODE_STEP = 400;
 // A shader node tree as Blender builds it (BlenderMain.setNodeTree), from the RNA of one (its output node and the nodes
 // linked into it), laid out right to left.
 export function shaderTree(tree) {
@@ -69,7 +71,7 @@ export function shaderTree(tree) {
   const add = (node, depth) => {
     if (byName.has(node.name)) return byName.get(node.name);
     const idname = node[INFO].struct, output = SHADER_OUTPUTS[idname];
-    const entry = { idname, name: node.name, location: [-300 * depth, 0], width: WIDTHS[idname] ?? 140, inputs: [],
+    const entry = { idname, name: node.name, location: [OUTPUT_AT[0] - NODE_STEP * depth, OUTPUT_AT[1]], width: WIDTHS[idname] ?? 140, inputs: [],
       outputs: output ? [{ identifier: output, socket: 'NodeSocketShader' }] : [] };
     nodes.push(entry);
     byName.set(node.name, entry);

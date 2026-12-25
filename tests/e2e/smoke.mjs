@@ -613,7 +613,7 @@ const checks = {
     await rightClick(...(await center(app.locator('#properties-section [role="spinbutton"]').first())));
     await app.frame().getByRole("menuitem", { name: "Reset All to Default Values" }).first().click();
     await app.page.click('[data-workspace="shading"]');
-    await app.frame().getByRole("button", { name: "New Material" }).click();
+    await app.locator('.dock-heading [data-blender="material.new"]').click();
     const editor = app.frame().locator(".bl-node-editor");
     await editor.waitFor();
     const box = await editor.boundingBox();
@@ -2140,7 +2140,7 @@ const checks = {
   // The Shader Editor edits the active object's active material for any object type with materials: a Curves object's.
   "the Shader Editor edits a Curves object's material": { open: { example: "Sea Anemone", node: "Tentacles" }, async run() {
     await app.bylonder((b) => { b.editor.selection.replace([b.world.scene.getNodeByName("Tentacles")]); b.world.openNodeEditor("shader"); });
-    await app.until(() => document.querySelector("#nodes-section .node-editor-empty").hidden);
+    await app.locator("#nodes-section [data-node]").first().waitFor();
   } },
 
   // The Geometry Nodes workspace's screen: the 3D Viewport, the Geometry Node Editor and the Timeline, the Outliner and
@@ -2149,7 +2149,7 @@ const checks = {
     await app.page.click('[data-workspace="geometry-nodes"]');
     for (const id of ["viewport", "nodes", "timeline", "objects", "properties"]) await app.locator(`.dock-content[data-section="${id}"]`).waitFor();
     assert.equal(await app.locator('.dock-content[data-section="info"]').isVisible(), false);
-    await app.until(() => /has no Geometry Nodes modifier/.test(document.querySelector("#nodes-section .node-editor-empty").textContent));
+    await app.locator('.dock-heading [data-blender="node.new_geometry_nodes_modifier"]').waitFor();
   },
 
   // The Compositing workspace's screen, as Blender's: the Image Editor beside the Properties editor, over the Compositor
@@ -2158,7 +2158,7 @@ const checks = {
     await app.page.click('[data-workspace="compositing"]');
     for (const id of ["image", "properties", "nodes", "timeline"]) await app.locator(`.dock-content[data-section="${id}"]`).waitFor();
     assert.equal(await app.locator('.dock-content[data-section="viewport"]').isVisible(), false);
-    await app.until(() => /Add a compositor node group/.test(document.querySelector("#nodes-section").textContent));
+    await app.locator('[data-blender="node.new_compositing_node_group"]').waitFor();
     await app.page.click('[data-workspace="layout"]');
   },
 

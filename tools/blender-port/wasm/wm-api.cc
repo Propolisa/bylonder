@@ -309,6 +309,39 @@ EXPORT(wm_region_category) const char *wm_region_category(const ARegion *region)
 }
 EXPORT(wm_region_category_set) void wm_region_category_set(ARegion *region, const char *idname) { ui::panel_category_active_set(region, idname); }
 
+/* The asset shelves a region has shown, as its screen keeps them: a flat JSON array of each one's idname, preview size,
+ * display flag (its names) and rows. */
+EXPORT(wm_region_shelves) const char *wm_region_shelves(const ARegion *region)
+{
+  static std::string json;
+  json = "[";
+  const auto *shelves = region->regiontype == RGN_TYPE_ASSET_SHELF ? static_cast<const RegionAssetShelf *>(region->regiondata) : nullptr;
+  if (shelves) {
+    for (const AssetShelf &shelf : shelves->shelves) {
+      json += std::string(json.size() > 1 ? ",\"" : "\"") + shelf.idname + "\"," + std::to_string(shelf.settings.preview_size) + "," +
+              std::to_string(int(shelf.settings.display_flag)) + "," + std::to_string(shelf.preferred_row_count);
+    }
+  }
+  json += "]";
+  return json.c_str();
+}
+/* The width a side region was given, in pixels of the interface at 1x, or 0 for its type's. */
+EXPORT(wm_region_sizex) int wm_region_sizex(const ARegion *region) { return region->sizex > 1 ? region->sizex : 0; }
+EXPORT(wm_region_sizex_set) void wm_region_sizex_set(ARegion *region, int width) { region->sizex = short(width); }
+EXPORT(wm_region_shelf_set) void wm_region_shelf_set(ARegion *region, const char *idname, int preview_size, int display_flag, int rows)
+{
+  ListBaseT<AssetShelf> &shelves = RegionAssetShelf::ensure_from_asset_shelf_region(*region)->shelves;
+  AssetShelf *shelf = static_cast<AssetShelf *>(BLI_findstring(&shelves, idname, offsetof(AssetShelf, idname)));
+  if (!shelf) {
+    shelf = MEM_new<AssetShelf>(__func__);
+    STRNCPY(shelf->idname, idname);
+    BLI_addtail(&shelves, shelf);
+  }
+  shelf->settings.preview_size = preview_size;
+  shelf->settings.display_flag = AssetShelfSettings_DisplayFlag(display_flag);
+  shelf->preferred_row_count = rows;
+}
+
 /* What an operator shows in the area's header (ED_area_status_text), or ''. */
 EXPORT(wm_area_status) const char *wm_area_status(ScrArea *area) { return reinterpret_cast<BylonderArea *>(area)->status.c_str(); }
 
@@ -359,7 +392,24 @@ EXPORT(wm_area_layout) void wm_area_layout(bContext *C, ScrArea *area, const int
   area->v3->vec = {short(total.xmax), short(total.ymax)};
   area->v4->vec = {short(total.xmax), short(total.ymin)};
   if (!std::exchange(reinterpret_cast<BylonderArea *>(area)->initialized, true)) {
+    /* It lays the regions out at sizes of Blender's own: a view set before (a file's) is fitted to the page's alone. */
+    struct Seen {
+      ARegion *region;
+      rctf cur;
+      short winx, winy;
+    };
+    Vector<Seen> views;
+    for (ARegion &region : area->regionbase) {
+      if (region.v2d.flag & V2D_IS_INIT) {
+        views.append({&region, region.v2d.cur, region.v2d.oldwinx, region.v2d.oldwiny});
+      }
+    }
     ED_area_init(C, win, area);
+    for (const Seen &view : views) {
+      view.region->v2d.cur = view.cur;
+      view.region->v2d.oldwinx = view.winx;
+      view.region->v2d.oldwiny = view.winy;
+    }
   }
   area->totrct = total;
   area->winx = short(BLI_rcti_size_x(&total) + 1);
@@ -998,17 +1048,17 @@ const char *wm_event(bContext *C, int kind, const int *data, const char *code, c
   });
 }
 
-/* An operator invoked in an area's window region as a gizmo invokes its operator on a left press (the navigation
+/* An operator invoked in an area's region as a gizmo invokes its operator on a left press (the navigation
  * gizmo's buttons and axes: view3d.zoom, view3d.move, view3d.rotate, view3d.view_axis), at the pointer's last place: a
  * modal one runs in the window until the button's release. `op` holds the operator's type and properties (newOperator).
  * Returns event_result's JSON. */
-EXPORT(wm_area_operator_invoke) const char *wm_area_operator_invoke(bContext *C, ScrArea *area, wmOperator *op)
+EXPORT(wm_area_operator_invoke) const char *wm_area_operator_invoke(bContext *C, ScrArea *area, int regiontype, wmOperator *op)
 {
   return wm_window_handle(C, [&](wmWindowManager * /*wm*/, wmWindow *win) {
     ScrArea *area_prev = CTX_wm_area(C);
     ARegion *region_prev = CTX_wm_region(C);
     CTX_wm_area_set(C, area);
-    CTX_wm_region_set(C, BKE_area_find_region_type(area, RGN_TYPE_WINDOW));
+    CTX_wm_region_set(C, BKE_area_find_region_type(area, regiontype));
     wmEvent event = *win->runtime->eventstate;
     event.type = LEFTMOUSE;
     event.val = KM_PRESS;
@@ -1145,7 +1195,7 @@ EXPORT(wm_context_restore) void wm_context_restore(bContext *C, ScrArea *area, A
 EXPORT(wm_region_prefsizex) int wm_region_prefsizex(ScrArea *area, int regiontype)
 {
   const ARegion *region = BKE_area_find_region_type(area, regiontype);
-  return region && region->runtime->type ? region->runtime->type->prefsizex : 0;
+  return !region ? 0 : region->sizex > 1 ? region->sizex : region->runtime->type ? region->runtime->type->prefsizex : 0;
 }
 EXPORT(wm_region_is_overlap) bool wm_region_is_overlap(ScrArea *area, int regiontype) { return ED_region_is_overlap(area->spacetype, regiontype); }
 

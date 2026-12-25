@@ -1,5 +1,5 @@
 // The part of CanvasRenderingContext2D the editors draw regions with, drawn as SVG instead (flush): paths, rectangles,
-// circles, round rectangles, text and clipping, in drawing order, Blender's icons (icon) and images of its pixels (image).
+// circles, round rectangles, curves, gradients, text and clipping, in drawing order, Blender's icons (icon) and images of its pixels (image).
 // The browser rasterizes the rest.
 import { iconSvg } from './icon.js';
 
@@ -50,6 +50,7 @@ export class SvgContext {
   beginPath() { this.path = ''; }
   moveTo(x, y) { this.path += `M${n(x)} ${n(y)}`; }
   lineTo(x, y) { this.path += `L${n(x)} ${n(y)}`; }
+  bezierCurveTo(...points) { this.path += `C${points.map(n).join(' ')}`; }
   closePath() { this.path += 'Z'; }
   rect(x, y, w, h) { this.path += `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`; }
   // Whole circles: what the editors draw.
@@ -67,6 +68,12 @@ export class SvgContext {
     }
     // Nested clips: the element is wrapped once per clip in force.
     this.state.clip += ` ${this.clips.get(this.path)}`;
+  }
+
+  createLinearGradient(x0, y0, x1, y1) {
+    const id = `${this.id}g${this.defs.length}`, stops = [];
+    this.defs.push({ toString: () => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(x0)}" y1="${n(y0)}" x2="${n(x1)}" y2="${n(y1)}">${stops.join('')}</linearGradient>` });
+    return { addColorStop: (offset, color) => stops.push(`<stop offset="${offset}" stop-color="${color}"/>`), toString: () => `url(#${id})` };
   }
 
   emit(element) {

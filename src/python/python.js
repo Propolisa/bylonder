@@ -7,6 +7,7 @@ import { blenderModule } from '../bmesh/bmesh-wasm.js';
 import { files, provided, read } from '../port/wasm.js';
 import { contextPointer } from './bpy_rna.js';
 import { unzip } from './unzip.js';
+import { blenderOnly } from '../windowmanager/blender-only.js';
 import { report } from '../windowmanager/wm-reports.js';
 import { keyconfigUpdated } from '../windowmanager/wm-window.js';
 
@@ -14,6 +15,9 @@ const LIBRARY = new URL('../bmesh/python313.zip', import.meta.url);
 const SCRIPTS = new URL('../bmesh/scripts.zip', import.meta.url);
 const ADDONS = new URL('../bmesh/addons.zip', import.meta.url);
 const { exports: x } = blenderModule;
+
+// Blender's Python runs before its window opens, and Blender Only reports nothing Blender does not.
+const tell = (message) => { if (!blenderOnly()) report('INFO', message); };
 
 let starting = null;
 const started = new Set();
@@ -25,7 +29,7 @@ export const pythonRan = () => keyconfigUpdated(contextPointer());
 
 export function startPython() {
   return (starting ??= (async () => {
-    report('INFO', 'Python is starting');
+    tell('Python is starting');
     const [library, ...scripts] = await Promise.all([read(LIBRARY), read(SCRIPTS), read(ADDONS)]);
     files.set('/blender/python/lib/python313.zip', new Uint8Array(library));
     for (const zip of scripts) for (const [name, data] of await unzip(zip)) files.set(`/blender/scripts/${name}`, data);
@@ -40,7 +44,7 @@ export function startPython() {
       step = next;
       await new Promise((resolve) => setTimeout(resolve));
     }
-    report('INFO', 'Python started');
+    tell('Python started');
     pythonRan();
     for (const fn of started) fn();
   })());

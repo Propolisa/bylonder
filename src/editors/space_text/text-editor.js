@@ -6,10 +6,11 @@ import { blenderMain } from '../../bmesh/bmesh-wasm.js';
 import { startPython, pythonRan } from '../../python/python.js';
 import { registerOperators, contextArea } from '../../windowmanager/wm-operators.js';
 import { report } from '../../windowmanager/wm-reports.js';
+import { blenderOnly } from '../../windowmanager/blender-only.js';
 import { blendData } from '../../python/bpy_rna.js';
 import { activeSpace } from '../screen/editor-types.js';
 
-// The project's entry point, which the Text Editor shows first and cannot unlink.
+// The project's entry point, which the Text Editor shows first, but in Blender Only, and cannot unlink.
 const ENTRY = 'index.js';
 
 export function mountTextEditor(section, { header, place, files, context, beforeRun = () => {}, afterRun = () => {} }) {
@@ -22,7 +23,7 @@ export function mountTextEditor(section, { header, place, files, context, before
   editor.inContext = area.inContext;
   editor.dispose = area.dispose;
   const texts = blendData().texts;
-  editor.space().text = texts.get(ENTRY) ?? texts[0] ?? null;
+  if (!blenderOnly()) editor.space().text = texts.get(ENTRY) ?? texts[0] ?? null;
   area.refresh();
   return editor;
 }

@@ -1,5 +1,5 @@
 <script setup>
-// The Node Editor's main region as Blender draws it (node_draw.cc, drawnode.cc): the dot grid, frames, links as
+// The Node Editor's main region with a graph of Babylon's, drawn as Blender draws a tree (node_draw.cc, drawnode.cc): the dot grid, frames, links as
 // curves colored by their sockets with a dark outline, nodes on top, and the modal overlays (box select, the link
 // being dragged, the knife of links_cut and add_reroute, lasso and circle select). Input goes to the controller (node-editor-controller.js).
 import { computed, onUpdated, ref } from "vue";
@@ -8,7 +8,7 @@ import { focusUnlessInside } from "@/overrides/browser/region-focus.js";
 import { HEADER, ROW, U, linkPath, socketColor } from "./node-layout.js";
 
 const props = defineProps({ editor: { type: Object, required: true }, title: { type: String, default: "" } });
-const emit = defineEmits(["context-menu", "enter", "leave"]);
+const emit = defineEmits(["context-menu"]);
 const root = ref(null);
 // A redraw that takes the focused widget away leaves the keys to the region under the pointer.
 onUpdated(() => { if (document.activeElement === document.body && root.value?.matches(":hover")) root.value.focus({ preventScroll: true }); });
@@ -37,12 +37,7 @@ const box = computed(() => {
   if (m?.type !== "box") return null;
   return { left: Math.min(m.from[0], m.to[0]) + "px", top: Math.min(m.from[1], m.to[1]) + "px", width: Math.abs(m.to[0] - m.from[0]) + "px", height: Math.abs(m.to[1] - m.from[1]) + "px" };
 });
-// The data the tree is of, then the groups entered (the editor's context path).
-const path = computed(() => (state.version, [props.title || props.editor.tree.graph.name, ...(props.editor.tree.groups ?? [])].join(" › ")));
 const circle = computed(() => (state.modal?.type === "circle" ? { left: state.pointer[0] + "px", top: state.pointer[1] + "px", width: state.modal.radius * 2 + "px", height: state.modal.radius * 2 + "px" } : null));
-const annotations = computed(() => (state.version, props.editor.tree.annotations?.() ?? []).map(({ points, color, opacity, thickness }) => ({
-  points: points.map((p) => p.join(",")).join(" "), stroke: `rgb(${color.map((c) => c * 255).join(" ")} / ${opacity})`, width: thickness,
-})));
 const knife = computed(() => (state.modal?.path ? state.modal.path.map((p) => p.join(",")).join(" ") : null));
 
 const at = (e) => {
@@ -56,7 +51,7 @@ function down(e) {
   root.value.setPointerCapture(e.pointerId);
   props.editor.pointerDown(at(e), e);
 }
-// A right click opens the context menu, a double click enters the group node under it (node.group_enter_exit).
+// A right click opens the context menu.
 function up(e) {
   if (props.editor.pointerUp(at(e), e) === "none") emit("context-menu", e);
 }
@@ -72,8 +67,8 @@ function wheel(e) {
   <div ref="root" tabindex="-1"
     class="bl-ui bl-node-editor absolute inset-0 select-none overflow-hidden bg-[var(--bl-node-editor-back)] outline-none"
     :style="{ ...grid, '--node-row': ROW + 'px', '--bl-row': U + 'px', '--node-radius': U * 0.2 + 'px', '--node-font': U * 0.55 + 'px' }"
-    @pointerenter="focusUnlessInside" @pointerleave="emit('leave')" @pointerdown="down" @pointermove="editor.pointerMove(at($event))"
-    @pointerup="up" @wheel.prevent="wheel" @contextmenu.prevent @dblclick="emit('enter', editor.nodeAt(at($event)))">
+    @pointerenter="focusUnlessInside" @pointerdown="down" @pointermove="editor.pointerMove(at($event))"
+    @pointerup="up" @wheel.prevent="wheel" @contextmenu.prevent>
     <div class="absolute left-0 top-0 origin-top-left" :style="{ transform: world }">
       <div v-for="f in frames" :key="f.frame.blocks.join() + f.frame.name"
         class="absolute rounded-[var(--node-radius)] bg-[var(--bl-node-frame)] px-2 text-[length:calc(var(--node-font)*1.4)] text-foreground"
@@ -97,17 +92,14 @@ function wheel(e) {
         </g>
       </svg>
       <NodeView v-for="l in ordered" :key="l.node.id" :layout="l" :selected="state.selected.has(l.node.id)" :active="state.active === l.node.id"
-        @changed="editor.refresh()" @measured="editor.relayout()" @toggle-hidden="editor.tree.setHidden(l.node.block, !l.node.hidden); editor.refresh()" />
-      <svg v-if="annotations.length" class="pointer-events-none absolute left-0 top-0 size-px overflow-visible">
-        <polyline v-for="(a, i) in annotations" :key="i" :points="a.points" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" :stroke="a.stroke" :stroke-width="a.width" />
-      </svg>
+        @changed="editor.refresh()" @toggle-hidden="editor.tree.setHidden(l.node.block, !l.node.hidden); editor.refresh()" />
       <svg v-if="knife" class="pointer-events-none absolute left-0 top-0 size-px overflow-visible">
         <polyline :points="knife" fill="none" stroke="var(--bl-text)" :stroke-width="1.5 / state.view.zoom" :stroke-dasharray="`${4 / state.view.zoom}`" />
       </svg>
     </div>
     <div v-if="box" class="pointer-events-none absolute border border-dashed border-foreground/80 bg-foreground/5" :style="box" />
     <div v-if="circle" class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground/80 bg-foreground/5" :style="circle" />
-    <span class="bl-node-path pointer-events-none absolute left-3 top-2 text-muted-foreground" :style="{ fontSize: 'var(--node-font)', height: HEADER + 'px' }">{{ path }}</span>
+    <span class="bl-node-path pointer-events-none absolute left-3 top-2 text-muted-foreground" :style="{ fontSize: 'var(--node-font)', height: HEADER + 'px' }">{{ title || editor.tree.graph.name }}</span>
   </div>
 </template>
 

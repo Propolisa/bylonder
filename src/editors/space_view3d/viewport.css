@@ -74,4 +74,4 @@ dialog{background:var(--bl-header);color:var(--bl-text);border:1px solid var(--b
 .toolbar-shown .view-label{left:calc(var(--bl-row)*3.25)}
 .tool-header-shown .view-label{top:calc(var(--bl-header-h) + var(--bl-row)*.36)}
 .tool-header-shown .nav-gizmo{top:calc(var(--bl-header-h) + 2px)}.tool-header-shown .nav-buttons{top:calc(var(--bl-header-h) + 93.2px)}
-.sidebar-shown .nav-gizmo{right:calc(var(--bl-row)*13.5 + 3px)}.sidebar-shown .nav-buttons{right:calc(var(--bl-row)*13.5 + 8px)}
+.sidebar-shown{--bl-sidebar-w:calc(var(--bl-row)*14)}.sidebar-shown .nav-gizmo{right:calc(var(--bl-sidebar-w) + 3px)}.sidebar-shown .nav-buttons{right:calc(var(--bl-sidebar-w) + 8px)}

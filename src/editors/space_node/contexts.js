@@ -5,7 +5,7 @@ import { geometryGraph, isEvaluating, storeGeometryGraph } from '../../nodes/geo
 import { mountLogicEditor } from './logic-editor.js';
 import { buildMaterial } from '../../nodes/blender/shader-nodes.js';
 import * as materialCatalog from './babylon/material-blocks.js';
-import { idStruct, pointerOf } from '../../python/bpy_rna.js';
+import { idStruct } from '../../python/bpy_rna.js';
 
 const debounce = (fn, ms = 400) => { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); }; };
 const observed = new WeakSet();
@@ -19,32 +19,27 @@ const toggle = (label, checked, run) => {
   return b;
 };
 
-// Bylonder's canvas (blender-node-editor.js), loaded when first shown, on a Babylon graph or a node tree of Main's
-// (`main`: { kind, view(): what Blender changed drawn, step(): an undo step, babylon: Babylon's blocks for its Add menu }); mounted(editor)
-// follows. It is mounted in the Node Editor's area (node-editor.js).
-const blenderEditor = (graph, changed, { main = null, mounted: ready = () => {} } = {}) => (host, { area, run, ...options }) => {
+// Bylonder's canvas (blender-node-editor.js) for a graph of Babylon's, loaded when first shown; `mounted`(editor) follows.
+// It is mounted in the Node Editor's area (node-editor.js).
+const graphEditor = (graph, changed, { mounted: ready = () => {} } = {}) => (host, { area, ...options }) => {
   let mounted = null, disposed = false;
-  Promise.all([import('./blender-node-editor.js'), main && import('./main-node-tree.js')]).then(([{ mountBlenderNodeEditor }, trees]) => {
+  import('./blender-node-editor.js').then(({ mountBlenderNodeEditor }) => {
     if (disposed) return;
-    const tree = trees?.createMainNodeTree(graph, { changed, kind: main.kind, babylon: main.babylon, area: area.area, run, report: area.ui.report, step: main.step,
-      refresh: () => { main.view(); area.refresh(); }, edits: () => mounted?.editor.state.version });
-    mounted = mountBlenderNodeEditor(host, graph, { changed, ...(tree && { tree }), menuUI: area.ui, selected: area.redrawBars, ...options });
+    mounted = mountBlenderNodeEditor(host, graph, { changed, menuUI: area.ui, selected: area.redrawBars, ...options });
     area.refresh();
     ready(mounted.editor);
   });
-  return { get editor() { return mounted?.editor; }, frameAll: () => mounted?.frameAll(), refresh: () => mounted?.editor.refresh(), dispose: () => { disposed = true; mounted?.dispose(); } };
+  return { get editor() { return mounted?.editor; }, refresh: () => mounted?.editor.refresh(), dispose: () => { disposed = true; mounted?.dispose(); } };
 };
 
-export function createNodeContexts({ world, editor, commit = () => {} }) {
+// What the Node Editor shows of a tree type: a graph of Babylon's ({ key, graph, title, mount }), a message where there is
+// none, or `blender`: the tree Blender finds in its context (its active object's material, modifier or scene), as Blender
+// draws it, with what follows an edit of it (`follow`).
+export function createNodeContexts({ world, editor }) {
   const activeMesh = () => { const node = editor.selection.active; return node?.getTotalVertices ? node : null; };
   // The active object where its type has materials (a mesh, or Main's Curves, Text and the like).
   const activeWithMaterials = () => { const node = editor.selection.active; return node && (node.getTotalVertices || world.mainSync?.slots(node)) ? node : null; };
-  // The node group of the active object's active Geometry Nodes modifier, as Blender's Geometry Node Editor shows it.
-  const mainNodeGroup = (node) => {
-    const ob = node && world.mainSync.objectOf(node), modifier = ob && idStruct(ob).modifiers.active;
-    return modifier?.type === 'NODES' ? { modifier, group: modifier.node_group } : null;
-  };
-  const edited = () => { world.mainSync?.view(); commit(); };
+  const view = () => world.mainSync?.view();
   // A Babylon block added to a tree of Main's: the material is Babylon's graph from then on, where its nodes were.
   let adding = null;
   const takeGraph = (material, tree, type) => {
@@ -59,69 +54,49 @@ export function createNodeContexts({ world, editor, commit = () => {} }) {
   const ownGraph = (material) => { material.blenderTree = undefined; world.materials.markGraphEdited(material); };
   // A material drawn from its nodes in Main, edited there. Main draws it with another material of Babylon's once its nodes
   // are more than a Principled BSDF.
-  const mainMaterial = (object, title, ma) => {
+  const mainMaterial = (ma) => {
     const sync = world.mainSync, tree = idStruct(ma).node_tree, graph = () => sync.useNodes(sync.materialFor(ma));
     return {
-      key: 'main:' + pointerOf(tree)[2], title: object.name + ' › ' + title, graph: tree, main: true, changed: edited,
+      blender: true, view, babylon: { catalog: materialCatalog, add: (type) => takeGraph(graph(), tree, type) },
       // Babylon's own editor edits the material's graph, Babylon's from then on.
       get babylonGraph() { return graph(); }, onShow: () => { const material = graph(); watchBuilds(material, debounce(() => ownGraph(material))); },
-      mount: blenderEditor(tree, edited, { main: { kind: 'shader', step: commit, view: () => sync.view(), babylon: { catalog: materialCatalog, add: (type) => takeGraph(graph(), tree, type) } } }),
     };
   };
+  const blenders = { blender: true, view };
   return {
-    // After a header's edit where no tree is shown.
-    edited,
     shader() {
-      const object = activeWithMaterials(), material = world.materials.activeMaterial(object);
-      if (!object) return { key: 'none', message: 'Select an object with materials to edit its material nodes.' };
-      if (!material) return { key: 'empty:' + object.uniqueId, title: object.name, message: 'The active material slot is empty.', buttons: [['New Material', () => world.materials.newInSlot(object), 'add']] };
+      const object = activeWithMaterials(), material = object && world.materials.activeMaterial(object);
+      if (!material) return blenders;
       const ma = world.mainSync?.materialOf(material);
-      if (ma && world.mainSync.drawsNodes(material)) return mainMaterial(object, material.name, ma);
+      if (ma && world.mainSync.drawsNodes(material)) return mainMaterial(ma);
       if (!(material instanceof NodeMaterial)) return { key: 'flat:' + material.uniqueId, title: material.name, message: material.name + ' is a ' + world.materials.types[world.materials.type(material)]?.title + ' material.', buttons: [['Use Nodes', () => world.materials.convert(material, 'node'), 'node_material']] };
       const store = debounce(() => ownGraph(material));
       return {
-        key: 'node:' + material.uniqueId, title: material.name, graph: material,
-        mount: blenderEditor(material, (rebuild) => { if (rebuild) buildMaterial(material); store(); }, {
+        key: 'node:' + material.uniqueId, title: material.name, graph: material, babylonGraph: material,
+        mount: graphEditor(material, (rebuild) => { if (rebuild) buildMaterial(material); store(); }, {
           mounted: (editor) => { if (adding?.material !== material) return; const { type } = adding; adding = null; editor.add(type); },
         }),
         onShow: () => watchBuilds(material, store),
       };
     },
     geometry() {
-      const node = editor.selection.active, main = mainNodeGroup(node);
-      if (main?.group) {
-        const sync = world.mainSync;
-        return {
-          key: 'main:' + pointerOf(main.group)[2], title: node.name + ' › ' + main.modifier.name + ' › ' + main.group.name, graph: main.group, main: true, babylon: false, changed: edited,
-          mount: blenderEditor(main.group, edited, { main: { kind: 'geometry', step: commit, view: () => sync.view() } }),
-        };
-      }
-      if (main) return { key: 'empty:' + node.uniqueId, title: node.name + ' › ' + main.modifier.name, message: main.modifier.name + ' has no node group.' };
-      const mesh = activeMesh();
-      if (!mesh) return { key: 'none', message: 'Select a mesh object to edit its Geometry Nodes.' };
-      const modifier = modifierStack(mesh).find(m => m.type === 'NODES');
-      if (!modifier) return { key: 'add:' + mesh.uniqueId, title: mesh.name, message: mesh.name + ' has no Geometry Nodes modifier.', buttons: [['New', () => world.modifiers.add(mesh, 'NODES'), 'add']] };
+      const node = editor.selection.active, ob = node && world.mainSync.objectOf(node), mesh = activeMesh();
+      const modifier = ob && idStruct(ob).modifiers.active?.type === 'NODES' ? null : mesh && modifierStack(mesh).find(m => m.type === 'NODES');
+      if (!modifier) return blenders;
       const graph = geometryGraph(modifier);
       return {
         key: 'nodes:' + modifier.id + ':' + graph.uniqueId, title: mesh.name + ' › ' + modifier.name, graph,
         onShow: () => watchBuilds(graph, debounce(() => { if (isEvaluating()) return; storeGeometryGraph(modifier); world.modifiers.refresh(); world.modifiers.update(mesh, modifier.id, {}); }, 300)),
       };
     },
+    // The scene's compositing node group, composited as edited, or a graph of Babylon's own (a project's saved before).
     compositor() {
-      const c = world.compositor, follow = () => c.follow();
-      // Blender 5 shows the compositor node group as a datablock: New when there is none, its name and X otherwise.
-      if (!c.enabled || !(c.graph || c.main)) return { key: 'off:' + c.enabled, title: '', follow, message: 'Add a compositor node group to composite the scene through a Babylon frame graph.', buttons: [['New', () => c.setEnabled(true), 'add']] };
-      const hint = 'The composite shows in the backdrop, and in a Rendered viewport whose Viewport Shading > Compositor is on.';
-      // The scene's compositing node group, which Blender holds: edited as Blender's, and composited as edited.
-      if (c.main) {
-        const changed = () => { world.mainSync.view(); c.edit(); };
-        return { key: 'main:' + pointerOf(c.group)[2], title: c.group.name, graph: c.group, main: true, babylon: false, hint, changed, follow,
-          mount: blenderEditor(c.group, changed, { main: { kind: 'compositor', step: commit, view: () => { world.mainSync.view(); follow(); } } }) };
-      }
+      const c = world.compositor;
+      if (!c.enabled || !c.graph || c.main) return { ...blenders, follow: () => c.follow(), backdrop: c.enabled };
       return {
-        key: 'on:' + c.graph.uniqueId, title: 'Compositing', follow, actions: [iconButton('x', 'Unlink the compositing node graph', () => c.remove())], graph: c.graph,
-        hint,
-        mount: blenderEditor(c.graph, (rebuild) => c.edit(rebuild)),
+        key: 'on:' + c.graph.uniqueId, title: 'Compositing', actions: [iconButton('x', 'Unlink the compositing node graph', () => c.remove())], graph: c.graph, babylonGraph: c.graph, backdrop: true,
+        hint: 'The composite shows in the backdrop, and in a Rendered viewport whose Viewport Shading > Compositor is on.',
+        mount: graphEditor(c.graph, (rebuild) => c.edit(rebuild)),
       };
     },
     particles() {

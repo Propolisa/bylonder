@@ -1932,12 +1932,21 @@ EXPORT(node_tree_clear) void node_tree_clear(BlenderMain *ctx, ID *owner)
   }
 }
 
-/* Where the page draws a node, in its region's View2D: Blender keeps it as it draws (node_update_basis), and its view
- * operators frame nodes by it (space_node_view_flag). Nothing for a node the editor's tree no longer has. */
-EXPORT(node_draw_bounds_set) void node_draw_bounds_set(SpaceNode *snode, bNode *node, float xmin, float xmax, float ymin, float ymax)
+/* Where the Node Editor's last draw put a node, in its region's View2D: xmin, xmax, ymin, ymax. */
+EXPORT(node_draw_bounds) const rctf *node_draw_bounds(const bNode *node) { return &node->runtime->draw_bounds; }
+
+/* The view the Node Editor shows kept with its tree, as its draw keeps it (node_draw_space): the page has the whole tree
+ * drawn, out of the view. */
+EXPORT(node_view_keep) void node_view_keep(SpaceNode *snode, const View2D *v2d)
 {
-  if (snode->edittree && snode->edittree->all_nodes().contains(node)) {
-    node->runtime->draw_bounds = {xmin, xmax, ymin, ymax};
+  const float center[2] = {BLI_rctf_cent_x(&v2d->cur), BLI_rctf_cent_y(&v2d->cur)}, width = BLI_rctf_size_x(&v2d->cur);
+  if (bNodeTreePath *path = static_cast<bNodeTreePath *>(snode->treepath.last)) {
+    copy_v2_v2(path->view_center, center);
+    path->view_width = width;
+  }
+  if (snode->edittree) {
+    copy_v2_v2(snode->edittree->view_center, center);
+    snode->edittree->view_width = width;
   }
 }
 

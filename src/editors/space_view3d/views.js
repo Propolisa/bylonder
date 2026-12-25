@@ -83,8 +83,8 @@ export function createViews({ engine, scene, live = () => false, settle = () => 
     }
   });
 
-  // Keys go to the area under the mouse, as Blender sends them: hovering a view focuses it, unless text is being typed
-  // elsewhere (a field or the code editor, in this window or the workspace around it).
+  // Keys go to the area under the mouse, as Blender sends them: hovering a view or a region of it focuses it, unless text is
+  // being typed elsewhere (a field or the code editor, in this window or the workspace around it).
   const typing = (element) => !!element && (element.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
   const takeKeys = (canvas) => {
     if (typing(document.activeElement) || (window.parent !== window && typing(window.parent.document.activeElement))) return;
@@ -106,11 +106,12 @@ export function createViews({ engine, scene, live = () => false, settle = () => 
       // A pointer already over the view when the window gets focus back (a file dialog closed over it) enters no more.
       const move = () => { if (!document.hasFocus()) enter(); };
       const down = () => { api.setInput(view); if (focused !== view) { focused = view; api.onFocus?.(view); } };
-      view.canvas.addEventListener('pointerenter', enter);
+      const entered = [view.canvas, view.section].filter(Boolean);
+      for (const element of entered) element.addEventListener('pointerenter', enter);
       view.canvas.addEventListener('pointermove', move);
       view.canvas.addEventListener('pointerdown', down, true);
       view.detach = () => {
-        view.canvas.removeEventListener('pointerenter', enter);
+        for (const element of entered) element.removeEventListener('pointerenter', enter);
         view.canvas.removeEventListener('pointermove', move);
         view.canvas.removeEventListener('pointerdown', down, true);
       };

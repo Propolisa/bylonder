@@ -9,6 +9,7 @@ import { provided } from '../port/wasm.js';
 import { set, tuple, bool, float, dict, AttributeError, py_TypeError, ValueError, KeyError, IndexError, __get__, __pyexcept__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { Matrix, fromRNA, isEulerOrder, isMath, isMatrix, own } from './mathutils.js';
 import { blenderOnly } from '../windowmanager/blender-only.js';
+import { setEnumValue } from '../makesrna/rna.js';
 
 const { exports: x } = blenderModule;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
@@ -434,6 +435,10 @@ const structHandler = {
 
 // The struct's own RNA, as `bl_rna` and `rna_type` give it.
 export const structRna = (type) => struct(structFind('Struct'), 0, type);
+setEnumValue((name, property, identifier) => {
+  const type = structFind(name), prop = type ? structRna(type).properties.get(property) : null;
+  return [...(prop?.enum_items ?? [])].find((item) => item.identifier === identifier)?.value ?? null;
+});
 
 // ---- Properties (pyrna_prop_to_py, pyrna_py_to_prop).
 function readNumbers([type, id, data], prop, length) {
@@ -476,9 +481,19 @@ function propertySet(ptr, prop, value, name) {
 }
 // The context a value's update runs in; none for the operator properties a draw gives its buttons, whose update the
 // module answers with a redraw of the whole window, and so with the next draw.
-let drawing = 0;
+let drawing = 0, quiet = false;
+// fn() with what it sets telling nobody (a theme's setting given back within a draw).
+export function withoutUpdates(fn) {
+  const outer = quiet;
+  quiet = true;
+  try {
+    return fn();
+  } finally {
+    quiet = outer;
+  }
+}
 function writeProperty([type, id, data], prop, kind, flags, value, index) {
-  const updates = drawing && isOperatorProperties(type) ? 0 : C;
+  const updates = quiet || (drawing && isOperatorProperties(type)) ? 0 : C;
   switch (kind) {
     case BOOLEAN: case INT: case FLOAT: {
       const list = numberList(rnaRows(value, propertyInfo([type, id, data], prop).subtype));

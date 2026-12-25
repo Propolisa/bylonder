@@ -39,7 +39,7 @@ operators:
   - node.group_edit
   - node.group_ungroup
 code:
-  - src/editors/space_node/main-node-tree.js
+  - src/editors/space_node/node-drawing.js
   - src/editors/space_node/node-editor-controller.js
   - src/blenkernel/main-view.js
   - src/draw/pointcloud.js

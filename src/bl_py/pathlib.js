@@ -61,6 +61,23 @@ export var Path =  __class__ ('Path', [object], {
 		}
 		return self.path;
 	});},
+	get __eq__ () {return __get__ (this, function (self, other) {
+		if (arguments.length) {
+			var __ilastarg0__ = arguments.length - 1;
+			if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+				var __allkwargs0__ = arguments [__ilastarg0__--];
+				for (var __attrib0__ in __allkwargs0__) {
+					switch (__attrib0__) {
+						case 'self': var self = __allkwargs0__ [__attrib0__]; break;
+						case 'other': var other = __allkwargs0__ [__attrib0__]; break;
+					}
+				}
+			}
+		}
+		else {
+		}
+		return __call__ (isinstance, null, other, Path) && __eq__ (self.path, other.path);
+	});},
 	get __truediv__ () {return __get__ (this, function (self, other) {
 		if (arguments.length) {
 			var __ilastarg0__ = arguments.length - 1;

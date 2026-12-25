@@ -576,6 +576,44 @@ static void widget_draw(const ui::WidgetBaseParameters &widget)
   s += '}';
 }
 
+/* A node's socket: its shape (eNodeSocketDisplayShape) and colors, as gpu_shader_2D_node_socket_frag.glsl draws it. */
+static void socket_draw(const NodeSocketShaderParameters &socket)
+{
+  std::string &s = command("socket");
+  points_json(s, "rect", {to_region(socket.rect[0], socket.rect[2]), to_region(socket.rect[1], socket.rect[3])});
+  s += ",\"shape\":" + std::to_string(int(socket.shape));
+  number(s += ",\"outlineWidth\":", socket.outline_thickness);
+  color_json(s += ",\"inner\":", socket.color_inner);
+  color_json(s += ",\"outline\":", socket.color_outline);
+  s += '}';
+}
+
+/* A node link: its curve, its colors at both ends and its shadow's (theme colors from 3 on), its thickness in pixels and
+ * its dash, as gpu_shader_2D_nodelink.bsl.hh draws it. */
+static void link_draw(const NodeLinkData &link, const NodeLinkUniformData &shared)
+{
+  const uchar *ids = reinterpret_cast<const uchar *>(&link.color_ids);
+  std::string &s = command("link");
+  points_json(s, "points", {to_region(link.bezier_P0.x, link.bezier_P0.y), to_region(link.bezier_P1.x, link.bezier_P1.y),
+                            to_region(link.bezier_P2.x, link.bezier_P2.y), to_region(link.bezier_P3.x, link.bezier_P3.y)});
+  color_json(s += ",\"start\":", ids[0] < 3 ? link.start_color : shared.colors[ids[0]]);
+  color_json(s += ",\"end\":", ids[1] < 3 ? link.end_color : shared.colors[ids[1]]);
+  color_json(s += ",\"shadow\":", shared.colors[ids[2]]);
+  number(s += ",\"alpha\":", link.dim_factor);
+  number(s += ",\"width\":", link.thickness);
+  if (link.dash_factor < 1.0f) {
+    number(s += ",\"dash\":[", link.dash_length * link.dash_factor);
+    number(s += ",", link.dash_length * (1.0f - link.dash_factor));
+    number(s += "],\"dashAlpha\":", link.dash_alpha);
+  }
+  for (const auto &[name, set] : {std::pair{"arrow", bool(link.do_arrow)}, {"muted", bool(link.do_muted)}, {"back", bool(link.has_back_link)}}) {
+    if (set) {
+      s += std::string(",\"") + name + "\":true";
+    }
+  }
+  s += '}';
+}
+
 /* Each key's size, fill and outline (RGBA, 0 to 255) and shape flags (GPU_KEYFRAME_SHAPE_*), as
  * gpu_shader_keyframe_shape_vert.glsl reads them. */
 static void keys_draw(const RegionDraw &draw, const Span<float2> positions)
@@ -713,6 +751,20 @@ void region_draw(const RegionDraw &draw)
         region_constant(shader == "gpu_shader_2D_widget_base" ? "parameters" : "parameters_inst").data());
     for (const int i : IndexRange(draw.instances_num)) {
       widget_draw(widgets[i]);
+    }
+    return;
+  }
+  if (ELEM(shader, "gpu_shader_2D_node_socket", "gpu_shader_2D_node_socket_inst")) {
+    const auto *sockets = reinterpret_cast<const NodeSocketShaderParameters *>(region_constant("parameters").data());
+    for (const int i : IndexRange(draw.instances_num)) {
+      socket_draw(sockets[i]);
+    }
+    return;
+  }
+  if (shader == "gpu_shader_2D_nodelink") {
+    const auto *links = static_cast<const NodeLinkData *>(region_storage_buffer(0));
+    for (const int i : IndexRange(draw.instances_num)) {
+      link_draw(links[i], *static_cast<const NodeLinkUniformData *>(region_uniform_buffer("link_uniforms")));
     }
     return;
   }
@@ -1298,6 +1350,7 @@ void BLF_draw_svg_icon(uint icon_id,
 namespace blender::ui {
 
 std::string block_layout_json(const Block *block, rctf *r_rect);
+void block_layouts_forget();
 std::string number_layout_json(Button *but);
 
 /* The buttons the last draw drew, by their index in it, and the region they are in, whose blocks go at the next draw. */
@@ -1408,6 +1461,7 @@ static void layout_record(const rctf &rect, const std::string &layout)
 void block_draw(const bContext *C, Block *block)
 {
   drawn = {C, CTX_wm_region(C)};
+  const int64_t first = buttons().size();
   rctf layout_rect;
   const std::string layout = block_layout_json(block, &layout_rect);
   if (!layout.empty()) {
@@ -1434,6 +1488,10 @@ void block_draw(const bContext *C, Block *block)
     if (!but.tip.is_empty()) {
       string_json(s += ",\"tip\":", but.tip);
     }
+    /* The labels a laid out block has beside its layout (a node's name, its panels') are the page's to draw. */
+    if (!layout.empty() && but.type == ButtonType::Label && !but.str.empty()) {
+      string_json(s += ",\"text\":", but.str);
+    }
     if (but.type == ButtonType::Text) {
       char text[UI_MAX_DRAW_STR];
       StringRef shown = but.str;
@@ -1456,6 +1514,10 @@ void block_draw(const bContext *C, Block *block)
     s += '}';
     buttons().append(&but);
   }
+  /* What was drawn since the block before is this one's (a node's). */
+  std::string &s = command("block");
+  string_json(s += ",\"name\":", block->name);
+  s += ",\"buttons\":[" + std::to_string(first) + ',' + std::to_string(buttons().size()) + "]}";
 }
 
 }  // namespace blender::ui
@@ -1479,6 +1541,7 @@ extern "C" void region_draw_begin(int winx, int winy)
     ui::blocklist_free(ui::drawn.C, ui::drawn.region);
     ui::drawn = {};
   }
+  ui::block_layouts_forget();
   ui::editing.clear();
   ui::buttons().clear();
   rec = {};

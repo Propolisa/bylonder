@@ -175,10 +175,10 @@ export async function recorder(feature, { example, node, size = SIZE, scale = 1,
       await app.settled();
     },
     pause: (ms = 600) => app.page.waitForTimeout(ms),
-    // A number field set by clicking it and typing, within `scope` (a locator): a node's button named by its label, or a
+    // A number field set by clicking it and typing, within `scope` (a locator): a node's named by its label, or a
     // property row's field after its `nth` label of that text.
     async field(scope, label, value, nth = 0) {
-      const button = scope.getByRole("button", { name: new RegExp(`^${label}`) }).first();
+      const named = { name: new RegExp(`^${label}`) }, button = scope.getByRole("button", named).or(scope.getByRole("spinbutton", named)).first();
       if (await button.count()) {
         await button.click();
         await scope.locator("input:not([type])").first().fill(String(value));

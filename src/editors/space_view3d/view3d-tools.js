@@ -104,7 +104,7 @@ export function createView3DTools({ world, editor, views, area, mode, toolSettin
       poll: (props, event) => !!event?.view && ['OBJECT', 'EDIT_MESH'].includes(mode()),
       run: (props, event) => (placement.invoke(event) ? 'FINISHED' : 'CANCELLED'),
     },
-  }, null, "The page's tools draw and pick over Babylon's scene");
+  }, 'VIEW_3D', "The page's tools draw and pick over Babylon's scene");
 
   const withToolGroup = (handle) => {
     world.editMode.toolGizmoGroup = toolGroup();

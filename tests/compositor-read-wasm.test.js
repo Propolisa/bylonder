@@ -69,7 +69,7 @@ assert.deepEqual(graph.editorData.locations.find((l) => l.blockId === rendering.
 assert.ok(!notices.some((n) => n.includes('CompositorNodeGlare') || n.includes('CompositorNodeViewer')), 'Glare runs in the views');
 console.log("Compositor: a .blend's compositing node group opens as the compositor's graph");
 
-// The Compositor edits Main's group as Blender's (main-node-tree.js): the graph follows each edit, a value on its block,
+// The Compositor edits Main's group as Blender's (node-drawing.js): the graph follows each edit, a value on its block,
 // a new node, link or mute rebuilt from the tree (a NullEngine builds no frame graph: the graph is checked, not drawn).
 const { world: edited, sync: editedSync } = open(sync.blender.writeBlend('/compositing.blend'));
 await new Promise((resolve) => setTimeout(resolve));
@@ -104,16 +104,21 @@ const made = idStruct(freshSync.blender.scene).compositing_node_group;
 assert.ok(made && fresh.compositor.main, "New makes Blender's compositing node group, the scene's");
 assert.ok([...made.nodes].some((n) => n.bl_idname === 'CompositorNodeRLayers'), 'with Render Layers into the Group Output');
 console.log("Compositor: edits to Main's compositing node group are composited");
-// The Compositor draws the group as Blender's node editor: a 2D vector (Ellipse Mask's Position) has two fields, a
-// menu socket its items, and the inputs a menu leaves unused (Color Balance's Offset under Lift/Gamma/Gain) are left out.
-const { createMainNodeTree } = await import('../src/editors/space_node/main-node-tree.js');
-const drawn = createMainNodeTree(made, { kind: 'compositor' });
+// The Compositor draws the group as Blender does: a 2D vector (Ellipse Mask's Position) has two fields, a menu socket its
+// menu, and the inputs a menu leaves unused (Color Balance's Offset under Lift/Gamma/Gain) are left out.
+const { createNodeDrawing, buttonsOf } = await import('../src/editors/space_node/node-drawing.js');
+const { AnimArea } = await import('../src/editors/animation/anim-area.js');
+const nodeArea = new AnimArea(freshSync.blender, 16), drawing = createNodeDrawing(nodeArea);
+nodeArea.layout(0, 0, 0, 800, 600);
+Object.assign(drawing.space, { tree_type: 'CompositorNodeTree', pin: true, node_tree: made });
 const ellipse = made.nodes.new('CompositorNodeEllipseMask'), grade = made.nodes.new('CompositorNodeColorBalance');
 freshSync.blender.evaluate();
-const inputs = (node) => drawn.node(drawn.blocks().find((b) => b.rna.name === node.name)).inputs;
-assert.equal(inputs(ellipse).find((s) => s.id === 'Position').value.socket.size, 2, 'a 2D vector has two fields');
-assert.ok(inputs(ellipse).find((s) => s.id === 'Operation').value.socket.items.includes('Multiply'), "a menu socket's items");
-assert.ok(!inputs(grade).some((s) => s.id === 'Base Offset') && inputs(grade).some((s) => s.id === 'Base Gain'), "the inputs its menu uses");
+const contentOf = (node) => drawing.read().nodes.find((drawn) => drawn.idname === node.bl_idname).content;
+const fields = buttonsOf({ children: contentOf(ellipse).trees }), position = fields.findIndex((b) => b.text === 'Position');
+assert.deepEqual(fields.slice(position + 1, position + 4).map(({ type, text }) => text ?? type), ['NUMSLIDER', 'NUMSLIDER', 'Size'], 'a 2D vector has two fields');
+assert.ok(fields.some((b) => b.type === 'MENU' && b.rna?.prop === 'default_value' && b.text === 'Add'), "a menu socket's menu");
+const drawnInputs = contentOf(grade).sockets.map(({ key }) => key);
+assert.ok(!drawnInputs.includes('in:Base Offset') && drawnInputs.includes('in:Base Gain'), "the inputs its menu uses");
 console.log("Compositor: Main's group is drawn as Blender's node editor draws it");
 // A node Blender 5 no longer defines (a file's old Texture node) composites nothing in Blender either: not reported.
 const { compositorGraph } = await import('../src/compositor/compositor-tree.js');

@@ -178,6 +178,14 @@ export class Area {
       return fn(C);
     });
   }
+  // An operator (newOperator) executed in a region, then freed; its wmOperatorStatus.
+  run(op, regiontype) {
+    try {
+      return this.inContext(regiontype, (C) => x.operator_exec(C, op));
+    } finally {
+      x.operator_free(op);
+    }
+  }
   // What its operator shows in its header (ED_area_status_text), or ''.
   get status() { return cString(x.wm_area_status(this.pointer)); }
   // Its space's refresh (SpaceType.refresh, which the module exports by the animation editors' name), which a new area
@@ -241,12 +249,12 @@ export class Window {
   // The page's keymaps used an unhandled press: no click or drag of it follows.
   pressHandled() { x.wm_event_press_handled(this.C); }
   area(spacetype, subtype) { return new Area(this, spacetype, subtype); }
-  // An operator invoked in an area's window region as a gizmo invokes it (wm_area_operator_invoke): returns what
+  // An operator invoked in an area's region as a gizmo invokes it (wm_area_operator_invoke): returns what
   // event() does.
-  invoke(area, idname, props = {}) {
+  invoke(area, idname, props = {}, regiontype = RGN_TYPE_WINDOW) {
     const op = newOperator(idname, props);
     try {
-      return this.handle(() => x.wm_area_operator_invoke(this.C, area.pointer, op), idname);
+      return this.handle(() => x.wm_area_operator_invoke(this.C, area.pointer, regiontype, op), idname);
     } finally {
       x.operator_free(op);
     }

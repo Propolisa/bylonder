@@ -9,6 +9,7 @@ import { loadCycles, sceneEngine } from "./render/cycles.js";
 import { registerCyclesPreferences } from "./render/cycles-panels.js";
 import { syncLightDirections } from "./runtime/object-transform.js";
 import { appObserver, projectObserving } from "./runtime/app-observers.js";
+import { createLookdevSpheres } from "./draw/lookdev-spheres.js";
 import { createCompositorBackdrop } from './editors/space_node/compositor-backdrop.js';
 import { createNodeContexts } from './editors/space_node/contexts.js';
 import { registerObjects } from './blenkernel/animation/bindings.js';
@@ -756,7 +757,7 @@ views.add(backdrop.view);
 const NODE_TREES = { ShaderNodeTree: "shader", GeometryNodeTree: "geometry", CompositorNodeTree: "compositor", ...Object.fromEntries(Object.entries(treeTypes).filter(([, tree]) => tree.idname).map(([id, tree]) => [tree.idname, id])) };
 const nodeEditors = new Set();
 const mountNodes = (host, id, place, options) => {
-  const made = mountNodeEditor({ world, host, header: viewportDock.header(id), contexts: createNodeContexts({ world, editor, commit }), ...options });
+  const made = mountNodeEditor({ world, host, header: viewportDock.header(id), place, contexts: createNodeContexts({ world, editor }), ...options });
   const kept = {};
   let shown;
   const placed = ({ ui_type, screen } = {}) => {
@@ -839,6 +840,7 @@ async function inspector(scene = world.scene) {
 // 3D Viewports: the primary area and any added by splitting it (dock factory 'viewport').
 const viewportCtx = {
   world, views, editor, rna: blenderRNA, creator, dock: viewportDock, capture, overlays, shaderCompile: createShaderCompile(scene, { compiled: () => world.renderSettings.resetFilms() }),
+  lookdevSpheres: createLookdevSpheres(scene),
   sceneCamera: authored,
   // Shading or camera view changed somewhere: effects attach to rendered views' cameras and one rendered view
   // whose Viewport Shading > Compositor is on (the last one clicked, else the first), or the Compositor's backdrop, shows
@@ -994,8 +996,8 @@ const acceptsKey = (e) => e.isTrusted && (!e.repeat || blenderAreas.takes(e) || 
   !document.querySelector(".bl-popover-block") &&
   !e.target.closest('input,textarea,select,[contenteditable="true"],.bl-outliner,.wm-area,[data-game-input]') &&
   !e.target.closest("[data-takes-keys]")?.dataset.takesKeys.split(" ").includes(e.key) &&
-  // The Node Editor runs its own keys, but for an operator running modally in it.
-  (blenderAreas.windowModal() || !e.target.closest(".node-editor-host"));
+  // The Node Editor takes the keys of a graph of Babylon's itself, but for an operator running modally in it.
+  (blenderAreas.takes(e) || !e.target.closest(".node-editor-host"));
 const viewAt = (e) => (e ? views.all.find((v) => v.canvas === e.target) ?? null : activeView());
 const inView = (event) => !!event?.view;
 // The page runs every gesture; Mesh Edit Mode (editmesh-mode.js) and the modes Blender runs on Main (main-modes.js)
