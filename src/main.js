@@ -243,7 +243,8 @@ function refreshUI() {
   regionsShow = shows;
   for (const view of viewports()) view.regions?.draw();
 }
-let built, sequenceEdit = () => input.animation?.sequenceEditor ?? null;
+let built, sequenceEdit = () => input.animation?.sequenceEditor ?? null, preferencesRead;
+const withPreferences = new Promise((resolve) => { preferencesRead = resolve; });
 try {
   performance.mark("bl:world");
   bootStep("Building the scene", 0.7);
@@ -256,7 +257,7 @@ try {
     renameScene: (name) => send("rename-scene", name),
     // A .blend the code opened keeps workspaces and screens, which the workspace's tabs take on the first open when
     // Preferences > Save & Load > Load UI is on.
-    fileWorkspaces: (ui) => bpyRna.contextStruct().preferences.filepaths.use_load_ui && send("file-workspaces", ui),
+    fileWorkspaces: (ui) => withPreferences.then(() => preferences().filepaths.use_load_ui && send("file-workspaces", ui)),
     // Scene camera changed (Properties > Scene > Camera): views in camera view look through the new camera.
     setCamera(next, previous) {
       for (const view of viewports()) view.sceneCameraChanged(next, previous);
@@ -539,6 +540,7 @@ setContextPointer(blenderMain().C);
 // The Preferences as WM_init reads them (this browser's saved ones, else factory settings), Bylonder's own among them,
 // then Blender's key configuration with them, before any editor uses them.
 readPreferences();
+preferencesRead();
 registerBylonderPreferences(bylonderIcon());
 registerCyclesPreferences();
 loadKeyconfig(blenderMain().C);
