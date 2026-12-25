@@ -421,7 +421,8 @@ static void button_json(std::ostringstream &out, Button *but)
                                   {"text_left", bool(but->drawflag & BUT_TEXT_LEFT)}, {"text_right", bool(but->drawflag & BUT_TEXT_RIGHT)},
                                   {"icon_left", bool(but->drawflag & BUT_ICON_LEFT)}, {"invert", bool(but->drawflag & BUT_CHECKBOX_INVERT)},
                                   {"active_default", bool(but->flag & BUT_ACTIVE_DEFAULT)},
-                                  {"renaming", but->type == ButtonType::Text && !but->rnaprop && bool(static_cast<const ButtonText *>(but)->rename_func)}})
+                                  {"renaming", but->type == ButtonType::Text && !but->rnaprop && bool(static_cast<const ButtonText *>(but)->rename_func)},
+                                  {"activate_init", bool(but->flag & BUT_ACTIVATE_ON_INIT)}})
   {
     if (set) {
       out << ",\"" << name << "\":true";

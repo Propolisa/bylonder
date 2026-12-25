@@ -143,11 +143,12 @@ const placedGrid = (tree) => {
 
 // A popover's panel, below the button that opened it or, at a point (wm.call_panel), under the pointer; its tree is
 // loaded again after each edit in it or its region (Blender redraws an open popup). A press outside or Escape closes it
-// (the topmost one, as ui_handle_menu_event), and one of its buttons when it closes on a press (`closeOnPress`: a menu's
-// block).
+// (the topmost one, as ui_handle_menu_event), Return in a field or one of its buttons when it closes on a press
+// (`closeOnPress`: a menu's block). Its field that begins in edit (activate_init: F2's name) has the keys; Escape leaves
+// the edit first.
 export function openPopover(load, regionUI, at, closeOnPress = false) {
   const edits = ref(0), after = (fn) => (...args) => { fn(...args); edits.value++; };
-  const ui = Object.create(regionUI, Object.fromEntries(['refresh', 'undoPush', 'run'].map((name) => [name, { value: after(regionUI[name]) }])));
+  const ui = Object.create(regionUI, { popup: { value: true }, ...Object.fromEntries(['refresh', 'undoPush', 'run'].map((name) => [name, { value: after(regionUI[name]) }])) });
   const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, top: at.y, bottom: at.y };
   const tree = load(), host = document.createElement('div');
   host.className = 'bl-ui bl-popover-block flex flex-col';
@@ -159,14 +160,17 @@ export function openPopover(load, regionUI, at, closeOnPress = false) {
   const close = (e) => { if (!host.contains(e.target) && !e.target.closest?.('.bl-popover-block')) dismiss(); };
   const releaseBack = onBack(dismiss);
   const escape = (e) => {
-    if (e.key !== 'Escape' || document.querySelector('.bl-menu') || [...document.querySelectorAll('.bl-popover-block')].at(-1) !== host) return;
+    if (e.key !== 'Escape' || (host.contains(e.target) && e.target.matches('input')) || document.querySelector('.bl-menu') || [...document.querySelectorAll('.bl-popover-block')].at(-1) !== host) return;
     e.preventDefault();
     e.stopPropagation();
     dismiss();
   };
   addEventListener('pointerdown', close, true);
   addEventListener('keydown', escape, true);
-  if (closeOnPress) host.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(dismiss); });
+  if (closeOnPress) {
+    host.addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(dismiss); });
+    host.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) setTimeout(dismiss); }, true);
+  }
   const version = () => `${ui.edits} ${edits.value}`;
   let shown = version(), current = tree;
   const app = createApp({ render: () => {
@@ -277,7 +281,7 @@ function widgetNode(b, env) {
     case 'CHECKBOX': case 'CHECKBOX_N':
       return checkbox({ checked: !!b.selected, text: shown, ...common, onChange: () => press(b, ui) });
     case 'TEXT': case 'TEXTBOX':
-      return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, ...common, flat, editing: !!b.renaming,
+      return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, ...common, flat, editing: !!b.renaming || (ui.popup && !!b.activate_init),
         onChange: (v) => (b.rna ? setRna(b, v, ui) : (ui.inContext((C) => buttonTextSet(C, b, v)), ui.refresh())) }));
     case 'COLOR':
       return withStyle(colorSwatch({ value: buttonState(b), gamma: b.rna?.subtype === 'COLOR_GAMMA', ...common, onChange: (v, finish) => setArray(b, v, ui, finish) }));

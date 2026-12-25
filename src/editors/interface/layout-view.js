@@ -85,7 +85,7 @@ export function textField({ value, iconName, disabled, inactive, onChange, title
     icon(iconName),
     h('input', { class: 'min-w-0 flex-1 bg-transparent outline-none', value, disabled, placeholder, 'aria-label': title,
       ...(editing ? { onVnodeMounted: ({ el }) => { el.focus(); el.select(); }, onBlur: (e) => onChange(e.target.value) } : { onChange: (e) => onChange(e.target.value) }),
-      onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); } }),
+      onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') e.target.value = value ?? ''; if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); } }),
   ]);
 }
 
