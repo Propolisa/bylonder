@@ -1,6 +1,6 @@
 // Blender's Python (bpy_interface.cc): Blender's scripts, transpiled whole (src/bl_py, tools/blender-ui/tree.py), loaded
 // and started as Blender starts them, which registers their classes. Bylonder draws and runs those classes by name.
-import { loadRNAUI } from '../makesrna/rna.js';
+import { loadRNAUI, operatorIdname } from '../makesrna/rna.js';
 import { invokeOperator, runOperator, pollOperator, runsOperator, ownsOperator, unavailableReason, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
 import { hasOperator as blenderHasOperator, operatorNames, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
 import { set, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
@@ -71,8 +71,9 @@ globalThis.__bylonder_operators__ = {
 
 // Registered classes by Blender's idname (VIEW3D_MT_object, PROPERTIES_PT_context_object, OBJECT_OT_...).
 export const registered = _bpy.registered;
-// bpy.types gives registered operators by class name (POSE_OT_selection_set_select); the tree's module has fixed exports.
-Object.defineProperty(registered.POSE_MT_selection_sets_select, 'poll', { value: (context) => registered['pose.selection_set_select'].poll(context) });
+// bpy.types (its __getattr__) gives registered operators by class name, which are registered by idname.
+const { py_get: registeredAs } = registered;
+Object.defineProperty(registered, 'py_get', { value(name, ...missing) { return registeredAs.call(this, name in this ? name : operatorIdname(name), ...missing); } });
 
 // Blender's panels, menus, headers, lists, asset shelves and operators become Blender's types in the module, in the order the scripts
 // register them, as register_class makes them (bpy_rna.js), so Blender's regions lay them out and its window manager

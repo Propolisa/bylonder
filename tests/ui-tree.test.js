@@ -209,7 +209,7 @@ for (let i = 0; i < 3; i++) assert.ok(panelButtons(find(sidebar(), 'WORKSPACE_PT
 // Every menu Blender's scripts register draws whole in its editor, but these, which read data the scene here has none of.
 const SPACES = { VIEW3D: 1, GRAPH: 2, OUTLINER: 3, FILEBROWSER: 5, ASSETBROWSER: 5, IMAGE: 6, UV: 6, INFO: 7, SEQUENCER: 8, TEXT: 9, DOPESHEET: 12, TIME: 12, NLA: 13, NODE: 16,
   CONSOLE: 18, USERPREF: 19, CLIP: 20, MASK: 20, TOPBAR: 21, SPREADSHEET: 23 };
-const NEEDS_DATA = new Set(['WM_MT_operator_presets', 'WM_MT_splash_quick_setup', 'WM_MT_toolsystem_submenu', 'ARMATURE_MT_collection_tree_context_menu',
+const NEEDS_DATA = new Set(['WM_MT_operator_presets', 'WM_MT_toolsystem_submenu', 'ARMATURE_MT_collection_tree_context_menu',
   'CURVES_MT_add_attribute', 'POINTCLOUD_MT_add_attribute', 'PARTICLE_MT_context_menu', 'MASK_MT_move_to_layer', 'CLIP_MT_track', 'GREASE_PENCIL_MT_layer_mask_add',
   'GREASE_PENCIL_MT_grease_pencil_add_layer_extra', 'GREASE_PENCIL_MT_move_to_layer_SEARCH', 'FILEBROWSER_MT_context_menu', 'ASSETBROWSER_MT_context_menu',
   'NODE_MT_node_tree_interface_new_item', 'NODE_MT_node_tree_interface_context_menu', 'SEQUENCER_MT_strip_effect_change',
