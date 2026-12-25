@@ -53,6 +53,10 @@
 .bl-label>.bl-widget-text{white-space:pre}
 .bl-browse::after{right:calc(var(--bl-row)*.15);width:calc(var(--bl-row)*.3);height:calc(var(--bl-row)*.2)}
 .bl-text{background:var(--bl-wcol-text)}
+.bl-search-field,.bl-search-field:hover:not(:disabled){background:var(--bl-wcol-text)}
+.bl-search-field.is-empty>.bl-widget-text{opacity:.5}
+.bl-search-field>.bl-widget-text{margin-right:0}
+.bl-clear>.bl-icon{width:calc(var(--bl-row)*.8);height:calc(var(--bl-row)*.8);margin:0 calc(var(--bl-row)*.1)}
 .bl-text:focus-within{background:var(--bl-wcol-text-sel);box-shadow:inset 0 0 0 1px var(--bl-select)}
 .bl-text input::selection{background:var(--bl-select)}
 .bl-text input{text-overflow:ellipsis}

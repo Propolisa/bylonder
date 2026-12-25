@@ -8,7 +8,7 @@ import { kw } from '../src/windowmanager/wm-operators.js';
 import { loadKeyconfig } from '../src/windowmanager/wm-window.js';
 import { buttonState, curveEdits, rampEdits } from '../src/editors/interface/button-data.js';
 import { menuEntries, propSearchItems, treeMenu } from '../src/editors/interface/tree-menu.js';
-import { regionPanels, regionHeader, menuTree, buttonMenu, buttonPress, buttonApplied, buttonOperator, buttonSearch, buttonSearchApply, inButtonContext, panelClosedSet, categorySet, inMenuMode, MENU_SEARCH } from '../src/editors/interface/ui-tree.js';
+import { regionPanels, regionHeader, menuTree, buttonMenu, buttonPress, buttonApplied, buttonOperator, buttonTextSet, buttonSearch, buttonSearchApply, inButtonContext, panelClosedSet, categorySet, inMenuMode, MENU_SEARCH } from '../src/editors/interface/ui-tree.js';
 
 // Blender's Properties editor laid out by Blender's uiLayout in the module, its panels Blender's Python registered as
 // Blender's panel types, drawing Main's data; the trees the browser draws (ui-tree.cc).
@@ -142,14 +142,19 @@ ob.vertex_groups.new(kw({ name: 'Group' }));
 ob.modifiers.new('ParticleSystem', 'PARTICLE_SYSTEM');
 const explode = ob.modifiers.new('Explode', 'EXPLODE');
 const regionUI = { inContext: (fn) => area.inContext(RGN_TYPE_WINDOW, fn), undoPush() {}, refresh() {} };
+const searchField = (prop) => panels().filter((panel) => /explode/i.test(panel.id)).flatMap(panelButtons).find((b) => b.type === 'SEARCH_MENU' && b.rna?.prop === prop);
 const pick = (prop, name) => {
-  const search = panels().filter((panel) => /explode/i.test(panel.id)).flatMap(panelButtons).find((b) => b.type === 'SEARCH_MENU' && b.rna?.prop === prop);
-  propSearchItems(search, regionUI).find((item) => item.label === name).run();
+  propSearchItems(searchField(prop), regionUI).find((item) => item.label === name).run();
 };
 pick('particle_uv', 'UVMap');
 assert.equal(explode.particle_uv, 'UVMap');
 pick('vertex_group', 'Group');
 assert.equal(explode.vertex_group, 'Group');
+// Its cross clears it.
+assert(searchField('vertex_group').clear);
+regionUI.inContext((C) => buttonTextSet(C, searchField('vertex_group'), ''));
+assert.equal(explode.vertex_group, '');
+assert(!searchField('vertex_group').clear);
 
 // A property drawn with a popover (prop_with_popover) opens its panel, as Blender's handler does.
 const SPACE_VIEW3D = 1;

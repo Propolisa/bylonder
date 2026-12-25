@@ -524,7 +524,9 @@ static void button_json(std::ostringstream &out, Button *but)
                                   {"icon_left", bool(but->drawflag & BUT_ICON_LEFT)}, {"invert", bool(but->drawflag & BUT_CHECKBOX_INVERT)},
                                   {"active_default", bool(but->flag & BUT_ACTIVE_DEFAULT)},
                                   {"renaming", but->type == ButtonType::Text && !but->rnaprop && bool(static_cast<const ButtonText *>(but)->rename_func)},
-                                  {"activate_init", bool(but->flag & BUT_ACTIVATE_ON_INIT)}})
+                                  {"activate_init", bool(but->flag & BUT_ACTIVATE_ON_INIT)},
+                                  /* A search field's cross (but_icon_extra_is_visible_search_unlink). */
+                                  {"clear", but->type == ButtonType::SearchMenu && (but->flag & BUT_VALUE_CLEAR) && !but->drawstr.empty()}})
   {
     if (set) {
       out << ",\"" << name << "\":true";

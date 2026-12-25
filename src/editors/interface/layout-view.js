@@ -92,12 +92,12 @@ export function textField({ value, iconName, disabled, inactive, onChange, title
 
 // `socket`: a node socket's link menu (BUT_NODE_LINK), the socket in its color at its left and no arrow. `arrow`: false
 // for a popover without room for one (popover_widget_type), 'narrow' where it is all the button shows. `flat`: one
-// without emboss.
-export const menuButton = ({ text, iconName, items, disabled, inactive, title, iconOnly, arrow = true, flat, socket, onClick = (e) => openMenu(items, e.currentTarget) }) => h('button', {
+// without emboss. `end`: what follows its text.
+export const menuButton = ({ text, iconName, items, disabled, inactive, title, iconOnly, arrow = true, flat, socket, end, onClick = (e) => openMenu(items, e.currentTarget) }) => h('button', {
   type: 'button', title, disabled, 'aria-label': text || title, 'aria-haspopup': 'menu',
   class: [W, 'bl-menu-button flex h-unit min-w-0 flex-1 items-center rounded-md text-xs', inactive && 'opacity-50', flat && 'bl-flat-menu', !arrow && 'bl-no-arrow', arrow === 'narrow' && 'bl-arrow-only', socket && 'bl-node-link'],
   onClick,
-}, [socket ? h('span', { class: 'bl-socket shrink-0', style: { '--bl-socket': socket } }) : null, ...content(icon(iconName), !iconOnly && text, 'left')]);
+}, [socket ? h('span', { class: 'bl-socket shrink-0', style: { '--bl-socket': socket } }) : null, ...content(icon(iconName), !iconOnly && text, 'left'), end]);
 
 // A menu in a header (ui_item_menu in a header layout): a pull-down, flat until hovered, without a drop-down arrow.
 export const pulldown = ({ text, iconName, items, disabled, menu }) => h('button', {

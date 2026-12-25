@@ -303,7 +303,7 @@ function widgetNode(b, env) {
         : withStyle(menuButton({ text: shown, iconName, ...common, onClick: (e) => open(b, ui, e) }));
     case 'SEARCH_MENU': {
       if (!b.search) return withStyle(textField({ value: shown, iconName, placeholder: b.placeholder, ...common, onChange: (v) => { ui.inContext((C) => buttonTextSet(C, b, v)); ui.refresh(); } }));
-      return withStyle(menuButton({ text: shown, iconName, ...common, items: () => propSearchItems(b, ui) }));
+      return withStyle(searchField(b, ui, { text: shown, iconName, ...common }));
     }
     case 'HOTKEY_EVENT': case 'KEYEVENT':
       return withStyle(button({ text: shown, ...common, className: 'flex-1', onClick: (e) => captureKey(b, ui, e.currentTarget) }));
@@ -351,6 +351,13 @@ function widgetNode(b, env) {
 const menuArrow = (b, shown, iconName) => (!shown && iconName && b.w < b.h + 0.1 ? false : !shown && !iconName && b.w <= b.h * 1.1 ? 'narrow' : true);
 
 const unitSize = (b) => ({ width: `calc(var(--bl-row) * ${b.w})`, height: `calc(var(--bl-row) * ${b.h})` });
+
+// A field that searches what it may point to: its value with a cross that clears it, or what it takes, dimmed.
+function searchField(b, ui, { text, ...options }) {
+  const clear = (e) => { e.stopPropagation(); ui.inContext((C) => buttonTextSet(C, b, '')); ui.undoPush(b.tip || b.rna?.prop || b.type, b); ui.refresh(); };
+  const cross = b.clear && !options.disabled && h('span', { class: 'bl-clear flex items-center self-stretch', role: 'button', title: 'Clear', 'aria-label': 'Clear', onClick: clear }, icon('X'));
+  return cloneVNode(menuButton({ ...options, text: text || b.placeholder, arrow: false, items: () => propSearchItems(b, ui), end: cross }), { class: ['bl-search-field', !text && 'is-empty'], 'aria-label': text || options.title });
+}
 
 // A grid view's tile (do_but_VIEW_ITEM): a click activates its item, a press that moves past the drag threshold starts
 // its drag, and a right click opens its context menu.
