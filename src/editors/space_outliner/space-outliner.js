@@ -4,7 +4,8 @@
 // drawing as SVG (region-draw.js). Events become Blender's: a button under the pointer applies as
 // Blender's handlers apply it, the rest runs Blender's keymaps on the Outliner's operators, registered by idname and
 // run in the Outliner as the context area. After each, what Blender's code changed comes back to the scene.
-import { blenderModule, operatorNames, pollOperator } from '../../bmesh/bmesh-wasm.js';
+import { blenderModule, operatorNames, pollOperator, takeOperatorPopup } from '../../bmesh/bmesh-wasm.js';
+import { openPopup } from '../../windowmanager/blender-operators.js';
 import { keymapHandler, blenderKeys } from '../../windowmanager/keyconfig.js';
 import { keyType } from '../../windowmanager/input/keymap.js';
 import { contextArea, inArea, invokeOperator, registerOperator } from '../../windowmanager/wm-operators.js';
@@ -34,11 +35,11 @@ const BUTTONS = ['LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE', 'BUTTON4MOUSE', 'BUTT
 // The ui::ButtonType values of the buttons the Outliner defines.
 const BUT_DRAG_LOCK = 1 << 12;
 
-// Its operators run in the Outliner that is the context area, elsewhere in the first; View2D's act on the region they run
-// in, so the Outliner's run in an Outliner only.
+// Its operators run in the Outliner that is the context area, elsewhere in the first, but those for unused data, which
+// Blender's File menu has too; View2D's act on the region they run in, so the Outliner's run in an Outliner only.
 const outliners = new Set();
 const outliner = () => contextArea()?.outliner ?? [...outliners][0];
-for (const idname of operatorNames().filter((name) => /^(outliner|view2d)\./.test(name))) {
+for (const idname of operatorNames().filter((name) => /^(outliner\.(?!orphans_)|view2d\.)/.test(name))) {
   registerOperator(idname, {
     reason: "Blender's own, run in the Outliner the page gives its events, drags and renames",
     run: (props, event) => outliner().run(idname, props, event),
@@ -103,6 +104,8 @@ export function createOutliner({ world, editor, commands, sync: scene, rna, sect
     sync();
     const result = area.run(idname, props, blenderEvent(event) ?? { type: 'NONE', value: 'NOTHING', region: pointer });
     if (area.gesture) return startGesture(props, event?.value === 'CLICK_DRAG' ? { x: event.clientX, y: event.clientY } : null);
+    const popup = takeOperatorPopup();
+    if (popup) openPopup(popup, idname, props, outlinerArea, event ?? lastClient);
     return finished(result);
   }
 

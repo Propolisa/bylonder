@@ -438,7 +438,7 @@ export var _ghost_backend = function () {
 	}
 	else {
 	}
-	return 'BROWSER';
+	return 'WAYLAND';
 };
 export var _rna_gizmo_target_get_range = null;
 export var _rna_gizmo_target_get_value = null;

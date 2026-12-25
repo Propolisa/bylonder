@@ -424,8 +424,9 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   (`wm_window_keymap`, `ED_spacetypes_keymap`) and the window's handlers (Window, Screen, Screen Editing, drop boxes).
 - **GHOST for the browser** (`ghost-window.cc`): Blender's GHOST system is its headless one (`GHOST_SystemHeadless`,
   `wm_ghost_init_background`) with the browser's clipboard, text and images, and the window's its headless window
-  (`GHOST_WindowNULL`). The browser's keys become GHOST keys from a DOM event's `code` (a letter from its `key`, as X11
-  and Wayland take letters from the layout).
+  (`GHOST_WindowNULL`). Blender's scripts see it as Wayland's (`_ghost_backend`), whose clipboard holds images too, so
+  the Image menu has Copy and Paste. The browser's keys become GHOST keys from a DOM event's `code` (a letter from its
+  `key`, as X11 and Wayland take letters from the layout).
 - **One window.** An editor Blender opens in a temporary window (`WM_window_open_temp`: the Drivers Editor, the
   Outliner's unused data) opens as an editor of the screen, whose area Blender's operator then sets up
   (`wm_page_editor`). A color picked from the window (`WM_window_pixels_read_sample`) is what the page shows there

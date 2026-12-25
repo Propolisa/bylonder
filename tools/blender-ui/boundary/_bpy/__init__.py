@@ -129,5 +129,7 @@ def _wm_capabilities():
     return {}
 
 
+# Blender's scripts ask it whether the clipboard holds images (the Image menu's Copy and Paste) and touchpads have
+# gestures (Preferences > Input), which the browser's do as Wayland's.
 def _ghost_backend():
-    return 'BROWSER'
+    return 'WAYLAND'

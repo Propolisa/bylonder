@@ -70,19 +70,16 @@ function call(idname, props, event, context) {
   const { status, undo, error } = result, popup = takeOperatorPopup(), menu = cString(x.operator_menu_called());
   if (status & OPERATOR_FINISHED && (undo || sync?.blender.undoStep !== step)) options?.commit();
   if (error) options?.notify(error);
-  if (menu) openPopup({ menu }, idname, props, contextArea(), event);
-  else if (popup) {
-    const { idname: opener, values, ...shown } = popup, nested = opener && opener !== idname;
-    openPopup(shown, nested ? opener : idname, nested ? values : props, contextArea(), event);
-  }
+  if (popup || menu) openPopup(menu ? { menu } : popup, idname, props, contextArea(), event);
   if (status & OPERATOR_RUNNING_MODAL) tick();
   return { status, error };
 }
 
 // The popup an operator opened (operator_popup), or the menu it called, in its area, at an event's pointer: a properties
 // dialog is the operator invoked again and kept for it; a confirmation's or an enum's runs it with what it was invoked
-// with and what was chosen.
-function openPopup({ menu, ...popup }, idname, values = {}, area = null, event = spaceOf(area) === 'VIEW_3D' ? scene?.options.pointer() : null) {
+// with and what was chosen. An operator another one invoked (`by`) opened its own.
+export function openPopup({ menu, idname: by, values: given, ...popup }, idname, values = {}, area = null, event = spaceOf(area) === 'VIEW_3D' ? scene?.options.pointer() : null) {
+  if (by && by !== idname) [idname, values] = [by, given];
   if (menu) return inArea(area, () => invokeOperator('wm.call_menu', { name: menu }, event));
   const sync = scene?.sync ?? { blender: blenderMain() };
   const props = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
