@@ -147,6 +147,8 @@ ui.py_update(__kwargtrans__({ min: 1, max: 5, soft_max: 9, precision: 2, descrip
 const limits = ob.id_properties_ui('size').as_dict();
 assert.deepEqual([limits.min, limits.max, limits.soft_max, limits.precision, limits.description], [1, 5, 5, 2, 'Size']);
 assert.equal(ob.__getitem__('size').__class__.__name__, 'float', 'a precision makes it a float');
+ob.__setitem__('size', 4);
+assert.deepEqual([ob.id_properties_ui('size').as_dict().max, ob.__getitem__('size').__class__.__name__], [5, 'float'], 'a value given keeps the limits and the type');
 assert.equal(ob.pop('label'), 'box');
 assert.ok(!ob.keys().includes('label') && ob.__contains__('size'));
 

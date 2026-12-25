@@ -7,7 +7,7 @@ import {modules as _modules_by_path} from './_files.js';
 import {_globals, _import, _lazy, _member} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
 import {_open} from './io.js';
-import {_truth} from './_helpers.js';
+import {_filled, _truth} from './_helpers.js';
 var __name__ = 'importlib.util';
 export var _Script =  __class__ ('_Script', [object], {
 	__module__: __name__,
@@ -49,28 +49,54 @@ export var _Loader =  __class__ ('_Loader', [object], {
 		if (__in__ (self.origin, _modules_by_path)) {
 			return ;
 		}
-		var names = dict ({});
+		var __left0__ = tuple ([dict ({}), true, false]);
+		var names = __left0__ [0];
+		var taken = __left0__ [1];
+		var quoted = __left0__ [2];
 		var __iterable0__ = (function () {
 			var __accu0__ = __call__ (_open, null, self.origin);
 			return __call__ (__accu0__.readlines, __accu0__);
 		}) ();
 		__iterable0__ = __i__ (__iterable0__);
 		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var line = __getitem__ (__iterable0__, __index0__);
+			var source = __getitem__ (__iterable0__, __index0__);
 			var line = (function () {
-				var __accu0__ = line;
+				var __accu0__ = source;
 				return __call__ (__accu0__.strip, __accu0__);
 			}) ();
+			var quoted = __ne__ (quoted, (__eq__ ((function () {
+				var __accu0__ = line;
+				return __call__ (__accu0__.count, __accu0__, '"""');
+			}) (), 1)));
+			if (__call__ (_truth, null, quoted) || !(__call__ (_truth, null, line)) || __call__ (_truth, null, (function () {
+				var __accu0__ = line;
+				return __call__ (__accu0__.startswith, __accu0__, tuple (['#', '"""']));
+			}) ()) || __call__ (_truth, null, (function () {
+				var __accu0__ = __getitem__ (source, 0);
+				return __call__ (__accu0__.isspace, __accu0__);
+			}) ()) && !(__call__ (_truth, null, taken))) {
+				continue;
+			}
 			if (__call__ (_truth, null, (function () {
 				var __accu0__ = line;
 				return __call__ (__accu0__.startswith, __accu0__, 'import ');
 			}) ())) {
 				__setitem__ (names, __getslice__ (line, 7, null, 1), __call__ (_module, null, __getslice__ (line, 7, null, 1)));
 			}
-			else if (__call__ (_truth, null, line) && !(__call__ (_truth, null, (function () {
+			else if (__call__ (_truth, null, (function () {
 				var __accu0__ = line;
-				return __call__ (__accu0__.startswith, __accu0__, '#');
-			}) ()))) {
+				return __call__ (__accu0__.startswith, __accu0__, 'if ');
+			}) ())) {
+				var taken = __call__ (_py_eval, null, __getslice__ (line, 3, __neg__ (1), 1), names);
+			}
+			else if (__eq__ (line, 'else:')) {
+				var taken = !(__call__ (_truth, null, taken));
+			}
+			else {
+				var taken = __call__ (_filled, null, taken) || !(__call__ (_truth, null, (function () {
+					var __accu0__ = __getitem__ (source, 0);
+					return __call__ (__accu0__.isspace, __accu0__);
+				}) ()));
 				__call__ (_py_exec, null, line, names);
 			}
 		}
@@ -166,7 +192,7 @@ export var find_spec = function (py_name, package_) {
 };
 
 //# sourceMappingURL=importlib.util.map
-export {_globals, _import, _lazy, _member, _module, _modules_by_path, _open, _py_eval, _py_exec, _truth};
+export {_filled, _globals, _import, _lazy, _member, _module, _modules_by_path, _open, _py_eval, _py_exec, _truth};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

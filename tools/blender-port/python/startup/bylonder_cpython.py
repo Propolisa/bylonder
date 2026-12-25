@@ -2,7 +2,7 @@
 is the transpiled tree's (src/bl_py): Blender's own startup packages (bl_ui, bl_operators) are importable modules here,
 not registered. What runs Python itself registers here, replacing the tree's classes of the same names: the console's
 operators, the operators that manage add-ons, Preferences' add-on and extension panels, which list add-ons through
-addon_utils, and the operators that use bmesh (src/python/cpython-operators.js).
+addon_utils, and the operators that use bmesh or read XML (src/python/cpython-operators.js).
 
 A UI type the tree registered (VIEW3D_MT_add) is drawn by the tree; functions an add-on adds to it here
 (VIEW3D_MT_add.append(fn)) are drawn before or after it, into the same layout (draw_added, python.cc python_draw_added)."""
@@ -13,7 +13,10 @@ import sys
 import traceback
 
 import bpy
-from _bpy_types import _GenericUI
+from _bpy_types import UIList, _GenericUI, _RNAMetaPropGroup
+
+# A UI list the tree registered has properties of its own, which its class here takes from this metaclass.
+UIList.__class__ = _RNAMetaPropGroup
 
 
 def add_on_ui(cls):
@@ -53,10 +56,17 @@ def _import_packages(names):
 
 def _register_classes():
     global classes
-    from bl_operators import console, mesh, userpref, uvcalc_follow_active, uvcalc_transform, world
+    from bl_operators import console, mesh, presets, userpref, uvcalc_follow_active, uvcalc_transform, world
     from bl_ui import space_userpref
+
+    class ExecuteThemePreset(presets.ExecutePreset):
+        """Blender's script.execute_preset, which the tree keeps, for a theme's XML"""
+        bl_idname = "bylonder.execute_theme_preset"
+
     classes = (*console.classes, *userpref.classes, *filter(add_on_ui, space_userpref.classes),
-               *mesh.classes, *uvcalc_follow_active.classes, *uvcalc_transform.classes, *world.classes)
+               *mesh.classes, *uvcalc_follow_active.classes, *uvcalc_transform.classes, *world.classes,
+               space_userpref.USERPREF_MT_interface_theme_presets, presets.AddPresetInterfaceTheme,
+               presets.RemovePresetInterfaceTheme, presets.SavePresetInterfaceTheme, ExecuteThemePreset)
     for cls in classes:
         bpy.utils.register_class(cls)
 

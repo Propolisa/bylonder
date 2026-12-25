@@ -90,7 +90,15 @@ const rnaName = (key) => (key === 'py_metatype' ? 'type' : key.replace(/^py_/, '
 
 // ---- Types.
 const identifiers = new Map();
-export const structIdentifier = (type) => identifiers.get(type) ?? identifiers.set(type, cString(x.bpy_struct_identifier(type))).get(type);
+// Only of a type Blender lists: those it makes for a node group's inputs (geometry_nodes_srna.cc) are freed when the
+// group changes, and what is known of one would be read of another at its address.
+export function structIdentifier(type) {
+  if (identifiers.has(type)) return identifiers.get(type);
+  const name = cString(x.bpy_struct_identifier(type));
+  if (structFind(name) === type) identifiers.set(type, name);
+  return name;
+}
+const isListed = (type) => identifiers.has(type) || (structIdentifier(type), identifiers.has(type));
 export const structFind = (name) => withText([name], (p) => x.rna_struct_find(p) >>> 0);
 const baseOf = (type) => x.bpy_struct_base(type) >>> 0;
 // A struct's type and its bases, by identifier (Object, ID).
@@ -119,18 +127,18 @@ function classOf(type) {
 // Properties and functions by type and name; found ones are kept (a type's own do not change once registered).
 const properties = new Map(), functions = new Map(), functionInfos = new Map();
 function findProperty([type, id, data], name) {
-  let byName = properties.get(type);
-  if (!byName) properties.set(type, (byName = new Map()));
-  if (byName.has(name)) return byName.get(name);
+  const known = properties.get(type)?.get(name);
+  if (known) return known;
   const prop = withText([name], (p) => x.bpy_property(type, id, data, p) >>> 0);
-  if (prop) byName.set(name, prop);
+  if (prop && isListed(type)) (properties.get(type) ?? properties.set(type, new Map()).get(type)).set(name, prop);
   return prop;
 }
 function findFunction(type, name) {
-  let byName = functions.get(type);
-  if (!byName) functions.set(type, (byName = new Map()));
-  if (!byName.has(name)) byName.set(name, withText([name], (p) => x.bpy_function(type, p) >>> 0));
-  return byName.get(name);
+  const byName = functions.get(type), known = byName?.get(name);
+  if (known !== undefined) return known;
+  const func = withText([name], (p) => x.bpy_function(type, p) >>> 0);
+  if (isListed(type)) (byName ?? functions.set(type, new Map()).get(type)).set(name, func);
+  return func;
 }
 // One a registered type may define has no code of its own, and is no attribute (NodeTree.valid_socket_type).
 const hasFunction = (type, name) => { const func = findFunction(type, name); return !!func && functionInfo(func).defined; };

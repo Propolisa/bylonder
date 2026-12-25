@@ -1,6 +1,6 @@
 # importlib.util for the scripts Blender loads by file (bpy.utils.execfile): a module the tree compiled from that file,
 # which loaded with the tree, so executing it again does nothing; or a preset's source (Blender's or the user's), which
-# runs each time it executes.
+# runs each time it executes: assignments, some under an if or its else.
 from _files import modules as _modules_by_path
 from _modules import _module
 
@@ -16,12 +16,20 @@ class _Loader:
     def exec_module(self, module):
         if self.origin in _modules_by_path:
             return
-        names = {}
-        for line in _open(self.origin).readlines():
-            line = line.strip()
+        names, taken, quoted = {}, True, False
+        for source in _open(self.origin).readlines():
+            line = source.strip()
+            quoted = quoted != (line.count('"""') == 1)
+            if quoted or not line or line.startswith(('#', '"""')) or (source[0].isspace() and not taken):
+                continue
             if line.startswith('import '):
                 names[line[7:]] = _module(line[7:])
-            elif line and not line.startswith('#'):
+            elif line.startswith('if '):
+                taken = _py_eval(line[3:-1], names)
+            elif line == 'else:':
+                taken = not taken
+            else:
+                taken = taken or not source[0].isspace()
                 _py_exec(line, names)
 
 

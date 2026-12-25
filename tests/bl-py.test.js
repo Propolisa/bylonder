@@ -18,8 +18,8 @@ console.log(`Blender's Python: ${Object.keys(registered).length} classes registe
 const { module } = await import('../src/python/bpy_interface.js');
 await import('../src/windowmanager/blender-operators.js');
 const { runOperator, registerOperator } = await import('../src/windowmanager/wm-operators.js');
-const { blenderMain, datafiles } = await import('../src/bmesh/bmesh-wasm.js');
-const { setContextPointer, contextStruct } = await import('../src/python/bpy_rna.js');
+const { blenderMain, blenderModule, datafiles, newOperator } = await import('../src/bmesh/bmesh-wasm.js');
+const { setContextPointer, contextStruct, blendData, pointerStruct, structFind } = await import('../src/python/bpy_rna.js');
 const blender = blenderMain();
 setContextPointer(blender.C);
 const scene = contextStruct().scene, gravity = scene.use_gravity;
@@ -42,6 +42,7 @@ const keyed = py.dict([[py.tuple([1, 2]), 'a'], [scene, 'b']]);
 assert.deepEqual([keyed.__getitem__(py.tuple([1, 2])), keyed.py_keys()[1] === scene], ['a', true]);
 assert.throws(() => keyed.__getitem__('missing'), (error) => error.__class__ === py.KeyError);
 assert.deepEqual(py.sorted([['b', 1], ['a', 2], ['a', 1]].map(py.tuple)).map((t) => t.join('')), ['a1', 'a2', 'b1']);
+assert.deepEqual([py.__eq__(0, ''), py.__eq__('1', 1), py.__ne__(0, ''), py.__eq__(1, true)], [false, false, true, true]);
 assert.equal(py.__pyexcept__(new TypeError("Cannot read properties of null (reading 'py_name')")).__args__[0], "'NoneType' object has no attribute 'name'");
 
 // Operators of Blender's scripts that calculate, group and count finish as in Blender, and what Python raises for None is
@@ -56,9 +57,30 @@ run('object.randomize_transform', { loc: [1, 2, 0], random_seed: 4 });
 assert.ok(boxes.every((box) => box.location.x && Math.abs(box.location.x) <= 1) && boxes[2].location.z === 2, 'Randomize Transform');
 for (const idname of ['object.transforms_to_deltas', 'object.join_uvs', 'object.quick_explode', 'object.make_dupli_face', 'mesh.primitive_torus_add', 'uv.lightmap_pack', 'object.quick_fur'])
   assert.equal(run(idname).status, FINISHED, idname);
+assert.deepEqual([...blendData().materials.get('Explode Fade').node_tree.links].map(({ from_node, to_node }) => `${from_node.name} > ${to_node.name}`),
+  ['Principled BSDF > Mix Shader', 'Mix Shader > Material Output', 'Transparent BSDF > Mix Shader', 'Color Ramp > Mix Shader', 'Separate XYZ > Color Ramp', 'UV Map > Separate XYZ'], 'Quick Explode clears a new material\'s nodes');
 run('mesh.primitive_cube_add', {});
+run('wm.properties_add', { data_path: 'object' });
 assert.equal(run('wm.properties_add', { data_path: 'object' }).status, FINISHED);
-assert.deepEqual([context.object.keys(), context.object.__getitem__('prop').__class__?.__name__], [['prop'], 'float'], 'Custom Properties > New');
+assert.deepEqual([context.object.keys(), context.object.__getitem__('prop').__class__?.__name__], [['prop', 'prop1'], 'float'], 'Custom Properties > New, twice');
+assert.equal(run('wm.context_set_string', { data_path: 'object.name', value: 'Cube.7' }).status, FINISHED, 'a data path that ends in name');
+
+// What only some of an operator's options reach: a pattern with groups (Batch Rename), a preset with an if, moving a set.
+const rename = registered['wm.batch_rename'], renaming = newOperator('wm.batch_rename', { data_type: 'OBJECT' });
+rename._data = rename._data_from_context(context, 'OBJECT', true);
+Object.assign(pointerStruct(structFind('Operator'), 0, renaming).properties.actions.add(),
+  { type: 'REPLACE', replace_src: '(\\w+)\\.(\\d)', replace_dst: '\\2-\\g<1>', use_replace_regex_src: true, use_replace_regex_dst: true });
+blenderModule.exports.operator_exec(blender.C, renaming);
+blenderModule.exports.operator_free(renaming);
+assert.equal(context.object.name, '7-Cube', 'Batch Rename\'s backreferences');
+run('script.execute_preset', { filepath: '/blender/scripts/presets/ffmpeg/H264_in_MP4.py', menu_idname: 'RENDER_PT_ffmpeg_presets' });
+assert.equal(context.scene.render.ffmpeg.gopsize, 18, 'a preset\'s if and else');
+run('object.armature_add', {});
+run('object.mode_set', { mode: 'POSE' });
+['pose.selection_set_add', 'pose.selection_set_add'].forEach((idname) => run(idname));
+assert.equal(run('pose.selection_set_move', { direction: 'UP' }).status, FINISHED);
+assert.deepEqual([...context.object.selection_sets].map((set) => set.name), ['SelectionSet.001', 'SelectionSet'], 'a selection set moved up');
+run('object.mode_set', { mode: 'OBJECT' });
 assert.equal(run('wm.context_set_int', { data_path: 'object.data.shape_keys.eval_time', value: 1 }).status, 8, 'an attribute of None: the operator passes through');
 
 // Blender's Python operators' polls run in Blender's default context except those that read an editor's data.
