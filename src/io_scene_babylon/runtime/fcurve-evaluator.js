@@ -30,7 +30,7 @@ export function packKeys(keyframes) {
  */
 export function unpackKeys(data) {
   return Array.from({ length: data.length / KEY_SIZE }, (_, i) => {
-    const k = Array.from(data).slice(i * KEY_SIZE, (i + 1) * KEY_SIZE);
+    const k = Array.from({ length: KEY_SIZE }, (_, n) => data[i * KEY_SIZE + n]);
     return { co: [k[0], k[1]], handle_left: [k[2], k[3]], handle_right: [k[4], k[5]], interpolation: INTERPOLATIONS[k[6]], easing: EASINGS[k[7]],
       handle_left_type: /** @type {any} */ (HANDLE_TYPES[k[8]]), handle_right_type: /** @type {any} */ (HANDLE_TYPES[k[9]]), back: k[10], amplitude: k[11], period: k[12] };
   });

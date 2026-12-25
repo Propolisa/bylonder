@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { NullEngine } from '@babylonjs/core';
 import { openExample } from './open-example.js';
 import { exportModule } from '../src/io_scene_babylon/js-export.js';
+import { evaluateFCurve, prepareFCurve } from '../src/io_scene_babylon/runtime/drivers/fcurve.js';
 import { writePackage } from './export-package.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 import { babylonMatrix } from '../src/blenkernel/main-view.js';
@@ -20,6 +21,17 @@ Object.assign(variable, { name: 'r', type: 'TRANSFORMS' });
 Object.assign(variable.targets[0], { id: idStruct(sync.objectOf(node('Flywheel'))), transform_type: 'ROT_Y', transform_space: 'WORLD_SPACE' });
 fc.driver.expression = '0.1 * r + 0.8';
 sync.view();
+
+// A curve Continuous Acceleration smooths, its clamped handles limited one after another, as Main evaluates it.
+const heights = [0, 1, 1.05, 4, 4.1, 4.15, 0, 2, 2.05, 5], smoothed = cylinder.animation_data.drivers.new('scale', 0);
+// A new driver's curve has keys already.
+smoothed.keyframe_points.add(heights.length - smoothed.keyframe_points.length);
+heights.forEach((y, i) => Object.assign(smoothed.keyframe_points[i], { co: [1 + i * 10, y], interpolation: 'BEZIER', handle_left_type: 'AUTO_CLAMPED', handle_right_type: 'AUTO_CLAMPED' }));
+smoothed.auto_smoothing = 'CONT_ACCEL';
+smoothed.update();
+const unit = prepareFCurve({ keyframes: heights.map((y, i) => ({ co: [1 + i * 10, y] })), auto_smoothing: 'CONT_ACCEL', extrapolation: smoothed.extrapolation });
+for (let t = 1; t <= 91; t += 3) assert.ok(Math.abs(evaluateFCurve(unit, t) - smoothed.evaluate(t)) < 1e-5, `at ${t}: ${evaluateFCurve(unit, t)}, Main ${smoothed.evaluate(t)}`);
+cylinder.animation_data.drivers.remove(smoothed);
 
 const files = await exportModule(world);
 const ir = JSON.parse(files['scene.ir.json']);

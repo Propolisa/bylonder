@@ -335,7 +335,9 @@ function smoothHandles(curve) {
   /** @type {(number | null)[]} */
   const pinned = equations.map((e) => (e === null ? 0 : null));
   const ranges = unknowns.map((u) => clampRange(curve, u.key, u.side));
-  let slopes = solveLinear(equations, pinned);
+  /** @type {number[]} */
+  const slopes = [];
+  solveLinear(equations, pinned, slopes, unknowns.map((_, k) => k));
   for (let round = 0; round < unknowns.length; round++) {
     let worst = -1, amount = 0, value = 0;
     slopes.forEach((m, k) => {
@@ -346,7 +348,7 @@ function smoothHandles(curve) {
     });
     if (worst < 0) break;
     pinned[worst] = value;
-    slopes = solveLinear(equations, pinned);
+    solveLinear(equations, pinned, slopes, linkedTo(worst, equations, pinned));
   }
   unknowns.forEach((u, k) => placeSolvedHandles(curve, u.key, u.side, slopes[k], cyclic));
 }
@@ -364,23 +366,33 @@ function combine(parts) {
 /** @param {Linear} a @param {Linear} b */
 const subtract = (a, b) => combine([[a, 1], [b, -1]]);
 
-/** Solves form_k = 0 for the free unknowns, pinned ones fixed. @param {(Linear | null)[]} equations @param {(number | null)[]} pinned */
-function solveLinear(equations, pinned) {
-  const count = pinned.length;
+/** The unknowns a newly pinned one was solved with, itself included, in order: those its equation reaches through free ones.
+ * @param {number} from @param {(Linear | null)[]} equations @param {(number | null)[]} pinned */
+function linkedTo(from, equations, pinned) {
+  const found = new Set([from]);
+  for (const k of found) for (const index of equations[k]?.terms.keys() ?? []) if (pinned[index] === null) found.add(index);
+  return [...found].sort((a, b) => a - b);
+}
+
+/** Solves form_k = 0 for the unknowns `solved` into `slopes`, pinned ones fixed: a set no free unknown outside it is
+ * linked to. @param {(Linear | null)[]} equations @param {(number | null)[]} pinned @param {number[]} slopes @param {number[]} solved */
+function solveLinear(equations, pinned, slopes, solved) {
+  const count = solved.length, column = new Map(solved.map((k, i) => [k, i]));
   // Each row as its nonzero coefficients by unknown, its right-hand side at `count`: a curve's equations link a key to
   // its neighbors only, so a long curve's system stays sparse.
-  const rows = equations.map((form, k) => {
-    if (pinned[k] !== null || !form) return new Map([[k, 1], [count, pinned[k] ?? 0]]);
+  const rows = solved.map((k, i) => {
+    const form = equations[k];
+    if (pinned[k] !== null || !form) return new Map([[i, 1], [count, pinned[k] ?? 0]]);
     const row = new Map();
     let constantPart = form.constant;
     for (const [index, coefficient] of form.terms) {
       if (pinned[index] !== null) constantPart += coefficient * /** @type {number} */ (pinned[index]);
-      else row.set(index, (row.get(index) ?? 0) + coefficient);
+      else row.set(column.get(index), (row.get(column.get(index)) ?? 0) + coefficient);
     }
     for (const [index, value] of row) if (value === 0) row.delete(index);
     return row.set(count, -constantPart);
   });
-  return gaussSolve(rows, count);
+  gaussSolve(rows, count).forEach((slope, i) => { slopes[solved[i]] = slope; });
 }
 
 /** AUTO_CLAMPED range of a solved interior key (handles at thirds), or null. @param {FCurve} curve @param {number} i @param {string} side */

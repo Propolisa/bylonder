@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { NullEngine, Scene } from '@babylonjs/core';
 import { createScheduler, EVALUATORS } from '../src/io_scene_babylon/runtime/scheduler.js';
-import { packKeys } from '../src/io_scene_babylon/runtime/fcurve-evaluator.js';
+import { packKeys, unpackKeys } from '../src/io_scene_babylon/runtime/fcurve-evaluator.js';
 import { register, unregister } from '../src/io_scene_babylon/runtime/units.js';
 
 const ran = [];
@@ -47,4 +47,10 @@ wrote = 0;
 await play(3);
 assert.equal(wrote, 6, 'the curve a patch made slope runs at each frame again');
 playing.dispose();
+
+// A curve's keys are read once each, however many there are.
+const packed = Array.from(packKeys(Array.from({ length: 300 }, (_, i) => ({ co: [i, i % 7] }))));
+let reads = 0;
+const keys = unpackKeys(new Proxy(packed, { get: (data, at) => { reads += /^\d+$/.test(String(at)); return Reflect.get(data, at); } }));
+assert.deepEqual([keys.length, keys[299].co, reads], [300, [299, 5], packed.length], 'one pass of the buffer gives every key');
 console.log('Scheduler: what the package bakes stays baked, curves run once, a failed load is no unhandled error, and a flat F-Curve runs once until a patch changes it');
