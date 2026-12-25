@@ -50,7 +50,7 @@ assert.equal(ob.select_get(), true);
 ob.select_set(false);
 assert.equal(ob.select_get(), false);
 ob.select_set(true);
-const empty = data.objects.new('Empty', null);
+const empty = data.objects.new(__kwargtrans__({ py_name: 'Empty', object_data: null }));
 assert.equal(empty.type, 'EMPTY');
 assert.equal(data.objects.length, 2);
 data.objects.remove(empty);
