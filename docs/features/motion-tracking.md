@@ -41,10 +41,13 @@ operators:
 code:
   - src/editors/screen/blender-area.js
   - src/blenkernel/bpath.js
+  - tools/blender-port/wasm/undo-api.cc
   - tools/blender-port/deps/ceres.sh
   - tools/blender-port/blender_build.py
 tests:
   - tests/wm-jobs-wasm.test.js
+  - tests/external-files-wasm.test.js
+  - tests/project-state.test.js
 limits:
   - A clip is an image sequence; movie files (MP4, MOV) do not open, as the module has no FFmpeg. Save the footage as images first.
   - The footage does not show behind the scene in the 3D View or a render, as cameras' background images are not drawn yet; the Movie Clip Editor shows it.

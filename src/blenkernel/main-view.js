@@ -653,8 +653,8 @@ export function createMainView(state) {
   // evaluated world matrix (a light's and camera's where Babylon reads them), and the evaluated mesh of a mesh object
   // whose Mesh Main holds or of a curve or text, with its modifiers' errors (outside Edit Mode, which draws the edit
   // data). An object not drawn yet is drawn whole.
-  // `scene`: whether the scene's values are drawn, by default when it was tagged or Blender's code changed its time (always for a new
-  // frame; not before the page's are in Main).
+  // `scene`: whether the scene's values are drawn, by default when it was tagged or Blender's code changed its time
+  // (always for a new frame; not before the page's are in Main).
   function drawEvaluated({ scene } = {}) {
     const updates = new Map(blender.updates().map(({ id, recalc }) => [id, recalc]));
     const was = state.applying;

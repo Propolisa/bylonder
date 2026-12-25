@@ -448,16 +448,16 @@ Decided 2026-10-29 (docs/model.md, principle 5). Blender's window manager runs t
   clicks are Blender's. It returns the regions tagged for redrawing, whether an operator runs modally, the operators that
   finished (an undo step each when they are), the popup or menu an operator opened, and the events no handler used,
   which a handler at the end of the window's handlers collects for the page's keymaps (`wm-event-system.js`).
-- **Who runs an operator** is one rule (`windowmanager/wm-operators.js`): Bylonder's entry for the space the context area
-  is of, else Bylonder's entry for every space, else Blender's own. Where Bylonder's entry does not support or poll a
-  call, Blender's own gets it, but not where an entry for the space does not poll: that editor asked in the event's
-  region. While a job locks the interface (tracking), none of Blender's polls but those that bypass the lock. Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its
-  status and reason: `page` (the page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and
-  `missing` (the module cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a
-  function the module lacks is withheld for the rest of the session. A Python operator that throws is cancelled, so it
-  makes no undo step, reports its error and is on record (`operatorFailures`). `describeOperators` lists
-  every operator with who runs it and why; `src/coverage/seam.json` keeps what Bylonder runs of its own
-  (`docs/blender-coverage.md`).
+- **Who runs an operator** is one rule (`windowmanager/wm-operators.js`): Bylonder's entry for the space the context
+  area is of, else Bylonder's entry for every space, else Blender's own. Where Bylonder's entry does not support or
+  poll a call, Blender's own gets it, but not where an entry for the space does not poll: that editor asked in the
+  event's region. While a job locks the interface (tracking), none of Blender's polls but those that bypass the lock.
+  Only a row of `windowmanager/operator-policy.json` withholds Blender's own, with its status and reason: `page` (the
+  page must own it: undo, files, screens, menus, rendering, playback, picking), `crash` and `missing` (the module
+  cannot run it) and `web` (it means nothing in a browser). An operator that traps or reaches a function the module
+  lacks is withheld for the rest of the session. A Python operator that throws is cancelled, so it makes no undo step,
+  reports its error and is on record (`operatorFailures`). `describeOperators` lists every operator with who runs it
+  and why; `src/coverage/seam.json` keeps what Bylonder runs of its own (`docs/blender-coverage.md`).
 - **In an event** the window runs every operator but those Bylonder owns in the event's space and those withheld
   (`Window.space`, sent with `wm_operators_allow` when they change). A keymap item of one the page owns gives the page the
   event; for an event that comes back, the page's keymaps run only Bylonder's operators, and the tool keymaps, which the

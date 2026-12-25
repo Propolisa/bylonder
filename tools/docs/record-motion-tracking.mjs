@@ -9,13 +9,17 @@ import { record } from "./record.mjs";
 const FOOTAGE = fileURLToPath(new URL("../../examples/motion-tracking/footage/", import.meta.url));
 const AREA = '[data-blender="CLIP_EDITOR"]';
 
+// The area's leaf of the dock: its header and itself.
+const leafOf = async (app, area) => app.locator(`.dock-leaf[data-section="${await area.evaluate((element) => element.closest("[data-section]").dataset.section)}"]`);
+
 // The 3D Viewport turned into the Movie Clip Editor by its header's editor type menu, with what the steps press.
 async function clipEditor(r) {
   const { app } = r;
   await app.locator('.dock-leaf[data-section="viewport"] .dock-heading button').first().click();
   await app.locator(".bl-menu").getByText("Movie Clip Editor", { exact: true }).click();
-  const area = app.locator(AREA).first(), pane = app.locator(".dock-leaf", { has: area }).first();
+  const area = app.locator(AREA).first();
   await area.waitFor();
+  const pane = await leafOf(app, area);
   const press = async (label, nth = 0) => { await area.getByText(label, { exact: true }).nth(nth).click(); await app.settled(); };
   // The pointer over the footage, whose keys are then the editor's.
   const over = async () => { const b = await area.boundingBox(); await app.page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.9, { steps: 4 }); };
@@ -44,7 +48,7 @@ await record("motion-tracking", { example: "motion-tracking", node: null, fullRe
   await over();
   await r.keys("Home");
   await r.pause(2000);
-  await r.shot("solved", r.app.locator(".dock-leaf", { has: area }).first());
+  await r.shot("solved", await leafOf(r.app, area));
   await r.shot("thumbnail", area, { part: [0.25, 0.1, 0.75, 0.95] });
 });
 
