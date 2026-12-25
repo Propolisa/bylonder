@@ -14,6 +14,7 @@ import { shadedChange, studioLights, view3dColors, workbenchWorld } from '../../
 import { RGN_TYPE_WINDOW } from '../../windowmanager/wm-window.js';
 import { contextStruct } from '../../python/bpy_rna.js';
 import { createFilm } from '../../render/film.js';
+import { createBrushCursor } from '../screen/brush-cursor.js';
 // Blender's axes as Babylon directions (Babylon's (x, y, z) is Blender's (x, z, y)) and the view each axis's ball
 // aligns to (the opposite view for its negative ball).
 const axes = [
@@ -155,6 +156,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     view, area: (layout) => world.view3dArea(view, layout), scene: world.mainSync, changed: () => sync(), undoPush: (name) => ctx.rna.host.undoPush?.(name), ui: headerUI });
   header.replaceChildren(regions.header);
   section.append(...regions.over);
+  const brushCursor = createBrushCursor(section, { region: () => canvas, area: () => world.view3dArea?.(view, false) });
   view.regions = regions;
   // The navigation gizmo and buttons (VIEW3D_GGT_navigate), drawn from this view's camera: a left press invokes
   // Blender's operator as the gizmo does, a drag running it modally (view3d.zoom, move, rotate) and a click on an axis
@@ -292,6 +294,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     section.classList.toggle('tool-header-shown', state.show_region_tool_header);
     section.classList.toggle('sidebar-shown', state.show_region_ui);
     regions.draw();
+    brushCursor.redraw();
     views.wake();
   };
 
@@ -382,6 +385,7 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
     regions.dispose();
     for (const el of [label, gizmo, navButtons]) el.remove();
     toolOverlay.dispose();
+    brushCursor.dispose();
     ctx.shadingChanged();
   };
   sync();

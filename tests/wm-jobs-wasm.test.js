@@ -60,7 +60,11 @@ for (const from = performance.now(); (!tiles.length || !tiles.every((tile) => ti
 assert.ok(tiles.length && tiles.every((tile) => tile.icon_pixels), `${tiles.filter((tile) => tile.icon_pixels).length} of the asset shelf's ${tiles.length} tiles have their previews`);
 for (let i = 0; i < 200 && x.wm_jobs_running(main.C); i++) await tick();
 assert.ok(!x.wm_jobs_running(main.C), 'and nothing goes on loading');
+// The brush's cursor at the pointer is Blender's, in the paint modes alone. Entering a mode links its brush, now that its file is there.
+for (const mode of ['OBJECT', 'SCULPT']) view.inContext(0, () => main.run('object.mode_set', { mode }));
+assert.ok(view.brushCursor(100, 300).draw.some(({ op }) => op === 'lines'), "the brush's circle in Sculpt Mode");
 view.inContext(0, () => main.run('object.mode_set', { mode: 'OBJECT' }));
+assert.equal(view.brushCursor(100, 300), null, 'none in Object Mode');
 view.free();
 
 // A shot of 24 marks in space, 5 frames of a camera that passes them turning, as BMP files (rows bottom up).

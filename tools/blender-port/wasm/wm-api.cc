@@ -11,6 +11,8 @@
 #include "BKE_global.hh"
 #include "BKE_lib_remap.hh"
 #include "BKE_main.hh"
+#include "BKE_paint.hh"
+#include "BKE_paint_types.hh"
 #include "BKE_screen.hh"
 #include "BLI_listbase.h"
 #include "BLI_map.hh"
@@ -1224,6 +1226,48 @@ EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, in
   CTX_wm_area_set(C, area_prev);
   CTX_wm_region_set(C, region_prev);
   return region_draw_end();
+}
+
+/* port-override: kept here, as a Main of the page's may have no window manager. */
+static Vector<std::unique_ptr<wmPaintCursor>> &paint_cursors()
+{
+  static Vector<std::unique_ptr<wmPaintCursor>> list;
+  return list;
+}
+wmPaintCursor *WM_paint_cursor_activate(short space_type, short region_type, bool (*poll)(bContext *), wmPaintCursorDraw draw, void *customdata)
+{
+  paint_cursors().append(std::make_unique<wmPaintCursor>(wmPaintCursor{nullptr, nullptr, customdata, poll, draw, space_type, region_type}));
+  return paint_cursors().last().get();
+}
+bool WM_paint_cursor_end(wmPaintCursor *handle)
+{
+  return paint_cursors().remove_if([&](const std::unique_ptr<wmPaintCursor> &cursor) { return cursor.get() == handle; }) > 0;
+}
+
+/* blender-port: wm_draw.cc wm_paintcursor_draw, of the active brush's cursor alone (ED_paint_cursor_start), at a page
+ * pixel over an area's main region: recorded in the region's pixels, or an empty string where there is none. The
+ * transform's cursor and the other operators' are the page's. */
+EXPORT(wm_brush_cursor) const char *wm_brush_cursor(bContext *C, ScrArea *area, int x, int y)
+{
+  ARegion *region = BKE_area_find_region_type(area, RGN_TYPE_WINDOW);
+  ScrArea *area_prev = CTX_wm_area(C);
+  ARegion *region_prev = CTX_wm_region(C);
+  CTX_wm_area_set(C, area);
+  CTX_wm_region_set(C, region);
+  const Paint *paint = BKE_paint_get_active_from_context(C);
+  const wmPaintCursor *cursor = paint && paint->runtime ? static_cast<wmPaintCursor *>(paint->runtime->paint_cursor) : nullptr;
+  const char *json = "";
+  if (cursor && region->winx > 0 && (!cursor->poll || cursor->poll(C))) {
+    const rcti &rect = region->winrct;
+    region_draw_begin(region->winx, region->winy);
+    wmOrtho2(rect.xmin, rect.xmin + region->winx, rect.ymin, rect.ymin + region->winy);
+    ui::theme::theme_set(area->spacetype, region->regiontype);
+    cursor->draw(C, int2(x, CTX_wm_window(C)->sizey - 1 - y), float2(0.0f), cursor->customdata);
+    json = region_draw_end();
+  }
+  CTX_wm_area_set(C, area_prev);
+  CTX_wm_region_set(C, region_prev);
+  return json;
 }
 
 /* port-override: the window's pixels are the page's, so a color picked outside an image, node or clip editor (which

@@ -1190,15 +1190,6 @@ int WM_operator_smooth_viewtx_get(const wmOperator *op)
 /* port-override: no message bus (its subscribers are the UI's). */
 void WM_msg_publish_rna_params(wmMsgBus * /*mbus*/, const wmMsgParams_RNA * /*msg_key_params*/) {}
 
-/* port-override: Bylonder draws the transform's cursor. */
-wmPaintCursor *WM_paint_cursor_activate(short /*space_type*/, short /*region_type*/, bool (* /*poll*/)(bContext *),
-                                        wmPaintCursorDraw /*draw*/, void * /*customdata*/)
-{
-  static int cursor;
-  return reinterpret_cast<wmPaintCursor *>(&cursor);
-}
-bool WM_paint_cursor_end(wmPaintCursor * /*handle*/) { return true; }
-
 }  // namespace blender
 
 /* A popup menu's recorded layout (ui-tree.cc's popup_menu_end) as the running invoke's popup. */

@@ -170,6 +170,11 @@ export class Area {
     const { C } = this.window;
     return contained(C, () => parseRecording(cString(x.wm_region_draw(C, this.pointer, regiontype, overlay))));
   }
+  // The active brush's cursor at a point of the page, recorded in the main region's pixels, or null.
+  brushCursor(px, py) {
+    const { C } = this.window, json = contained(C, () => cString(x.wm_brush_cursor(C, this.pointer, Math.round(px), Math.round(py))));
+    return json ? parseRecording(json) : null;
+  }
   // Runs fn(C) with this area's region as the context's, then gives back the context's own.
   inContext(regiontype, fn) {
     const { C } = this.window;

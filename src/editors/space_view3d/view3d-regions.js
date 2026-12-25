@@ -25,7 +25,7 @@ const SPACE_STATE = [
   ['overlays', ['overlay', 'show_overlays']],
   ...['show_bones', 'show_floor', 'show_ortho_grid', 'show_axis_x', 'show_axis_y', 'show_axis_z', 'show_cursor', 'show_text', 'show_extras',
     'show_object_origins', 'show_object_origins_all', 'show_relationship_lines', 'show_outline_selected', 'show_stats'].map((name) => [name, ['overlay', name]]),
-  ...['show_gizmo_navigate', 'lock_camera'].map((name) => [name, [name]]),
+  ...['show_gizmo_navigate', 'lock_camera', 'show_region_tool_header'].map((name) => [name, [name]]),
   ['xray', ['shading', 'show_xray'], (value) => !!value],
   ['color_type', ['shading', 'color_type']],
   ['use_compositor', ['shading', 'use_compositor']],
@@ -48,8 +48,9 @@ const assign = (owner, name, value) => {
     if (!isinstance(error, py_TypeError)) throw error;
   }
 };
-// Region flags follow the page's regions (rects()): only Blender's changes to them come back.
-const REGION_STATE = { show_region_toolbar: RGN_TYPE_TOOLS, show_region_ui: RGN_TYPE_UI, show_region_tool_header: RGN_TYPE_TOOL_HEADER };
+// Region flags follow the page's regions (rects()): only Blender's changes to them come back. The tool header's setting is
+// a flag of its own (RGN_FLAG_HIDDEN_BY_USER), so it goes both ways as the others above.
+const REGION_STATE = { show_region_toolbar: RGN_TYPE_TOOLS, show_region_ui: RGN_TYPE_UI };
 
 // `area()` is the view's area in Blender's window, `scene` the scene's Main (main-sync.js), `ui` runs operators and names
 // their keys (menuUI), `changed()` redraws after an edit, which `undoPush(name)` records.
@@ -76,7 +77,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   const space = (layout) => area(layout).inContext(RGN_TYPE_WINDOW, () => contextStruct().space_data);
   // `synced`: each setting as the view and the space last agreed on it, so only what one side changed since goes to the
   // other: a button's edit of the space (set through RNA before the module runs) stays, and so does the view's own.
-  const synced = {}, stateOf = (type) => view.state[Object.keys(REGION_STATE).find((key) => REGION_STATE[key] === type)];
+  const synced = {}, stateOf = (type) => view.state[type === RGN_TYPE_TOOL_HEADER ? 'show_region_tool_header' : Object.keys(REGION_STATE).find((key) => REGION_STATE[key] === type)];
   const toSpace = () => {
     const data = space();
     for (const [key, path, out = (v) => v] of SPACE_STATE) {

@@ -18,6 +18,10 @@
 /* Header items keep their own widths (ED_region_header_layout). */
 .bl-tool-header .bl-widget,.bl-view3d-header .bl-widget{flex:none}
 
+/* The active brush's cursor over a main region (screen/brush-cursor.js), with Blender's cross at the pointer. */
+.bl-brush-cursor{position:absolute;z-index:2;overflow:hidden;pointer-events:none}
+.has-brush-cursor{cursor:crosshair}
+
 /* A hidden region's tab at its edge (region-tabs.js), a unit from the region's top or right and half a unit deep, less a
    pixel around (region_azone_tab_plus), with its arrow (draw_azone_arrow) toward the area's middle. */
 .bl-region-toggle{--turn:0deg;position:absolute;z-index:4;width:calc(var(--bl-row)*.5);height:calc(var(--bl-row) - 2px);padding:0;border:0;background:var(--bl-region-toggle);cursor:pointer}

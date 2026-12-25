@@ -28,6 +28,7 @@ import { buttonSections, unitsAcross } from '../interface/button-sections.js';
 import { BUT_LABEL, BUT_TEXT, buttonAt, drawRecording } from '../interface/region-draw.js';
 import { colorManagementFiles } from '../../imbuf/colormanagement.js';
 import { SvgContext } from '../interface/svg-context.js';
+import { createBrushCursor } from './brush-cursor.js';
 import '../interface/layout-view.css';
 import '../interface/components/tailwind.css';
 
@@ -375,8 +376,10 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       ]);
     },
   });
-  app.mount(section);
+  // Before it draws, so the first draw has its screen's regions.
   setPlace(place);
+  app.mount(section);
+  const brushCursor = name === 'IMAGE_EDITOR' ? createBrushCursor(section, { region: () => elements[RGN_TYPE_WINDOW], area: () => area }) : null;
   const inLayout = (e) => !!e.target.closest?.('.bl-area-layout');
   // Over the buttons in a drawn region the view still zooms and pans, and the pointer's place is Blender's too.
   const throughLayout = (e) => e.type === 'wheel' || e.button === 1 || (e.type === 'pointermove' && !(e.buttons & 1));
@@ -431,6 +434,7 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
       for (const [type, listener] of Object.entries(listeners)) section.removeEventListener(type, listener);
       resized.disconnect();
       drawnSize.disconnect();
+      brushCursor?.dispose();
       app.unmount();
       toolbar?.dispose();
       area.free();
