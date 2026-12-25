@@ -5,16 +5,28 @@
 // exposure and pow(1/2.2) encoding (its exposure scaled by 1 / range).
 import { Constants, RawTexture3D } from '@babylonjs/core';
 import { halfFloats } from '../blenkernel/colorband.js';
-import { dnaGet, dnaProperty } from '../makesrna/dna-struct.js';
+import { blenderModule } from '../bmesh/bmesh-wasm.js';
+import { idStruct } from '../python/bpy_rna.js';
 import { colorManagementFiles } from '../imbuf/colormanagement.js';
 import { frameDue } from '../windowmanager/frame-budget.js';
 
 // Sizes that keep the log lattice within an 8-bit step of Blender's processor and the color grading one within a few
 // (tests/display-lut-wasm.test.js); the log shaper spans STOPS below the view's white.
 export const LOG_SIZE = 65, GRADING_SIZE = 65, STOPS = 18;
-const VIEW = ['view_transform', 'look'], DISPLAY = ['display_device'];
 
 const f = Math.fround;
+
+// How often a CurveMapping's tables were made, which Blender tells its changes by and RNA does not give: after its flag,
+// cur and preset (DNA_color_types.h changed_timestamp).
+const timesMade = (mapping) => new Int32Array(blenderModule.exports.memory.buffer, mapping.as_pointer() >>> 0, 4)[3];
+const curvesKey = (mapping) => [timesMade(mapping), mapping.tone, mapping.extend, mapping.use_clip, mapping.clip_min_x, mapping.clip_min_y, mapping.clip_max_x, mapping.clip_max_y,
+  [...mapping.black_level], [...mapping.white_level], [...mapping.curves].map((curve) => [...curve.points].map((point) => [...point.location, point.handle_type]))];
+// Every setting the scene's display transform follows (image-api.cc display_processor), as text.
+function transformKey(blender) {
+  const { view_settings: view, display_settings: display } = idStruct(blender.scene);
+  return JSON.stringify([display.display_device, display.emulation, view.view_transform, view.look,
+    view.use_white_balance && [view.white_balance_temperature, view.white_balance_tint], view.use_curve_mapping && curvesKey(view.curve_mapping)]);
+}
 
 // The scene linear value the view shows as white, as image-api.cc display_lut finds it: the first of 1, 1.25, 1.25^2...
 // below 1024 that the processor takes to white, else the first one past.
@@ -55,15 +67,14 @@ export function displayLatticeNow(blender, size, stops) {
   for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }
 
-// The log lattice as an export writes it, { size, stops, range, texels } (half floats): the last one while the processor
-// shows a few colors as it did, whatever of the scene's settings it follows, as a live export asks at every edit.
-const SAMPLES = [0.001, 0.18, 1, 8], COLORS = SAMPLES.flatMap((r) => SAMPLES.flatMap((g) => SAMPLES.flatMap((b) => [r, g, b])));
+// The log lattice as an export writes it, { size, stops, range, texels } (half floats): the last one while the settings
+// are the same, as a live export asks at every edit.
 let exported = null;
 export function exportLattice(blender) {
-  const shown = blender.displayTransform(COLORS).join();
-  if (exported?.shown !== shown) {
+  const key = transformKey(blender);
+  if (exported?.key !== key) {
     const { rgba, range } = displayLatticeNow(blender, LOG_SIZE, STOPS);
-    exported = { shown, lattice: { size: LOG_SIZE, stops: STOPS, range, texels: halfFloats(rgba) } };
+    exported = { key, lattice: { size: LOG_SIZE, stops: STOPS, range, texels: halfFloats(rgba) } };
   }
   return exported.lattice;
 }
@@ -81,10 +92,6 @@ function lattice(scene, rgba, size) {
 // while the view draws without them, and `made()` is called once they are ready; a settings change remakes them at once.
 export function createDisplayLut(scene, blender, made = () => {}) {
   let ready = null, key = '', current = null;
-  const settingsKey = () => {
-    const view = blender.scene + dnaProperty('Scene', 'view_settings').offset, display = blender.scene + dnaProperty('Scene', 'display_settings').offset;
-    return [...VIEW.map((name) => dnaGet('ColorManagedViewSettings', view, name)), ...DISPLAY.map((name) => dnaGet('ColorManagedDisplaySettings', display, name))].join('|');
-  };
   const textured = ({ rgba, range }, size) => ({ texture: lattice(scene, rgba, size), range });
   const replace = (log, grading) => {
     if (current) { current.log.texture.dispose(); current.grading.texture.dispose(); }
@@ -101,7 +108,7 @@ export function createDisplayLut(scene, blender, made = () => {}) {
   let first = null;
   const start = async () => {
     await colorManagementFiles();
-    key = settingsKey();
+    key = transformKey(blender);
     first = { log: await overFrames(LOG_SIZE, STOPS), grading: await overFrames(GRADING_SIZE, 0) };
     ready = true;
     made();
@@ -111,7 +118,7 @@ export function createDisplayLut(scene, blender, made = () => {}) {
     ready ??= start();
     if (ready !== true) return null;
     if (first) { replace(textured(first.log, LOG_SIZE), textured(first.grading, GRADING_SIZE)); first = null; }
-    const now = settingsKey();
+    const now = transformKey(blender);
     if (now === key) return current;
     key = now;
     replace(textured(displayLatticeNow(blender, LOG_SIZE, STOPS), LOG_SIZE), textured(displayLatticeNow(blender, GRADING_SIZE, 0), GRADING_SIZE));
