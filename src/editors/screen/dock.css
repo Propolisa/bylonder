@@ -10,6 +10,7 @@
    5.2.3); its first button is the editor type menu (ED_area_header_switchbutton, 1.6 units). */
 .dock-heading{position:relative;display:flex;align-items:center;gap:2px;height:var(--bl-header-h);flex-shrink:0;padding:0 calc(var(--bl-row)*.4) 2px;background:var(--bl-header);overflow:hidden}
 .dock-leaf[data-editor=objects]>.dock-heading{background:var(--bl-outliner-header)}
+.dock-leaf[data-editor=nodes]>.dock-heading{background:var(--bl-node-header)}
 .dock-editor-type{position:relative;display:inline-flex;align-items:center;width:calc(var(--bl-row)*1.6);height:var(--bl-row);padding:0 0 0 6px;border:0;border-radius:var(--bl-radius);background:var(--bl-wcol-menu);box-shadow:inset 0 0 0 1px var(--bl-wcol-outline);color:var(--bl-text);cursor:pointer;flex-shrink:0}
 .dock-editor-type::after{content:'';position:absolute;right:calc(var(--bl-row)*.12);top:calc(50% - var(--bl-row)*.12);width:calc(var(--bl-row)*.4);height:calc(var(--bl-row)*.25);background:currentColor;mask:var(--bl-chevron) center/contain no-repeat;color:var(--bl-wcol-menu-item)}
 .dock-editor-type:hover{background:color-mix(in srgb,var(--bl-wcol-menu),white 9%)}

@@ -22,7 +22,7 @@ const grid = computed(() => {
     const by = STEP ** (Math.trunc(level) - below), size = SMALLEST * by * zoom, shown = Math.ceil(Math.min(LARGEST, Math.max(SMALLEST, size))), tile = U * by * zoom;
     const alpha = Math.min(1, 1.01 * (size / shown) ** 2 - 0.01) * (below === levels ? 1 - (level % 1) : 1);
     if (alpha <= 0) break;
-    dots.push({ image: `radial-gradient(circle, color-mix(in srgb, var(--bl-node-grid) ${Math.round(alpha * 100)}%, transparent) ${shown / 2 - 0.5}px, transparent ${shown / 2 + 0.5}px)`, tile });
+    dots.push({ image: `radial-gradient(circle, color-mix(in srgb, var(--bl-node-grid) ${Math.round(alpha * 100)}%, transparent) ${shown / 2 - 1}px, transparent ${shown / 2}px)`, tile });
   }
   return { backgroundColor: back && css(back), backgroundImage: dots.map(({ image }) => image).join() || "none", backgroundSize: dots.map(({ tile }) => `${tile}px ${tile}px`).join(), backgroundPosition: dots.map(({ tile }) => `${x - tile / 2}px ${y - tile / 2}px`).join() };
 });

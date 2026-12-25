@@ -31,7 +31,7 @@ export const TOKENS = {
   '--bl-toolbar-item-text': WIDGET('wcol_toolbar_item', 'text'),
   '--bl-tooltip': WIDGET('wcol_tooltip', 'inner'),
   '--bl-editor-outline': ['user_interface', 'editor_outline'], '--bl-editor-outline-active': ['user_interface', 'editor_outline_active'],
-  '--bl-outliner-header': ['outliner', 'space', 'header'],
+  '--bl-outliner-header': ['outliner', 'space', 'header'], '--bl-node-header': ['node_editor', 'space', 'header'],
   '--bl-icon-saturation': ['user_interface', 'icon_saturation'],
   '--bl-state-blend': WIDGET('wcol_state', 'blend'),
   ...Object.fromEntries(Object.entries({ changed: 'changed', keyed: 'key', animated: 'anim', driven: 'driven', overridden: 'overridden' })

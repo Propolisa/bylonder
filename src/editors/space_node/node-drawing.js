@@ -168,10 +168,10 @@ function startOf(ops, frame, [left, top]) {
   return start < 0 ? ops.length : start;
 }
 
-// The path to the tree (draw_tree_path): its layout, `top` pixels below the region's top.
+// The path to the tree (draw_tree_path): its buttons where Blender places them, `top` pixels below the region's top.
 function pathOf(ops, height) {
   const path = ops.find(({ op }) => op === 'layout');
-  return path && { top: height - path.rect[3], trees: path.layout.map((root) => relative(root, path.layout[0].x, path.layout[0].y)) };
+  return path && { top: height - path.rect[3], trees: path.layout.map((root) => ({ kind: 'placed', children: buttonsOf(root) })) };
 }
 
 // The sockets drawn (node_draw_sockets: the inputs, then the outputs), by side and identifier, where they are in the node. A

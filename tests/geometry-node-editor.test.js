@@ -14,6 +14,7 @@ import '../src/windowmanager/blender-operators.js';
 import '../src/editors/space_node/node-editor-controller.js';
 import { buttonMenu, inMenuMode, menuTree, regionLayout, viewItemDrag, MENU_POPUP } from '../src/editors/interface/ui-tree.js';
 import { press } from '../src/editors/interface/tree-menu.js';
+import { setAreaSettings, withContextArea } from '../src/editors/screen/area-settings.js';
 import { sceneMain } from './scene-main.js';
 
 await datafiles;
@@ -238,6 +239,8 @@ assert(drawnAs(principled).height > height && drawnAs(principled).content.socket
 // The Compositor's asset shelf lists Blender's own node groups, whose library is read once its editor shows.
 assert(await nodeAssets('CompositorNodeTree') && !(await nodeAssets('CompositorNodeTree')), 'read once');
 show('CompositorNodeTree', 'Shelf');
+// As the startup file's Compositing screen has it: small previews with names.
+area.inContext(0, (C) => withContextArea(C, (struct) => setAreaSettings(struct, { 'regions.ASSET_SHELF.shelves': ['NODE_AST_compositor', 41, 1, 1] })));
 const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], size = { x: 0, y: 0, width: WIDTH, height: HEIGHT };
 area.layout(size, { 0: size, ...Object.fromEntries(Object.entries(area.regionsShown(SHELF)).map(([type, height]) => [type, { ...size, height }])) });
 area.inContext(RGN_TYPE_ASSET_SHELF, () => sync.blender.run('asset.library_refresh', {}));

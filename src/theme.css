@@ -34,9 +34,9 @@
   --bl-widget:#545454;--bl-widget-hi:#656565;--bl-widget-line:#3d3d3d;--bl-field:#1d1d1d;--bl-menu:#282828;--bl-tool:#282828;
   --bl-select:#4772b3;--bl-list-select:#334d80;--bl-list-active:#3b5689;--bl-hover:#ffffff14;
   --bl-popup:#181818f2;--bl-popup-line:#242424;
-  /* An area's outline (editor_outline, _active; its corners' EDITORRADIUS), the Outliner's own header, a tool icon's
+  /* An area's outline (editor_outline, _active; its corners' EDITORRADIUS), the Outliner's and the Node Editor's own headers, a tool icon's
      saturation, and wcol_state: a property's state blended into its button. */
-  --bl-editor-outline:#ffffff15;--bl-editor-outline-active:#ffffff2a;--bl-editor-radius:calc(6px*var(--bl-ui-scale));--bl-outliner-header:#282828;--bl-asset-shelf:#303030e6;--bl-asset-shelf-header:#1d1d1d;--bl-nav-button:#b8b8b8;--bl-region-toggle:#0d0d0d38;--bl-region-toggle-arrow:#cccccc91;--bl-icon-saturation:50%;
+  --bl-editor-outline:#ffffff15;--bl-editor-outline-active:#ffffff2a;--bl-editor-radius:calc(6px*var(--bl-ui-scale));--bl-outliner-header:#282828;--bl-node-header:#1a1a1a;--bl-asset-shelf:#303030e6;--bl-asset-shelf-header:#1d1d1d;--bl-nav-button:#b8b8b8;--bl-region-toggle:#0d0d0d38;--bl-region-toggle-arrow:#cccccc91;--bl-icon-saturation:50%;
   --bl-state-blend:50%;--bl-state-changed:#d26400;--bl-state-keyed:#b29700;--bl-state-animated:#38a600;--bl-state-driven:#9900e6;--bl-state-overridden:#118f8f;
   --bl-obj:#ffaf29;--bl-data:#00d4a3;--bl-mod:#84b8ff;--bl-shading:#ea7581;--bl-scene:#e6e6e6;
   --bl-axis-x:#ff3352;--bl-axis-y:#8bdc00;--bl-axis-z:#2890ff;

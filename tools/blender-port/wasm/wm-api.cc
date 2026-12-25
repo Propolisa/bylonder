@@ -4,6 +4,7 @@
  * event system handles (wm_event_add_ghostevent, wm_event_do_handlers, wm_event_do_notifiers): the keymaps of the
  * window, areas and regions, modal operators, macros and gestures run as in Blender. Each event returns what Blender
  * tagged for redrawing. */
+#include "AS_asset_library.hh"
 #include "BKE_addon.h"
 #include "BKE_camera.h"
 #include "BKE_context.hh"
@@ -335,8 +336,10 @@ EXPORT(wm_region_shelf_set) void wm_region_shelf_set(ARegion *region, const char
   ListBaseT<AssetShelf> &shelves = RegionAssetShelf::ensure_from_asset_shelf_region(*region)->shelves;
   AssetShelf *shelf = static_cast<AssetShelf *>(BLI_findstring(&shelves, idname, offsetof(AssetShelf, idname)));
   if (!shelf) {
+    /* As create_shelf_from_type makes one, which lists every library. */
     shelf = MEM_new<AssetShelf>(__func__);
     STRNCPY(shelf->idname, idname);
+    shelf->settings.asset_library_reference = asset_system::all_library_reference();
     BLI_addtail(&shelves, shelf);
   }
   shelf->settings.preview_size = preview_size;

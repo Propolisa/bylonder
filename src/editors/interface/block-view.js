@@ -266,7 +266,7 @@ function dataWidget(b, { ui }, disabled) {
 function buttonNode(b, env) {
   let vnode = withState(widgetNode(b, env), b);
   // A rendered icon (template_icon_view's) as large as a button taller than a row.
-  if (vnode && b.h > 1.5 && isRendered(iconSource(b))) vnode = cloneVNode(vnode, { class: 'bl-icon-view' });
+  if (vnode && b.h > 1.5 && b.type !== 'PREVIEW_TILE' && isRendered(iconSource(b))) vnode = cloneVNode(vnode, { class: 'bl-icon-view' });
   if (!vnode || !b.rna || !env.ui.button) return vnode;
   const button = env.ui.button(b);
   return cloneVNode(vnode, { onPointerenter: () => hoverButton(button), onPointerleave: () => leaveButton(button),
@@ -324,7 +324,8 @@ function widgetNode(b, env) {
     }
     case 'ROW': case 'LISTROW': case 'VIEW_ITEM': {
       const item = b.type === 'ROW' ? enumItem(b) : undefined;
-      const vnode = withStyle(button({ text: shown, iconName, kind: b.type === 'LISTROW' ? 'list-row' : 'radio', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: b.type === 'VIEW_ITEM' ? !!b.selected : !flat, className: 'flex-1', textLeft: b.text_left, textRight: b.type === 'VIEW_ITEM',
+      // A tree view item's own text is its hint, after a separator (button_hint_drawstr_set).
+      const vnode = withStyle(button({ text: b.type === 'VIEW_ITEM' ? shown.split('|').pop() : shown, iconName, kind: b.type === 'LISTROW' ? 'list-row' : 'radio', pressed: !!b.selected, ...common, iconOnly: !shown, emboss: b.type === 'VIEW_ITEM' ? !!b.selected : !flat, className: 'flex-1', textLeft: b.text_left, textRight: b.type === 'VIEW_ITEM',
         value: item?.identifier, onClick: () => press(b, ui) }));
       if (b.type === 'VIEW_ITEM' && b.label !== undefined) return gridTile(b, ui);
       if (b.type === 'VIEW_ITEM') return cloneVNode(vnode, { onDblclick: () => ui.inContext((C) => buttonRename(C, b)) && ui.refresh() });
@@ -373,9 +374,9 @@ function gridTile(b, ui) {
   });
 }
 
-// A grid tile's preview (PreviewGridItem): its icon over its label.
-const previewTile = (b, preview, shown, style) => h('div', { class: 'bl-preview-tile pointer-events-none flex min-w-0 flex-col items-center justify-center', style: { ...style, ...unitSize(b) } }, [
-  icon(preview, 'bl-preview-icon'), shown ? h('span', { class: 'w-full truncate text-center text-xs' }, shown) : null,
+// A grid tile's preview (draw_preview_item_stateless): its icon in the room its label's row leaves, PREVIEW_PAD around it.
+const previewTile = (b, preview, shown, style) => h('div', { class: 'bl-preview-tile pointer-events-none flex min-w-0 flex-col items-center', style: { ...style, ...unitSize(b), '--size': Math.min(b.w, b.h - (shown ? 1 : 0)) - 0.3 } }, [
+  icon(preview, 'bl-preview-icon'), shown ? h('span', { class: 'bl-preview-label w-full shrink-0 truncate text-center text-xs' }, shown) : null,
 ]);
 
 const LAYOUT_CLASS = {
@@ -391,7 +392,9 @@ function childStyle(child, node, env) {
   const w = child.w ?? 0;
   // An overlap's items lie over each other from its left, each as wide as Blender laid it out.
   if (node.kind === 'overlap') return w && node.w ? { width: `${(100 * w) / node.w}%` } : {};
-  if (!HORIZONTAL.has(node.kind) || !w) return {};
+  if (!HORIZONTAL.has(node.kind)) return {};
+  // An empty layout, or a separator without a size, takes none.
+  if (!w) return node.x !== undefined && (child.w === 0 || child.x === undefined) ? { flex: 'none', width: 0 } : {};
   const tile = child.kind === 'overlap' && child.children[0]?.type === 'VIEW_ITEM';
   const fixed = env.header || tile || (node.alignment && node.alignment !== 'EXPAND') || (child.kind === 'button' && !child.text && !child.display && w <= 1.01);
   return fixed ? { flex: `0 0 calc(var(--bl-row) * ${w})`, width: `calc(var(--bl-row) * ${w})` } : { flex: `${w} ${w} 0`, minWidth: 0 };
@@ -414,6 +417,7 @@ function layoutNode(node, env) {
     header: env.header || (node.kind === 'row' && env.root) };
   delete inner.root;
   if (node.kind === 'overlap' && node.children[0]?.type === 'VIEW_ITEM') inner.tileLabel = node.children[0].label;
+  else if (node.kind === 'overlap' && node.children[0]?.children?.[0]?.type === 'VIEW_ITEM') inner.viewItem = true;
   if (node.kind === 'header' && env.layoutPanels) return layoutPanelHeader(node, inner);
   if (node.kind === 'placed' || (node.kind === 'absolute' && node.children.every(({ x }) => x !== undefined))) return placedNode(node, inner);
   const horizontal = HORIZONTAL.has(node.kind);
@@ -430,14 +434,18 @@ function layoutNode(node, env) {
   const gap = placed ? '' : node.kind === 'split' ? 'gap-[var(--bl-column-space)]' : horizontal ? 'gap-[var(--bl-row-gap)]' : 'gap-[var(--bl-button-gap)]';
   const align = node.align && node.kind !== 'split' ? (horizontal ? 'bl-align-row' : 'bl-align-col') : gap;
   const justify = { LEFT: 'justify-start', RIGHT: 'justify-end', CENTER: 'justify-center' }[node.alignment] ?? '';
+  const indent = treeIndent(node, env);
   const under = node.kind === 'box' && placed && node.y + node.h - before.y - before.h;
   return h('div', {
     class: [LAYOUT_CLASS[node.kind] ?? 'bl-col flex min-w-0 flex-col', align, justify, node.alert && 'bl-alert', !inner.active && 'bl-inactive',
-      (node.emboss === 'NONE' || node.emboss === 'NONE_OR_STATUS') && 'bl-emboss-none'],
-    style: { ...(node.kind.endsWith('_flow') && node.kind !== 'row_flow' && { gridTemplateColumns: flowColumns(node) }),
+      (node.emboss === 'NONE' || node.emboss === 'NONE_OR_STATUS') && 'bl-emboss-none', indent && 'bl-tree-indent'],
+    style: { ...(indent && { '--indent': indent }), ...(node.kind.endsWith('_flow') && node.kind !== 'row_flow' && { gridTemplateColumns: flowColumns(node) }),
       ...(node.kind === 'box' && { padding: placed ? `0 0 calc(var(--bl-row) * ${under})` : 'calc(var(--bl-row) * .3)' }) },
   }, children);
 }
+
+// A tree view item's indent (add_indent): its parents' hierarchy lines (draw_hierarchy_lines) cross it.
+const treeIndent = (node, env) => (env.viewItem && node.kind === 'row' && node.children.every(({ type }) => type === 'SEPR') && node.children[0]?.w > 0.5 ? node.children[0].w : 0);
 
 // A flow's columns: as many as Blender placed its items in, else as many as fit.
 function flowColumns({ children }) {
@@ -522,7 +530,7 @@ function panelNode(panel, ui, sub = false) {
       part('header') ? h('div', { class: 'bl-panel-header-layout flex items-center' }, layoutNode(headerRow(part('header')), env({ header: true }))) : null,
       panel.text ? h('span', { class: 'bl-panel-label truncate' }, panel.text) : null,
       h('div', { class: 'flex-1' }),
-      part('preset') ? h('div', { class: 'flex items-center' }, layoutNode(headerRow(part('preset')), env({ header: true }))) : null,
+      part('preset') ? h('div', { class: 'bl-panel-preset flex items-center' }, layoutNode(headerRow(part('preset')), env({ header: true }))) : null,
       sub ? null : icon('GRIP', 'bl-grip'),
     ]),
     panel.closed ? null : panelContent(body, panel.children.map((child) => panelNode(child, ui, true))),
