@@ -44,4 +44,11 @@ const image = [...blendData().images].find((im) => im.filepath === '//textures/a
 image.reload();
 assert.ok(image.size[0] > 0, 'the mounted file loads');
 assert.deepEqual([...keptImages()], [image.name], 'a save leaves the project\'s file external');
-console.log('external files: 6 path forms open where Blender looks, matched by path ending, kept external on save');
+
+// A movie clip's image sequence is every frame's file.
+main.readBlend(await readFile(new URL('../examples/motion-tracking/motion-tracking.blend', import.meta.url)));
+assert.deepEqual(externalFiles().map((ref) => ref.path), Array.from({ length: 24 }, (_, i) => `//footage/shot_${String(i + 1).padStart(4, '0')}.jpg`), 'the footage\'s 24 frames');
+// The Sequencer's image strips name their files too.
+blendData().scenes[0].sequence_editor_create().strips.new_image('Still', '//stills/poster.png', 1, 1);
+assert.deepEqual(externalFiles().filter((ref) => ref.kind === 'Video Sequencer Strip').map((ref) => ref.path), ['//stills/poster.png'], 'a strip\'s picture');
+console.log('external files: 6 path forms open where Blender looks, matched by path ending, kept external on save; a clip\'s 24 frames');

@@ -19,12 +19,23 @@ const imagePaths = (image) => (image.source === 'TILED' && image.filepath.includ
   ? [...image.tiles].map((tile) => image.filepath.replace('<UDIM>', String(tile.number)))
   : [image.filepath]);
 
+// A movie clip's files: a sequence's every frame, its first frame's number counted on (BLI_path_sequence_decode).
+const clipPaths = ({ source, filepath, frame_duration: frames }) => {
+  const [, head, digits, tail] = (source === 'SEQUENCE' && filepath.match(/^(.*?)(\d+)([^\d/\\]*(?:\.[^./\\]*)?)$/)) || [];
+  return digits ? Array.from({ length: Math.max(1, frames) }, (_, i) => head + String(Number(digits) + i).padStart(digits.length, '0') + tail) : [filepath];
+};
+
+// The files of a scene's image and movie strips.
+const stripPaths = ({ sequence_editor: editor }) => [...editor?.strips_all ?? []].flatMap((strip) => (strip.type === 'IMAGE'
+  ? [...strip.elements].map(({ filename }) => strip.directory + filename) : strip.type === 'MOVIE' ? [strip.filepath] : []));
+
 const KINDS = [
   ['libraries', 'Library', (library) => [library.filepath]],
   ['images', 'Image', (image) => (['FILE', 'TILED', 'SEQUENCE', 'MOVIE'].includes(image.source) && !image.packed_file ? imagePaths(image) : [])],
   ['sounds', 'Sound', (sound) => (sound.packed_file ? [] : [sound.filepath])],
   ['fonts', 'Font', (font) => (font.packed_file || font.filepath === '<builtin>' ? [] : [font.filepath])],
-  ['movieclips', 'Movie Clip', (clip) => [clip.filepath]],
+  ['movieclips', 'Movie Clip', clipPaths],
+  ['scenes', 'Video Sequencer Strip', stripPaths],
   ['cache_files', 'Cache File', (cache) => [cache.filepath]],
   ['volumes', 'Volume', (volume) => (volume.packed_file ? [] : [volume.filepath])],
 ];
