@@ -345,6 +345,12 @@ sync.debug = false;
 const start = process.cpuUsage();
 for (let i = 0; i < 100; i++) { cube.position.x = i; await null; }
 const { user, system } = process.cpuUsage(start), perEdit = (user + system) / 1000 / 100;
+// A new frame evaluates Main once: nothing takes the page back to the frame before.
+let evaluations = 0;
+animation.evaluateMain = (frame) => { evaluations++; sync.frameChanged(frame); };
+animation.time.seek(12);
+animation.evaluateMain = null;
+assert.deepEqual([evaluations, animation.time.frame, idStruct(blender.scene).frame_current], [1, 12, 12], 'a new frame evaluates Main once');
 sync.debug = true;
 assert.equal(location(cube)[0], 99);
 assert(perEdit < 10, `an edit takes ${perEdit.toFixed(2)} ms to reach Main`);
