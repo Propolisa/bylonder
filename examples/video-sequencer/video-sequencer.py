@@ -17,6 +17,11 @@ scene.frame_start, scene.frame_end, scene.render.fps = 1, 96, 24
 scene.render.resolution_x, scene.render.resolution_y = WIDTH, HEIGHT
 scene.view_settings.view_transform = 'Standard'
 
+# The 3D scene is empty but for its camera, which an exported page draws it through.
+camera = scene.camera = bpy.data.objects.new('Camera', bpy.data.cameras.new('Camera'))
+camera.location, camera.rotation_euler.x = (0, -8, 0), 1.5707963
+scene.collection.objects.link(camera)
+
 # The picture: a sun over a sea, rows from the bottom.
 poster = bpy.data.images.new('poster', WIDTH, HEIGHT)
 pixels = []
