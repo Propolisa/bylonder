@@ -145,9 +145,10 @@ void wm_window_clear_drawable(wmWindowManager *wm)
 void wm_init(bContext *C)
 {
   wmWindowManager *wm = CTX_wm_manager(C);
-  /* As WM_init: the registries of add-ons' and key configurations' preferences types. */
-  BKE_addon_pref_type_init();
-  BKE_keyconfig_pref_type_init();
+  /* As WM_init: the registries of add-ons' and key configurations' preferences types, once for all Mains, as making
+   * them again would drop the types registered. */
+  static const bool pref_types = (BKE_addon_pref_type_init(), BKE_keyconfig_pref_type_init(), true);
+  (void)pref_types;
   keyconfig_reload_updates_set();
   wm->runtime->defaultconf = WM_keyconfig_new(wm, WM_KEYCONFIG_STR_DEFAULT, false);
   wm->runtime->addonconf = WM_keyconfig_new(wm, WM_KEYCONFIG_STR_DEFAULT " addon", false);
