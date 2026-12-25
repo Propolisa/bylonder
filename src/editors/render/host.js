@@ -96,11 +96,11 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
       const out = new OffscreenCanvas(size.width, size.height), ctx = out.getContext('2d');
       for (let index = 0; index < frames.length; index++) {
         if (signal.aborted) throw cancelled();
-        // Pre-rolling a simulation (done of total frames), or a stage of the frame (Blender's Compositing).
+        // Pre-rolling a simulation (done of total frames), or a stage of the frame (a sample, Blender's Compositing).
         const catchingUp = (done, total, stage) => {
-          if (signal.aborted) return;
+          if (signal.aborted) throw cancelled();
           setStatus(`Frame ${frames[index]} | ${stage ?? `catching up ${done} / ${total}`} | ${clock(started)}`);
-          if (frames.length === 1 && !stage) setProgress(done / total);
+          if (frames.length === 1 && total) setProgress(done / total);
         };
         const image = await untilCancelled(source.renderFrame(frames[index], catchingUp, draw), signal);
         ctx.drawImage(image, 0, 0, size.width, size.height);

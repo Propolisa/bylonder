@@ -1,4 +1,4 @@
-import { menuButton, openMenu } from '../editors/interface/menu.js';
+import { menuButton, openMenu, reopenBarMenu } from '../editors/interface/menu.js';
 import { registerOperators, kw } from '../windowmanager/wm-operators.js';
 import { iconEl, iconButton } from '../editors/interface/icon.js';
 import { fullDate, timeAgo } from './relative-time.js';
@@ -48,6 +48,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   const recovery = [{ label: 'Reload', icon: 'file_refresh', run: () => location.reload() }, { label: 'Reset App...', icon: 'error', run: confirmReset }];
   // File > Export: the scene window asks for its options (io_scene_babylon/export-dialog.js), then writes.
   const exportAs = (format, title) => send('export', { format, title });
+  const TAB = 'Links open in a browser tab';
   const operators = {
     'wm.read_homefile': { keys: () => 'Ctrl N', run: ({ app_template: name = '' }) => (name ? openExample(examples.find((e) => e.title === name)) : click('new-project')()) },
     // A recent project by id, else the Open dialog: a .blend on disk, or one in a folder or browser storage chosen in
@@ -61,7 +62,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     'wm.recover_last_session': { run: () => recoverLastSession() },
     'wm.recover_auto_save': { run: () => recoverAutoSave() },
     // File > External Data > Find Missing Files: one folder, picked or dropped, searched for every missing file.
-    'file.find_missing_files': { run: () => findMissingFiles() },
+    'file.find_missing_files': { reason: 'A browser reads only the folder the user gives it', run: () => findMissingFiles() },
     'ed.undo': { keys: () => 'Ctrl Z', run: () => send('invoke', 'ed.undo') },
     'ed.redo': { keys: () => 'Shift Ctrl Z', run: () => send('invoke', 'ed.redo') },
     'screen.userpref_show': { run: () => send('invoke', 'screen.userpref_show') },
@@ -70,8 +71,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     'screen.workspace_cycle': { run: ({ direction }) => setWorkspace(ids()[(ids().indexOf(current()) + (direction === 'PREV' ? ids().length - 1 : 1)) % ids().length]) },
     'wm.window_fullscreen_toggle': { run: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()) },
     'wm.splash': { run: () => splash() },
-    'wm.url_open_preset': { supports: ({ type }) => type in URL_PRESETS, run: ({ type }) => url(URL_PRESETS[type])() },
-    'wm.url_open': { run: ({ url: href }) => url(href)() },
+    'wm.url_open_preset': { reason: TAB, supports: ({ type }) => type in URL_PRESETS, run: ({ type }) => url(URL_PRESETS[type])() },
+    'wm.url_open': { reason: TAB, run: ({ url: href }) => url(href)() },
     'bylonder.project_share': { run: click('share-project') },
     'bylonder.project_import': { run: click('import') },
     'bylonder.project_export': { run: click('export') },
@@ -122,6 +123,8 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
   };
   // The first workspace's object mode, entered once the project's scene runs (ED_workspace_change on opening a file).
   let entering = null;
+  // Whether a menu opened while the scene loads: it shows that, and its entries once the scene runs.
+  let waiting = false;
   const connect = () => {
     if (entering && scene()) { sendScreen(entering); entering = null; }
     if (menus.childElementCount || !scene()) return;
@@ -129,11 +132,17 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
       const logo = menu === 'TOPBAR_MT_blender';
       const items = () => {
         refreshRecent();
-        try { return scene()?.items(menu) ?? []; } catch (error) { queueMicrotask(() => { throw error; }); return recovery; }
+        waiting = !scene();
+        if (waiting) return [{ heading: 'Loading the scene...' }];
+        try { return scene().items(menu); } catch (error) { queueMicrotask(() => { throw error; }); return recovery; }
       };
       menus.append(menuButton(logo ? '' : label, items, { blender: menu, icon: logo ? 'bylonder' : undefined }));
     }
     bar.querySelector('.bl-logo')?.remove();
+  };
+  const connected = () => {
+    connect();
+    if (waiting && scene()) { waiting = false; reopenBarMenu(); }
   };
   const tabs = $('workspace-tabs');
   // Blender's Add Workspace: the startup file's workspaces and the application templates' (screens.json), each added after
@@ -249,7 +258,7 @@ export function mountTopbar({ dock, send, sceneTopbar, examples, openExample, ne
     screen,
     workspace,
     splash,
-    connect,
+    connect: connected,
     status({ hints: list = [], stats: text = '', viewLayers, jobs: running = [] }) {
       jobs.replaceChildren(...running.map(job));
       if (viewLayers) {

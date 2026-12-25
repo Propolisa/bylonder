@@ -93,7 +93,7 @@ export async function cyclesSource(world) {
       if (!(job.status & (OPERATOR_RUNNING_MODAL | OPERATOR_FINISHED))) throw Error(job.report || 'Cycles did not render');
       while (x.render_job_running(blender.C, scene())) {
         checkThreads(x);
-        if (!stopped) progress?.(0, 1, `Rendering ${Math.round(x.render_job_progress(blender.C, scene()) * 100)}%`);
+        if (!stopped) progress?.(x.render_job_progress(blender.C, scene()), 1, `Rendering ${Math.round(x.render_job_progress(blender.C, scene()) * 100)}%`);
         if (show && !stopped) await updates.show(show);
         await new Promise((resolve) => setTimeout(resolve, stopped ? 20 : 200));
       }

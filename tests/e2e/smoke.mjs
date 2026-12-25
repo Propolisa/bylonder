@@ -16,6 +16,9 @@ import { displacedSphere, lavaMaterial } from "./lava.mjs";
 const renderStatus = ".render-result [data-status]";
 const rendered = () => app.until((b, selector) => /^(Finished|Render failed)/.test(document.querySelector(selector).textContent), renderStatus, 60000);
 let app;
+// Each sample draws at the output's 1920 x 1080, near half a second on a software renderer (CI), so the default 64 of a
+// frame would take most of a minute; the checks of what a render shows and writes need more than one, not all.
+const fewSamples = () => app.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 8));
 // The mean color difference (of 255) each Shader Node Gallery sphere may have from EEVEE's, row by row: the textures
 // and converters through an Emission (their edges and fine detail differ by anti-aliasing: Brick's thin mortar most),
 // then the shaders lit by Babylon, then the floor's tiles of the sun's shadows (sharper than EEVEE's).
@@ -94,6 +97,7 @@ const checks = {
   },
 
   async "Render Image shows a rendered frame"() {
+    await fewSamples();
     await menu("TOPBAR_MT_render", "Render Image");
     await rendered();
     assert.match(await app.locator(renderStatus).textContent(), /^Finished frame 1/);
@@ -182,6 +186,7 @@ const checks = {
   } },
 
   async "Render Animation renders the frame range"() {
+    await fewSamples();
     await app.locator('[role="spinbutton"][aria-label="End"]').click();
     await app.page.keyboard.press("Control+A");
     await app.page.keyboard.type("2");
@@ -793,7 +798,7 @@ const checks = {
 
   // anim.change_frame runs as Blender's modal operator: the frame follows the pointer until the button is released.
   async "dragging across the Timeline's frame numbers scrubs the frame"() {
-    const box = await app.locator(".anim-editor").first().boundingBox(), frame = () => app.bylonder((b) => b.world.animation.time.frame);
+    const box = await app.locator('.dock-content[data-section="timeline"] .bl-area-main').boundingBox(), frame = () => app.bylonder((b) => b.world.animation.time.frame);
     const y = box.y + 8;
     await app.page.mouse.move(box.x + 100, y);
     await app.page.mouse.down();
@@ -2614,14 +2619,14 @@ async function openPreferences() {
 async function section(prefs, name) {
   await prefs.locator("[data-blender=USERPREF_PT_navigation_bar]").getByText(name, { exact: true }).click();
 }
-// A setting's checkbox, by its RNA description (its tooltip): some of Blender's checkboxes have their label beside them.
+// A setting's checkbox, by its RNA description (in its tooltip, after the name of one whose label is beside it).
 const EMULATE_NUMPAD = "Main 1 to 0 keys act as the numpad ones", EMULATE_3_BUTTON = "Emulate Middle Mouse with Alt+Left Mouse";
-const setting = (prefs, description) => prefs.locator(`label[title^="${description}"] input`);
+const setting = (prefs, description) => prefs.locator(`label[title*="${description}"] input`);
 // An Input preference turned on in the Preferences editor.
 async function setInput(description) {
   const prefs = await openPreferences();
   await section(prefs, "Input");
-  if (!(await setting(prefs, description).isChecked())) await prefs.locator(`label[title^="${description}"]`).click();
+  if (!(await setting(prefs, description).isChecked())) await prefs.locator(`label[title*="${description}"]`).click();
   await prefs.getByRole("button", { name: "Close" }).click();
 }
 const cameraPosition = () => app.bylonder((b) => b.views.input.editorCamera.position.asArray());

@@ -11,6 +11,17 @@ import { filmJitter } from './film.js';
 import { readySceneDepth } from './scene-depth.js';
 import { sceneReady } from './ready.js';
 
+// Resolves in a later task, once the GPU has drawn what it was given: samples queued ahead of it would hold up the page
+// (its progress, a press of Cancel) until all were drawn. On no clock (the virtual one replaces the page's).
+const nextTask = () => new Promise((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); resolve(); }; port2.postMessage(null); });
+async function gpuDrawn(engine) {
+  if (engine.isWebGPU) return engine._device.queue.onSubmittedWorkDone();
+  const gl = engine._gl, sync = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl?.flush();
+  do await nextTask(); while (sync && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED);
+  if (sync) gl.deleteSync(sync);
+}
+
 export const frameMs = (frame, start, fps) => (frame - start + 1) * 1000 / fps;
 
 export function createFrameRenderer({ world: built, engine, canvas, resize, clock }) {
@@ -66,6 +77,11 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
       resize(width, height);
     }
     const times = sampleTimes(frame, q.samples, q);
+    // Before a sample, not after it: the canvas keeps what was drawn on it for that task only.
+    const sampling = async (s) => {
+      await gpuDrawn(engine());
+      progress?.(s, q.samples, `sample ${s + 1} / ${q.samples}`);
+    };
     // A rendered camera's film (film.js) accumulates the samples in scene linear, filtered as EEVEE's; without one
     // (a scene that renders through its own frame graph), they average as displayed.
     const film = built().world.renderSettings.film?.(built().scene.activeCamera);
@@ -80,6 +96,7 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
         }
         for (let s = 0; s < q.samples; s++) {
           const offset = filmJitter(s);
+          await sampling(s);
           film.sample(offset, s);
           await renderSample(times[s], offset, job);
         }
@@ -95,6 +112,7 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
     }
     accumulator?.reset();
     for (let s = 0; s < q.samples; s++) {
+      await sampling(s);
       await renderSample(times[s], jitter(s, q.samples), job);
       ctx.drawImage(canvas, 0, 0);
       accumulator?.add(ctx.getImageData(0, 0, width, height).data);
@@ -105,7 +123,8 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
   }
 
   // One frame for a scene strip: a single sample for previews, full quality for final renders.
-  // progress(done, total, stage) hears of a final frame's pre-roll, and of its compositing (stage 'Compositing').
+  // progress(done, total, stage) hears of a final frame's pre-roll, and of its samples and compositing (`stage`); an
+  // error it throws ends the frame (Cancel).
   async function renderFrame({ frame, width, height, camera, quality: kind = 'preview', progress }) {
     resize(width, height);
     built().world.mainSync?.fitCamera(await useCamera(camera), { width, height });

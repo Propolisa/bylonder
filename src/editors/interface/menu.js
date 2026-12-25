@@ -366,7 +366,7 @@ export function menuButton(label, items, { icon, className = '', title, blender 
   if (label) button.append(Object.assign(document.createElement('span'), { textContent: label }));
   const open = () => {
     openMenu(items, button);
-    bar = { button };
+    bar = { button, open };
     button.classList.add('open');
   };
   const toggle = () => (bar?.button === button ? closeMenus() : open());
@@ -386,6 +386,9 @@ export function menuButton(label, items, { icon, className = '', title, blender 
   };
   return button;
 }
+
+// The bar's open menu laid out again, once it has entries (the scene its menus come from runs).
+export const reopenBarMenu = () => bar?.open();
 
 const DIGITS = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, Digit6: 6, Digit7: 7, Digit8: 8, Digit9: 9, Digit0: 10 };
 

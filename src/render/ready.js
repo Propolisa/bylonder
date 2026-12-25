@@ -19,7 +19,8 @@ export async function sceneReady(scene) {
   const failed = new Promise((_, reject) => {
     // Looked up a task later: a shader that fails as it is created (no parallel compiling) fails before its material holds it.
     const fail = (effect, error) => setTimeout(() => {
-      const material = scene.materials.find((m) => m.getEffect?.() === effect) ?? scene.meshes.flatMap((mesh) => mesh.subMeshes ?? []).find((s) => effects(s).includes(effect))?.getMesh().material;
+      // A ShaderMaterial by its source too: its mesh may draw with another material by now (Solid shading's).
+      const material = scene.materials.find((m) => m.getEffect?.() === effect || (m.shaderPath && m.shaderPath === effect.name)) ?? scene.meshes.flatMap((mesh) => mesh.subMeshes ?? []).find((s) => effects(s).includes(effect))?.getMesh().material;
       const name = material?.name ?? (typeof effect.name === 'string' ? effect.name : 'unknown');
       reject(Error(`the shader of material "${name}" did not compile: ${String(error).trim().split('\n')[0]}`));
     });
