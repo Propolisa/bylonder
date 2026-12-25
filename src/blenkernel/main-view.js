@@ -640,13 +640,19 @@ export function createMainView(state) {
     }
   }
 
+  // Whether Blender's code set the scene's frame or range, which it only notifies of (tracking, Set Scene Frames).
+  function retimed() {
+    const time = world.animation?.time?.state, { frame_current, frame_start, frame_end } = idStruct(blender.scene);
+    return !!time && (Math.floor(time.frameCurrent) !== frame_current || time.frameStart !== frame_start || time.frameEnd !== frame_end);
+  }
+
   // What the depsgraph updated, drawn (docs/model.md): every updated object's and its data's values (a light's, a
   // camera's, an armature's pose), materials' and worlds' values and node trees, the scene's settings; an object's
   // evaluated world matrix (a light's and camera's where Babylon reads them), and the evaluated mesh of a mesh object
   // whose Mesh Main holds or of a curve or text, with its modifiers' errors (outside Edit Mode, which draws the edit
   // data). An object not drawn yet is drawn whole.
-  // `scene`: whether the scene's values are drawn, by default when it was tagged (always for a new frame; not before the
-  // page's are in Main).
+  // `scene`: whether the scene's values are drawn, by default when it was tagged or its time changed (always for a new
+  // frame; not before the page's are in Main).
   function drawEvaluated({ scene } = {}) {
     const updates = new Map(blender.updates().map(({ id, recalc }) => [id, recalc]));
     const was = state.applying;
@@ -680,7 +686,7 @@ export function createMainView(state) {
       for (const [material, record] of redrawn) drawShading(record, material, 'Material');
       for (const [material, record] of redrawn) if (world.materials && outgrown(material, record)) useNodes(material);
       for (const [id, record] of worlds) if (world.worlds.byId(id) && (nodeTrees || updates.has(record.wo))) drawShading(record, world.worlds.byId(id), 'World');
-      if (scene ?? updates.has(blender.scene)) {
+      if (scene ?? (updates.has(blender.scene) || retimed())) {
         for (const record of state.sceneRecords()) pull(record, world);
         pullEeveeParity(world.scene, blender.scene);
         pullRenderExtensions(world.scene, blender.scene);

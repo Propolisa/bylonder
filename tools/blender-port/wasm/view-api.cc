@@ -25,6 +25,10 @@
 
 #include <string>
 
+/* ED_clip.hh declares Blender's types outside its namespace, which makes them ambiguous here. */
+namespace blender {
+void ED_clip_update_frame(const Main *mainp, int cfra);
+}
 using namespace blender;
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
@@ -116,6 +120,8 @@ EXPORT(view_frame_set) void view_frame_set(bContext *C, float frame)
     BKE_scene_graph_update_for_newframe(depsgraph);
   }
   BKE_scene_frame_set(scene, frame);
+  /* As ED_update_for_newframe does for the Movie Clip Editors, which keep a frame of their own. */
+  ED_clip_update_frame(CTX_data_main(C), scene->r.cfra);
   BKE_scene_graph_update_for_newframe(depsgraph);
 }
 
