@@ -27,6 +27,22 @@ export var _merged = function () {
 	return result;
 };
 export var _ellipsis = Symbol.for ("Ellipsis")
+export var _float = function (value) {
+	if (arguments.length) {
+		var __ilastarg0__ = arguments.length - 1;
+		if (arguments [__ilastarg0__] && globalThis.Object.hasOwn (arguments [__ilastarg0__], "__kwargtrans__")) {
+			var __allkwargs0__ = arguments [__ilastarg0__--];
+			for (var __attrib0__ in __allkwargs0__) {
+				switch (__attrib0__) {
+					case 'value': var value = __allkwargs0__ [__attrib0__]; break;
+				}
+			}
+		}
+	}
+	else {
+	}
+	return globalThis.Object.assign (new Number (value), {__class__: float})
+};
 export var _new_object = function () {
 	if (arguments.length) {
 		var __ilastarg0__ = arguments.length - 1;
@@ -180,6 +196,7 @@ export function __py_setattr__ (key, value) {
 	switch (key) {
 		case '_merged': _merged = value; break;
 		case '_ellipsis': _ellipsis = value; break;
+		case '_float': _float = value; break;
 		case '_new_object': _new_object = value; break;
 		case '_property': _property = value; break;
 		case '_formatted': _formatted = value; break;

@@ -1898,95 +1898,143 @@ export var OBJECT_OT_fix_to_camera =  __class__ ('OBJECT_OT_fix_to_camera', [Fix
 			var frame_start = scene.frame_start;
 			var frame_end = scene.frame_end;
 		}
-		var __withid0__ = (function () {
+		var _with_manager26 = (function () {
 			var __accu0__ = AutoKeying;
 			return __call__ (__accu0__.options, __accu0__, __kwargtrans__ ({keytype: self.keytype, use_loc: self.use_location, use_rot: self.use_rotation, use_scale: self.use_scale, force_autokey: true}));
 		}) ();
+		(function () {
+			var __accu0__ = _with_manager26;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left26 = false;
 		try {
-			__withid0__.__enter__ ();
-			var progress = (function () {
-				var __accu0__ = progress_report;
-				return __call__ (__accu0__.ProgressReport, __accu0__, context.window_manager);
-			}) ();
 			try {
-				progress.__enter__ ();
-				var frames_to_visit = __call__ (range, null, frame_start, __add__ (frame_end, scene.frame_step), scene.frame_step);
-				(function () {
-					var __accu0__ = progress;
-					return __call__ (__accu0__.enter_substeps, __accu0__, __call__ (len, null, frames_to_visit));
+				var _with_manager25 = (function () {
+					var __accu0__ = progress_report;
+					return __call__ (__accu0__.ProgressReport, __accu0__, context.window_manager);
 				}) ();
-				var __iterable0__ = frames_to_visit;
-				__iterable0__ = __i__ (__iterable0__);
-				for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-					var frame = __getitem__ (__iterable0__, __index0__);
-					(function () {
-						var __accu0__ = scene;
-						return __call__ (__accu0__.frame_set, __accu0__, frame);
-					}) ();
-					(function () {
-						var __accu0__ = progress;
-						return __call__ (__accu0__.step, __accu0__);
-					}) ();
-					var camera_eval = (function () {
-						var __accu0__ = scene.camera;
-						return __call__ (__accu0__.evaluated_get, __accu0__, depsgraph);
-					}) ();
-					var cam_matrix_world = camera_eval.matrix_world;
-					var camera_mat_inv = (function () {
-						var __accu0__ = cam_matrix_world;
-						return __call__ (__accu0__.inverted, __accu0__);
-					}) ();
-					if (__ne__ (scene.camera.py_name, last_camera_name)) {
-						var matrices = (function () {
-							var __accu0__ = self;
-							return __call__ (__accu0__._get_matrices, __accu0__, camera_eval, transformables);
-						}) ();
-						var last_camera_name = scene.camera.py_name;
-					}
-					var __iterable1__ = (function () {
-						var __accu0__ = matrices;
-						return __call__ (__accu0__.py_items, __accu0__);
-					}) ();
-					__iterable1__ = __i__ (__iterable1__);
-					for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
-						var __left0__ = __getitem__ (__iterable1__, __index1__);
-						var t = __left0__ [0];
-						var camera_rel_matrix = __left0__ [1];
-						var key_info = (function () {
-							var __accu0__ = t;
-							return __call__ (__accu0__.key_info, __accu0__);
-						}) ();
-						var key_type = (function () {
-							var __accu0__ = key_info;
-							return __call__ (__accu0__.py_get, __accu0__, frame, '');
-						}) ();
-						if (!__in__ (key_type, new set ([self.keytype, '']))) {
-							__setitem__ (matrices, t, __matmul__ (camera_mat_inv, (function () {
-								var __accu0__ = t;
-								return __call__ (__accu0__.matrix_world, __accu0__);
-							}) ()));
-							continue;
-						}
+				var progress = (function () {
+					var __accu0__ = _with_manager25;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
+				var _with_left25 = false;
+				try {
+					try {
+						var frames_to_visit = __call__ (range, null, frame_start, __add__ (frame_end, scene.frame_step), scene.frame_step);
 						(function () {
-							var __accu0__ = t;
-							return __call__ (__accu0__.set_matrix_world_autokey, __accu0__, context, __matmul__ (cam_matrix_world, camera_rel_matrix));
+							var __accu0__ = progress;
+							return __call__ (__accu0__.enter_substeps, __accu0__, __call__ (len, null, frames_to_visit));
+						}) ();
+						var __iterable0__ = frames_to_visit;
+						__iterable0__ = __i__ (__iterable0__);
+						for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+							var frame = __getitem__ (__iterable0__, __index0__);
+							(function () {
+								var __accu0__ = scene;
+								return __call__ (__accu0__.frame_set, __accu0__, frame);
+							}) ();
+							(function () {
+								var __accu0__ = progress;
+								return __call__ (__accu0__.step, __accu0__);
+							}) ();
+							var camera_eval = (function () {
+								var __accu0__ = scene.camera;
+								return __call__ (__accu0__.evaluated_get, __accu0__, depsgraph);
+							}) ();
+							var cam_matrix_world = camera_eval.matrix_world;
+							var camera_mat_inv = (function () {
+								var __accu0__ = cam_matrix_world;
+								return __call__ (__accu0__.inverted, __accu0__);
+							}) ();
+							if (__ne__ (scene.camera.py_name, last_camera_name)) {
+								var matrices = (function () {
+									var __accu0__ = self;
+									return __call__ (__accu0__._get_matrices, __accu0__, camera_eval, transformables);
+								}) ();
+								var last_camera_name = scene.camera.py_name;
+							}
+							var __iterable1__ = (function () {
+								var __accu0__ = matrices;
+								return __call__ (__accu0__.py_items, __accu0__);
+							}) ();
+							__iterable1__ = __i__ (__iterable1__);
+							for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
+								var __left0__ = __getitem__ (__iterable1__, __index1__);
+								var t = __left0__ [0];
+								var camera_rel_matrix = __left0__ [1];
+								var key_info = (function () {
+									var __accu0__ = t;
+									return __call__ (__accu0__.key_info, __accu0__);
+								}) ();
+								var key_type = (function () {
+									var __accu0__ = key_info;
+									return __call__ (__accu0__.py_get, __accu0__, frame, '');
+								}) ();
+								if (!__in__ (key_type, new set ([self.keytype, '']))) {
+									__setitem__ (matrices, t, __matmul__ (camera_mat_inv, (function () {
+										var __accu0__ = t;
+										return __call__ (__accu0__.matrix_world, __accu0__);
+									}) ()));
+									continue;
+								}
+								(function () {
+									var __accu0__ = t;
+									return __call__ (__accu0__.set_matrix_world_autokey, __accu0__, context, __matmul__ (cam_matrix_world, camera_rel_matrix));
+								}) ();
+							}
+						}
+					}
+					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+						if (isinstance (__except0__, Exception)) {
+							var _with_error = __except0__;
+							var _with_left25 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager25;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
+								throw __except0__;
+							}
+						}
+						else {
+							throw __except0__;
+						}
+					}
+				}
+				finally {
+					if (!(_with_left25)) {
+						(function () {
+							var __accu0__ = _with_manager25;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 						}) ();
 					}
 				}
-				progress.__exit__ ();
 			}
 			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				if (! (progress.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left26 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager26;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
 					throw __except0__;
 				}
 			}
-			__withid0__.__exit__ ();
 		}
-		catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+		finally {
+			if (!(_with_left26)) {
+				(function () {
+					var __accu0__ = _with_manager26;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	});}

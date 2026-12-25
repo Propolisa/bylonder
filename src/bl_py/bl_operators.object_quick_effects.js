@@ -195,40 +195,63 @@ export var QuickFur =  __class__ ('QuickFur', [ObjectModeOperator, Operator], {
 			}
 			return __accu0__;
 		}) ()));
-		var _with0 = (function () {
+		var _with_manager29 = (function () {
 			var __accu0__ = bpy.data.libraries;
 			return __call__ (__accu0__.load, __accu0__, asset_library_filepath, __kwargtrans__ ({link: true, pack: true, set_fake: false}));
 		}) ();
+		var __left0__ = (function () {
+			var __accu0__ = _with_manager29;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var data_src = __left0__ [0];
+		var data_dst = __left0__ [1];
+		var _with_left29 = false;
 		try {
-			_with0.__enter__ ();
-			var __left0__ = _with0;
-			var data_src = __left0__ [0];
-			var data_dst = __left0__ [1];
-			// pass;
-			(function () {
-				var __accu0__ = data_dst.node_groups;
-				return __call__ (__accu0__.extend, __accu0__, (function () {
-					var __accu1__ = [];
-					var __iterable0__ = attr_name_pairs;
-					__iterable0__ = __i__ (__iterable0__);
-					for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-						var __left0__ = __getitem__ (__iterable0__, __index0__);
-						var _ = __left0__ [0];
-						var py_name = __left0__ [1];
-						(function () {
-							var __accu2__ = __accu1__;
-							return __call__ (__accu2__.append, __accu2__, py_name);
-						}) ();
-					}
-					return __accu1__;
-				}) ());
-			}) ();
-			_with0.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				// pass;
+				(function () {
+					var __accu0__ = data_dst.node_groups;
+					return __call__ (__accu0__.extend, __accu0__, (function () {
+						var __accu1__ = [];
+						var __iterable0__ = attr_name_pairs;
+						__iterable0__ = __i__ (__iterable0__);
+						for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+							var __left0__ = __getitem__ (__iterable0__, __index0__);
+							var _ = __left0__ [0];
+							var py_name = __left0__ [1];
+							(function () {
+								var __accu2__ = __accu1__;
+								return __call__ (__accu2__.append, __accu2__, py_name);
+							}) ();
+						}
+						return __accu1__;
+					}) ());
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (_with0.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left29 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager29;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left29)) {
+				(function () {
+					var __accu0__ = _with_manager29;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		var node_groups_name_map = (function () {
@@ -276,22 +299,46 @@ __except0__ = __pyexcept__ (__except0__);
 				var mesh_missing_uv_map = true;
 				continue;
 			}
-			var __withid0__ = (function () {
+			var _with_manager30 = (function () {
 				var __accu0__ = context;
 				return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ ({active_object: mesh_object}));
 			}) ();
+			(function () {
+				var __accu0__ = _with_manager30;
+				return __call__ (__accu0__.__enter__, __accu0__);
+			}) ();
+			var _with_left30 = false;
 			try {
-				__withid0__.__enter__ ();
-				(function () {
-					var __accu0__ = bpy.ops.object;
-					return __call__ (__accu0__.curves_empty_hair_add, __accu0__);
-				}) ();
-				__withid0__.__exit__ ();
-			}
-			catch (__except0__) {
+				try {
+					(function () {
+						var __accu0__ = bpy.ops.object;
+						return __call__ (__accu0__.curves_empty_hair_add, __accu0__);
+					}) ();
+				}
+				catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-					throw __except0__;
+					if (isinstance (__except0__, Exception)) {
+						var _with_error = __except0__;
+						var _with_left30 = true;
+						if (!((function () {
+							var __accu0__ = _with_manager30;
+							return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+						}) ())) {
+							__except0__.__cause__ = null;
+							throw __except0__;
+						}
+					}
+					else {
+						throw __except0__;
+					}
+				}
+			}
+			finally {
+				if (!(_with_left30)) {
+					(function () {
+						var __accu0__ = _with_manager30;
+						return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+					}) ();
 				}
 			}
 			var curves_object = context.active_object;
@@ -353,33 +400,57 @@ __except0__ = __pyexcept__ (__except0__);
 				frizz_modifier.node_group = node_groups.frizz;
 			}
 			if (__call__ (_truth, null, self.apply_hair_guides)) {
-				var __withid0__ = (function () {
+				var _with_manager31 = (function () {
 					var __accu0__ = context;
 					return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ ({object: curves_object}));
 				}) ();
+				(function () {
+					var __accu0__ = _with_manager31;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
+				var _with_left31 = false;
 				try {
-					__withid0__.__enter__ ();
 					try {
-						(function () {
-							var __accu0__ = bpy.ops.object;
-							return __call__ (__accu0__.modifier_apply, __accu0__, __kwargtrans__ ({modifier: generate_modifier.py_name}));
-						}) ();
+						try {
+							(function () {
+								var __accu0__ = bpy.ops.object;
+								return __call__ (__accu0__.modifier_apply, __accu0__, __kwargtrans__ ({modifier: generate_modifier.py_name}));
+							}) ();
+						}
+						catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+							if (isinstance (__except0__, Exception)) {
+								var modifier_apply_error = true;
+							}
+							else {
+								throw __except0__;
+							}
+						}
 					}
 					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
 						if (isinstance (__except0__, Exception)) {
-							var modifier_apply_error = true;
+							var _with_error = __except0__;
+							var _with_left31 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager31;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
+								throw __except0__;
+							}
 						}
 						else {
 							throw __except0__;
 						}
 					}
-					__withid0__.__exit__ ();
 				}
-				catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-					if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-						throw __except0__;
+				finally {
+					if (!(_with_left31)) {
+						(function () {
+							var __accu0__ = _with_manager31;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+						}) ();
 					}
 				}
 			}
@@ -508,22 +579,46 @@ export var QuickExplode =  __class__ ('QuickExplode', [ObjectModeOperator, Opera
 		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 			var obj = __getitem__ (__iterable0__, __index0__);
 			__setitem__ (context_override, 'object', obj);
-			var __withid0__ = (function () {
+			var _with_manager32 = (function () {
 				var __accu0__ = context;
 				return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ (__call__ (_merged, null, context_override)));
 			}) ();
+			(function () {
+				var __accu0__ = _with_manager32;
+				return __call__ (__accu0__.__enter__, __accu0__);
+			}) ();
+			var _with_left32 = false;
 			try {
-				__withid0__.__enter__ ();
-				(function () {
-					var __accu0__ = bpy.ops.object;
-					return __call__ (__accu0__.particle_system_add, __accu0__);
-				}) ();
-				__withid0__.__exit__ ();
-			}
-			catch (__except0__) {
+				try {
+					(function () {
+						var __accu0__ = bpy.ops.object;
+						return __call__ (__accu0__.particle_system_add, __accu0__);
+					}) ();
+				}
+				catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-					throw __except0__;
+					if (isinstance (__except0__, Exception)) {
+						var _with_error = __except0__;
+						var _with_left32 = true;
+						if (!((function () {
+							var __accu0__ = _with_manager32;
+							return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+						}) ())) {
+							__except0__.__cause__ = null;
+							throw __except0__;
+						}
+					}
+					else {
+						throw __except0__;
+					}
+				}
+			}
+			finally {
+				if (!(_with_left32)) {
+					(function () {
+						var __accu0__ = _with_manager32;
+						return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+					}) ();
 				}
 			}
 			var settings = __getitem__ (obj.particle_systems, __neg__ (1)).settings;
@@ -633,26 +728,50 @@ __except0__ = __pyexcept__ (__except0__);
 				settings.rotation_mode = 'NOR';
 				var psys = __getitem__ (obj.particle_systems, __neg__ (1));
 				__setitem__ (context_override, 'particle_system', __getitem__ (obj.particle_systems, __neg__ (1)));
-				var __withid0__ = (function () {
+				var _with_manager33 = (function () {
 					var __accu0__ = context;
 					return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ (__call__ (_merged, null, context_override)));
 				}) ();
+				(function () {
+					var __accu0__ = _with_manager33;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
+				var _with_left33 = false;
 				try {
-					__withid0__.__enter__ ();
-					(function () {
-						var __accu0__ = bpy.ops.particle;
-						return __call__ (__accu0__.new_target, __accu0__);
-					}) ();
-					(function () {
-						var __accu0__ = bpy.ops.particle;
-						return __call__ (__accu0__.new_target, __accu0__);
-					}) ();
-					__withid0__.__exit__ ();
-				}
-				catch (__except0__) {
+					try {
+						(function () {
+							var __accu0__ = bpy.ops.particle;
+							return __call__ (__accu0__.new_target, __accu0__);
+						}) ();
+						(function () {
+							var __accu0__ = bpy.ops.particle;
+							return __call__ (__accu0__.new_target, __accu0__);
+						}) ();
+					}
+					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-					if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-						throw __except0__;
+						if (isinstance (__except0__, Exception)) {
+							var _with_error = __except0__;
+							var _with_left33 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager33;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
+								throw __except0__;
+							}
+						}
+						else {
+							throw __except0__;
+						}
+					}
+				}
+				finally {
+					if (!(_with_left33)) {
+						(function () {
+							var __accu0__ = _with_manager33;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+						}) ();
 					}
 				}
 				if (__eq__ (obj, from_obj)) {

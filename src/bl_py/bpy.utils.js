@@ -496,43 +496,67 @@ __except0__ = __pyexcept__ (__except0__);
 		}) ();
 	}
 	var RestrictBlend = __call__ (_member, null, '_bpy_restrict_state', 'RestrictBlend');
-	var __withid0__ = __call__ (RestrictBlend, null);
+	var _with_manager46 = __call__ (RestrictBlend, null);
+	(function () {
+		var __accu0__ = _with_manager46;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left46 = false;
 	try {
-		__withid0__.__enter__ ();
-		var __iterable0__ = __call__ (script_paths, null, __kwargtrans__ ({use_user: use_user}));
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var base_path = __getitem__ (__iterable0__, __index0__);
-			var __iterable1__ = _script_module_dirs;
-			__iterable1__ = __i__ (__iterable1__);
-			for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
-				var path_subdir = __getitem__ (__iterable1__, __index1__);
-				var path = (function () {
-					var __accu0__ = _os.path;
-					return __call__ (__accu0__.join, __accu0__, base_path, path_subdir);
-				}) ();
-				if (__call__ (_truth, null, (function () {
-					var __accu0__ = _os.path;
-					return __call__ (__accu0__.isdir, __accu0__, path);
-				}) ())) {
-					__call__ (_sys_path_ensure_prepend, null, path);
-					if (__eq__ (path_subdir, 'startup')) {
-						var __iterable2__ = __call__ (modules_from_path, null, path, loaded_modules);
-						__iterable2__ = __i__ (__iterable2__);
-						for (var __index2__ = 0; __index2__ < len (__iterable2__); __index2__++) {
-							var mod = __getitem__ (__iterable2__, __index2__);
-							__call__ (test_register, null, mod);
+		try {
+			var __iterable0__ = __call__ (script_paths, null, __kwargtrans__ ({use_user: use_user}));
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var base_path = __getitem__ (__iterable0__, __index0__);
+				var __iterable1__ = _script_module_dirs;
+				__iterable1__ = __i__ (__iterable1__);
+				for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
+					var path_subdir = __getitem__ (__iterable1__, __index1__);
+					var path = (function () {
+						var __accu0__ = _os.path;
+						return __call__ (__accu0__.join, __accu0__, base_path, path_subdir);
+					}) ();
+					if (__call__ (_truth, null, (function () {
+						var __accu0__ = _os.path;
+						return __call__ (__accu0__.isdir, __accu0__, path);
+					}) ())) {
+						__call__ (_sys_path_ensure_prepend, null, path);
+						if (__eq__ (path_subdir, 'startup')) {
+							var __iterable2__ = __call__ (modules_from_path, null, path, loaded_modules);
+							__iterable2__ = __i__ (__iterable2__);
+							for (var __index2__ = 0; __index2__ < len (__iterable2__); __index2__++) {
+								var mod = __getitem__ (__iterable2__, __index2__);
+								__call__ (test_register, null, mod);
+							}
 						}
 					}
 				}
 			}
 		}
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left46 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager46;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left46)) {
+			(function () {
+				var __accu0__ = _with_manager46;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	if (__call__ (_truth, null, reload_scripts)) {
@@ -610,29 +634,53 @@ export var _on_exit = function () {
 		return __call__ (__accu0__.disable_all, __accu0__);
 	}) ();
 	var RestrictBlend = __call__ (_member, null, '_bpy_restrict_state', 'RestrictBlend');
-	var __withid0__ = __call__ (RestrictBlend, null);
+	var _with_manager47 = __call__ (RestrictBlend, null);
+	(function () {
+		var __accu0__ = _with_manager47;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left47 = false;
 	try {
-		__withid0__.__enter__ ();
-		var __iterable0__ = __call__ (py_reversed, null, _registered_module_names);
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var mod_name = __getitem__ (__iterable0__, __index0__);
-			var mod = (function () {
-				var __accu0__ = _sys.modules;
-				return __call__ (__accu0__.py_get, __accu0__, mod_name);
-			}) ();
-			if (mod === null) {
-				__call__ (print, null, 'Warning: module', __call__ (repr, null, mod_name), 'not found in sys.modules');
-				continue;
+		try {
+			var __iterable0__ = __call__ (py_reversed, null, _registered_module_names);
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var mod_name = __getitem__ (__iterable0__, __index0__);
+				var mod = (function () {
+					var __accu0__ = _sys.modules;
+					return __call__ (__accu0__.py_get, __accu0__, mod_name);
+				}) ();
+				if (mod === null) {
+					__call__ (print, null, 'Warning: module', __call__ (repr, null, mod_name), 'not found in sys.modules');
+					continue;
+				}
+				__call__ (_unregister_module_call, null, mod);
 			}
-			__call__ (_unregister_module_call, null, mod);
 		}
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left47 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager47;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left47)) {
+			(function () {
+				var __accu0__ = _with_manager47;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };

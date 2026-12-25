@@ -316,86 +316,182 @@ __except0__ = __pyexcept__ (__except0__);
 		__module__: __name__,
 		_stream: 'stdin'
 	});
-	var __withid0__ = __call__ (redirect_stdout, null, stdout);
+	var _with_manager4 = __call__ (redirect_stdout, null, stdout);
+	(function () {
+		var __accu0__ = _with_manager4;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left4 = false;
 	try {
-		__withid0__.__enter__ ();
-		var __withid1__ = __call__ (redirect_stderr, null, stderr);
 		try {
-			__withid1__.__enter__ ();
-			var __withid2__ = __call__ (redirect_stdin, null, null);
+			var _with_manager3 = __call__ (redirect_stderr, null, stderr);
+			(function () {
+				var __accu0__ = _with_manager3;
+				return __call__ (__accu0__.__enter__, __accu0__);
+			}) ();
+			var _with_left3 = false;
 			try {
-				__withid2__.__enter__ ();
-				var __withid3__ = __call__ (_TempModuleOverride, null, '__main__', console._bpy_main_mod);
 				try {
-					__withid3__.__enter__ ();
-					var line = '';
-					var is_multiline = false;
+					var _with_manager2 = __call__ (redirect_stdin, null, null);
+					(function () {
+						var __accu0__ = _with_manager2;
+						return __call__ (__accu0__.__enter__, __accu0__);
+					}) ();
+					var _with_left2 = false;
 					try {
-						var line = line_object.body;
-						var line_exec = (__call__ (_truth, null, (function () {
-							var __accu0__ = line;
-							return __call__ (__accu0__.strip, __accu0__);
-						}) ()) ? line : '\n');
-						var is_multiline = (function () {
-							var __accu0__ = console;
-							return __call__ (__accu0__.push, __accu0__, line_exec);
-						}) ();
-					}
-					catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-						if (isinstance (__except0__, SystemExit)) {
-							var ex = __except0__;
+						try {
+							var _with_manager1 = __call__ (_TempModuleOverride, null, '__main__', console._bpy_main_mod);
 							(function () {
-								var __accu0__ = stderr;
-								return __call__ (__accu0__.write, __accu0__, (function () {
-									var __accu1__ = '{!r}\n';
-									return __call__ (__accu1__.format, __accu1__, ex);
-								}) ());
+								var __accu0__ = _with_manager1;
+								return __call__ (__accu0__.__enter__, __accu0__);
 							}) ();
+							var _with_left1 = false;
+							try {
+								try {
+									var line = '';
+									var is_multiline = false;
+									try {
+										var line = line_object.body;
+										var line_exec = (__call__ (_truth, null, (function () {
+											var __accu0__ = line;
+											return __call__ (__accu0__.strip, __accu0__);
+										}) ()) ? line : '\n');
+										var is_multiline = (function () {
+											var __accu0__ = console;
+											return __call__ (__accu0__.push, __accu0__, line_exec);
+										}) ();
+									}
+									catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+										if (isinstance (__except0__, SystemExit)) {
+											var ex = __except0__;
+											(function () {
+												var __accu0__ = stderr;
+												return __call__ (__accu0__.write, __accu0__, (function () {
+													var __accu1__ = '{!r}\n';
+													return __call__ (__accu1__.format, __accu1__, ex);
+												}) ());
+											}) ();
+											(function () {
+												var __accu0__ = console;
+												return __call__ (__accu0__.resetbuffer, __accu0__);
+											}) ();
+										}
+										else var traceback = __call__ (_module, null, 'traceback');
+										(function () {
+											var __accu0__ = stderr;
+											return __call__ (__accu0__.write, __accu0__, (function () {
+												var __accu1__ = traceback;
+												return __call__ (__accu1__.format_exc, __accu1__);
+											}) ());
+										}) ();
+									}
+								}
+								catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+									if (isinstance (__except0__, Exception)) {
+										var _with_error = __except0__;
+										var _with_left1 = true;
+										if (!((function () {
+											var __accu0__ = _with_manager1;
+											return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+										}) ())) {
+											__except0__.__cause__ = null;
+											throw __except0__;
+										}
+									}
+									else {
+										throw __except0__;
+									}
+								}
+							}
+							finally {
+								if (!(_with_left1)) {
+									(function () {
+										var __accu0__ = _with_manager1;
+										return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+									}) ();
+								}
+							}
+						}
+						catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+							if (isinstance (__except0__, Exception)) {
+								var _with_error = __except0__;
+								var _with_left2 = true;
+								if (!((function () {
+									var __accu0__ = _with_manager2;
+									return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+								}) ())) {
+									__except0__.__cause__ = null;
+									throw __except0__;
+								}
+							}
+							else {
+								throw __except0__;
+							}
+						}
+					}
+					finally {
+						if (!(_with_left2)) {
 							(function () {
-								var __accu0__ = console;
-								return __call__ (__accu0__.resetbuffer, __accu0__);
+								var __accu0__ = _with_manager2;
+								return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
 							}) ();
 						}
-						else var traceback = __call__ (_module, null, 'traceback');
-						(function () {
-							var __accu0__ = stderr;
-							return __call__ (__accu0__.write, __accu0__, (function () {
-								var __accu1__ = traceback;
-								return __call__ (__accu1__.format_exc, __accu1__);
-							}) ());
-						}) ();
 					}
-					__withid3__.__exit__ ();
 				}
 				catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-					if (! (__withid3__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+					if (isinstance (__except0__, Exception)) {
+						var _with_error = __except0__;
+						var _with_left3 = true;
+						if (!((function () {
+							var __accu0__ = _with_manager3;
+							return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+						}) ())) {
+							__except0__.__cause__ = null;
+							throw __except0__;
+						}
+					}
+					else {
 						throw __except0__;
 					}
 				}
-				__withid2__.__exit__ ();
 			}
-			catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-				if (! (__withid2__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-					throw __except0__;
+			finally {
+				if (!(_with_left3)) {
+					(function () {
+						var __accu0__ = _with_manager3;
+						return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+					}) ();
 				}
 			}
-			__withid1__.__exit__ ();
 		}
 		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid1__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left4 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager4;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
 				throw __except0__;
 			}
 		}
-		__withid0__.__exit__ ();
 	}
-	catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+	finally {
+		if (!(_with_left4)) {
+			(function () {
+				var __accu0__ = _with_manager4;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	var output = (function () {
@@ -499,51 +595,99 @@ export var autocomplete = function (context) {
 		__module__: __name__,
 		_stream: 'stdin'
 	});
-	var __withid0__ = __call__ (redirect_stdin, null, null);
+	var _with_manager6 = __call__ (redirect_stdin, null, null);
+	(function () {
+		var __accu0__ = _with_manager6;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left6 = false;
 	try {
-		__withid0__.__enter__ ();
-		var __withid1__ = __call__ (_TempModuleOverride, null, '__main__', console._bpy_main_mod);
 		try {
-			__withid1__.__enter__ ();
+			var _with_manager5 = __call__ (_TempModuleOverride, null, '__main__', console._bpy_main_mod);
+			(function () {
+				var __accu0__ = _with_manager5;
+				return __call__ (__accu0__.__enter__, __accu0__);
+			}) ();
+			var _with_left5 = false;
 			try {
-				var current_line = __getitem__ (sc.history, __neg__ (1));
-				var line = current_line.body;
-				var result = (function () {
-					var __accu0__ = intellisense;
-					return __call__ (__accu0__.expand, __accu0__, __kwargtrans__ ({line: line, cursor: current_line.current_character, namespace: console.locals, private_: bpy.app.debug_python}));
-				}) ();
-				var line_new = __getitem__ (result, 0);
-				var __left0__ = result;
-				current_line.body = __left0__ [0];
-				current_line.current_character = __left0__ [1];
-				var scrollback = __left0__ [2];
-				// pass;
-				var ofs = __sub__ (__call__ (len, null, line_new), __call__ (len, null, line));
-				sc.select_start = __call__ (__iadd__, null, sc.select_start, ofs);
-				sc.select_end = __call__ (__iadd__, null, sc.select_end, ofs);
-			}
-			catch (__except0__) {
+				try {
+					try {
+						var current_line = __getitem__ (sc.history, __neg__ (1));
+						var line = current_line.body;
+						var result = (function () {
+							var __accu0__ = intellisense;
+							return __call__ (__accu0__.expand, __accu0__, __kwargtrans__ ({line: line, cursor: current_line.current_character, namespace: console.locals, private_: bpy.app.debug_python}));
+						}) ();
+						var line_new = __getitem__ (result, 0);
+						var __left0__ = result;
+						current_line.body = __left0__ [0];
+						current_line.current_character = __left0__ [1];
+						var scrollback = __left0__ [2];
+						// pass;
+						var ofs = __sub__ (__call__ (len, null, line_new), __call__ (len, null, line));
+						sc.select_start = __call__ (__iadd__, null, sc.select_start, ofs);
+						sc.select_end = __call__ (__iadd__, null, sc.select_end, ofs);
+					}
+					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				var traceback = __call__ (_module, null, 'traceback');
-				var scrollback_error = (function () {
-					var __accu0__ = traceback;
-					return __call__ (__accu0__.format_exc, __accu0__);
-				}) ();
+						var traceback = __call__ (_module, null, 'traceback');
+						var scrollback_error = (function () {
+							var __accu0__ = traceback;
+							return __call__ (__accu0__.format_exc, __accu0__);
+						}) ();
+					}
+				}
+				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+					if (isinstance (__except0__, Exception)) {
+						var _with_error = __except0__;
+						var _with_left5 = true;
+						if (!((function () {
+							var __accu0__ = _with_manager5;
+							return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+						}) ())) {
+							__except0__.__cause__ = null;
+							throw __except0__;
+						}
+					}
+					else {
+						throw __except0__;
+					}
+				}
 			}
-			__withid1__.__exit__ ();
+			finally {
+				if (!(_with_left5)) {
+					(function () {
+						var __accu0__ = _with_manager5;
+						return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+					}) ();
+				}
+			}
 		}
 		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid1__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left6 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager6;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
 				throw __except0__;
 			}
 		}
-		__withid0__.__exit__ ();
 	}
-	catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+	finally {
+		if (!(_with_left6)) {
+			(function () {
+				var __accu0__ = _with_manager6;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	if (__ne__ (scrollback, '')) {

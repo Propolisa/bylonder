@@ -140,7 +140,7 @@ ob.__setitem__('label', 'box');
 ob.__setitem__('offset', Vector([1, 2, 3]));
 assert.deepEqual([ob.__getitem__('size'), ob.__getitem__('label'), [...ob.__getitem__('offset')]], [3, 'box', [1, 2, 3]]);
 const ui = ob.id_properties_ui('size');
-ui.update(__kwargtrans__({ min: 1, max: 5, soft_max: 9, precision: 2, description: 'Size' }));
+ui.py_update(__kwargtrans__({ min: 1, max: 5, soft_max: 9, precision: 2, description: 'Size' }));
 const limits = ob.id_properties_ui('size').as_dict();
 assert.deepEqual([limits.min, limits.max, limits.soft_max, limits.precision, limits.description], [1, 5, 5, 2, 'Size']);
 assert.equal(ob.__getitem__('size').__class__.__name__, 'float', 'a precision makes it a float');

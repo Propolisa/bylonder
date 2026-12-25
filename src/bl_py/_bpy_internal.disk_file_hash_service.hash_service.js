@@ -250,31 +250,55 @@ __except0__ = __pyexcept__ (__except0__);
 			var __accu0__ = self;
 			return __call__ (__accu0__._get_hasher, __accu0__, hash_algorithm);
 		}) ();
-		var infile = (function () {
+		var _with_manager23 = (function () {
 			var __accu0__ = filepath;
 			return __call__ (__accu0__.open, __accu0__, __kwargtrans__ ({mode: 'rb'}));
 		}) ();
+		var infile = (function () {
+			var __accu0__ = _with_manager23;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left23 = false;
 		try {
-			infile.__enter__ ();
-			while (true) {
-				var block = (function () {
-					var __accu0__ = infile;
-					return __call__ (__accu0__.read, __accu0__, HASH_BLOCK_SIZE);
-				}) ();
-				if (!(__call__ (_truth, null, block))) {
-					break;
+			try {
+				while (true) {
+					var block = (function () {
+						var __accu0__ = infile;
+						return __call__ (__accu0__.read, __accu0__, HASH_BLOCK_SIZE);
+					}) ();
+					if (!(__call__ (_truth, null, block))) {
+						break;
+					}
+					(function () {
+						var __accu0__ = hasher;
+						return __call__ (__accu0__.py_update, __accu0__, block);
+					}) ();
 				}
-				(function () {
-					var __accu0__ = hasher;
-					return __call__ (__accu0__.py_update, __accu0__, block);
-				}) ();
 			}
-			infile.__exit__ ();
-		}
-		catch (__except0__) {
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (infile.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left23 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager23;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left23)) {
+				(function () {
+					var __accu0__ = _with_manager23;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		return (function () {

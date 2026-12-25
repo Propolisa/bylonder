@@ -339,47 +339,71 @@ __except0__ = __pyexcept__ (__except0__);
 							}) ();
 						}
 					};
-					var file_preset = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+					var _with_manager34 = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+					var file_preset = (function () {
+						var __accu0__ = _with_manager34;
+						return __call__ (__accu0__.__enter__, __accu0__);
+					}) ();
+					var _with_left34 = false;
 					try {
-						file_preset.__enter__ ();
-						(function () {
-							var __accu0__ = file_preset;
-							return __call__ (__accu0__.write, __accu0__, 'import bpy\n');
-						}) ();
-						var namespace_globals = dict ({'bpy': bpy});
-						var namespace_locals = dict ({});
-						if (__call__ (hasattr, null, self, 'preset_defines')) {
-							var __iterable0__ = self.preset_defines;
+						try {
+							(function () {
+								var __accu0__ = file_preset;
+								return __call__ (__accu0__.write, __accu0__, 'import bpy\n');
+							}) ();
+							var namespace_globals = dict ({'bpy': bpy});
+							var namespace_locals = dict ({});
+							if (__call__ (hasattr, null, self, 'preset_defines')) {
+								var __iterable0__ = self.preset_defines;
+								__iterable0__ = __i__ (__iterable0__);
+								for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+									var rna_path = __getitem__ (__iterable0__, __index0__);
+									__call__ (_py_exec, null, rna_path, namespace_locals, __call__ (_module, null, 'bl_operators.presets'), namespace_globals);
+									(function () {
+										var __accu0__ = file_preset;
+										return __call__ (__accu0__.write, __accu0__, (function () {
+											var __accu1__ = '{:s}\n';
+											return __call__ (__accu1__.format, __accu1__, rna_path);
+										}) ());
+									}) ();
+								}
+								(function () {
+									var __accu0__ = file_preset;
+									return __call__ (__accu0__.write, __accu0__, '\n');
+								}) ();
+							}
+							var __iterable0__ = self.preset_values;
 							__iterable0__ = __i__ (__iterable0__);
 							for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
 								var rna_path = __getitem__ (__iterable0__, __index0__);
-								__call__ (_py_exec, null, rna_path, namespace_locals, __call__ (_module, null, 'bl_operators.presets'), namespace_globals);
-								(function () {
-									var __accu0__ = file_preset;
-									return __call__ (__accu0__.write, __accu0__, (function () {
-										var __accu1__ = '{:s}\n';
-										return __call__ (__accu1__.format, __accu1__, rna_path);
-									}) ());
-								}) ();
+								var value = __call__ (_py_eval, null, rna_path, namespace_locals, __call__ (_module, null, 'bl_operators.presets'), namespace_globals);
+								__call__ (rna_recursive_attr_expand, null, value, rna_path, 1);
 							}
-							(function () {
-								var __accu0__ = file_preset;
-								return __call__ (__accu0__.write, __accu0__, '\n');
-							}) ();
 						}
-						var __iterable0__ = self.preset_values;
-						__iterable0__ = __i__ (__iterable0__);
-						for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-							var rna_path = __getitem__ (__iterable0__, __index0__);
-							var value = __call__ (_py_eval, null, rna_path, namespace_locals, __call__ (_module, null, 'bl_operators.presets'), namespace_globals);
-							__call__ (rna_recursive_attr_expand, null, value, rna_path, 1);
-						}
-						file_preset.__exit__ ();
-					}
-					catch (__except0__) {
+						catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-						if (! (file_preset.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-							throw __except0__;
+							if (isinstance (__except0__, Exception)) {
+								var _with_error = __except0__;
+								var _with_left34 = true;
+								if (!((function () {
+									var __accu0__ = _with_manager34;
+									return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+								}) ())) {
+									__except0__.__cause__ = null;
+									throw __except0__;
+								}
+							}
+							else {
+								throw __except0__;
+							}
+						}
+					}
+					finally {
+						if (!(_with_left34)) {
+							(function () {
+								var __accu0__ = _with_manager34;
+								return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+							}) ();
 						}
 					}
 				}
@@ -1357,22 +1381,46 @@ export var WM_OT_operator_presets_cleanup =  __class__ ('WM_OT_operator_presets_
 		}) (), '.py'))) {
 			return ;
 		}
-		var fh = __call__ (_open, null, filepath, 'r', __kwargtrans__ ({encoding: 'utf-8'}));
+		var _with_manager35 = __call__ (_open, null, filepath, 'r', __kwargtrans__ ({encoding: 'utf-8'}));
+		var fh = (function () {
+			var __accu0__ = _with_manager35;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left35 = false;
 		try {
-			fh.__enter__ ();
-			var lines_prev = (function () {
-				var __accu0__ = (function () {
-					var __accu1__ = fh;
-					return __call__ (__accu1__.read, __accu1__);
+			try {
+				var lines_prev = (function () {
+					var __accu0__ = (function () {
+						var __accu1__ = fh;
+						return __call__ (__accu1__.read, __accu1__);
+					}) ();
+					return __call__ (__accu0__.splitlines, __accu0__, true);
 				}) ();
-				return __call__ (__accu0__.splitlines, __accu0__, true);
-			}) ();
-			fh.__exit__ ();
-		}
-		catch (__except0__) {
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left35 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager35;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left35)) {
+				(function () {
+					var __accu0__ = _with_manager35;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		if (!(__call__ (_truth, null, lines_prev))) {
@@ -1433,22 +1481,46 @@ __except0__ = __pyexcept__ (__except0__);
 				}
 			}
 		}
-		var fh = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+		var _with_manager36 = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+		var fh = (function () {
+			var __accu0__ = _with_manager36;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left36 = false;
 		try {
-			fh.__enter__ ();
-			(function () {
-				var __accu0__ = fh;
-				return __call__ (__accu0__.write, __accu0__, (function () {
-					var __accu1__ = '';
-					return __call__ (__accu1__.join, __accu1__, lines_next);
-				}) ());
-			}) ();
-			fh.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = fh;
+					return __call__ (__accu0__.write, __accu0__, (function () {
+						var __accu1__ = '';
+						return __call__ (__accu1__.join, __accu1__, lines_next);
+					}) ());
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left36 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager36;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left36)) {
+				(function () {
+					var __accu0__ = _with_manager36;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	});},

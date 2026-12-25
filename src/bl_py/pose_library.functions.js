@@ -27,27 +27,50 @@ export var load_assets_from = function (filepath) {
 	if (!(__call__ (_truth, null, __call__ (has_assets, null, filepath)))) {
 		return [];
 	}
-	var _with0 = (function () {
+	var _with_manager50 = (function () {
 		var __accu0__ = bpy.data.libraries;
 		return __call__ (__accu0__.load, __accu0__, __call__ (str, null, filepath));
 	}) ();
+	var __left0__ = (function () {
+		var __accu0__ = _with_manager50;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var data_from = __left0__ [0];
+	var data_to = __left0__ [1];
+	var _with_left50 = false;
 	try {
-		_with0.__enter__ ();
-		var __left0__ = _with0;
-		var data_from = __left0__ [0];
-		var data_to = __left0__ [1];
-		var __iterable0__ = __call__ (dir, null, data_to);
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var attr = __getitem__ (__iterable0__, __index0__);
-			__call__ (setattr, null, data_to, attr, __call__ (getattr, null, data_from, attr));
+		try {
+			var __iterable0__ = __call__ (dir, null, data_to);
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var attr = __getitem__ (__iterable0__, __index0__);
+				__call__ (setattr, null, data_to, attr, __call__ (getattr, null, data_from, attr));
+			}
 		}
-		_with0.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (_with0.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left50 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager50;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left50)) {
+			(function () {
+				var __accu0__ = _with_manager50;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	var loaded_datablocks = function* () {
@@ -104,33 +127,54 @@ export var has_assets = function (filepath) {
 	}
 	else {
 	}
-	var _with_manager7_0 = (function () {
+	var _with_manager51 = (function () {
 		var __accu0__ = bpy.data.libraries;
 		return __call__ (__accu0__.load, __accu0__, __call__ (str, null, filepath), __kwargtrans__ ({assets_only: true}));
 	}) ();
-	var _with0 = (function () {
-		var __accu0__ = _with_manager7_0;
+	var __left0__ = (function () {
+		var __accu0__ = _with_manager51;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var data_from = __left0__ [0];
+	var _ = __left0__ [1];
+	var _with_left51 = false;
 	try {
-		var __left0__ = _with0;
-		var data_from = __left0__ [0];
-		var _ = __left0__ [1];
-		var __iterable0__ = __call__ (dir, null, data_from);
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var attr = __getitem__ (__iterable0__, __index0__);
-			var data_names = __call__ (getattr, null, data_from, attr);
-			if (__call__ (_truth, null, data_names)) {
-				return true;
+		try {
+			var __iterable0__ = __call__ (dir, null, data_from);
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var attr = __getitem__ (__iterable0__, __index0__);
+				var data_names = __call__ (getattr, null, data_from, attr);
+				if (__call__ (_truth, null, data_names)) {
+					return true;
+				}
+			}
+		}
+		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left51 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager51;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
 			}
 		}
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager7_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left51)) {
+			(function () {
+				var __accu0__ = _with_manager51;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 	return false;
 };

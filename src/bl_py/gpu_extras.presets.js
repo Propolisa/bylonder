@@ -44,77 +44,101 @@ export var draw_circle_2d = function (position, color, radius) {
 		__except0__.__cause__ = null;
 		throw __except0__;
 	}
-	var __withid0__ = (function () {
+	var _with_manager48 = (function () {
 		var __accu0__ = gpu.matrix;
 		return __call__ (__accu0__.push_pop, __accu0__);
 	}) ();
+	(function () {
+		var __accu0__ = _with_manager48;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left48 = false;
 	try {
-		__withid0__.__enter__ ();
-		(function () {
-			var __accu0__ = gpu.matrix;
-			return __call__ (__accu0__.translate, __accu0__, position);
-		}) ();
-		(function () {
-			var __accu0__ = gpu.matrix;
-			return __call__ (__accu0__.scale_uniform, __accu0__, radius);
-		}) ();
-		var mul = __mul__ (__truediv__ (1.0, __sub__ (segments, 1)), __mul__ (pi, 2));
-		var verts = (function () {
-			var __accu0__ = [];
-			var __iterable0__ = __call__ (list, null, __call__ (range, null, segments));
-			__iterable0__ = __i__ (__iterable0__);
-			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-				var i = __getitem__ (__iterable0__, __index0__);
-				(function () {
-					var __accu1__ = __accu0__;
-					return __call__ (__accu1__.append, __accu1__, tuple ([__call__ (sin, null, __mul__ (i, mul)), __call__ (cos, null, __mul__ (i, mul))]));
-				}) ();
-			}
-			return __accu0__;
-		}) ();
-		var fmt = __call__ (GPUVertFormat, null);
-		var pos_id = (function () {
-			var __accu0__ = fmt;
-			return __call__ (__accu0__.attr_add, __accu0__, __kwargtrans__ ({id: 'pos', comp_type: 'F32', len: 2, fetch_mode: 'FLOAT'}));
-		}) ();
-		var vbo = __call__ (GPUVertBuf, null, __kwargtrans__ ({len: __call__ (len, null, verts), format: fmt}));
-		(function () {
-			var __accu0__ = vbo;
-			return __call__ (__accu0__.attr_fill, __accu0__, __kwargtrans__ ({id: pos_id, data: verts}));
-		}) ();
-		var batch = __call__ (GPUBatch, null, __kwargtrans__ ({py_metatype: 'LINE_STRIP', buf: vbo}));
-		var shader = (function () {
-			var __accu0__ = gpu.shader;
-			return __call__ (__accu0__.from_builtin, __accu0__, 'POLYLINE_UNIFORM_COLOR');
-		}) ();
-		(function () {
-			var __accu0__ = shader;
-			return __call__ (__accu0__.uniform_float, __accu0__, 'viewportSize', __getslice__ ((function () {
-				var __accu1__ = gpu.state;
-				return __call__ (__accu1__.viewport_get, __accu1__);
-			}) (), 2, null, 1));
-		}) ();
-		(function () {
-			var __accu0__ = shader;
-			return __call__ (__accu0__.uniform_float, __accu0__, 'lineWidth', (function () {
-				var __accu1__ = gpu.state;
-				return __call__ (__accu1__.line_width_get, __accu1__);
-			}) ());
-		}) ();
-		(function () {
-			var __accu0__ = shader;
-			return __call__ (__accu0__.uniform_float, __accu0__, 'color', color);
-		}) ();
-		(function () {
-			var __accu0__ = batch;
-			return __call__ (__accu0__.draw, __accu0__, shader);
-		}) ();
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			(function () {
+				var __accu0__ = gpu.matrix;
+				return __call__ (__accu0__.translate, __accu0__, position);
+			}) ();
+			(function () {
+				var __accu0__ = gpu.matrix;
+				return __call__ (__accu0__.scale_uniform, __accu0__, radius);
+			}) ();
+			var mul = __mul__ (__truediv__ (1.0, __sub__ (segments, 1)), __mul__ (pi, 2));
+			var verts = (function () {
+				var __accu0__ = [];
+				var __iterable0__ = __call__ (list, null, __call__ (range, null, segments));
+				__iterable0__ = __i__ (__iterable0__);
+				for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+					var i = __getitem__ (__iterable0__, __index0__);
+					(function () {
+						var __accu1__ = __accu0__;
+						return __call__ (__accu1__.append, __accu1__, tuple ([__call__ (sin, null, __mul__ (i, mul)), __call__ (cos, null, __mul__ (i, mul))]));
+					}) ();
+				}
+				return __accu0__;
+			}) ();
+			var fmt = __call__ (GPUVertFormat, null);
+			var pos_id = (function () {
+				var __accu0__ = fmt;
+				return __call__ (__accu0__.attr_add, __accu0__, __kwargtrans__ ({id: 'pos', comp_type: 'F32', len: 2, fetch_mode: 'FLOAT'}));
+			}) ();
+			var vbo = __call__ (GPUVertBuf, null, __kwargtrans__ ({len: __call__ (len, null, verts), format: fmt}));
+			(function () {
+				var __accu0__ = vbo;
+				return __call__ (__accu0__.attr_fill, __accu0__, __kwargtrans__ ({id: pos_id, data: verts}));
+			}) ();
+			var batch = __call__ (GPUBatch, null, __kwargtrans__ ({py_metatype: 'LINE_STRIP', buf: vbo}));
+			var shader = (function () {
+				var __accu0__ = gpu.shader;
+				return __call__ (__accu0__.from_builtin, __accu0__, 'POLYLINE_UNIFORM_COLOR');
+			}) ();
+			(function () {
+				var __accu0__ = shader;
+				return __call__ (__accu0__.uniform_float, __accu0__, 'viewportSize', __getslice__ ((function () {
+					var __accu1__ = gpu.state;
+					return __call__ (__accu1__.viewport_get, __accu1__);
+				}) (), 2, null, 1));
+			}) ();
+			(function () {
+				var __accu0__ = shader;
+				return __call__ (__accu0__.uniform_float, __accu0__, 'lineWidth', (function () {
+					var __accu1__ = gpu.state;
+					return __call__ (__accu1__.line_width_get, __accu1__);
+				}) ());
+			}) ();
+			(function () {
+				var __accu0__ = shader;
+				return __call__ (__accu0__.uniform_float, __accu0__, 'color', color);
+			}) ();
+			(function () {
+				var __accu0__ = batch;
+				return __call__ (__accu0__.draw, __accu0__, shader);
+			}) ();
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left48 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager48;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left48)) {
+			(function () {
+				var __accu0__ = _with_manager48;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };
@@ -148,34 +172,58 @@ export var draw_texture_2d = function (texture, position, width, height, is_scen
 		return __call__ (__accu0__.from_builtin, __accu0__, (__call__ (_truth, null, is_scene_linear_with_rec709_srgb_target) ? 'IMAGE_SCENE_LINEAR_TO_REC709_SRGB' : 'IMAGE'));
 	}) ();
 	var batch = __call__ (batch_for_shader, null, shader, 'TRIS', dict ({'pos': coords, 'texCoord': coords}), __kwargtrans__ ({indices: indices}));
-	var __withid0__ = (function () {
+	var _with_manager49 = (function () {
 		var __accu0__ = gpu.matrix;
 		return __call__ (__accu0__.push_pop, __accu0__);
 	}) ();
+	(function () {
+		var __accu0__ = _with_manager49;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left49 = false;
 	try {
-		__withid0__.__enter__ ();
-		(function () {
-			var __accu0__ = gpu.matrix;
-			return __call__ (__accu0__.translate, __accu0__, position);
-		}) ();
-		(function () {
-			var __accu0__ = gpu.matrix;
-			return __call__ (__accu0__.scale, __accu0__, tuple ([width, height]));
-		}) ();
-		(function () {
-			var __accu0__ = shader;
-			return __call__ (__accu0__.uniform_sampler, __accu0__, 'image', texture);
-		}) ();
-		(function () {
-			var __accu0__ = batch;
-			return __call__ (__accu0__.draw, __accu0__, shader);
-		}) ();
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			(function () {
+				var __accu0__ = gpu.matrix;
+				return __call__ (__accu0__.translate, __accu0__, position);
+			}) ();
+			(function () {
+				var __accu0__ = gpu.matrix;
+				return __call__ (__accu0__.scale, __accu0__, tuple ([width, height]));
+			}) ();
+			(function () {
+				var __accu0__ = shader;
+				return __call__ (__accu0__.uniform_sampler, __accu0__, 'image', texture);
+			}) ();
+			(function () {
+				var __accu0__ = batch;
+				return __call__ (__accu0__.draw, __accu0__, shader);
+			}) ();
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left49 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager49;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left49)) {
+			(function () {
+				var __accu0__ = _with_manager49;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };

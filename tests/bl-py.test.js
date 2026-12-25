@@ -18,7 +18,7 @@ console.log(`Blender's Python: ${Object.keys(registered).length} classes registe
 const { module } = await import('../src/python/bpy_interface.js');
 await import('../src/windowmanager/blender-operators.js');
 const { runOperator, registerOperator } = await import('../src/windowmanager/wm-operators.js');
-const { blenderMain } = await import('../src/bmesh/bmesh-wasm.js');
+const { blenderMain, datafiles } = await import('../src/bmesh/bmesh-wasm.js');
 const { setContextPointer, contextStruct } = await import('../src/python/bpy_rna.js');
 const blender = blenderMain();
 setContextPointer(blender.C);
@@ -46,6 +46,7 @@ assert.equal(py.__pyexcept__(new TypeError("Cannot read properties of null (read
 
 // Operators of Blender's scripts that calculate, group and count finish as in Blender, and what Python raises for None is
 // an AttributeError their except clauses take.
+await datafiles;
 const context = contextStruct(), run = (idname, props) => blender.run(idname, props), FINISHED = 4;
 const boxes = [[0, 0, 0], [4, 1, 0], [9, 5, 2]].map((location) => { run('mesh.primitive_cube_add', { size: 2, location }); return context.active_object; });
 boxes.forEach((box) => box.select_set(true));

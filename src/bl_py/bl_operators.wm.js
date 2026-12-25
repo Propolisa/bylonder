@@ -11,7 +11,7 @@ __nest__ (bpy, '', __module_bpy__);
 import {_globals, _import, _lazy, _member, _module} from './_modules.js';
 import {_py_eval, _py_exec} from './_py_eval.js';
 import {_open} from './io.js';
-import {_bound, _ellipsis, _truth} from './_helpers.js';
+import {_bound, _ellipsis, _float, _truth} from './_helpers.js';
 var __name__ = 'bl_operators.wm';
 export var _rna_path_prop_search_for_context_impl = function* (context, edit_text, unique_attrs) {
 	if (arguments.length) {
@@ -115,19 +115,43 @@ export var rna_path_prop_search_for_context = function* (self, context, edit_tex
 					var __accu0__ = region_type_unique;
 					return __call__ (__accu0__.add, __accu0__, region.py_metatype);
 				}) ();
-				var __withid0__ = (function () {
+				var _with_manager40 = (function () {
 					var __accu0__ = context;
 					return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ ({window: window, area: area, region: region}));
 				}) ();
+				(function () {
+					var __accu0__ = _with_manager40;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
+				var _with_left40 = false;
 				try {
-					__withid0__.__enter__ ();
-					yield* __call__ (_rna_path_prop_search_for_context_impl, null, context, edit_text, unique_attrs);
-					__withid0__.__exit__ ();
-				}
-				catch (__except0__) {
+					try {
+						yield* __call__ (_rna_path_prop_search_for_context_impl, null, context, edit_text, unique_attrs);
+					}
+					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-					if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-						throw __except0__;
+						if (isinstance (__except0__, Exception)) {
+							var _with_error = __except0__;
+							var _with_left40 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager40;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
+								throw __except0__;
+							}
+						}
+						else {
+							throw __except0__;
+						}
+					}
+				}
+				finally {
+					if (!(_with_left40)) {
+						(function () {
+							var __accu0__ = _with_manager40;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+						}) ();
 					}
 				}
 			}
@@ -4011,7 +4035,7 @@ export var WM_OT_properties_add =  __class__ ('WM_OT_properties_add', [Operator]
 			var __accu0__ = py_typeof (item).bl_rna.properties;
 			return __call__ (__accu0__.py_keys, __accu0__);
 		}) ()]));
-		__call__ (rna_idprop_ui_create, null, item, prop, __kwargtrans__ ({py_default: 1.0}));
+		__call__ (rna_idprop_ui_create, null, item, prop, __kwargtrans__ ({py_default: __call__ (_float, null, 1.0)}));
 		return new set (['FINISHED']);
 	});}
 });
@@ -4104,31 +4128,51 @@ export var WM_OT_sysinfo =  __class__ ('WM_OT_sysinfo', [Operator], {
 		else {
 		}
 		var write = __call__ (_member, null, '_bpy_internal.system_info.text_generate_runtime', 'write');
-		var _with_manager6_0 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+		var _with_manager41 = __call__ (_open, null, self.filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
 		var output = (function () {
-			var __accu0__ = _with_manager6_0;
+			var __accu0__ = _with_manager41;
 			return __call__ (__accu0__.__enter__, __accu0__);
 		}) ();
+		var _with_left41 = false;
 		try {
 			try {
-				__call__ (write, null, output);
+				try {
+					__call__ (write, null, output);
+				}
+				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+					if (isinstance (__except0__, Exception)) {
+						var ex = __except0__;
+						(function () {
+							var __accu0__ = self;
+							return __call__ (__accu0__.report, __accu0__, new set (['ERROR']), __call__ (str, null, ex));
+						}) ();
+						(function () {
+							var __accu0__ = output;
+							return __call__ (__accu0__.write, __accu0__, (function () {
+								var __accu1__ = 'ERROR: {:s}\n';
+								return __call__ (__accu1__.format, __accu1__, __call__ (str, null, ex));
+							}) ());
+						}) ();
+						return new set (['CANCELLED']);
+					}
+					else {
+						throw __except0__;
+					}
+				}
 			}
 			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
 				if (isinstance (__except0__, Exception)) {
-					var ex = __except0__;
-					(function () {
-						var __accu0__ = self;
-						return __call__ (__accu0__.report, __accu0__, new set (['ERROR']), __call__ (str, null, ex));
-					}) ();
-					(function () {
-						var __accu0__ = output;
-						return __call__ (__accu0__.write, __accu0__, (function () {
-							var __accu1__ = 'ERROR: {:s}\n';
-							return __call__ (__accu1__.format, __accu1__, __call__ (str, null, ex));
-						}) ());
-					}) ();
-					return new set (['CANCELLED']);
+					var _with_error = __except0__;
+					var _with_left41 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager41;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
 				}
 				else {
 					throw __except0__;
@@ -4136,10 +4180,12 @@ __except0__ = __pyexcept__ (__except0__);
 			}
 		}
 		finally {
-			(function () {
-				var __accu0__ = _with_manager6_0;
-				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-			}) ();
+			if (!(_with_left41)) {
+				(function () {
+					var __accu0__ = _with_manager41;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
+			}
 		}
 		return new set (['FINISHED']);
 	});},
@@ -6968,7 +7014,7 @@ WM_OT_drop_blend_file.__annotations__ = dict ({'filepath': __call__ (StringPrope
 export var classes = tuple ([WM_OT_context_collection_boolean_set, WM_OT_context_cycle_array, WM_OT_context_cycle_enum, WM_OT_context_cycle_int, WM_OT_context_menu_enum, WM_OT_context_modal_mouse, WM_OT_context_pie_enum, WM_OT_context_scale_float, WM_OT_context_scale_int, WM_OT_context_set_boolean, WM_OT_context_set_enum, WM_OT_context_set_float, WM_OT_context_set_id, WM_OT_context_set_int, WM_OT_context_set_string, WM_OT_context_set_value, WM_OT_context_toggle, WM_OT_context_toggle_enum, WM_OT_doc_view, WM_OT_doc_view_manual, WM_OT_drop_blend_file, WM_OT_operator_cheat_sheet, WM_OT_operator_pie_enum, WM_OT_path_open, WM_OT_properties_add, WM_OT_properties_context_change, WM_OT_properties_edit, WM_OT_properties_edit_value, WM_OT_properties_remove, WM_OT_sysinfo, WM_OT_owner_disable, WM_OT_owner_enable, WM_OT_url_open, WM_OT_url_open_preset, WM_OT_tool_set_by_id, WM_OT_tool_set_by_index, WM_OT_tool_set_by_brush_type, WM_OT_toolbar, WM_OT_toolbar_fallback_pie, WM_OT_toolbar_prompt, BatchRenameAction, WM_OT_batch_rename, WM_MT_splash_quick_setup, WM_MT_splash, WM_MT_splash_about, WM_MT_region_toggle_pie]);
 
 //# sourceMappingURL=bl_operators.wm.map
-export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _bound, _ellipsis, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, i18n_contexts, iface_, n_, rpt_, tip_};
+export {BoolProperty, BoolVectorProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, IntVectorProperty, Menu, Operator, StringProperty, _bound, _ellipsis, _float, _globals, _import, _lazy, _member, _module, _open, _py_eval, _py_exec, _truth, i18n_contexts, iface_, n_, rpt_, tip_};
 
 export function __py_setattr__ (key, value) {
 	switch (key) {

@@ -45,52 +45,74 @@ export var get_service = function (storage_path) {
 	else {
 	}
 	var map_key = __call__ (_map_key, null, storage_path);
-	var _with_manager4_0 = _services_mutex;
+	var _with_manager16 = _services_mutex;
 	(function () {
-		var __accu0__ = _with_manager4_0;
+		var __accu0__ = _with_manager16;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var _with_left16 = false;
 	try {
 		try {
-			return __getitem__ (_services, map_key);
+			try {
+				return __getitem__ (_services, map_key);
+			}
+			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+				if (isinstance (__except0__, KeyError)) {
+					// pass;
+				}
+				else {
+					throw __except0__;
+				}
+			}
+			var backend_sqlite = __call__ (_member, null, '_bpy_internal.disk_file_hash_service', 'backend_sqlite');
+			var hash_service = __call__ (_member, null, '_bpy_internal.disk_file_hash_service', 'hash_service');
+			var backend = (function () {
+				var __accu0__ = backend_sqlite;
+				return __call__ (__accu0__.SQLiteBackend, __accu0__, storage_path);
+			}) ();
+			var service = (function () {
+				var __accu0__ = hash_service;
+				return __call__ (__accu0__.DiskFileHashService, __accu0__, backend);
+			}) ();
+			if (!__in__ (_on_file_load_pre, bpy.app.handlers.load_pre)) {
+				(function () {
+					var __accu0__ = bpy.app.handlers.load_pre;
+					return __call__ (__accu0__.append, __accu0__, _on_file_load_pre);
+				}) ();
+			}
+			(function () {
+				var __accu0__ = service;
+				return __call__ (__accu0__.open, __accu0__);
+			}) ();
+			__setitem__ (_services, map_key, service);
+			return service;
 		}
 		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (isinstance (__except0__, KeyError)) {
-				// pass;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left16 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager16;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
 			}
 			else {
 				throw __except0__;
 			}
 		}
-		var backend_sqlite = __call__ (_member, null, '_bpy_internal.disk_file_hash_service', 'backend_sqlite');
-		var hash_service = __call__ (_member, null, '_bpy_internal.disk_file_hash_service', 'hash_service');
-		var backend = (function () {
-			var __accu0__ = backend_sqlite;
-			return __call__ (__accu0__.SQLiteBackend, __accu0__, storage_path);
-		}) ();
-		var service = (function () {
-			var __accu0__ = hash_service;
-			return __call__ (__accu0__.DiskFileHashService, __accu0__, backend);
-		}) ();
-		if (!__in__ (_on_file_load_pre, bpy.app.handlers.load_pre)) {
-			(function () {
-				var __accu0__ = bpy.app.handlers.load_pre;
-				return __call__ (__accu0__.append, __accu0__, _on_file_load_pre);
-			}) ();
-		}
-		(function () {
-			var __accu0__ = service;
-			return __call__ (__accu0__.open, __accu0__);
-		}) ();
-		__setitem__ (_services, map_key, service);
-		return service;
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager4_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left16)) {
+			(function () {
+				var __accu0__ = _with_manager16;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 };
 export var release_service = function (storage_path) {
@@ -108,37 +130,59 @@ export var release_service = function (storage_path) {
 	else {
 	}
 	var map_key = __call__ (_map_key, null, storage_path);
-	var _with_manager5_0 = _services_mutex;
+	var _with_manager17 = _services_mutex;
 	(function () {
-		var __accu0__ = _with_manager5_0;
+		var __accu0__ = _with_manager17;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var _with_left17 = false;
 	try {
 		try {
-			var service = (function () {
-				var __accu0__ = _services;
-				return __call__ (__accu0__.py_pop, __accu0__, map_key);
+			try {
+				var service = (function () {
+					var __accu0__ = _services;
+					return __call__ (__accu0__.py_pop, __accu0__, map_key);
+				}) ();
+			}
+			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+				if (isinstance (__except0__, KeyError)) {
+					return ;
+				}
+				else {
+					throw __except0__;
+				}
+			}
+			(function () {
+				var __accu0__ = service;
+				return __call__ (__accu0__.close, __accu0__);
 			}) ();
 		}
 		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (isinstance (__except0__, KeyError)) {
-				return ;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left17 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager17;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
 			}
 			else {
 				throw __except0__;
 			}
 		}
-		(function () {
-			var __accu0__ = service;
-			return __call__ (__accu0__.close, __accu0__);
-		}) ();
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager5_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left17)) {
+			(function () {
+				var __accu0__ = _with_manager17;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 };
 export var _map_key = function (storage_path) {
@@ -213,49 +257,73 @@ export var _cleanup_all_services = function () {
 		__except0__.__cause__ = null;
 		throw __except0__;
 	}
-	var __withid0__ = _services_mutex;
+	var _with_manager18 = _services_mutex;
+	(function () {
+		var __accu0__ = _with_manager18;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left18 = false;
 	try {
-		__withid0__.__enter__ ();
-		while (__call__ (_truth, null, _services)) {
-			var __left0__ = (function () {
-				var __accu0__ = _services;
-				return __call__ (__accu0__.py_popitem, __accu0__);
-			}) ();
-			var _ = __left0__ [0][0];
-			var thread_id = __left0__ [0][1];
-			var service = __left0__ [1];
-			if (__ne__ (thread_id, current_thread_id)) {
-				__call__ (print, null, (function () {
-					var __accu0__ = 'WARNING: Disk File Hash Service was created on thread {:d} but not released by that thread';
-					return __call__ (__accu0__.format, __accu0__, thread_id);
-				}) ());
-			}
-			try {
-				(function () {
-					var __accu0__ = service;
-					return __call__ (__accu0__.close, __accu0__);
+		try {
+			while (__call__ (_truth, null, _services)) {
+				var __left0__ = (function () {
+					var __accu0__ = _services;
+					return __call__ (__accu0__.py_popitem, __accu0__);
 				}) ();
-			}
-			catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-				if (isinstance (__except0__, Exception)) {
-					var traceback = __call__ (_module, null, 'traceback');
+				var _ = __left0__ [0][0];
+				var thread_id = __left0__ [0][1];
+				var service = __left0__ [1];
+				if (__ne__ (thread_id, current_thread_id)) {
+					__call__ (print, null, (function () {
+						var __accu0__ = 'WARNING: Disk File Hash Service was created on thread {:d} but not released by that thread';
+						return __call__ (__accu0__.format, __accu0__, thread_id);
+					}) ());
+				}
+				try {
 					(function () {
-						var __accu0__ = traceback;
-						return __call__ (__accu0__.print_exc, __accu0__);
+						var __accu0__ = service;
+						return __call__ (__accu0__.close, __accu0__);
 					}) ();
 				}
-				else {
-					throw __except0__;
+				catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+					if (isinstance (__except0__, Exception)) {
+						var traceback = __call__ (_module, null, 'traceback');
+						(function () {
+							var __accu0__ = traceback;
+							return __call__ (__accu0__.print_exc, __accu0__);
+						}) ();
+					}
+					else {
+						throw __except0__;
+					}
 				}
 			}
 		}
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left18 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager18;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left18)) {
+			(function () {
+				var __accu0__ = _with_manager18;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };

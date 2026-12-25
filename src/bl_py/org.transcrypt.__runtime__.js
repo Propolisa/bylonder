@@ -53,6 +53,7 @@ export function __get__ (aThis, func, quotedFuncName) {
                     configurable: true
                 });
             }
+            if (func.cache_clear) return globalThis.Object.assign ((...args) => func (aThis, ...args), {cache_clear: func.cache_clear});
             return function () {
                 var args = [] .slice.apply (arguments);
                 return func.apply (null, [aThis.__proxy__ ? aThis.__proxy__ : aThis] .concat (args));

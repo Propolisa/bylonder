@@ -52,6 +52,10 @@ PATCHES = [
      "    return this.replace (/[a-z]+/gi, function (word) {return word [0].toUpperCase () + word.slice (1).toLowerCase ();});\n"
      "};\n",
      "str.title, which Transcrypt's str lacks"),
+    ('org.transcrypt.__runtime__.js', "            return function () {\n                var args = [] .slice.apply (arguments);\n                return func.apply (null, [aThis.__proxy__",
+     "            if (func.cache_clear) return Object.assign ((...args) => func (aThis, ...args), {cache_clear: func.cache_clear});\n"
+     "            return function () {\n                var args = [] .slice.apply (arguments);\n                return func.apply (null, [aThis.__proxy__",
+     "a method functools.lru_cache decorates, whose cache_clear goes with it"),
     ('math.js', "export var expm1 = function (x) {", "export var fmod = function (x, y) {\n\treturn x % y;\n};\nexport var expm1 = function (x) {",
      "math.fmod, which Transcrypt's math lacks"),
     ('random.js', "export var randint = function", "export var uniform = function (a, b) {\n\treturn a + (b - a) * random ();\n};\nexport var randint = function",
@@ -192,7 +196,7 @@ def class_scopes(module):
 
 def helpers_used(source):
     """The names of _helpers.py (HELPERS) a module's source calls."""
-    return sorted(set(re.findall(r'\b_(?:merged|joined|formatted|ellipsis|bound|property|new_object|super_classmethod|truth)\b', source)))
+    return sorted(set(re.findall(r'\b_(?:merged|joined|formatted|ellipsis|float|bound|property|new_object|super_classmethod|truth)\b', source)))
 
 
 class Walrus:
@@ -302,17 +306,6 @@ class Walrus:
         return statements, node
 
 
-def returns_from(body):
-    """Whether statements return from the function they are in (not from a function or class defined in them)."""
-    def walk(node):
-        if isinstance(node, ast.Return):
-            return True
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            return False
-        return any(walk(child) for child in ast.iter_child_nodes(node))
-    return any(walk(statement) for statement in body)
-
-
 def reload_test(test):
     """Whether a test is Blender's reload idiom, `"name" in locals()` (True) or `not in` (False); else None."""
     if (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.In, ast.NotIn))
@@ -390,6 +383,11 @@ class TranscryptFixes(ast.NodeTransformer):
         if isinstance(node.func, ast.Attribute) or (isinstance(node.func, ast.Name) and node.func.id == 'super'):
             node.func._called = True
         self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id == 'rna_idprop_ui_create':
+            # The new property's type is its default's, and JS has no whole number that is a float.
+            for keyword in node.keywords:
+                if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, float):
+                    keyword.value = ast.Call(ast.Name('_float', ast.Load()), [keyword.value], [])
         if isinstance(node.func, ast.Name) and node.func.id == 'dict' and not node.args:
             # dict(a=1) as {'a': 1}: Transcrypt's dict keeps the keyword arguments' object, marked as keyword arguments,
             # so a function it is passed to takes it for its own.
@@ -625,28 +623,22 @@ class TranscryptFixes(ast.NodeTransformer):
         return ast.fix_missing_locations(node)
 
     def visit_With(self, node):
-        """with x as (a, b), which Transcrypt cannot compile, as with x as tmp, then a, b = tmp."""
+        """with statements as Python runs them: the name is what __enter__ returns, and __exit__ is called however the body
+        ends, with an exception it may take. Transcrypt's names the manager itself and skips __exit__ on a return."""
         self.generic_visit(node)
-        unpack = []
-        for i, item in enumerate(node.items):
-            if isinstance(item.optional_vars, (ast.Tuple, ast.List)):
-                name = f'_with{i}'
-                unpack.append(ast.Assign(targets=[item.optional_vars], value=ast.Name(name, ast.Load())))
-                item.optional_vars = ast.Name(name, ast.Store())
-        node.body = unpack + node.body
-        if not returns_from(node.body):
-            return ast.fix_missing_locations(node)
-        # A return inside, after which Transcrypt's with never calls __exit__ (addon_utils.enable leaves RestrictBlend
-        # entered): the context managers entered, then left in a finally.
-        TranscryptFixes.with_temporaries += 1
         body = node.body
-        for i, item in reversed(list(enumerate(node.items))):
-            manager = f'_with_manager{TranscryptFixes.with_temporaries}_{i}'
-            enter = ast.Call(ast.Attribute(ast.Name(manager, ast.Load()), '__enter__', ast.Load()), [], [])
-            body = [ast.Assign(targets=[ast.Name(manager, ast.Store())], value=item.context_expr),
-                    ast.Assign(targets=[item.optional_vars], value=enter) if item.optional_vars else ast.Expr(enter),
-                    ast.Try(body=body, handlers=[], orelse=[], finalbody=[ast.Expr(ast.Call(
-                        ast.Attribute(ast.Name(manager, ast.Load()), '__exit__', ast.Load()), [ast.Constant(None)] * 3, []))])]
+        for item in reversed(node.items):
+            TranscryptFixes.with_temporaries += 1
+            manager, left = f'_with_manager{TranscryptFixes.with_temporaries}', f'_with_left{TranscryptFixes.with_temporaries}'
+            opened = ast.parse(f'{manager} = _\n{manager}.__enter__()\n{left} = False')
+            opened.body[0].value = item.context_expr
+            if item.optional_vars:
+                opened.body[1] = ast.Assign(targets=[item.optional_vars], value=opened.body[1].value, lineno=0)
+            closed = ast.parse(f'try:\n    try:\n        pass\n    except Exception as _with_error:\n        {left} = True\n'
+                               f'        if not {manager}.__exit__(type(_with_error), _with_error, None):\n            raise\n'
+                               f'finally:\n    if not {left}:\n        {manager}.__exit__(None, None, None)').body[0]
+            closed.body[0].body = body
+            body = [*opened.body, closed]
         return [ast.fix_missing_locations(ast.copy_location(statement, node)) for statement in body]
 
     with_temporaries = 0
@@ -840,6 +832,10 @@ def _merged(*dicts):
 
 
 _ellipsis = __pragma__('js', '{}', 'Symbol.for ("Ellipsis")')
+
+
+def _float(value):
+    return __pragma__('js', '{}', 'Object.assign (new Number (value), {__class__: float})')
 
 
 def _new_object():

@@ -951,19 +951,43 @@ export var GRAPH_MT_key_density =  __class__ ('GRAPH_MT_key_density', [Menu], {
 			var __accu0__ = layout;
 			return __call__ (__accu0__.operator, __accu0__, 'graph.decimate', __kwargtrans__ ({text: 'Decimate (Ratio)'}));
 		}) ().mode = 'RATIO';
-		var __withid0__ = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+		var _with_manager42 = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+		(function () {
+			var __accu0__ = _with_manager42;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left42 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'graph.decimate', __kwargtrans__ ({text: 'Decimate (Allowed Change)'}));
-			}) ().mode = 'ERROR';
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'graph.decimate', __kwargtrans__ ({text: 'Decimate (Allowed Change)'}));
+				}) ().mode = 'ERROR';
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left42 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager42;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left42)) {
+				(function () {
+					var __accu0__ = _with_manager42;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		(function () {

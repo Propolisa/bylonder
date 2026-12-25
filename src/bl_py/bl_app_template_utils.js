@@ -50,51 +50,71 @@ export var _enable = function (template_id) {
 			}) ();
 		};
 	}
-	var _with_manager3_0 = __call__ (RestrictBlend, null);
+	var _with_manager14 = __call__ (RestrictBlend, null);
 	(function () {
-		var __accu0__ = _with_manager3_0;
+		var __accu0__ = _with_manager14;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var _with_left14 = false;
 	try {
 		try {
-			var mod = __call__ (import_from_id, null, template_id, __kwargtrans__ ({ignore_not_found: ignore_not_found}));
-		}
-		catch (__except0__) {
+			try {
+				var mod = __call__ (import_from_id, null, template_id, __kwargtrans__ ({ignore_not_found: ignore_not_found}));
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (isinstance (__except0__, Exception)) {
-				var ex = __except0__;
-				__call__ (handle_error, null, ex);
+				if (isinstance (__except0__, Exception)) {
+					var ex = __except0__;
+					__call__ (handle_error, null, ex);
+					return null;
+				}
+				else {
+					throw __except0__;
+				}
+			}
+			__setitem__ (_modules, template_id, mod);
+			if (mod === null) {
 				return null;
 			}
-			else {
-				throw __except0__;
-			}
-		}
-		__setitem__ (_modules, template_id, mod);
-		if (mod === null) {
-			return null;
-		}
-		mod.__template_enabled__ = false;
-		try {
-			(function () {
-				var __accu0__ = mod;
-				return __call__ (__accu0__.register, __accu0__);
-			}) ();
-		}
-		catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-			if (isinstance (__except0__, Exception)) {
-				var ex = __except0__;
-				__call__ (print, null, (function () {
-					var __accu0__ = 'Exception in module register(): {!r}';
-					return __call__ (__accu0__.format, __accu0__, __call__ (getattr, null, mod, '__file__', template_id));
-				}) ());
-				__call__ (handle_error, null, ex);
+			mod.__template_enabled__ = false;
+			try {
 				(function () {
-					var __accu0__ = _modules;
-					return __call__ (__accu0__.py_pop, __accu0__, template_id);
+					var __accu0__ = mod;
+					return __call__ (__accu0__.register, __accu0__);
 				}) ();
-				return null;
+			}
+			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+				if (isinstance (__except0__, Exception)) {
+					var ex = __except0__;
+					__call__ (print, null, (function () {
+						var __accu0__ = 'Exception in module register(): {!r}';
+						return __call__ (__accu0__.format, __accu0__, __call__ (getattr, null, mod, '__file__', template_id));
+					}) ());
+					__call__ (handle_error, null, ex);
+					(function () {
+						var __accu0__ = _modules;
+						return __call__ (__accu0__.py_pop, __accu0__, template_id);
+					}) ();
+					return null;
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left14 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager14;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
 			}
 			else {
 				throw __except0__;
@@ -102,10 +122,12 @@ __except0__ = __pyexcept__ (__except0__);
 		}
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager3_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left14)) {
+			(function () {
+				var __accu0__ = _with_manager14;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 	mod.__template_enabled__ = true;
 	if (__call__ (_truth, null, _bpy.app.debug_python)) {

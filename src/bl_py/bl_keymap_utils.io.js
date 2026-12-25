@@ -405,156 +405,180 @@ export var keyconfig_export_as_data = function (wm, kc, filepath) {
 			return __getitem__ (k, 0).py_name;
 		})}));
 	}) ();
-	var fh = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+	var _with_manager24 = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+	var fh = (function () {
+		var __accu0__ = _with_manager24;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left24 = false;
 	try {
-		fh.__enter__ ();
-		var fw = fh.write;
-		var version_file = __call__ (_member, null, '_bpy.app', 'version_file');
-		__call__ (fw, null, (function () {
-			var __accu0__ = '';
-			return __call__ (__accu0__.join, __accu0__, ['keyconfig_version = ', __call__ (_formatted, null, version_file, 'r', ''), '\n']);
-		}) ());
-		// pass;
-		__call__ (fw, null, 'keyconfig_data = \\\n[');
-		var __iterable0__ = export_keymaps;
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var __left0__ = __getitem__ (__iterable0__, __index0__);
-			var km = __left0__ [0];
-			var _kc_x = __left0__ [1];
-			var km = (function () {
-				var __accu0__ = km;
-				return __call__ (__accu0__.active, __accu0__);
-			}) ();
-			__call__ (fw, null, '(');
+		try {
+			var fw = fh.write;
+			var version_file = __call__ (_member, null, '_bpy.app', 'version_file');
 			__call__ (fw, null, (function () {
 				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, ['"', __call__ (_formatted, null, km.py_name, '', (function () {
-					var __accu1__ = '';
-					return __call__ (__accu1__.join, __accu1__, ['s']);
-				}) ()), '",\n']);
+				return __call__ (__accu0__.join, __accu0__, ['keyconfig_version = ', __call__ (_formatted, null, version_file, 'r', ''), '\n']);
 			}) ());
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 2), '', ''), '{']);
-			}) ());
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, ['"space_type": \'', __call__ (_formatted, null, km.space_type, '', (function () {
-					var __accu1__ = '';
-					return __call__ (__accu1__.join, __accu1__, ['s']);
-				}) ()), "'"]);
-			}) ());
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, [', "region_type": \'', __call__ (_formatted, null, km.region_type, '', (function () {
-					var __accu1__ = '';
-					return __call__ (__accu1__.join, __accu1__, ['s']);
-				}) ()), "'"]);
-			}) ());
-			if (__call__ (_truth, null, km.is_modal)) {
-				__call__ (fw, null, ', "modal": True');
-			}
-			__call__ (fw, null, '},\n');
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 2), '', ''), '{']);
-			}) ());
-			var is_modal = km.is_modal;
-			__call__ (fw, null, '"items":\n');
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 3), '', ''), '[']);
-			}) ());
-			var __iterable1__ = km.keymap_items;
-			__iterable1__ = __i__ (__iterable1__);
-			for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
-				var kmi = __getitem__ (__iterable1__, __index1__);
-				if (__call__ (_truth, null, is_modal)) {
-					var kmi_id = kmi.propvalue;
-				}
-				else {
-					var kmi_id = kmi.idname;
-				}
+			// pass;
+			__call__ (fw, null, 'keyconfig_data = \\\n[');
+			var __iterable0__ = export_keymaps;
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var __left0__ = __getitem__ (__iterable0__, __index0__);
+				var km = __left0__ [0];
+				var _kc_x = __left0__ [1];
+				var km = (function () {
+					var __accu0__ = km;
+					return __call__ (__accu0__.active, __accu0__);
+				}) ();
 				__call__ (fw, null, '(');
-				var kmi_args = __call__ (kmi_args_as_data, null, kmi);
-				var kmi_data = __call__ (_kmi_attrs_or_none, null, 4, kmi);
 				__call__ (fw, null, (function () {
 					var __accu0__ = '';
-					return __call__ (__accu0__.join, __accu0__, ['"', __call__ (_formatted, null, kmi_id, '', (function () {
+					return __call__ (__accu0__.join, __accu0__, ['"', __call__ (_formatted, null, km.py_name, '', (function () {
 						var __accu1__ = '';
 						return __call__ (__accu1__.join, __accu1__, ['s']);
-					}) ()), '"']);
+					}) ()), '",\n']);
 				}) ());
-				if (kmi_data === null) {
-					__call__ (fw, null, ', ');
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 2), '', ''), '{']);
+				}) ());
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, ['"space_type": \'', __call__ (_formatted, null, km.space_type, '', (function () {
+						var __accu1__ = '';
+						return __call__ (__accu1__.join, __accu1__, ['s']);
+					}) ()), "'"]);
+				}) ());
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, [', "region_type": \'', __call__ (_formatted, null, km.region_type, '', (function () {
+						var __accu1__ = '';
+						return __call__ (__accu1__.join, __accu1__, ['s']);
+					}) ()), "'"]);
+				}) ());
+				if (__call__ (_truth, null, km.is_modal)) {
+					__call__ (fw, null, ', "modal": True');
 				}
-				else {
+				__call__ (fw, null, '},\n');
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 2), '', ''), '{']);
+				}) ());
+				var is_modal = km.is_modal;
+				__call__ (fw, null, '"items":\n');
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 3), '', ''), '[']);
+				}) ());
+				var __iterable1__ = km.keymap_items;
+				__iterable1__ = __i__ (__iterable1__);
+				for (var __index1__ = 0; __index1__ < len (__iterable1__); __index1__++) {
+					var kmi = __getitem__ (__iterable1__, __index1__);
+					if (__call__ (_truth, null, is_modal)) {
+						var kmi_id = kmi.propvalue;
+					}
+					else {
+						var kmi_id = kmi.idname;
+					}
+					__call__ (fw, null, '(');
+					var kmi_args = __call__ (kmi_args_as_data, null, kmi);
+					var kmi_data = __call__ (_kmi_attrs_or_none, null, 4, kmi);
 					__call__ (fw, null, (function () {
 						var __accu0__ = '';
-						return __call__ (__accu0__.join, __accu0__, [',\n', __call__ (_formatted, null, __call__ (indent, null, 5), '', '')]);
+						return __call__ (__accu0__.join, __accu0__, ['"', __call__ (_formatted, null, kmi_id, '', (function () {
+							var __accu1__ = '';
+							return __call__ (__accu1__.join, __accu1__, ['s']);
+						}) ()), '"']);
 					}) ());
-				}
-				__call__ (fw, null, kmi_args);
-				if (kmi_data === null) {
-					__call__ (fw, null, ', None),\n');
-				}
-				else {
-					__call__ (fw, null, ',\n');
+					if (kmi_data === null) {
+						__call__ (fw, null, ', ');
+					}
+					else {
+						__call__ (fw, null, (function () {
+							var __accu0__ = '';
+							return __call__ (__accu0__.join, __accu0__, [',\n', __call__ (_formatted, null, __call__ (indent, null, 5), '', '')]);
+						}) ());
+					}
+					__call__ (fw, null, kmi_args);
+					if (kmi_data === null) {
+						__call__ (fw, null, ', None),\n');
+					}
+					else {
+						__call__ (fw, null, ',\n');
+						__call__ (fw, null, (function () {
+							var __accu0__ = '';
+							return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 5), '', ''), '{']);
+						}) ());
+						__call__ (fw, null, kmi_data);
+						__call__ (fw, null, (function () {
+							var __accu0__ = '';
+							return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 6), '', '')]);
+						}) ());
+						__call__ (fw, null, (function () {
+							var __accu0__ = '';
+							return __call__ (__accu0__.join, __accu0__, ['},\n', __call__ (_formatted, null, __call__ (indent, null, 5), '', '')]);
+						}) ());
+						__call__ (fw, null, '),\n');
+					}
 					__call__ (fw, null, (function () {
 						var __accu0__ = '';
-						return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 5), '', ''), '{']);
+						return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 4), '', '')]);
 					}) ());
-					__call__ (fw, null, kmi_data);
-					__call__ (fw, null, (function () {
-						var __accu0__ = '';
-						return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 6), '', '')]);
-					}) ());
-					__call__ (fw, null, (function () {
-						var __accu0__ = '';
-						return __call__ (__accu0__.join, __accu0__, ['},\n', __call__ (_formatted, null, __call__ (indent, null, 5), '', '')]);
-					}) ());
-					__call__ (fw, null, '),\n');
 				}
 				__call__ (fw, null, (function () {
 					var __accu0__ = '';
-					return __call__ (__accu0__.join, __accu0__, [__call__ (_formatted, null, __call__ (indent, null, 4), '', '')]);
+					return __call__ (__accu0__.join, __accu0__, ['],\n', __call__ (_formatted, null, __call__ (indent, null, 3), '', '')]);
+				}) ());
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, ['},\n', __call__ (_formatted, null, __call__ (indent, null, 2), '', '')]);
+				}) ());
+				__call__ (fw, null, (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, ['),\n', __call__ (_formatted, null, __call__ (indent, null, 1), '', '')]);
 				}) ());
 			}
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, ['],\n', __call__ (_formatted, null, __call__ (indent, null, 3), '', '')]);
-			}) ());
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, ['},\n', __call__ (_formatted, null, __call__ (indent, null, 2), '', '')]);
-			}) ());
-			__call__ (fw, null, (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, ['),\n', __call__ (_formatted, null, __call__ (indent, null, 1), '', '')]);
-			}) ());
+			__call__ (fw, null, ']\n');
+			__call__ (fw, null, '\n\n');
+			__call__ (fw, null, 'if __name__ == "__main__":\n');
+			__call__ (fw, null, '    # Only add keywords that are supported.\n');
+			__call__ (fw, null, '    from bpy.app import version as blender_version\n');
+			__call__ (fw, null, '    keywords = {}\n');
+			__call__ (fw, null, '    if blender_version >= (2, 92, 0):\n');
+			__call__ (fw, null, '        keywords["keyconfig_version"] = keyconfig_version\n');
+			__call__ (fw, null, '    import os\n');
+			__call__ (fw, null, '    from bl_keymap_utils.io import keyconfig_import_from_data\n');
+			__call__ (fw, null, '    keyconfig_import_from_data(\n');
+			__call__ (fw, null, '        os.path.splitext(os.path.basename(__file__))[0],\n');
+			__call__ (fw, null, '        keyconfig_data,\n');
+			__call__ (fw, null, '        **keywords,\n');
+			__call__ (fw, null, '    )\n');
 		}
-		__call__ (fw, null, ']\n');
-		__call__ (fw, null, '\n\n');
-		__call__ (fw, null, 'if __name__ == "__main__":\n');
-		__call__ (fw, null, '    # Only add keywords that are supported.\n');
-		__call__ (fw, null, '    from bpy.app import version as blender_version\n');
-		__call__ (fw, null, '    keywords = {}\n');
-		__call__ (fw, null, '    if blender_version >= (2, 92, 0):\n');
-		__call__ (fw, null, '        keywords["keyconfig_version"] = keyconfig_version\n');
-		__call__ (fw, null, '    import os\n');
-		__call__ (fw, null, '    from bl_keymap_utils.io import keyconfig_import_from_data\n');
-		__call__ (fw, null, '    keyconfig_import_from_data(\n');
-		__call__ (fw, null, '        os.path.splitext(os.path.basename(__file__))[0],\n');
-		__call__ (fw, null, '        keyconfig_data,\n');
-		__call__ (fw, null, '        **keywords,\n');
-		__call__ (fw, null, '    )\n');
-		fh.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left24 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager24;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left24)) {
+			(function () {
+				var __accu0__ = _with_manager24;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };

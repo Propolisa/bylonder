@@ -474,44 +474,89 @@ export var PoseAssetUser =  __class__ ('PoseAssetUser', [object], {
 			}) ();
 			return new set (['CANCELLED']);
 		}
-		var _with_manager8_0 = (function () {
+		var _with_manager56 = (function () {
 			var __accu0__ = bpy.types.BlendData;
 			return __call__ (__accu0__.temp_data, __accu0__);
 		}) ();
 		var temp_data = (function () {
-			var __accu0__ = _with_manager8_0;
+			var __accu0__ = _with_manager56;
 			return __call__ (__accu0__.__enter__, __accu0__);
 		}) ();
+		var _with_left56 = false;
 		try {
-			var _with0 = (function () {
-				var __accu0__ = temp_data.libraries;
-				return __call__ (__accu0__.load, __accu0__, asset_lib_path);
-			}) ();
 			try {
-				_with0.__enter__ ();
-				var __left0__ = _with0;
+				var _with_manager55 = (function () {
+					var __accu0__ = temp_data.libraries;
+					return __call__ (__accu0__.load, __accu0__, asset_lib_path);
+				}) ();
+				var __left0__ = (function () {
+					var __accu0__ = _with_manager55;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
 				var data_from = __left0__ [0];
 				var data_to = __left0__ [1];
-				data_to.actions = [asset.py_name];
-				_with0.__exit__ ();
+				var _with_left55 = false;
+				try {
+					try {
+						data_to.actions = [asset.py_name];
+					}
+					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+						if (isinstance (__except0__, Exception)) {
+							var _with_error = __except0__;
+							var _with_left55 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager55;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
+								throw __except0__;
+							}
+						}
+						else {
+							throw __except0__;
+						}
+					}
+				}
+				finally {
+					if (!(_with_left55)) {
+						(function () {
+							var __accu0__ = _with_manager55;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+						}) ();
+					}
+				}
+				var action = __getitem__ (data_to.actions, 0);
+				return (function () {
+					var __accu0__ = self;
+					return __call__ (__accu0__.use_pose, __accu0__, context, action);
+				}) ();
 			}
 			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				if (! (_with0.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left56 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager56;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
 					throw __except0__;
 				}
 			}
-			var action = __getitem__ (data_to.actions, 0);
-			return (function () {
-				var __accu0__ = self;
-				return __call__ (__accu0__.use_pose, __accu0__, context, action);
-			}) ();
 		}
 		finally {
-			(function () {
-				var __accu0__ = _with_manager8_0;
-				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-			}) ();
+			if (!(_with_left56)) {
+				(function () {
+					var __accu0__ = _with_manager56;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
+			}
 		}
 	});}
 });

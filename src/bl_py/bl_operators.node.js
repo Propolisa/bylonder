@@ -3004,22 +3004,46 @@ export var NODE_OT_viewer_shortcut_set =  __class__ ('NODE_OT_viewer_shortcut_se
 			}) ();
 			return new set (['CANCELLED']);
 		}
-		var __withid0__ = (function () {
+		var _with_manager27 = (function () {
 			var __accu0__ = bpy.context;
 			return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ ({node: viewer_node}));
 		}) ();
+		(function () {
+			var __accu0__ = _with_manager27;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left27 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = bpy.ops.node;
-				return __call__ (__accu0__.activate_viewer, __accu0__);
-			}) ();
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = bpy.ops.node;
+					return __call__ (__accu0__.activate_viewer, __accu0__);
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left27 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager27;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left27)) {
+				(function () {
+					var __accu0__ = _with_manager27;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		viewer_node.ui_shortcut = self.viewer_index;
@@ -3093,22 +3117,46 @@ export var NODE_OT_viewer_shortcut_get =  __class__ ('NODE_OT_viewer_shortcut_ge
 			}) ();
 			return new set (['CANCELLED']);
 		}
-		var __withid0__ = (function () {
+		var _with_manager28 = (function () {
 			var __accu0__ = bpy.context;
 			return __call__ (__accu0__.temp_override, __accu0__, __kwargtrans__ ({node: viewer_node}));
 		}) ();
+		(function () {
+			var __accu0__ = _with_manager28;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left28 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = bpy.ops.node;
-				return __call__ (__accu0__.toggle_viewer, __accu0__);
-			}) ();
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = bpy.ops.node;
+					return __call__ (__accu0__.toggle_viewer, __accu0__);
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left28 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager28;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left28)) {
+				(function () {
+					var __accu0__ = _with_manager28;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		return new set (['FINISHED']);

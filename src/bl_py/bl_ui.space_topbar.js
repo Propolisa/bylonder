@@ -1314,19 +1314,43 @@ export var TOPBAR_MT_window =  __class__ ('TOPBAR_MT_window', [Menu], {
 			var __accu0__ = layout;
 			return __call__ (__accu0__.operator, __accu0__, 'screen.screenshot', __kwargtrans__ ({text: 'Save Screenshot...'}));
 		}) ();
-		var __withid0__ = __call__ (operator_context, null, layout, 'INVOKE_SCREEN');
+		var _with_manager44 = __call__ (operator_context, null, layout, 'INVOKE_SCREEN');
+		(function () {
+			var __accu0__ = _with_manager44;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left44 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'screen.screenshot_area', __kwargtrans__ ({text: 'Save Screenshot (Editor)...'}));
-			}) ();
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'screen.screenshot_area', __kwargtrans__ ({text: 'Save Screenshot (Editor)...'}));
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left44 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager44;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left44)) {
+				(function () {
+					var __accu0__ = _with_manager44;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		if (__eq__ (__getslice__ (sys.platform, null, 3, 1), 'win')) {

@@ -235,26 +235,50 @@ __except0__ = __pyexcept__ (__except0__);
 		}
 		else {
 		}
-		var db = (function () {
+		var _with_manager19 = (function () {
 			var __accu0__ = self;
 			return __call__ (__accu0__._transaction_ro, __accu0__);
 		}) ();
+		var db = (function () {
+			var __accu0__ = _with_manager19;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left19 = false;
 		try {
-			db.__enter__ ();
-			var cursor = (function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ ('SELECT h.size_in_bytes, h.hexdigest, h.file_stat_mtime ', 'FROM files f INNER JOIN hashes h USING (file_id) '), 'WHERE f.path=? AND h.hash_algo=?'), tuple ([__call__ (str, null, filepath), hash_algorithm]));
-			}) ();
-			var row = (function () {
-				var __accu0__ = cursor;
-				return __call__ (__accu0__.fetchone, __accu0__);
-			}) ();
-			db.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				var cursor = (function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ ('SELECT h.size_in_bytes, h.hexdigest, h.file_stat_mtime ', 'FROM files f INNER JOIN hashes h USING (file_id) '), 'WHERE f.path=? AND h.hash_algo=?'), tuple ([__call__ (str, null, filepath), hash_algorithm]));
+				}) ();
+				var row = (function () {
+					var __accu0__ = cursor;
+					return __call__ (__accu0__.fetchone, __accu0__);
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (db.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left19 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager19;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left19)) {
+				(function () {
+					var __accu0__ = _with_manager19;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		if (row === null) {
@@ -294,33 +318,57 @@ __except0__ = __pyexcept__ (__except0__);
 			var __accu0__ = self;
 			return __call__ (__accu0__._now_string, __accu0__);
 		}) ();
-		var db = (function () {
+		var _with_manager20 = (function () {
 			var __accu0__ = self;
 			return __call__ (__accu0__._transaction_rw, __accu0__);
 		}) ();
+		var db = (function () {
+			var __accu0__ = _with_manager20;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left20 = false;
 		try {
-			db.__enter__ ();
-			if (pre_write_callback !== null) {
-				__call__ (pre_write_callback, null);
+			try {
+				if (pre_write_callback !== null) {
+					__call__ (pre_write_callback, null);
+				}
+				var cursor = (function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, 'INSERT INTO files (path) values (?) ON CONFLICT DO UPDATE SET file_id=file_id RETURNING file_id', tuple ([__call__ (str, null, filepath)]));
+				}) ();
+				var file_id = __getitem__ ((function () {
+					var __accu0__ = cursor;
+					return __call__ (__accu0__.fetchone, __accu0__);
+				}) (), 0);
+				(function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ (__add__ ('INSERT INTO hashes ', '(file_id, hash_algo, hexdigest, size_in_bytes, file_stat_mtime, last_checked) '), 'VALUES (:file_id, :hash_algo, :hex, :size, :mtime, :now) ON CONFLICT DO UPDATE '), 'SET hexdigest=:hex, size_in_bytes=:size, file_stat_mtime=:mtime, last_checked=:now'), dict ({'file_id': file_id, 'hash_algo': hash_algorithm, 'hex': hash_info.hexhash, 'size': hash_info.file_size_bytes, 'mtime': hash_info.file_stat_mtime, 'now': now}));
+				}) ();
 			}
-			var cursor = (function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, 'INSERT INTO files (path) values (?) ON CONFLICT DO UPDATE SET file_id=file_id RETURNING file_id', tuple ([__call__ (str, null, filepath)]));
-			}) ();
-			var file_id = __getitem__ ((function () {
-				var __accu0__ = cursor;
-				return __call__ (__accu0__.fetchone, __accu0__);
-			}) (), 0);
-			(function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ (__add__ ('INSERT INTO hashes ', '(file_id, hash_algo, hexdigest, size_in_bytes, file_stat_mtime, last_checked) '), 'VALUES (:file_id, :hash_algo, :hex, :size, :mtime, :now) ON CONFLICT DO UPDATE '), 'SET hexdigest=:hex, size_in_bytes=:size, file_stat_mtime=:mtime, last_checked=:now'), dict ({'file_id': file_id, 'hash_algo': hash_algorithm, 'hex': hash_info.hexhash, 'size': hash_info.file_size_bytes, 'mtime': hash_info.file_stat_mtime, 'now': now}));
-			}) ();
-			db.__exit__ ();
-		}
-		catch (__except0__) {
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (db.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left20 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager20;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left20)) {
+				(function () {
+					var __accu0__ = _with_manager20;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	});},
@@ -344,22 +392,46 @@ __except0__ = __pyexcept__ (__except0__);
 			var __accu0__ = self;
 			return __call__ (__accu0__._now_string, __accu0__);
 		}) ();
-		var db = (function () {
+		var _with_manager21 = (function () {
 			var __accu0__ = self;
 			return __call__ (__accu0__._transaction_rw, __accu0__);
 		}) ();
+		var db = (function () {
+			var __accu0__ = _with_manager21;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left21 = false;
 		try {
-			db.__enter__ ();
-			(function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, __add__ ('UPDATE hashes SET last_checked=? ', 'WHERE file_id = (SELECT file_id FROM files WHERE path=?) AND hash_algo=?'), tuple ([now, __call__ (str, null, filepath), hash_algorithm]));
-			}) ();
-			db.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, __add__ ('UPDATE hashes SET last_checked=? ', 'WHERE file_id = (SELECT file_id FROM files WHERE path=?) AND hash_algo=?'), tuple ([now, __call__ (str, null, filepath), hash_algorithm]));
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (db.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left21 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager21;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left21)) {
+				(function () {
+					var __accu0__ = _with_manager21;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	});},
@@ -385,29 +457,53 @@ __except0__ = __pyexcept__ (__except0__);
 			var __accu0__ = datetime;
 			return __call__ (__accu0__.timedelta, __accu0__, __kwargtrans__ ({days: days}));
 		}) ());
-		var db = (function () {
+		var _with_manager22 = (function () {
 			var __accu0__ = self;
 			return __call__ (__accu0__._transaction_rw, __accu0__);
 		}) ();
+		var db = (function () {
+			var __accu0__ = _with_manager22;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left22 = false;
 		try {
-			db.__enter__ ();
-			(function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, 'DELETE FROM hashes WHERE last_checked<?', tuple ([(function () {
-					var __accu1__ = older_than;
-					return __call__ (__accu1__.isoformat, __accu1__);
-				}) ()]));
-			}) ();
-			(function () {
-				var __accu0__ = db;
-				return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ (__add__ (__add__ ('DELETE FROM files WHERE file_id IN (', 'SELECT f.file_id FROM files f '), 'LEFT JOIN hashes h USING (file_id) '), 'GROUP BY f.file_id HAVING count(h.file_id) == 0'), ')'));
-			}) ();
-			db.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, 'DELETE FROM hashes WHERE last_checked<?', tuple ([(function () {
+						var __accu1__ = older_than;
+						return __call__ (__accu1__.isoformat, __accu1__);
+					}) ()]));
+				}) ();
+				(function () {
+					var __accu0__ = db;
+					return __call__ (__accu0__.execute, __accu0__, __add__ (__add__ (__add__ (__add__ ('DELETE FROM files WHERE file_id IN (', 'SELECT f.file_id FROM files f '), 'LEFT JOIN hashes h USING (file_id) '), 'GROUP BY f.file_id HAVING count(h.file_id) == 0'), ')'));
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (db.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left22 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager22;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left22)) {
+				(function () {
+					var __accu0__ = _with_manager22;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	});},

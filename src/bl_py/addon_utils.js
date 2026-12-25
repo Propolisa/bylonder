@@ -191,90 +191,112 @@ __except0__ = __pyexcept__ (__except0__);
 			throw __except0__;
 		}
 	}
-	var _with_manager1_0 = file_mod;
+	var _with_manager8 = file_mod;
 	(function () {
-		var __accu0__ = _with_manager1_0;
+		var __accu0__ = _with_manager8;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var _with_left8 = false;
 	try {
-		if (__call__ (_truth, null, speedy)) {
-			var lines = [];
-			var line_iter = __call__ (py_iter, null, file_mod);
-			var line = '';
-			while (!(__call__ (_truth, null, (function () {
-				var __accu0__ = line;
-				return __call__ (__accu0__.startswith, __accu0__, 'bl_info');
-			}) ()))) {
-				try {
-					var line = (function () {
-						var __accu0__ = line_iter;
-						return __call__ (__accu0__.readline, __accu0__);
-					}) ();
-				}
-				catch (__except0__) {
+		try {
+			if (__call__ (_truth, null, speedy)) {
+				var lines = [];
+				var line_iter = __call__ (py_iter, null, file_mod);
+				var line = '';
+				while (!(__call__ (_truth, null, (function () {
+					var __accu0__ = line;
+					return __call__ (__accu0__.startswith, __accu0__, 'bl_info');
+				}) ()))) {
+					try {
+						var line = (function () {
+							var __accu0__ = line_iter;
+							return __call__ (__accu0__.readline, __accu0__);
+						}) ();
+					}
+					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-					if (isinstance (__except0__, UnicodeDecodeError)) {
-						var ex = __except0__;
-						if (!(__call__ (_truth, null, error_encoding))) {
-							error_encoding = true;
-							__call__ (print, null, 'Error reading file as UTF-8:', mod_path, ex);
+						if (isinstance (__except0__, UnicodeDecodeError)) {
+							var ex = __except0__;
+							if (!(__call__ (_truth, null, error_encoding))) {
+								error_encoding = true;
+								__call__ (print, null, 'Error reading file as UTF-8:', mod_path, ex);
+							}
+							return null;
 						}
-						return null;
+						else {
+							throw __except0__;
+						}
 					}
-					else {
-						throw __except0__;
+					if (__eq__ (__call__ (len, null, line), 0)) {
+						break;
 					}
 				}
-				if (__eq__ (__call__ (len, null, line), 0)) {
-					break;
+				while (__call__ (_truth, null, (function () {
+					var __accu0__ = line;
+					return __call__ (__accu0__.rstrip, __accu0__);
+				}) ())) {
+					(function () {
+						var __accu0__ = lines;
+						return __call__ (__accu0__.append, __accu0__, line);
+					}) ();
+					try {
+						var line = (function () {
+							var __accu0__ = line_iter;
+							return __call__ (__accu0__.readline, __accu0__);
+						}) ();
+					}
+					catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+						if (isinstance (__except0__, UnicodeDecodeError)) {
+							var ex = __except0__;
+							if (!(__call__ (_truth, null, error_encoding))) {
+								error_encoding = true;
+								__call__ (print, null, 'Error reading file as UTF-8:', mod_path, ex);
+							}
+							return null;
+						}
+						else {
+							throw __except0__;
+						}
+					}
 				}
-			}
-			while (__call__ (_truth, null, (function () {
-				var __accu0__ = line;
-				return __call__ (__accu0__.rstrip, __accu0__);
-			}) ())) {
-				(function () {
-					var __accu0__ = lines;
-					return __call__ (__accu0__.append, __accu0__, line);
+				var data = (function () {
+					var __accu0__ = '';
+					return __call__ (__accu0__.join, __accu0__, lines);
 				}) ();
-				try {
-					var line = (function () {
-						var __accu0__ = line_iter;
-						return __call__ (__accu0__.readline, __accu0__);
-					}) ();
-				}
-				catch (__except0__) {
+			}
+			else {
+				var data = (function () {
+					var __accu0__ = file_mod;
+					return __call__ (__accu0__.read, __accu0__);
+				}) ();
+			}
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-					if (isinstance (__except0__, UnicodeDecodeError)) {
-						var ex = __except0__;
-						if (!(__call__ (_truth, null, error_encoding))) {
-							error_encoding = true;
-							__call__ (print, null, 'Error reading file as UTF-8:', mod_path, ex);
-						}
-						return null;
-					}
-					else {
-						throw __except0__;
-					}
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left8 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager8;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
 				}
 			}
-			var data = (function () {
-				var __accu0__ = '';
-				return __call__ (__accu0__.join, __accu0__, lines);
-			}) ();
-		}
-		else {
-			var data = (function () {
-				var __accu0__ = file_mod;
-				return __call__ (__accu0__.read, __accu0__);
-			}) ();
+			else {
+				throw __except0__;
+			}
 		}
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager1_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left8)) {
+			(function () {
+				var __accu0__ = _with_manager8;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 	// pass;
 	try {
@@ -809,155 +831,177 @@ __except0__ = __pyexcept__ (__except0__);
 	if (__call__ (_truth, null, default_set)) {
 		__call__ (_addon_ensure, null, module_name);
 	}
-	var _with_manager2_0 = __call__ (RestrictBlend, null);
+	var _with_manager9 = __call__ (RestrictBlend, null);
 	(function () {
-		var __accu0__ = _with_manager2_0;
+		var __accu0__ = _with_manager9;
 		return __call__ (__accu0__.__enter__, __accu0__);
 	}) ();
+	var _with_left9 = false;
 	try {
 		try {
-			var mod = (function () {
-				var __accu0__ = importlib;
-				return __call__ (__accu0__.import_module, __accu0__, module_name);
-			}) ();
-			var mod_file = mod.__file__;
-			if (mod_file === null) {
-				var __except0__ = __call__ (ImportError, null, (function () {
-					var __accu0__ = 'module loaded with no associated file, __path__={!r}, aborting!';
-					return __call__ (__accu0__.format, __accu0__, __call__ (getattr, null, mod, '__path__', null));
-				}) (), __kwargtrans__ ({py_name: module_name}));
-				__except0__.__cause__ = null;
-				throw __except0__;
+			try {
+				var mod = (function () {
+					var __accu0__ = importlib;
+					return __call__ (__accu0__.import_module, __accu0__, module_name);
+				}) ();
+				var mod_file = mod.__file__;
+				if (mod_file === null) {
+					var __except0__ = __call__ (ImportError, null, (function () {
+						var __accu0__ = 'module loaded with no associated file, __path__={!r}, aborting!';
+						return __call__ (__accu0__.format, __accu0__, __call__ (getattr, null, mod, '__path__', null));
+					}) (), __kwargtrans__ ({py_name: module_name}));
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+				mod.__time__ = (function () {
+					var __accu0__ = os.path;
+					return __call__ (__accu0__.getmtime, __accu0__, mod_file);
+				}) ();
+				mod.__addon_enabled__ = false;
 			}
-			mod.__time__ = (function () {
-				var __accu0__ = os.path;
-				return __call__ (__accu0__.getmtime, __accu0__, mod_file);
-			}) ();
-			mod.__addon_enabled__ = false;
-		}
-		catch (__except0__) {
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (isinstance (__except0__, Exception)) {
-				var ex = __except0__;
-				if (__call__ (isinstance, null, ex, ImportError)) {
-					if (__eq__ (ex.py_name, module_name)) {
-						ex.msg = (function () {
-							var __accu0__ = 'Add-on not loaded: "{:s}", cause: {:s}';
-							return __call__ (__accu0__.format, __accu0__, module_name, __call__ (str, null, ex));
-						}) ();
-					}
-					else if (__call__ (_truth, null, is_extension) && __call__ (_truth, null, (function () {
-						var __accu0__ = module_name;
-						return __call__ (__accu0__.startswith, __accu0__, __add__ (ex.py_name, '.'));
-					}) ())) {
-						var repo_id = __getitem__ ((function () {
-							var __accu0__ = __getslice__ (module_name, __call__ (len, null, _ext_base_pkg_idname_with_dot), null, 1);
-							return __call__ (__accu0__.rpartition, __accu0__, '.');
-						}) (), 0);
-						var repo = __call__ (py_next, null, __call__ (py_iter, null, (function () {
-							var __accu0__ = [];
-							var __iterable0__ = _preferences.extensions.repos;
-							__iterable0__ = __i__ (__iterable0__);
-							for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-								var repo = __getitem__ (__iterable0__, __index0__);
-								if (__eq__ (repo.module, repo_id)) {
-									(function () {
-										var __accu1__ = __accu0__;
-										return __call__ (__accu1__.append, __accu1__, repo);
-									}) ();
-								}
-							}
-							return __accu0__;
-						}) ()), null);
-						if (repo === null) {
-							ex.msg = (function () {
-								var __accu0__ = 'Add-on not loaded: "{:s}", cause: extension repository "{:s}" doesn\'t exist';
-								return __call__ (__accu0__.format, __accu0__, module_name, repo_id);
-							}) ();
-						}
-						else if (!(__call__ (_truth, null, repo.enabled))) {
-							ex.msg = (function () {
-								var __accu0__ = 'Add-on not loaded: "{:s}", cause: extension repository "{:s}" is disabled';
-								return __call__ (__accu0__.format, __accu0__, module_name, repo_id);
-							}) ();
-						}
-						else {
+				if (isinstance (__except0__, Exception)) {
+					var ex = __except0__;
+					if (__call__ (isinstance, null, ex, ImportError)) {
+						if (__eq__ (ex.py_name, module_name)) {
 							ex.msg = (function () {
 								var __accu0__ = 'Add-on not loaded: "{:s}", cause: {:s}';
 								return __call__ (__accu0__.format, __accu0__, module_name, __call__ (str, null, ex));
 							}) ();
 						}
+						else if (__call__ (_truth, null, is_extension) && __call__ (_truth, null, (function () {
+							var __accu0__ = module_name;
+							return __call__ (__accu0__.startswith, __accu0__, __add__ (ex.py_name, '.'));
+						}) ())) {
+							var repo_id = __getitem__ ((function () {
+								var __accu0__ = __getslice__ (module_name, __call__ (len, null, _ext_base_pkg_idname_with_dot), null, 1);
+								return __call__ (__accu0__.rpartition, __accu0__, '.');
+							}) (), 0);
+							var repo = __call__ (py_next, null, __call__ (py_iter, null, (function () {
+								var __accu0__ = [];
+								var __iterable0__ = _preferences.extensions.repos;
+								__iterable0__ = __i__ (__iterable0__);
+								for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+									var repo = __getitem__ (__iterable0__, __index0__);
+									if (__eq__ (repo.module, repo_id)) {
+										(function () {
+											var __accu1__ = __accu0__;
+											return __call__ (__accu1__.append, __accu1__, repo);
+										}) ();
+									}
+								}
+								return __accu0__;
+							}) ()), null);
+							if (repo === null) {
+								ex.msg = (function () {
+									var __accu0__ = 'Add-on not loaded: "{:s}", cause: extension repository "{:s}" doesn\'t exist';
+									return __call__ (__accu0__.format, __accu0__, module_name, repo_id);
+								}) ();
+							}
+							else if (!(__call__ (_truth, null, repo.enabled))) {
+								ex.msg = (function () {
+									var __accu0__ = 'Add-on not loaded: "{:s}", cause: extension repository "{:s}" is disabled';
+									return __call__ (__accu0__.format, __accu0__, module_name, repo_id);
+								}) ();
+							}
+							else {
+								ex.msg = (function () {
+									var __accu0__ = 'Add-on not loaded: "{:s}", cause: {:s}';
+									return __call__ (__accu0__.format, __accu0__, module_name, __call__ (str, null, ex));
+								}) ();
+							}
+						}
 					}
-				}
-				__call__ (handle_error, null, ex);
-				if (__call__ (_truth, null, default_set)) {
-					__call__ (_addon_remove, null, module_name);
-				}
-				if (__call__ (_truth, null, is_extension) && !(__call__ (_truth, null, refresh_handled))) {
-					__call__ (extensions_refresh, null, __kwargtrans__ ({handle_error: handle_error}));
-				}
-				return null;
-			}
-			else {
-				throw __except0__;
-			}
-		}
-		if (__call__ (_truth, null, is_extension)) {
-			var bl_info = __call__ (getattr, null, mod, 'bl_info', null);
-			if (bl_info !== null) {
-				if (py_typeof (bl_info) === dict && !__in__ ('_init', bl_info)) {
-					if (__call__ (_truth, null, _bpy.app.debug_python)) {
-						__call__ (print, null, (function () {
-							var __accu0__ = 'Add-on "{:s}" has a "bl_info" which will be ignored in favor of "{:s}"';
-							return __call__ (__accu0__.format, __accu0__, module_name, _ext_manifest_filename_toml);
-						}) ());
+					__call__ (handle_error, null, ex);
+					if (__call__ (_truth, null, default_set)) {
+						__call__ (_addon_remove, null, module_name);
 					}
+					if (__call__ (_truth, null, is_extension) && !(__call__ (_truth, null, refresh_handled))) {
+						__call__ (extensions_refresh, null, __kwargtrans__ ({handle_error: handle_error}));
+					}
+					return null;
 				}
-				mod.bl_info = null;
+				else {
+					throw __except0__;
+				}
 			}
-		}
-		var use_owner = is_extension || !__in__ (module_name, _addons_hidden_core);
-		var _bl_owner_id_get = __call__ (_member, null, '_bpy', '_bl_owner_id_get');
-		var _bl_owner_id_set = __call__ (_member, null, '_bpy', '_bl_owner_id_set');
-		var owner_id_prev = __call__ (_bl_owner_id_get, null);
-		__call__ (_bl_owner_id_set, null, (__call__ (_truth, null, use_owner) ? module_name : ''));
-		try {
-			(function () {
-				var __accu0__ = mod;
-				return __call__ (__accu0__.register, __accu0__);
-			}) ();
+			if (__call__ (_truth, null, is_extension)) {
+				var bl_info = __call__ (getattr, null, mod, 'bl_info', null);
+				if (bl_info !== null) {
+					if (py_typeof (bl_info) === dict && !__in__ ('_init', bl_info)) {
+						if (__call__ (_truth, null, _bpy.app.debug_python)) {
+							__call__ (print, null, (function () {
+								var __accu0__ = 'Add-on "{:s}" has a "bl_info" which will be ignored in favor of "{:s}"';
+								return __call__ (__accu0__.format, __accu0__, module_name, _ext_manifest_filename_toml);
+							}) ());
+						}
+					}
+					mod.bl_info = null;
+				}
+			}
+			var use_owner = is_extension || !__in__ (module_name, _addons_hidden_core);
+			var _bl_owner_id_get = __call__ (_member, null, '_bpy', '_bl_owner_id_get');
+			var _bl_owner_id_set = __call__ (_member, null, '_bpy', '_bl_owner_id_set');
+			var owner_id_prev = __call__ (_bl_owner_id_get, null);
+			__call__ (_bl_owner_id_set, null, (__call__ (_truth, null, use_owner) ? module_name : ''));
+			try {
+				(function () {
+					var __accu0__ = mod;
+					return __call__ (__accu0__.register, __accu0__);
+				}) ();
+			}
+			catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+				if (isinstance (__except0__, Exception)) {
+					var ex = __except0__;
+					__call__ (print, null, 'Exception in module register():', mod_file || module_name);
+					__call__ (handle_error, null, ex);
+					(function () {
+						var __accu0__ = sys.modules;
+						return __call__ (__accu0__.py_pop, __accu0__, module_name);
+					}) ();
+					if (__call__ (_truth, null, default_set)) {
+						__call__ (_addon_remove, null, module_name);
+					}
+					if (__call__ (_truth, null, is_extension) && !(__call__ (_truth, null, refresh_handled))) {
+						__call__ (extensions_refresh, null, __kwargtrans__ ({handle_error: handle_error}));
+					}
+					return null;
+				}
+				else {
+					throw __except0__;
+				}
+			}
+			finally {
+				__call__ (_bl_owner_id_set, null, owner_id_prev);
+			}
 		}
 		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
 			if (isinstance (__except0__, Exception)) {
-				var ex = __except0__;
-				__call__ (print, null, 'Exception in module register():', mod_file || module_name);
-				__call__ (handle_error, null, ex);
-				(function () {
-					var __accu0__ = sys.modules;
-					return __call__ (__accu0__.py_pop, __accu0__, module_name);
-				}) ();
-				if (__call__ (_truth, null, default_set)) {
-					__call__ (_addon_remove, null, module_name);
+				var _with_error = __except0__;
+				var _with_left9 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager9;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
 				}
-				if (__call__ (_truth, null, is_extension) && !(__call__ (_truth, null, refresh_handled))) {
-					__call__ (extensions_refresh, null, __kwargtrans__ ({handle_error: handle_error}));
-				}
-				return null;
 			}
 			else {
 				throw __except0__;
 			}
 		}
-		finally {
-			__call__ (_bl_owner_id_set, null, owner_id_prev);
-		}
 	}
 	finally {
-		(function () {
-			var __accu0__ = _with_manager2_0;
-			return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
-		}) ();
+		if (!(_with_left9)) {
+			(function () {
+				var __accu0__ = _with_manager9;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
+		}
 	}
 	mod.__addon_enabled__ = true;
 	mod.__addon_persistent__ = persistent;
@@ -1337,16 +1381,40 @@ export var _stale_pending_stage = function (debug) {
 			var __accu0__ = os;
 			return __call__ (__accu0__.makedirs, __accu0__, dirpath, __kwargtrans__ ({exist_ok: true}));
 		}) ();
-		var _ = __call__ (_open, null, stale_pending_filepath, 'wb');
+		var _with_manager10 = __call__ (_open, null, stale_pending_filepath, 'wb');
+		var _ = (function () {
+			var __accu0__ = _with_manager10;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left10 = false;
 		try {
-			_.__enter__ ();
-			// pass;
-			_.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				// pass;
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (_.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left10 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager10;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left10)) {
+				(function () {
+					var __accu0__ = _with_manager10;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	}
@@ -1564,22 +1632,46 @@ export var _pickle_zlib_file_read = function (filepath) {
 	}
 	var pickle = __call__ (_module, null, 'pickle');
 	var gzip = __call__ (_module, null, 'gzip');
-	var fh = (function () {
+	var _with_manager11 = (function () {
 		var __accu0__ = gzip;
 		return __call__ (__accu0__.GzipFile, __accu0__, filepath, 'rb');
 	}) ();
+	var fh = (function () {
+		var __accu0__ = _with_manager11;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left11 = false;
 	try {
-		fh.__enter__ ();
-		var data = (function () {
-			var __accu0__ = pickle;
-			return __call__ (__accu0__.load, __accu0__, fh);
-		}) ();
-		fh.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			var data = (function () {
+				var __accu0__ = pickle;
+				return __call__ (__accu0__.load, __accu0__, fh);
+			}) ();
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left11 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager11;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left11)) {
+			(function () {
+				var __accu0__ = _with_manager11;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	return data;
@@ -1601,22 +1693,46 @@ export var _pickle_zlib_file_write = function (filepath, data) {
 	}
 	var pickle = __call__ (_module, null, 'pickle');
 	var gzip = __call__ (_module, null, 'gzip');
-	var fh = (function () {
+	var _with_manager12 = (function () {
 		var __accu0__ = gzip;
 		return __call__ (__accu0__.GzipFile, __accu0__, filepath, 'wb', __kwargtrans__ ({compresslevel: 9}));
 	}) ();
+	var fh = (function () {
+		var __accu0__ = _with_manager12;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left12 = false;
 	try {
-		fh.__enter__ ();
-		(function () {
-			var __accu0__ = pickle;
-			return __call__ (__accu0__.dump, __accu0__, data, fh);
-		}) ();
-		fh.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			(function () {
+				var __accu0__ = pickle;
+				return __call__ (__accu0__.dump, __accu0__, data, fh);
+			}) ();
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left12 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager12;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left12)) {
+			(function () {
+				var __accu0__ = _with_manager12;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };
@@ -2224,19 +2340,43 @@ export var _bl_info_from_extension = function (mod_name, mod_path) {
 		}) (), _ext_manifest_filename_toml);
 	}) ();
 	try {
-		var fh = __call__ (_open, null, filepath_toml, 'rb');
+		var _with_manager13 = __call__ (_open, null, filepath_toml, 'rb');
+		var fh = (function () {
+			var __accu0__ = _with_manager13;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left13 = false;
 		try {
-			fh.__enter__ ();
-			var data = (function () {
-				var __accu0__ = tomllib;
-				return __call__ (__accu0__.load, __accu0__, fh);
-			}) ();
-			fh.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				var data = (function () {
+					var __accu0__ = tomllib;
+					return __call__ (__accu0__.load, __accu0__, fh);
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (fh.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left13 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager13;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left13)) {
+				(function () {
+					var __accu0__ = _with_manager13;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 	}

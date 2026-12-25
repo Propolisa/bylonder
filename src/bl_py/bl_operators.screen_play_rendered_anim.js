@@ -108,68 +108,116 @@ __except0__ = __pyexcept__ (__except0__);
 					return version;
 				};
 				var reg_base = 'SOFTWARE\\WOW6432Node\\Grizzly Peak 3D';
-				var base_key = (function () {
+				var _with_manager38 = (function () {
 					var __accu0__ = winreg;
 					return __call__ (__accu0__.OpenKey, __accu0__, winreg.HKEY_LOCAL_MACHINE, reg_base, 0, winreg.KEY_READ);
 				}) ();
+				var base_key = (function () {
+					var __accu0__ = _with_manager38;
+					return __call__ (__accu0__.__enter__, __accu0__);
+				}) ();
+				var _with_left38 = false;
 				try {
-					base_key.__enter__ ();
-					var best_version = null;
-					var best_subkey = null;
-					var index = 0;
-					while (true) {
-						try {
-							var subkey_name = (function () {
-								var __accu0__ = winreg;
-								return __call__ (__accu0__.EnumKey, __accu0__, base_key, index);
-							}) ();
-						}
-						catch (__except0__) {
+					try {
+						var best_version = null;
+						var best_subkey = null;
+						var index = 0;
+						while (true) {
+							try {
+								var subkey_name = (function () {
+									var __accu0__ = winreg;
+									return __call__ (__accu0__.EnumKey, __accu0__, base_key, index);
+								}) ();
+							}
+							catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-							if (isinstance (__except0__, OSError)) {
-								break;
+								if (isinstance (__except0__, OSError)) {
+									break;
+								}
+								else {
+									throw __except0__;
+								}
 							}
-							else {
-								throw __except0__;
+							var index = __call__ (__iadd__, null, index, 1);
+							var version = __call__ (extract_version, null, subkey_name);
+							if (version !== null) {
+								if (best_version === null || __gt__ (version, best_version)) {
+									var best_subkey = subkey_name;
+									var best_version = version;
+									var found_version = version;
+								}
 							}
 						}
-						var index = __call__ (__iadd__, null, index, 1);
-						var version = __call__ (extract_version, null, subkey_name);
-						if (version !== null) {
-							if (best_version === null || __gt__ (version, best_version)) {
-								var best_subkey = subkey_name;
-								var best_version = version;
-								var found_version = version;
+						if (best_subkey !== null) {
+							var reg_path = __add__ (__add__ (reg_base, '\\'), best_subkey);
+							var _with_manager37 = (function () {
+								var __accu0__ = winreg;
+								return __call__ (__accu0__.OpenKey, __accu0__, winreg.HKEY_LOCAL_MACHINE, reg_path, 0, winreg.KEY_READ);
+							}) ();
+							var regkey = (function () {
+								var __accu0__ = _with_manager37;
+								return __call__ (__accu0__.__enter__, __accu0__);
+							}) ();
+							var _with_left37 = false;
+							try {
+								try {
+									var reg_value = (function () {
+										var __accu0__ = winreg;
+										return __call__ (__accu0__.QueryValue, __accu0__, regkey, null);
+									}) ();
+								}
+								catch (__except0__) {
+__except0__ = __pyexcept__ (__except0__);
+									if (isinstance (__except0__, Exception)) {
+										var _with_error = __except0__;
+										var _with_left37 = true;
+										if (!((function () {
+											var __accu0__ = _with_manager37;
+											return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+										}) ())) {
+											__except0__.__cause__ = null;
+											throw __except0__;
+										}
+									}
+									else {
+										throw __except0__;
+									}
+								}
+							}
+							finally {
+								if (!(_with_left37)) {
+									(function () {
+										var __accu0__ = _with_manager37;
+										return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+									}) ();
+								}
 							}
 						}
 					}
-					if (best_subkey !== null) {
-						var reg_path = __add__ (__add__ (reg_base, '\\'), best_subkey);
-						var regkey = (function () {
-							var __accu0__ = winreg;
-							return __call__ (__accu0__.OpenKey, __accu0__, winreg.HKEY_LOCAL_MACHINE, reg_path, 0, winreg.KEY_READ);
-						}) ();
-						try {
-							regkey.__enter__ ();
-							var reg_value = (function () {
-								var __accu0__ = winreg;
-								return __call__ (__accu0__.QueryValue, __accu0__, regkey, null);
-							}) ();
-							regkey.__exit__ ();
-						}
-						catch (__except0__) {
+					catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-							if (! (regkey.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
+						if (isinstance (__except0__, Exception)) {
+							var _with_error = __except0__;
+							var _with_left38 = true;
+							if (!((function () {
+								var __accu0__ = _with_manager38;
+								return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+							}) ())) {
+								__except0__.__cause__ = null;
 								throw __except0__;
 							}
 						}
+						else {
+							throw __except0__;
+						}
 					}
-					base_key.__exit__ ();
 				}
-				catch (__except0__) {
-__except0__ = __pyexcept__ (__except0__);
-					if (! (base_key.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-						throw __except0__;
+				finally {
+					if (!(_with_left38)) {
+						(function () {
+							var __accu0__ = _with_manager38;
+							return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+						}) ();
 					}
 				}
 			}
@@ -185,23 +233,47 @@ __except0__ = __pyexcept__ (__except0__);
 			if (!(__call__ (_truth, null, reg_value))) {
 				try {
 					var reg_path = 'SOFTWARE\\Classes\\djv\\shell\\open\\command';
-					var regkey = (function () {
+					var _with_manager39 = (function () {
 						var __accu0__ = winreg;
 						return __call__ (__accu0__.OpenKey, __accu0__, winreg.HKEY_LOCAL_MACHINE, reg_path, 0, winreg.KEY_READ);
 					}) ();
+					var regkey = (function () {
+						var __accu0__ = _with_manager39;
+						return __call__ (__accu0__.__enter__, __accu0__);
+					}) ();
+					var _with_left39 = false;
 					try {
-						regkey.__enter__ ();
-						var reg_value = (function () {
-							var __accu0__ = winreg;
-							return __call__ (__accu0__.QueryValue, __accu0__, regkey, null);
-						}) ();
-						var found_version = tuple ([2, 0, 0]);
-						regkey.__exit__ ();
-					}
-					catch (__except0__) {
+						try {
+							var reg_value = (function () {
+								var __accu0__ = winreg;
+								return __call__ (__accu0__.QueryValue, __accu0__, regkey, null);
+							}) ();
+							var found_version = tuple ([2, 0, 0]);
+						}
+						catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-						if (! (regkey.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-							throw __except0__;
+							if (isinstance (__except0__, Exception)) {
+								var _with_error = __except0__;
+								var _with_left39 = true;
+								if (!((function () {
+									var __accu0__ = _with_manager39;
+									return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+								}) ())) {
+									__except0__.__cause__ = null;
+									throw __except0__;
+								}
+							}
+							else {
+								throw __except0__;
+							}
+						}
+					}
+					finally {
+						if (!(_with_left39)) {
+							(function () {
+								var __accu0__ = _with_manager39;
+								return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+							}) ();
 						}
 					}
 				}

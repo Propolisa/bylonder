@@ -6829,24 +6829,48 @@ export var VIEW3D_MT_object_parent =  __class__ ('VIEW3D_MT_object_parent', [Men
 			var __accu0__ = layout;
 			return __call__ (__accu0__.separator, __accu0__);
 		}) ();
-		var __withid0__ = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+		var _with_manager45 = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+		(function () {
+			var __accu0__ = _with_manager45;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left45 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'object.parent_no_inverse_set');
-			}) ().keep_transform = false;
-			var props = (function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'object.parent_no_inverse_set', __kwargtrans__ ({text: 'Make Parent without Inverse (Keep Transform)'}));
-			}) ();
-			props.keep_transform = true;
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'object.parent_no_inverse_set');
+				}) ().keep_transform = false;
+				var props = (function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'object.parent_no_inverse_set', __kwargtrans__ ({text: 'Make Parent without Inverse (Keep Transform)'}));
+				}) ();
+				props.keep_transform = true;
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left45 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager45;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left45)) {
+				(function () {
+					var __accu0__ = _with_manager45;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		(function () {

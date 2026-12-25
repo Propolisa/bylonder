@@ -4858,26 +4858,50 @@ export var Gizmo =  __class__ ('Gizmo', [_StructRNA], {
 				return __call__ (__accu0__.blend_set, __accu0__, 'ALPHA');
 			}) ();
 		}
-		var __withid0__ = (function () {
+		var _with_manager15 = (function () {
 			var __accu0__ = gpu.matrix;
 			return __call__ (__accu0__.push_pop, __accu0__);
 		}) ();
+		(function () {
+			var __accu0__ = _with_manager15;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left15 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = gpu.matrix;
-				return __call__ (__accu0__.multiply_matrix, __accu0__, matrix);
-			}) ();
-			(function () {
-				var __accu0__ = batch;
-				return __call__ (__accu0__.draw, __accu0__, shader);
-			}) ();
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = gpu.matrix;
+					return __call__ (__accu0__.multiply_matrix, __accu0__, matrix);
+				}) ();
+				(function () {
+					var __accu0__ = batch;
+					return __call__ (__accu0__.draw, __accu0__, shader);
+				}) ();
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left15 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager15;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left15)) {
+				(function () {
+					var __accu0__ = _with_manager15;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		if (__call__ (_truth, null, use_blend)) {

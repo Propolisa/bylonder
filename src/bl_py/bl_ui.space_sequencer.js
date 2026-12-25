@@ -2636,25 +2636,49 @@ export var SEQUENCER_MT_strip =  __class__ ('SEQUENCER_MT_strip', [Menu], {
 				var __accu0__ = layout;
 				return __call__ (__accu0__.separator, __accu0__);
 			}) ();
-			var __withid0__ = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+			var _with_manager43 = __call__ (operator_context, null, layout, 'EXEC_REGION_WIN');
+			(function () {
+				var __accu0__ = _with_manager43;
+				return __call__ (__accu0__.__enter__, __accu0__);
+			}) ();
+			var _with_left43 = false;
 			try {
-				__withid0__.__enter__ ();
-				var props = (function () {
-					var __accu0__ = layout;
-					return __call__ (__accu0__.operator, __accu0__, 'sequencer.split', __kwargtrans__ ({text: 'Split', text_ctxt: i18n_contexts.id_sequence}));
-				}) ();
-				props.py_metatype = 'SOFT';
-				var props = (function () {
-					var __accu0__ = layout;
-					return __call__ (__accu0__.operator, __accu0__, 'sequencer.split', __kwargtrans__ ({text: 'Hold Split', text_ctxt: i18n_contexts.id_sequence}));
-				}) ();
-				props.py_metatype = 'HARD';
-				__withid0__.__exit__ ();
-			}
-			catch (__except0__) {
+				try {
+					var props = (function () {
+						var __accu0__ = layout;
+						return __call__ (__accu0__.operator, __accu0__, 'sequencer.split', __kwargtrans__ ({text: 'Split', text_ctxt: i18n_contexts.id_sequence}));
+					}) ();
+					props.py_metatype = 'SOFT';
+					var props = (function () {
+						var __accu0__ = layout;
+						return __call__ (__accu0__.operator, __accu0__, 'sequencer.split', __kwargtrans__ ({text: 'Hold Split', text_ctxt: i18n_contexts.id_sequence}));
+					}) ();
+					props.py_metatype = 'HARD';
+				}
+				catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-				if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-					throw __except0__;
+					if (isinstance (__except0__, Exception)) {
+						var _with_error = __except0__;
+						var _with_left43 = true;
+						if (!((function () {
+							var __accu0__ = _with_manager43;
+							return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+						}) ())) {
+							__except0__.__cause__ = null;
+							throw __except0__;
+						}
+					}
+					else {
+						throw __except0__;
+					}
+				}
+			}
+			finally {
+				if (!(_with_left43)) {
+					(function () {
+						var __accu0__ = _with_manager43;
+						return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+					}) ();
 				}
 			}
 			(function () {

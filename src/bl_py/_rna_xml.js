@@ -902,27 +902,51 @@ export var xml_file_write = function (context, filepath, rna_map) {
 	}
 	else {
 	}
-	var file = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+	var _with_manager7 = __call__ (_open, null, filepath, 'w', __kwargtrans__ ({encoding: 'utf-8'}));
+	var file = (function () {
+		var __accu0__ = _with_manager7;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left7 = false;
 	try {
-		file.__enter__ ();
-		var fw = file.write;
-		__call__ (fw, null, '<bpy>\n');
-		var __iterable0__ = rna_map;
-		__iterable0__ = __i__ (__iterable0__);
-		for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
-			var __left0__ = __getitem__ (__iterable0__, __index0__);
-			var rna_path = __left0__ [0];
-			var _xml_tag = __left0__ [1];
-			var value = __call__ (_get_context_val, null, context, rna_path);
-			__call__ (rna2xml, null, __kwargtrans__ ({fw: fw, root_rna: value, method: 'ATTR', root_ident: '  ', ident_val: '  ', skip_typemap: skip_typemap}));
+		try {
+			var fw = file.write;
+			__call__ (fw, null, '<bpy>\n');
+			var __iterable0__ = rna_map;
+			__iterable0__ = __i__ (__iterable0__);
+			for (var __index0__ = 0; __index0__ < len (__iterable0__); __index0__++) {
+				var __left0__ = __getitem__ (__iterable0__, __index0__);
+				var rna_path = __left0__ [0];
+				var _xml_tag = __left0__ [1];
+				var value = __call__ (_get_context_val, null, context, rna_path);
+				__call__ (rna2xml, null, __kwargtrans__ ({fw: fw, root_rna: value, method: 'ATTR', root_ident: '  ', ident_val: '  ', skip_typemap: skip_typemap}));
+			}
+			__call__ (fw, null, '</bpy>\n');
 		}
-		__call__ (fw, null, '</bpy>\n');
-		file.__exit__ ();
-	}
-	catch (__except0__) {
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (file.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left7 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager7;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left7)) {
+			(function () {
+				var __accu0__ = _with_manager7;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 };

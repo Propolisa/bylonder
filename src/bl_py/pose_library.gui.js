@@ -152,23 +152,47 @@ export var VIEW3D_AST_pose_library =  __class__ ('VIEW3D_AST_pose_library', [bpy
 			var __accu0__ = layout;
 			return __call__ (__accu0__.operator, __accu0__, 'poselib.apply_pose_asset', __kwargtrans__ ({text: 'Apply Pose Flipped'}));
 		}) ().flipped = true;
-		var __withid0__ = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+		var _with_manager52 = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+		(function () {
+			var __accu0__ = _with_manager52;
+			return __call__ (__accu0__.__enter__, __accu0__);
+		}) ();
+		var _with_left52 = false;
 		try {
-			__withid0__.__enter__ ();
-			(function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose'}));
-			}) ().flipped = false;
-			(function () {
-				var __accu0__ = layout;
-				return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose Flipped'}));
-			}) ().flipped = true;
-			__withid0__.__exit__ ();
-		}
-		catch (__except0__) {
+			try {
+				(function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose'}));
+				}) ().flipped = false;
+				(function () {
+					var __accu0__ = layout;
+					return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose Flipped'}));
+				}) ().flipped = true;
+			}
+			catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-			if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-				throw __except0__;
+				if (isinstance (__except0__, Exception)) {
+					var _with_error = __except0__;
+					var _with_left52 = true;
+					if (!((function () {
+						var __accu0__ = _with_manager52;
+						return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+					}) ())) {
+						__except0__.__cause__ = null;
+						throw __except0__;
+					}
+				}
+				else {
+					throw __except0__;
+				}
+			}
+		}
+		finally {
+			if (!(_with_left52)) {
+				(function () {
+					var __accu0__ = _with_manager52;
+					return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+				}) ();
 			}
 		}
 		(function () {
@@ -263,23 +287,47 @@ export var pose_library_asset_browser_context_menu = function (self, context) {
 		var __accu0__ = layout;
 		return __call__ (__accu0__.operator, __accu0__, 'poselib.apply_pose_asset', __kwargtrans__ ({text: 'Apply Pose Flipped'}));
 	}) ().flipped = true;
-	var __withid0__ = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+	var _with_manager53 = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+	(function () {
+		var __accu0__ = _with_manager53;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left53 = false;
 	try {
-		__withid0__.__enter__ ();
-		(function () {
-			var __accu0__ = layout;
-			return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose'}));
-		}) ().flipped = false;
-		(function () {
-			var __accu0__ = layout;
-			return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose Flipped'}));
-		}) ().flipped = true;
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			(function () {
+				var __accu0__ = layout;
+				return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose'}));
+			}) ().flipped = false;
+			(function () {
+				var __accu0__ = layout;
+				return __call__ (__accu0__.operator, __accu0__, 'poselib.blend_pose_asset', __kwargtrans__ ({text: 'Blend Pose Flipped'}));
+			}) ().flipped = true;
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left53 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager53;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left53)) {
+			(function () {
+				var __accu0__ = _with_manager53;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	(function () {
@@ -308,19 +356,43 @@ __except0__ = __pyexcept__ (__except0__);
 		var __accu0__ = layout;
 		return __call__ (__accu0__.menu, __accu0__, 'VIEW3D_MT_pose_modify');
 	}) ();
-	var __withid0__ = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+	var _with_manager54 = __call__ (operator_context, null, layout, 'INVOKE_DEFAULT');
+	(function () {
+		var __accu0__ = _with_manager54;
+		return __call__ (__accu0__.__enter__, __accu0__);
+	}) ();
+	var _with_left54 = false;
 	try {
-		__withid0__.__enter__ ();
-		(function () {
-			var __accu0__ = layout;
-			return __call__ (__accu0__.operator, __accu0__, 'poselib.asset_delete');
-		}) ();
-		__withid0__.__exit__ ();
-	}
-	catch (__except0__) {
+		try {
+			(function () {
+				var __accu0__ = layout;
+				return __call__ (__accu0__.operator, __accu0__, 'poselib.asset_delete');
+			}) ();
+		}
+		catch (__except0__) {
 __except0__ = __pyexcept__ (__except0__);
-		if (! (__withid0__.__exit__ (__except0__.__class__, __except0__, __except0__.stack))) {
-			throw __except0__;
+			if (isinstance (__except0__, Exception)) {
+				var _with_error = __except0__;
+				var _with_left54 = true;
+				if (!((function () {
+					var __accu0__ = _with_manager54;
+					return __call__ (__accu0__.__exit__, __accu0__, py_typeof (_with_error), _with_error, null);
+				}) ())) {
+					__except0__.__cause__ = null;
+					throw __except0__;
+				}
+			}
+			else {
+				throw __except0__;
+			}
+		}
+	}
+	finally {
+		if (!(_with_left54)) {
+			(function () {
+				var __accu0__ = _with_manager54;
+				return __call__ (__accu0__.__exit__, __accu0__, null, null, null);
+			}) ();
 		}
 	}
 	(function () {
