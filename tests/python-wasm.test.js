@@ -73,6 +73,74 @@ bpy.data.texts.new("out").write(str(counts))
 `);
 assert.equal(output(), '[0, 0, 0, 0, 0]', "a mathutils value's memoryview keeps the value's reference count");
 
+// The page's mathutils (src/python/mathutils.js) gives what Blender's gives, on random and degenerate values: each method
+// as Python writes it and as the page's scripts call it.
+const { Vector, Matrix, Euler, Quaternion, barycentric_transform, intersect_line_plane, intersect_point_line, box_pack_2d } = await import('../src/python/mathutils.js');
+let seed = 7;
+const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 4 - 2, several = (count) => Array.from({ length: count }, random);
+const zero = [0, 0, 0], unit = [1, 0, 0], ORDERS = ['XYZ', 'XZY', 'YXZ', 'YZX', 'ZXY', 'ZYX'];
+const rowsOf = (numbers, columns) => Array.from({ length: numbers.length / columns }, (_, i) => numbers.slice(i * columns, (i + 1) * columns));
+const CASES = Array.from({ length: 60 }, (_, i) => ({
+  v: [zero, unit][i] ?? several(3), w: [zero, zero, [-1, 0, 0], unit][i] ?? several(3), t: [zero, unit][i] ?? several(3), s: several(4), d: several(2), f: random(), o: ORDERS[i % 6], z: ORDERS[(i * 5 + 1) % 6],
+  m: i === 3 ? rowsOf(Array(16).fill(0), 4) : i === 4 ? rowsOf(Array(16).fill(1), 4) : [...rowsOf(several(12), 4), i % 2 ? [0, 0, 0, 1] : several(4)],
+  n: i === 3 ? rowsOf(Array(9).fill(0), 3) : i === 5 ? [[1, 2, 3], [2, 4, 6], [1, 0, 1]] : rowsOf(several(9), 3), r: rowsOf(several(12), 4), q: i === 0 ? [0, 0, 0, 0] : several(4), p: several(4), g: rowsOf(several(18), 3),
+}));
+const METHODS = Object.entries({
+  'V(v) + V(w)': ({ v, w }) => v.__add__(w), 'V(v) - V(w)': ({ v, w }) => v.__sub__(w), 'V(v) * f': ({ v, f }) => v.__mul__(f), 'V(v) * V(w)': ({ v, w }) => v.__mul__(w), 'V(v) / f': ({ v, f }) => v.__truediv__(f), '-V(v)': ({ v }) => v.__neg__(),
+  'V(v) @ V(w)': ({ v, w }) => v.__matmul__(w), 'V(v) @ M(n)': ({ v, n }) => v.__matmul__(n), 'V(v).dot(V(w))': ({ v, w }) => v.dot(w), 'V(v).cross(V(w))': ({ v, w }) => v.cross(w), 'V(d).cross(V(d).yx)': ({ d }) => d.cross(d.toReversed()),
+  'V(v).length': ({ v }) => v.py_length, 'V(v).length_squared': ({ v }) => v.length_squared, 'V(v).normalized()': ({ v }) => v.normalized(), 'V(s).normalized()': ({ s }) => s.normalized(), 'V(v).lerp(V(w), f)': ({ v, w, f }) => v.lerp(w, f),
+  'V(v).angle(V(w), None)': ({ v, w }) => v.angle(w, null), 'V(v).angle(V(w))': ({ v, w }) => v.angle(w), 'V(v).rotation_difference(V(w))': ({ v, w }) => v.rotation_difference(w), 'V(v).to_4d()': ({ v }) => v.to_4d(), 'V(s).to_2d()': ({ s }) => s.to_2d(),
+  'V(s)[-3:]': ({ s }) => s.__getitem__([-3, null, null]), 'V(v).xy': ({ v }) => v.xy, 'V(v)[-1]': ({ v }) => v.__getitem__(-1), 'V(v)[5]': ({ v }) => v.__getitem__(5), 'V(v).to_tuple(2)': ({ v }) => v.to_tuple(2),
+  'M(m) @ M(m)': ({ m }) => m.__matmul__(m), 'M(m) @ V(v)': ({ m, v }) => m.__matmul__(v), 'M(m) @ V(s)': ({ m, s }) => m.__matmul__(s), 'M(r) @ M(m)': ({ r, m }) => r.__matmul__(m), 'M(r) @ V(v)': ({ r, v }) => r.__matmul__(v), 'M(n) @ V(v)': ({ n, v }) => n.__matmul__(v),
+  'M(m) @ M(n)': ({ m, n }) => m.__matmul__(n), 'M(m) * f': ({ m, f }) => m.__mul__(f), 'M(m) + M(m)': ({ m }) => m.__add__(m), 'M(m).transposed()': ({ m }) => m.transposed(), 'M(r).transposed()': ({ r }) => r.transposed(), 'M(r).to_4x4()': ({ r }) => r.to_4x4(), 'M(r).to_3x3()': ({ r }) => r.to_3x3(),
+  'M(m).inverted()': ({ m }) => m.inverted(), 'M(n).inverted()': ({ n }) => n.inverted(), 'M(m).inverted(None)': ({ m }) => m.inverted(null), 'M(r).inverted()': ({ r }) => r.inverted(), 'M(m).determinant()': ({ m }) => m.determinant(), 'M(n).determinant()': ({ n }) => n.determinant(),
+  'M(m).normalized()': ({ m }) => m.normalized(), 'M(n).normalized()': ({ n }) => n.normalized(), 'M(m).to_translation()': ({ m }) => m.to_translation(), 'M(m).to_scale()': ({ m }) => m.to_scale(), 'M(n).to_scale()': ({ n }) => n.to_scale(), 'M(m).median_scale': ({ m }) => m.median_scale, 'M(m).is_negative': ({ m }) => m.is_negative,
+  'M(n).to_quaternion()': ({ n }) => n.to_quaternion(), 'M(m).to_quaternion()': ({ m }) => m.to_quaternion(), 'M(n).to_euler(o)': ({ n, o }) => n.to_euler(o), 'M(m).to_euler(o, E(v, o))': ({ m, o, v }) => m.to_euler(o, Euler(v, o)), 'M(m).decompose()': ({ m }) => m.decompose(), 'M(m).col[1]': ({ m }) => m.col[1], 'M(m)[2]': ({ m }) => m.__getitem__(2),
+  'E(v, o).to_matrix()': ({ v, o }) => Euler(v, o).to_matrix(), 'E(v, o).to_quaternion()': ({ v, o }) => Euler(v, o).to_quaternion(), 'Q(q).to_euler(o)': ({ q, o }) => q.to_euler(o), 'Q(q).to_matrix()': ({ q }) => q.to_matrix(),
+  'Q(q) @ Q(p)': ({ q, p }) => q.__matmul__(p), 'Q(q) @ V(v)': ({ q, v }) => q.__matmul__(v), 'Q(q) * f': ({ q, f }) => q.__mul__(f), 'Q(q).dot(Q(p))': ({ q, p }) => q.dot(p), 'Q(q).normalized()': ({ q }) => q.normalized(), 'Q(q).conjugated()': ({ q }) => q.conjugated(), 'Q(q).inverted()': ({ q }) => q.inverted(),
+  'Q(q).rotation_difference(Q(p))': ({ q, p }) => q.rotation_difference(p), 'Q(q).to_axis_angle()': ({ q }) => q.to_axis_angle(), 'Q(q).angle': ({ q }) => q.angle, 'Q(v, f)': ({ v, f }) => Quaternion(v, f),
+  'after(Q(q), "make_compatible", Q(p))': ({ q, p }) => after(q, 'make_compatible', p), 'after(V(v), "rotate", E(w, o))': ({ v, w, o }) => after(v, 'rotate', Euler(w, o)), 'after(V(v), "rotate", Q(q))': ({ v, q }) => after(v, 'rotate', q), 'after(E(v, o), "rotate", E(w, z))': ({ v, w, o, z }) => after(Euler(v, o), 'rotate', Euler(w, z)),
+  'after(E(v, o), "rotate_axis", "Y", f)': ({ v, o, f }) => after(Euler(v, o), 'rotate_axis', 'Y', f), 'after(Q(q), "rotate", E(w, o))': ({ q, w, o }) => after(q, 'rotate', Euler(w, o)), 'after(M(m), "invert_safe")': ({ m }) => after(m, 'invert_safe'), 'after(M(n), "resize_4x4")': ({ n }) => after(n, 'resize_4x4'),
+  'M.Rotation(f, 4, "Y")': ({ f }) => Matrix.Rotation(f, 4, 'Y'), 'M.Rotation(f, 3, V(v))': ({ f, v }) => Matrix.Rotation(f, 3, v), 'M.Rotation(f, 2)': ({ f }) => Matrix.Rotation(f, 2), 'M.Translation(V(v))': ({ v }) => Matrix.Translation(v), 'M.Scale(f, 4)': ({ f }) => Matrix.Scale(f, 4),
+  'M.Scale(f, 4, V(v))': ({ f, v }) => Matrix.Scale(f, 4, v), 'M.Diagonal(V(s))': ({ s }) => Matrix.Diagonal(s), 'M.LocRotScale(V(v), E(w, o), V(t))': ({ v, w, o, t }) => Matrix.LocRotScale(v, Euler(w, o), t), 'M.LocRotScale(None, Q(q), None)': ({ q }) => Matrix.LocRotScale(null, q, null),
+  'G.barycentric_transform(V(v), *[V(x) for x in g])': ({ v, g }) => barycentric_transform(v, ...g), 'G.intersect_line_plane(V(v), V(w), V(t), V(g[0]))': ({ v, w, t, g }) => intersect_line_plane(v, w, t, g[0]), 'G.intersect_point_line(V(v), V(w), V(t))': ({ v, w, t }) => intersect_point_line(v, w, t),
+  'G.box_pack_2d([[0, 0, abs(x[0]), abs(x[1])] for x in g])': ({ g }) => box_pack_2d(g.map((x) => [0, 0, Math.abs(x[0]), Math.abs(x[1])])),
+});
+const after = (value, method, ...args) => { value[method](...args); return value; };
+const flat = (value) => (value == null ? [] : typeof value !== 'object' ? [Number(value)] : value.rowAt ? value.row.flatMap((row) => [...row]) : Array.from(value).flatMap(flat));
+const attempt = (fn) => { try { return flat(fn()); } catch { return 'error'; } };
+files.set('/tmp/cases.json', strToU8(JSON.stringify([CASES, METHODS.map(([expression]) => expression)])));
+run(`import json, mathutils, mathutils.geometry as G
+V, M, E, Q = mathutils.Vector, mathutils.Matrix, mathutils.Euler, mathutils.Quaternion
+def after(value, method, *args):
+    getattr(value, method)(*args)
+    return value
+def flat(value):
+    if value is None:
+        return []
+    return [float(value)] if isinstance(value, (int, float)) else [x for item in value for x in flat(item)]
+def attempt(code, names):
+    try:
+        return [repr(x) for x in flat(eval(code, globals(), names))]
+    except Exception:
+        return "error"
+cases, methods = json.load(open("/tmp/cases.json"))
+codes = [compile(method, method, "eval") for method in methods]
+with open("/tmp/results.json", "w") as file:
+    json.dump([[attempt(code, {**globals(), **case}) for code in codes] for case in cases], file)
+`);
+const number = (text) => (text === 'nan' ? NaN : Number(text.replace('inf', 'Infinity')));
+const agrees = (mine, theirs) => (mine === 'error' || theirs === 'error' ? mine === theirs
+  : mine.length === theirs.length && mine.every((x, i) => { const y = number(theirs[i]); return Object.is(x, y) || Math.abs(x - y) <= 2e-4 * Math.max(1, Math.abs(y)); }));
+const wrong = new Map();
+JSON.parse(new TextDecoder().decode(files.get('/tmp/results.json'))).forEach((theirs, i) => METHODS.forEach(([expression, method], k) => {
+  const { v, w, t, s, d, m, n, r, q, p, g, ...rest } = CASES[i], vectors = [v, w, t, s, d].map((x) => Vector(x)), [mine] = [attempt(() => method({
+    ...rest, v: vectors[0], w: vectors[1], t: vectors[2], s: vectors[3], d: vectors[4], m: Matrix(m), n: Matrix(n), r: Matrix(r), q: Quaternion(q), p: Quaternion(p), g: g.map((x) => Vector(x)) }))];
+  if (!agrees(mine, theirs[k]) && !wrong.has(expression)) wrong.set(expression, `case ${i}: ${mine} is not ${theirs[k]}`);
+}));
+assert.deepEqual(Object.fromEntries(wrong), {}, 'mathutils');
+['cases', 'results'].forEach((name) => files.delete(`/tmp/${name}.json`));
+
 // A driver whose expression needs Python (not one expr_pylike_eval.cc evaluates), where scripts may run automatically.
 run(`import bpy
 bpy.context.preferences.filepaths.use_scripts_auto_execute = True

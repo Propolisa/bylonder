@@ -63,6 +63,9 @@ class Numbers extends Array {
   negate() { this.assign(this.map((number) => -number)); }
 }
 
+// What rotates (mathutils_any_to_rotmat): an Euler, a Quaternion of any length or a Matrix.
+const rotationMatrix = (value) => (value instanceof MatrixValue ? value.resized(3) : (value instanceof QuaternionValue ? value.normalized() : value).to_matrix());
+
 const dot = (a, b) => a.reduce((sum, number, i) => sum + number * b[i], 0);
 const elementwise = (a, b, fn) => {
   if (!Array.isArray(b) || a.length !== b.length) throw py_TypeError('Vector: the operands must have the same dimensions');
@@ -79,13 +82,14 @@ class VectorValue extends Numbers {
   __mul__(other) { return typeof other === 'number' ? this.like(this.map((number) => number * other)) : elementwise(this, other, (a, b) => a * b); }
   __rmul__(other) { return this.__mul__(other); }
   __truediv__(other) { return this.like(this.map((number) => number / other)); }
-  __matmul__(other) { return other instanceof MatrixValue ? this.like(other.transposed().apply(this)) : dot(this, other); }
+  __matmul__(other) { return other instanceof MatrixValue ? this.like(other.turned().apply(this)) : dot(this, other); }
   dot(other) { return dot(this, other); }
   cross([bx, by, bz]) {
     const [ax, ay, az] = this;
     return bz === undefined ? ax * by - ay * bx : this.like([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
   }
-  normalized() { const { py_length: length } = this; return length ? this.__truediv__(length) : this.like(this.map(() => 0)); }
+  // A 4D vector's w is left as it is.
+  normalized() { const length = Math.hypot(...this.slice(0, 3)); return this.like(this.map((number, i) => (i === 3 ? number : length ? number / length : 0))); }
   normalize() { this.assign(this.normalized()); }
   lerp(other, factor) { return this.like(this.map((number, i) => number + (other[i] - number) * factor)); }
   angle(other, fallback) {
@@ -96,7 +100,7 @@ class VectorValue extends Numbers {
     return Math.acos(Math.max(-1, Math.min(1, dot(this.normalized(), VectorValue.of(other).normalized()))));
   }
   rotation_difference(other) { return QuaternionValue.of(calculate('mathutils_rotation_difference', [...this, ...other], 4)); }
-  rotate(rotation) { this.assign(rotation.to_matrix().apply(this)); }
+  rotate(rotation) { this.assign(rotationMatrix(rotation).apply(this)); }
   to_tuple(precision) { return tuple(precision === undefined ? this : this.map((number) => +number.toFixed(precision))); }
   resized(size) { return this.like(Array.from({ length: size }, (_, i) => this[i] ?? (i === 3 ? 1 : 0))); }
   resize(size) { this.push(...this.resized(size).slice(this.length)); this.length = size; }
@@ -115,8 +119,8 @@ class EulerValue extends Numbers {
   like(numbers) { return Object.assign(super.like(numbers), { order: this.order }); }
   to_matrix() { return MatrixValue.of(calculate('mathutils_euler_to_matrix', this, 9, EULER_ORDERS.indexOf(this.order))); }
   to_quaternion() { return this.to_matrix().to_quaternion(); }
-  rotate(rotation) { this.assign(rotation.to_matrix().__matmul__(this.to_matrix()).to_euler(this.order, this)); }
-  rotate_axis(axis, angle) { this.assign(this.to_matrix().__matmul__(Matrix.Rotation(angle, 3, axis)).to_euler(this.order, this)); }
+  rotate(rotation) { this.assign(rotationMatrix(rotation).__matmul__(this.to_matrix()).to_euler(this.order, this)); }
+  rotate_axis(axis, angle) { this.assign(calculate('mathutils_euler_rotate_axis', [...this, angle], 3, EULER_ORDERS.indexOf(this.order), axis.charCodeAt(0))); }
 }
 
 class QuaternionValue extends Numbers {
@@ -126,22 +130,22 @@ class QuaternionValue extends Numbers {
   __mul__(other) { return this.like(this.map((number) => number * other)); }
   __rmul__(other) { return this.__mul__(other); }
   __matmul__(other) {
-    if (!(other instanceof QuaternionValue)) return VectorValue.of(this.to_matrix().apply(other));
+    if (!(other instanceof QuaternionValue)) return VectorValue.of(calculate('mathutils_quaternion_rotate_vector', [...this, ...other], 3));
     const [aw, ax, ay, az] = this, [bw, bx, by, bz] = other;
     return this.like([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw]);
   }
   dot(other) { return dot(this, other); }
   identity() { this.assign([1, 0, 0, 0]); }
   conjugated() { const [w, ...axis] = this; return this.like([w, ...axis.map((number) => -number)]); }
-  inverted() { return this.conjugated().__mul__(1 / dot(this, this)); }
+  inverted() { const length = dot(this, this); return length ? this.conjugated().__mul__(1 / length) : this.py_copy(); }
   invert() { this.assign(this.inverted()); }
-  normalized() { const { magnitude } = this; return magnitude ? this.__mul__(1 / magnitude) : this.like([1, 0, 0, 0]); }
+  normalized() { const { magnitude } = this; return this.like(magnitude ? this.map((number) => number / magnitude) : [0, 1, 0, 0]); }
   normalize() { this.assign(this.normalized()); }
   make_compatible(other) { this.assign(calculate('mathutils_quaternion_make_compatible', [...this, ...other], 4)); }
-  rotate(rotation) { this.assign(rotation.to_matrix().to_quaternion().__matmul__(this)); }
-  rotation_difference(other) { return this.inverted().__matmul__(other).normalized(); }
-  to_matrix() { return MatrixValue.of(calculate('mathutils_quaternion_to_matrix', this.normalized(), 9)); }
-  to_euler(order, compatible) { return this.to_matrix().to_euler(order, compatible); }
+  rotate(rotation) { this.assign(rotationMatrix(rotation).__matmul__(this.normalized().to_matrix()).to_quaternion().__mul__(this.magnitude)); }
+  rotation_difference(other) { return this.like(this.conjugated().map((number) => number * (1 / dot(this, this)))).__matmul__(other); }
+  to_matrix() { return MatrixValue.of(calculate('mathutils_quaternion_to_matrix', this, 9)); }
+  to_euler(order, compatible) { return this.normalized().to_matrix().to_euler(order, compatible); }
   to_axis_angle() { const [ax, ay, az, angle] = calculate('mathutils_quaternion_to_axis_angle', this, 4); return tuple([VectorValue.of(ax || ay || az ? [ax, ay, az] : [1, 0, 0]), angle]); }
 }
 
@@ -185,19 +189,27 @@ class MatrixValue extends Numbers {
   to_4x4() { return this.resized(4); }
   resize_4x4() { const { rows } = this; if (rows !== 4) { this.push(...Array(16 - this.length).fill(0)); const out = MatrixValue.sized(this.slice(0, rows * rows), rows).resized(4); this.rows = 4; this.assign(out); } }
   identity() { this.assign(Matrix.Identity(this.rows)); }
-  transposed() { return MatrixValue.sized(Array.from({ length: this.length }, (_, i) => this[(i % this.columns) * this.rows + Math.floor(i / this.columns)]), this.columns); }
+  square(name) { if (this.rows !== this.columns) throw ValueError(`Matrix.${name}(): only square matrices are supported`); }
+  turned() { return MatrixValue.sized(Array.from({ length: this.length }, (_, i) => this[(i % this.columns) * this.rows + Math.floor(i / this.columns)]), this.columns); }
+  transposed() { this.square('transpose'); return this.turned(); }
   transpose() { this.assign(this.transposed()); }
-  inverse(safe) { const out = calculate('mathutils_invert', this.resized(4), 16, safe); return out && MatrixValue.of(out).resized(this.rows); }
-  inverted(...fallback) {
-    const inverse = this.inverse(false);
-    if (inverse || fallback.length) return inverse ?? fallback[0];
-    throw ValueError('Matrix.invert(ed): matrix does not have an inverse');
+  inverse() { this.square('invert'); const out = calculate('mathutils_invert', this.resized(4), 16); return out && MatrixValue.of(out).resized(this.rows); }
+  inverted(fallback) {
+    const inverse = this.inverse() ?? fallback;
+    if (inverse == null) throw ValueError('Matrix.invert(ed): matrix does not have an inverse');
+    return inverse;
   }
-  invert(...fallback) { this.assign(this.inverted(...fallback)); }
-  inverted_safe() { return this.inverse(true); }
-  invert_safe() { this.assign(this.inverse(true)); }
+  invert(fallback) { this.assign(this.inverted(fallback)); }
+  // Of a singular matrix, the inverse of it with a little on its diagonal (matrix_invert_safe_internal), else the identity.
+  inverted_safe() { return this.inverse() ?? this.like(this.map((number, i) => number + (i % (this.rows + 1) ? 0 : 1e-8))).inverse() ?? Matrix.Identity(this.rows); }
+  invert_safe() { this.assign(this.inverted_safe()); }
   determinant() { const { rows: n } = this; const of = (m) => (m.length === 1 ? m[0][0] : m[0].reduce((sum, number, i) => sum + (i % 2 ? -1 : 1) * number * of(m.slice(1).map((row) => row.filter((_, k) => k !== i))), 0)); return of(Array.from({ length: n }, (_, i) => Array.from(this.rowAt(i)))); }
-  normalized() { return this.like(this.col.flatMap((column, i) => (i < 3 ? [...VectorValue.of(column.slice(0, 3)).normalized(), ...column.slice(3)] : column))); }
+  normalized() {
+    return this.like(this.col.flatMap((column, i) => {
+      const length = Math.hypot(...column.slice(0, 3));
+      return i < 3 && length ? column.map((number) => number / length) : column;
+    }));
+  }
   normalize() { this.assign(this.normalized()); }
   to_quaternion() { return QuaternionValue.of(calculate('mathutils_matrix_to_quaternion', this.resized(3), 4)); }
   to_euler(order = 'XYZ', compatible = null) {
@@ -206,7 +218,7 @@ class MatrixValue extends Numbers {
   get translation() { return own(VectorValue.of(this.slice(12, 15)), (value) => { this.translation = value; }); }
   set translation(value) { this.assign(Array.from(this).toSpliced(12, 3, ...numbersOf(value))); }
   to_translation() { return this.translation.py_copy(); }
-  to_scale() { return this.decompose()[2]; }
+  to_scale() { return this.resized(4).decompose()[2]; }
   get median_scale() { return this.resized(3).__matmul__(VectorValue.of([1, 1, 1].map(() => 1 / Math.sqrt(3)))).py_length; }
   get is_negative() { return this.resized(3).determinant() < 0; }
   decompose() { const out = calculate('mathutils_decompose', this, 10); return tuple([VectorValue.of(out.slice(0, 3)), QuaternionValue.of(out.slice(3, 7)), VectorValue.of(out.slice(7))]); }
@@ -257,7 +269,7 @@ Object.assign(Matrix, {
   },
   Diagonal: (vector) => MatrixValue.of(vector.flatMap((number, i) => vector.map((_, k) => (i === k ? number : 0)))),
   Scale(factor, size, axis) {
-    const direction = axis && VectorValue.of(axis).normalized();
+    const direction = axis?.map((number) => number / Math.hypot(...axis));
     return MatrixValue.of(Array.from({ length: size * size }, (_, i) => {
       const row = i % size, column = Math.floor(i / size), one = Number(row === column);
       if (row === 3 || column === 3) return one;
@@ -278,7 +290,7 @@ export function intersect_line_plane(from, to, point, normal) {
   return found && VectorValue.of(found);
 }
 export function intersect_point_line(point, from, to) {
-  const start = VectorValue.of(from), line = VectorValue.of(to).__sub__(start), factor = VectorValue.of(point).__sub__(start).dot(line) / line.length_squared;
+  const start = VectorValue.of(from), line = VectorValue.of(to).__sub__(start), factor = VectorValue.of(point).__sub__(start).dot(line) / (line.length_squared || 1);
   return tuple([start.__add__(line.__mul__(factor)), factor]);
 }
 /** Places boxes, [x, y, width, height] and what else each holds, in themselves; the width and height they fill. */

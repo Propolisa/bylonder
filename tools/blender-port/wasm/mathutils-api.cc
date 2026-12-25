@@ -69,15 +69,20 @@ EXPORT(mathutils_quaternion_make_compatible) void mathutils_quaternion_make_comp
   quat_to_compatible_quat(values, quat, values + 4);
   mul_qt_fl(values, length);
 }
-/* A 4x4 matrix's inverse (a smaller one is its corner); `safe` (Matrix.invert_safe) gives one of a singular matrix too. */
-EXPORT(mathutils_invert) bool mathutils_invert(const bool safe)
+/* A quaternion at values, a vector after it: the vector turned. */
+EXPORT(mathutils_quaternion_rotate_vector) void mathutils_quaternion_rotate_vector()
+{
+  float vec[3];
+  copy_v3_v3(vec, values + 4);
+  mul_qt_v3(values, vec);
+  copy_v3_v3(values, vec);
+}
+EXPORT(mathutils_euler_rotate_axis) void mathutils_euler_rotate_axis(const int order, const int axis) { rotate_eulO(values, order, char(axis), values[3]); }
+/* A 4x4 matrix's inverse (a smaller one is its corner), or false. */
+EXPORT(mathutils_invert) bool mathutils_invert()
 {
   float mat[4][4];
   copy_m4_m4(mat, Mat4(values));
-  if (safe) {
-    invert_m4_m4_safe(Mat4(values), mat);
-    return true;
-  }
   return invert_m4_m4(Mat4(values), mat);
 }
 /* A 4x4 matrix's location, rotation (a quaternion) and scale. */
