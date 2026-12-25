@@ -1657,6 +1657,7 @@ const checks = {
   // Navigating changes where the view looks and its name, not its header: Blender redraws the window region only, so
   // orbiting draws no header or tool settings again.
   async "navigating the view redraws its name, not its header"() {
+    const look = await app.bylonder((b) => b.views.input.look());
     await app.hover(0.5, 0.5);
     await app.page.keyboard.press("Numpad6");
     await app.settled();
@@ -1666,6 +1667,10 @@ const checks = {
     await app.until((b) => b.views.input.section.querySelector(".view-name").textContent === "Front Orthographic").catch(() => {});
     const after = await app.bylonder((b) => { b.drawAgain(); return { draws: b.headerDraws, name: b.views.input.section.querySelector(".view-name").textContent }; });
     assert.deepEqual(after, { draws: [], name: "Front Orthographic" });
+    // Given back how it looked, it has that view's name.
+    await app.bylonder((b, look) => b.views.input.setLook(look), look);
+    await app.settled();
+    assert.equal(await app.bylonder((b) => b.views.input.section.querySelector(".view-name").textContent), "User Perspective");
   },
 
   // Material Preview accumulates its samples through a film as EEVEE's viewport does, then goes idle; where nothing is

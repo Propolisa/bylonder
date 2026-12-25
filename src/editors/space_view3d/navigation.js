@@ -14,7 +14,7 @@ export const fitOrtho = (camera, halfHeight, aspect) =>
 // the RegionView3D in the module, with the Preferences' navigation settings; the camera follows it (`follow`).
 // onSync(): the view's label needs updating.
 export function createNavigation({ camera, engine, onSync = () => {} }) {
-  let viewName = "User", last = null;
+  let viewName = "User", last = null, given = false;
   const updateBounds = () => {
     if (camera.mode === Camera.ORTHOGRAPHIC_CAMERA) fitOrtho(camera, camera.radius * Math.tan(camera.fov / 2), engine.getAspectRatio(camera));
   };
@@ -26,6 +26,14 @@ export function createNavigation({ camera, engine, onSync = () => {} }) {
     sync,
     updateBounds,
     get viewName() { return viewName; },
+    // The camera placed by the page, in a view of this name. Blender takes it with the next layout, but keeps the axis
+    // its own navigation last set.
+    placed(name) {
+      viewName = name;
+      last = null;
+      given = true;
+      sync();
+    },
     // The camera at view3d_viewmatrix_set's view of the RegionView3D (ofs, viewquat, dist, persp, view in Blender's
     // axes): looking at -ofs from dist away, along and up the inverse view rotation.
     follow(rv3d) {
@@ -35,11 +43,13 @@ export function createNavigation({ camera, engine, onSync = () => {} }) {
       const [w, x, y, z] = rv3d.viewquat, inverse = new Quaternion(-x, -y, -z, w);
       const target = new Vector3(-rv3d.ofs[0], -rv3d.ofs[1], -rv3d.ofs[2]);
       const back = new Vector3(0, 0, 1).applyRotationQuaternion(inverse), up = new Vector3(0, 1, 0).applyRotationQuaternion(inverse);
+      const placed = given && camera.getViewMatrix(true).clone();
       camera.upVector = toBabylon(up.asArray());
       camera.setTarget(toBabylon(target.asArray()));
       camera.setPosition(toBabylon(target.add(back.scale(rv3d.dist)).asArray()));
       if (rv3d.persp !== RV3D_CAMOB) camera.mode = rv3d.persp === RV3D_ORTHO ? Camera.ORTHOGRAPHIC_CAMERA : Camera.PERSPECTIVE_CAMERA;
-      viewName = VIEW_NAMES[rv3d.view] ?? "User";
+      if (!placed || !placed.equalsWithEpsilon(camera.getViewMatrix(true), 1e-3)) viewName = VIEW_NAMES[rv3d.view] ?? "User";
+      given = false;
       sync();
     },
   };

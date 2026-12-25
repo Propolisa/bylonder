@@ -122,13 +122,15 @@ export function createView3D(ctx, { section, canvas = null, headerId, cameraName
   view.setShading = id => { state.shading = id; sync(); ctx.shadingChanged(); };
   view.setCompositor = (value) => { state.use_compositor = value; ctx.shadingChanged(); };
   // How the view looks, as plain data a new scene window takes over (a GPU Backend switch).
-  view.look = () => ({ state: { ...state }, camera: { ...Object.fromEntries(LOOK.map((key) => [key, editorCamera[key]])), target: editorCamera.target.asArray(), upVector: editorCamera.upVector.asArray() } });
-  view.setLook = ({ state: { cameraView, ...looks }, camera: { target, upVector, ...camera } }) => {
+  view.look = () => ({ state: { ...state }, name: nav.viewName, camera: { ...Object.fromEntries(LOOK.map((key) => [key, editorCamera[key]])), target: editorCamera.target.asArray(), upVector: editorCamera.upVector.asArray() } });
+  view.setLook = ({ state: { cameraView, ...looks }, name, camera: { target, upVector, ...camera } }) => {
     Object.assign(state, looks);
     editorCamera.upVector = Vector3.FromArray(upVector);
     editorCamera.setTarget(Vector3.FromArray(target));
     Object.assign(editorCamera, camera);
+    nav.placed(name);
     if (cameraView) view.enterCameraView();
+    else view.leaveCameraView();
     view.setShading(state.shading);
   };
   // Scene Lights and Scene World (use_scene_lights, use_scene_world and their _render twins), shared by the views.
