@@ -170,7 +170,7 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
     const live=node.children.map(hasVisible),available=live.some(Boolean)?live:[true,true],horizontal=state.layout.horizontal[node.id];
     // An area low by its screen's design is a header tall at least, however small the window (screen_geom_vertices_scale).
     const least=node.children.map(child=>horizontal&&isLow(child)?token('--bl-header-h'):0);
-    const areas=extent&&live.every(Boolean)?areaSizes(state.layout.sizes[node.id],horizontal?extent.height:extent.width,horizontal,extent.top,least):null;
+    const areas=extent&&live.every(Boolean)?areaSizes(horizontal?stackShares(node,extent):state.layout.sizes[node.id],horizontal?extent.height:extent.width,horizontal,extent.top,least):null;
     const childExtent=i=>areas&&(horizontal?{...extent,height:areas.pixels[i],top:extent.top&&i===0}:{...extent,width:areas.pixels[i]});
     const fold=areas&&folded(node,areas.pixels,horizontal);
     if(fold!==null&&fold!==undefined)return renderFolded(node,fold,horizontal,extent);
@@ -184,6 +184,22 @@ export function mountDock({host, items, tree: firstTree, defaults: firstDefaults
   // more, or its header alone where its screen makes it low (file-screen.js); a split's adds or takes the most of its
   // areas'.
   const token=name=>parseFloat(getComputedStyle(host).getPropertyValue(name)),isLow=node=>!!screenOf().low?.includes(state.layout.order[node]);
+  // The pixels low areas in a node `size` px high lack to a header, and a stack's shares with them: every area of the
+  // stack gives its part of them, as Blender scales the whole screen again.
+  const lacks=(node,size)=>{
+    if(typeof node==='number')return isLow(node)?Math.max(0,token('--bl-header-h')-size):0;
+    const live=node.children.filter(hasVisible);
+    if(live.length<2)return live.length?lacks(live[0],size):0;
+    const stacked=state.layout.horizontal[node.id],sizes=stacked?areaSizes(state.layout.sizes[node.id],size,true).pixels:[size,size];
+    const [a,b]=live.map((child,i)=>lacks(child,sizes[i]));
+    return stacked?a+b:Math.max(a,b);
+  };
+  const stackShares=(node,{height,top})=>{
+    const shares=state.layout.sizes[node.id],lack=areaSizes(shares,height,true,top).pixels.map((size,i)=>lacks(node.children[i],size));
+    if(!lack[0]&&!lack[1])return shares;
+    const scale=(height+(top?2:3))/(shares[0]+shares[1]);
+    return shares.map((share,i)=>share*scale+lack[i]);
+  };
   const minimum=(node,horizontal)=>{
     if(typeof node==='number')return horizontal?(isLow(node)?1:2)*token('--bl-header-h'):11*token('--bl-row');
     const shown=node.children.filter(hasVisible).map(child=>minimum(child,horizontal));
