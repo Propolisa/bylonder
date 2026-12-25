@@ -547,13 +547,19 @@ try {
   // page, written by the app's own export with game.js built in the browser, takes the café's mouse; the barista's hand
   // slaps the machine's button, takes the mug it brews onto its tray and sets it down on the waiting rock, which the
   // shift counts.
-  // The docs' link to an example opens it without the splash.
+  // The docs' link to an example, on a first visit whose service worker comes late, opens it all the same, without the splash.
+  const lateWorker = () => {
+    const { register } = ServiceWorkerContainer.prototype;
+    ServiceWorkerContainer.prototype.register = async function (...args) { await new Promise((done) => setTimeout(done, 5000)); return register.apply(this, args); };
+  };
   await ownStep("an exported page plays the project's game", async () => {
     // Playing it takes a hardware GPU: in software (CI) the page draws too slowly to play within the step's limit, and the
     // headless café test (npm test) plays the game's logic there; the export is checked either way.
     const gpu = await hardwareGPU();
-    await withApp({ link: "rock-hard-cafe", node: "Rock" }, async (opened) => {
+    await withApp({ link: "rock-hard-cafe", node: "Rock", init: [lateWorker] }, async (opened) => {
       assert.equal(await opened.page.locator("dialog.bl-splash[open]").count(), 0, "no splash");
+      const back = () => new Promise((done) => { addEventListener("popstate", () => done(location.hash), { once: true }); history.back(); });
+      assert.equal(await opened.page.evaluate(back), "", "Back does not come to the link again");
       if (!gpu) console.log(`      play skipped: ${NO_WEBGPU}`);
       else await playCafe(opened);
       // A project whose package.json states no licence: File > Export asks for one, writes it there and ships game.js

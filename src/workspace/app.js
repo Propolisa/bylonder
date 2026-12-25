@@ -1428,8 +1428,6 @@ const storageUI = mountStorageUI($("file-title"), file, {
   upload: () => uploadProjectFolder().catch((e) => { failure(e); return e.message; }),
 });
 const dropZone = createApp(DropZone, { onDrop: dropFiles }).mount(document.body.appendChild(document.createElement("div")));
-const startExample = linkedExample();
-installBack(window, { unsaved: () => dirty });
 window.addEventListener("beforeunload", (e) => {
   if (dirty) {
     e.preventDefault();
@@ -1445,13 +1443,15 @@ document.addEventListener("visibilitychange", () => {
   try {
     // A first visit that loads once more for isolation (public/isolation.js) starts only on that load.
     await self.isolated;
+    // The link leaves the address on that load too, and before the entry Back stays on is made.
+    const example = linkedExample();
+    installBack(window, { unsaved: () => dirty });
     repo = createRepository(await openOPFS());
     const projects = await repo.list();
     const last = localStorage.getItem("bylonder-active-project");
     // No active project on record (a first visit, or after Reset App): a new default scene, the projects kept as they are.
     let id = last;
     if (last && !projects.some((p) => p.id === id)) id = projects[0]?.id;
-    const example = startExample;
     if (example) id = (await createExample(example)).id;
     else if (!id) id = (await createNew()).id;
     const shared = splitHash(location.hash).rest.startsWith("#project=");
