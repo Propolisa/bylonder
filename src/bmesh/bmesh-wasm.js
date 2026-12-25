@@ -59,11 +59,13 @@ export function newOperator(idname, props = {}) {
   return op;
 }
 // A macro's properties of one of its operators (TRANSFORM_OT_translate in mesh.extrude_region_move's), a dict or a
-// keymap item's [name, value] pairs, by their paths ("TRANSFORM_OT_translate.value"). A transpiled Python dict's
-// methods are not properties.
+// keymap item's [name, value] pairs, by their paths ("TRANSFORM_OT_translate.value"), and those of a collection's items
+// ("settings.0.name"). A transpiled Python dict's methods are not properties.
 const isPairs = (value) => Array.isArray(value) && value.length > 0 && value.every((v) => Array.isArray(v) && typeof v[0] === 'string');
+const isStruct = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const isItems = (value) => Array.isArray(value) && value.length > 0 && value.every(isStruct);
 export const flatProperties = (props, prefix = '') => Object.entries(props).filter(([, value]) => typeof value !== 'function').flatMap(([name, value]) =>
-  (isPairs(value) || (value && typeof value === 'object' && !Array.isArray(value)) ? flatProperties(isPairs(value) ? Object.fromEntries(value) : value, `${prefix}${name}.`)
+  (isPairs(value) || isStruct(value) || isItems(value) ? flatProperties(isPairs(value) ? Object.fromEntries(value) : value, `${prefix}${name}.`)
     : [[prefix + name, value]]));
 export function setOperatorProperties(op, props) {
   for (const [name, value] of flatProperties(props)) {

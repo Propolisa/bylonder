@@ -115,8 +115,20 @@ EXPORT(rna_context_set) void rna_context_set(bContext *C)
 
 bool operator_property_set(PointerRNA *ptr, const char *name, const double *numbers, int len, const char *text)
 {
-  /* A macro's operator's property, as "TRANSFORM_OT_translate.value". */
+  /* A macro's operator's property, as "TRANSFORM_OT_translate.value", or that of a collection's item, as
+   * "settings.0.name", which is added where there is none yet. */
   if (const char *dot = strchr(name, '.')) {
+    PropertyRNA *collection = RNA_struct_find_property(ptr, std::string(name, dot).c_str());
+    if (collection && RNA_property_type(collection) == PROP_COLLECTION) {
+      char *rest;
+      const int index = int(strtol(dot + 1, &rest, 10));
+      PointerRNA item;
+      while (RNA_property_collection_length(ptr, collection) <= index) {
+        RNA_property_collection_add(ptr, collection, &item);
+      }
+      return *rest == '.' && RNA_property_collection_lookup_int(ptr, collection, index, &item) &&
+             operator_property_set(&item, rest + 1, numbers, len, text);
+    }
     PointerRNA sub = RNA_pointer_get(ptr, std::string(name, dot).c_str());
     return sub.data && operator_property_set(&sub, dot + 1, numbers, len, text);
   }

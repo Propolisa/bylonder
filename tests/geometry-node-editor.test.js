@@ -12,8 +12,8 @@ import { module } from '../src/python/bpy_interface.js';
 import { windowRuns } from '../src/windowmanager/wm-operators.js';
 import '../src/windowmanager/blender-operators.js';
 import '../src/editors/space_node/node-editor-controller.js';
-import { buttonMenu, inMenuMode, menuTree, regionLayout, viewItemDrag, MENU_POPUP } from '../src/editors/interface/ui-tree.js';
-import { press } from '../src/editors/interface/tree-menu.js';
+import { buttonMenu, inMenuMode, menuTree, regionLayout, viewItemDrag, MENU_POPUP, MENU_SEARCH } from '../src/editors/interface/ui-tree.js';
+import { press, runOperator } from '../src/editors/interface/tree-menu.js';
 import { setAreaSettings, withContextArea } from '../src/editors/screen/area-settings.js';
 import { sceneMain } from './scene-main.js';
 
@@ -199,6 +199,12 @@ window.event('keyup', [0], { code: 'KeyD', key: 'd' });
 const [stroke] = drawing.annotations();
 assert(stroke?.points.length > 1 && Math.hypot(...page(stroke.points.at(-1)).map((v, i) => v - [300, 200][i])) < 3, 'an annotation follows the pointer');
 
+// An entry of the Add menu's search adds its node as the entry has it, through the operator's collection of settings.
+const ui = { inContext: drawing.inContext, undoPush() {}, refresh: read };
+const entry = buttonsOf(inMenuMode(MENU_SEARCH, () => area.inContext(0, (C) => menuTree(C, 'NODE_MT_category_GEO_UTILITIES_MATH')))).find((b) => b.properties?.settings?.some(({ value }) => value === "'MULTIPLY'"));
+runOperator({ ...entry, properties: { ...entry.properties, use_transform: false } }, ui, null, { invoke: true });
+assert.equal([...space.edit_tree.nodes].find((n) => n.select).operation, 'MULTIPLY', 'Math > Multiply adds a Multiply');
+
 // Every node type's buttons are drawn in the node, each one a live button of Blender's when it is pressed; Blender's
 // operators and functions behind them change the node.
 const idnames = new Set([...fs.readFileSync(new URL('../src/coverage/blender-surface.json', import.meta.url), 'utf8').matchAll(/node\.add_node:(\w+)/g)].map(([, idname]) => idname)), dead = [];
@@ -220,7 +226,7 @@ for (const type of ['GeometryNodeTree', 'ShaderNodeTree', 'CompositorNodeTree'])
 }
 assert(withButtons > 150, `${withButtons} node types with buttons`);
 assert.deepEqual(dead, [], "every button is Blender's");
-const ui = { inContext: drawing.inContext, undoPush() {}, refresh: read }, ramps = show('ShaderNodeTree', 'Ramp'), ramp = ramps.nodes.new('ShaderNodeValToRGB');
+const ramps = show('ShaderNodeTree', 'Ramp'), ramp = ramps.nodes.new('ShaderNodeValToRGB');
 press(buttonsOf({ children: drawnAs(ramp).content.trees }).find((b) => b.icon === 'ADD'), ui);
 assert.equal(ramp.color_ramp.elements.length, 3, "a Color Ramp's + adds a stop");
 
