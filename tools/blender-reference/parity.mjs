@@ -3,25 +3,33 @@
 // and a diff image, and report.json with the mismatch score (share of differing pixels) overall and per Blender editor,
 // and per editor how well Bylonder's area overlaps Blender's (layout, intersection over union).
 // usage: node tools/blender-reference/parity.mjs [--out DIR] [--blender] [STATE ...]
-//   --blender recaptures Blender (otherwise only missing shots). On Linux Blender runs in Xvfb (PARITY_DISPLAY picks the
-//   X display, default :81); elsewhere in a window on the desktop. The reference Blender is npm run tools'.
+//        node tools/blender-reference/parity.mjs --workspaces [--out DIR] [--blender] [--captured] [--only-blender] [--ui blender] [WORKSPACE ...]
+//   --workspaces compares every workspace of Blender's startup file and templates pane by pane (workspaces.mjs): pixels,
+//   data and what the same input does. Writes report.json, to which a run of some workspaces adds, and a sheet.jpg each.
+//   --blender recaptures Blender (otherwise only missing shots), --only-blender nothing else, --captured compares the last
+//   captures again, --ui blender opens Bylonder with its additions hidden (#ui=blender). On Linux Blender runs in Xvfb
+//   (PARITY_DISPLAY picks the X display, default :81); elsewhere in a window on the desktop. The reference Blender is npm
+//   run tools'.
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { chromium, openApp, startServer } from "../../tests/e2e/app.mjs";
 import { TOOLS } from "../../tests/e2e/tools.mjs";
 import { referenceBlender } from "../../tests/blender-reference.js";
 import { displacedSphere, lavaMaterial } from "../../tests/e2e/lava.mjs";
 import { compare } from "./compare.mjs";
+import { compareWorkspaces, tableRows } from "./workspaces.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url)), root = fileURLToPath(new URL("../..", import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name) && args.splice(args.indexOf(name), 1);
 const option = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : fallback);
-const out = option("--out", root + ".shots/parity");
-const recapture = flag("--blender");
-const states = JSON.parse(readFileSync(here + "ui-states.json", "utf8")).filter((s) => !args.length || args.includes(s.id));
+const ofWorkspaces = flag("--workspaces");
+const out = resolve(option("--out", root + (ofWorkspaces ? ".shots/workspaces" : ".shots/parity")));
+const ui = option("--ui"), recapture = flag("--blender"), captured = flag("--captured"), onlyBlender = flag("--only-blender");
+const all = JSON.parse(readFileSync(here + "ui-states.json", "utf8"))[ofWorkspaces ? "workspaces" : "states"];
+const states = all.filter(({ id, name }) => !args.length || args.includes(id) || args.includes(name));
 const size = { width: 1600, height: 950 };
 // Where the mouse rests, as a fraction of the 3D View; ui-shots.py uses the same point.
 const REST = [0.25, 0.75];
@@ -32,7 +40,8 @@ const blenderShots = out + "/blender";
 
 // Blender in a window of Bylonder's size: on Linux in Xvfb with Mesa (PARITY_DISPLAY, default :81), elsewhere on the
 // desktop and its GPU. ui-shots.py takes the screenshots with Blender's own Save Screenshot.
-async function captureBlender(ids) {
+// `args` are ui-shots.py's; it prints a line starting with `done` for each of `count` captures.
+async function captureBlender(args, count, done) {
   if (!blender) throw Error("Blender not found: run npm run tools once to install it");
   if (!existsSync(startFile)) spawnSync(blender, ["-b", "--factory-startup", "--python-expr", `import bpy; bpy.ops.wm.save_as_mainfile(filepath=r'${startFile}')`]);
   const display = process.env.PARITY_DISPLAY || ":81";
@@ -41,9 +50,9 @@ async function captureBlender(ids) {
     if (xvfb) await new Promise((resolve) => setTimeout(resolve, 1000));
     const env = { ...process.env, ...(xvfb && { DISPLAY: display, LIBGL_ALWAYS_SOFTWARE: "1" }) };
     const window = ["--window-geometry", "0", "0", String(size.width), String(size.height), "--no-window-focus"];
-    const run = spawnSync(blender, ["--factory-startup", "--enable-event-simulate", ...window, startFile, "--python", here + "ui-shots.py", "--", blenderShots, ...ids], { env, encoding: "utf8", timeout: 300000 });
-    const shot = (run.stdout.match(/^shot .+$/gm) || []).length;
-    if (shot !== ids.length) throw Error(`Blender captured ${shot} of ${ids.length} states:\n${run.stdout}\n${run.stderr}`);
+    const run = spawnSync(blender, ["--factory-startup", "--enable-event-simulate", ...window, startFile, "--python", here + "ui-shots.py", "--", ...args], { env, encoding: "utf8", timeout: 120000 * count });
+    const captures = run.stdout.split("\n").filter((line) => line.startsWith(`${done} `)).length;
+    if (captures !== count) throw Error(`Blender made ${captures} of ${count} captures:\n${run.stdout}\n${run.stderr}`);
   } finally {
     if (xvfb) xvfb.kill();
   }
@@ -295,9 +304,26 @@ function overlap(a, b) {
   return common / (a.width * a.height + b.width * b.height - common);
 }
 
+if (ofWorkspaces) {
+  let server, browser;
+  try {
+    const reports = await compareWorkspaces({
+      out, workspaces: states, recapture, captured, options: { size, ui },
+      runBlender: (plan, count) => captureBlender([out, "--workspaces", plan], count, "workspace"),
+      ...(!onlyBlender && { browser: async () => (browser ??= await chromium.launch()), url: async () => (server ??= await startServer()).url }),
+    });
+    for (const { workspace, pane, look, data, behavior } of tableRows(reports)) console.log([workspace.padEnd(16), pane.padEnd(20), look.padEnd(44), `data ${data}`.padEnd(14), behavior && `steps ${behavior}`].join(" "));
+    console.log("Report: " + out);
+  } finally {
+    await browser?.close();
+    await server?.close();
+  }
+  process.exit();
+}
+
 mkdirSync(blenderShots, { recursive: true });
 const missing = states.filter((s) => recapture || !existsSync(`${blenderShots}/${s.id}.png`)).map((s) => s.id);
-if (missing.length) await captureBlender(missing);
+if (missing.length) await captureBlender([blenderShots, ...missing], missing.length, "shot");
 const areas = JSON.parse(readFileSync(blenderShots + "/areas.json", "utf8"));
 
 const server = await startServer();

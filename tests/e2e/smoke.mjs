@@ -2601,27 +2601,7 @@ async function editMeshTool(tool, { group, label } = {}) {
   await app.until((b, name) => b.world.toolsystem.active("EDIT_MESH").idname === name, tool);
 }
 
-// File > Open of a .blend on disk: the Open dialog's Open .blend, its file picker answering with the file (copied into
-// OPFS, which stands in for the disk).
-async function openFromDisk(path) {
-  const name = path.split(/[\\/]/).pop(), bytes = [...readFileSync(path)];
-  await app.page.evaluate(async ([name, bytes]) => {
-    const handle = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("disk", { create: true })).getFileHandle(name, { create: true });
-    const writer = await handle.createWritable();
-    await writer.write(new Uint8Array(bytes));
-    await writer.close();
-    window.showOpenFilePicker = async () => [handle];
-  }, [name, bytes]);
-  await menu("TOPBAR_MT_file", "Open...");
-  await app.page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend...", exact: true }).click();
-}
-
-// File > Open of a .blend, waiting until its 3D Viewport (a new frame for a large file) is ready.
-async function openFile(path) {
-  await openFromDisk(path);
-  await app.page.waitForTimeout(3000);
-  await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
-}
+const openFromDisk = (path) => app.openFromDisk(path), openFile = (path) => app.openFile(path);
 
 // A point of the scene in Blender's axes, in page coordinates of the 3D Viewport.
 async function screenOf([bx, by, bz]) {

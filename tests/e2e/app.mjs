@@ -1,8 +1,9 @@
 // Drives Bylonder's production build in Chromium, for the smoke tests and the visual parity harness.
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { basename } from "node:path";
 import { createRequire } from "node:module";
 import { preview } from "vite";
 import { GL_ARGS as gl, E2E_CHROME, E2E_ENGINE, E2E_UI } from "./tools.mjs";
@@ -118,6 +119,27 @@ export async function openApp(browser, url, { example = "Default Cube", node = "
     async point(fx = 0.5, fy = 0.5, index = 0) {
       const box = await frame().locator(".viewport-canvas").nth(index).boundingBox();
       return [box.x + box.width * fx, box.y + box.height * fy];
+    },
+    // File > Open of a .blend on disk: the Open dialog's Open .blend, its file picker answering with the file (copied into
+    // OPFS, which stands in for the disk).
+    async openFromDisk(path) {
+      const name = basename(path), bytes = [...readFileSync(path)];
+      await page.evaluate(async ([name, bytes]) => {
+        const handle = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("disk", { create: true })).getFileHandle(name, { create: true });
+        const writer = await handle.createWritable();
+        await writer.write(new Uint8Array(bytes));
+        await writer.close();
+        window.showOpenFilePicker = async () => [handle];
+      }, [name, bytes]);
+      await page.click('[data-blender="TOPBAR_MT_file"]');
+      await page.getByRole("menuitem", { name: "Open..." }).click();
+      await page.locator("dialog.bl-storage-dialog").getByRole("button", { name: "Open .blend...", exact: true }).click();
+    },
+    // The same, waiting until its 3D Viewport (a new frame for a large file) is ready.
+    async openFile(path) {
+      await app.openFromDisk(path);
+      await page.waitForTimeout(3000);
+      await page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
     },
     hover: async (...args) => page.mouse.move(...(await app.point(...args))),
     click: async (...args) => page.mouse.click(...(await app.point(...args))),

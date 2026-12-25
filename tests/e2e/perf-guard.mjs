@@ -34,17 +34,8 @@ const count = (app, ms) => app.bylonder(async (b, ms) => {
 
 async function open(browser, url, id) {
   const app = await openApp(browser, url, { example: null, node: "sphere" });
-  // File > Open: Blender's File Browser over the project's place, the file brought in From Disk.
-  await app.page.click('[data-blender="TOPBAR_MT_file"]');
-  await app.page.getByRole("menuitem", { name: "Open..." }).click();
-  const chooser = app.page.waitForEvent("filechooser");
-  await app.page.frames().findLast((f) => f.url().includes("viewport.html")).locator("[data-from-disk]").click();
-  await (await chooser).setFiles(demoPath(id));
-  // Opening a .blend loads the 3D Viewport's frame again.
-  await app.page.waitForFunction(() => {
-    const scene = document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.world?.scene;
-    return scene && !scene.getNodeByName("sphere") && scene.meshes.length > 0;
-  }, null, { timeout: 180000 });
+  await app.openFile(demoPath(id));
+  await app.until((b) => !b.world.scene.getNodeByName("sphere") && b.world.scene.meshes.length > 0, null, 180000);
   await app.settled();
   return app;
 }

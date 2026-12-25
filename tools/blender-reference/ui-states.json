@@ -1,4 +1,4 @@
-[
+{ "states": [
   { "id": "startup", "title": "Default startup scene" },
   { "id": "object-menu", "title": "3D View header: Object menu open" },
   { "id": "file-menu", "title": "Topbar: File menu open" },
@@ -45,4 +45,159 @@
   { "id": "solid-cavity-both", "title": "Solid shading of the displaced sphere with Cavity (Both): its ridges lit and valleys darkened", "settle": 3 },
   { "id": "solid-shadow", "title": "Solid shading with Shadow: the cube's shadow on a plane under it, and its own shaded side", "settle": 2 },
   { "id": "solid-shadow-sphere", "title": "Solid shading of the displaced sphere with Shadow: its bumps shadowing each other", "settle": 3 }
-]
+],
+"workspaces": [
+  { "id": "layout", "name": "Layout", "steps": [
+    { "name": "Move 2 along X", "in": "VIEW_3D", "keys": ["g", "x", "2", "Enter"] },
+    { "name": "Rotate 45 about Z", "in": "VIEW_3D", "keys": ["r", "z", "4", "5", "Enter"] },
+    { "name": "Scale to a half", "in": "VIEW_3D", "keys": ["s", "0", ".", "5", "Enter"] },
+    { "name": "Duplicate, 3 along Y", "in": "VIEW_3D", "keys": ["Shift+d", "y", "3", "Enter"] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Clear Location", "in": "VIEW_3D", "keys": ["Alt+g"] },
+    { "name": "Insert Keyframe", "in": "VIEW_3D", "keys": ["i"] },
+    { "name": "Next frame", "in": "TIMELINE", "keys": ["ArrowRight"] },
+    { "name": "Delete", "in": "VIEW_3D", "keys": ["Delete"] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Select All in the Outliner", "in": "OUTLINER", "keys": ["a"] }
+  ] },
+  { "id": "modeling", "name": "Modeling", "steps": [
+    { "name": "Face select", "in": "VIEW_3D", "keys": ["3"] },
+    { "name": "Pick the top face", "in": "VIEW_3D", "at": { "point": [0, 0, 1] }, "click": true },
+    { "name": "Extrude by 1", "in": "VIEW_3D", "keys": ["e", "1", "Enter"] },
+    { "name": "Inset by 0.2", "in": "VIEW_3D", "keys": ["i", "0", ".", "2", "Enter"] },
+    { "name": "Loop Cut", "in": "VIEW_3D", "at": { "point": [1, 1, 0] }, "keys": ["Control+r", "Enter", "Enter"] },
+    { "name": "Bevel by 0.1", "in": "VIEW_3D", "keys": ["Control+b", "0", ".", "1", "Enter"] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Object Mode", "in": "VIEW_3D", "keys": ["Tab"] }
+  ] },
+  { "id": "sculpting", "name": "Sculpting", "steps": [
+    { "name": "Voxel Remesh", "in": "VIEW_3D", "keys": ["Control+r"] },
+    { "name": "Draw a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
+    { "name": "Smooth the stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]], "held": ["shift"] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Mask brush", "in": "VIEW_3D", "keys": ["m"] },
+    { "name": "Mask a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
+    { "name": "Invert the mask", "in": "VIEW_3D", "keys": ["Control+i"] }
+  ] },
+  { "id": "uv-editing", "name": "UV Editing", "steps": [
+    { "name": "Select all UVs", "in": "UV", "keys": ["a"] },
+    { "name": "Move the UVs 0.2 along X", "in": "UV", "keys": ["g", "x", "0", ".", "2", "Enter"] },
+    { "name": "Undo", "in": "UV", "keys": ["Control+z"] },
+    { "name": "Deselect all", "in": "UV", "keys": ["Alt+a"] },
+    { "name": "Pick a UV vertex", "in": "UV", "at": { "view": [0.625, 0.5] }, "click": true },
+    { "name": "Move the vertex 0.1 along Y", "in": "UV", "keys": ["g", "y", "0", ".", "1", "Enter"] },
+    { "name": "Select all in the 3D View", "in": "VIEW_3D", "keys": ["a"] },
+    { "name": "Smart UV Project", "in": "VIEW_3D", "python": "bpy.ops.uv.smart_project()" },
+    { "name": "Select all UVs again", "in": "UV", "keys": ["a"] },
+    { "name": "Rotate the UVs by 90", "in": "UV", "keys": ["r", "9", "0", "Enter"] }
+  ] },
+  { "id": "texture-paint", "name": "Texture Paint", "steps": [
+    { "name": "Add a paint slot", "in": "VIEW_3D", "python": "bpy.ops.paint.add_texture_paint_slot(type='BASE_COLOR', name='Paint', width=256, height=256)" },
+    { "name": "Exchange the colors, to white", "in": "VIEW_3D", "keys": ["x"] },
+    { "name": "Paint on the cube", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Show the image", "in": "IMAGE_EDITOR", "python": "space.image = next(i for i in bpy.data.images if i.type != 'RENDER_RESULT' and i.size[0] == 256)" },
+    { "name": "Paint on the image", "in": "IMAGE_EDITOR", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] }
+  ] },
+  { "id": "shading", "name": "Shading", "steps": [
+    { "name": "Select all nodes", "in": "ShaderNodeTree", "keys": ["a"] },
+    { "name": "Move them 100 along X", "in": "ShaderNodeTree", "keys": ["g", "x", "1", "0", "0", "Enter"] },
+    { "name": "Add a Noise Texture", "in": "ShaderNodeTree", "python": "bpy.ops.node.add_node(type='ShaderNodeTexNoise')" },
+    { "name": "Mute it", "in": "ShaderNodeTree", "keys": ["m"] },
+    { "name": "Collapse it", "in": "ShaderNodeTree", "keys": ["h"] },
+    { "name": "Undo", "in": "ShaderNodeTree", "keys": ["Control+z"] },
+    { "name": "Delete it", "in": "ShaderNodeTree", "keys": ["Delete"] },
+    { "name": "Undo", "in": "ShaderNodeTree", "keys": ["Control+z"] }
+  ] },
+  { "id": "animation", "name": "Animation", "steps": [
+    { "name": "Insert Keyframe", "in": "VIEW_3D", "keys": ["i"] },
+    { "name": "Jump to the last frame", "in": "DOPESHEET", "keys": ["Shift+ArrowRight"] },
+    { "name": "Move 3 along X", "in": "VIEW_3D", "keys": ["g", "x", "3", "Enter"] },
+    { "name": "Insert Keyframe again", "in": "VIEW_3D", "keys": ["i"] },
+    { "name": "Select all keys", "in": "DOPESHEET", "keys": ["a"] },
+    { "name": "Move the keys back 50 frames", "in": "DOPESHEET", "keys": ["g", "-", "5", "0", "Enter"] },
+    { "name": "Linear interpolation", "in": "DOPESHEET", "python": "bpy.ops.action.interpolation_type(type='LINEAR')" },
+    { "name": "Duplicate the keys, 20 frames on", "in": "DOPESHEET", "keys": ["Shift+d", "2", "0", "Enter"] },
+    { "name": "Undo", "in": "DOPESHEET", "keys": ["Control+z"] },
+    { "name": "Delete the keys", "in": "DOPESHEET", "keys": ["Delete"] }
+  ] },
+  { "id": "rendering", "name": "Rendering", "steps": [
+    { "name": "Next frame", "in": "TIMELINE", "keys": ["ArrowRight"] },
+    { "name": "Set Start Frame", "in": "TIMELINE", "keys": ["Control+Home"] },
+    { "name": "Jump to the last frame", "in": "TIMELINE", "keys": ["Shift+ArrowRight"] },
+    { "name": "Add a marker", "in": "TIMELINE", "keys": ["m"] },
+    { "name": "Jump to the first frame", "in": "TIMELINE", "keys": ["Shift+ArrowLeft"] },
+    { "name": "Play from the first frame, then cancel", "in": "TIMELINE", "keys": ["Space", "Escape"] }
+  ] },
+  { "id": "compositing", "name": "Compositing", "steps": [
+    { "name": "New node group", "in": "CompositorNodeTree", "python": "bpy.ops.node.new_compositing_node_group()\ncontext.scene.compositing_node_group = bpy.data.node_groups[-1]" },
+    { "name": "Select all nodes", "in": "CompositorNodeTree", "keys": ["a"] },
+    { "name": "Move them 100 along X", "in": "CompositorNodeTree", "keys": ["g", "x", "1", "0", "0", "Enter"] },
+    { "name": "Add a Blur", "in": "CompositorNodeTree", "python": "bpy.ops.node.add_node(type='CompositorNodeBlur')" },
+    { "name": "Mute it", "in": "CompositorNodeTree", "keys": ["m"] },
+    { "name": "Undo", "in": "CompositorNodeTree", "keys": ["Control+z"] },
+    { "name": "Delete it", "in": "CompositorNodeTree", "keys": ["Delete"] }
+  ] },
+  { "id": "geometry-nodes", "name": "Geometry Nodes", "steps": [
+    { "name": "New modifier", "in": "GeometryNodeTree", "python": "bpy.ops.node.new_geometry_nodes_modifier()" },
+    { "name": "Select all nodes", "in": "GeometryNodeTree", "keys": ["a"] },
+    { "name": "Move them 100 along X", "in": "GeometryNodeTree", "keys": ["g", "x", "1", "0", "0", "Enter"] },
+    { "name": "Add a Transform Geometry", "in": "GeometryNodeTree", "python": "bpy.ops.node.add_node(type='GeometryNodeTransform')" },
+    { "name": "Mute it", "in": "GeometryNodeTree", "keys": ["m"] },
+    { "name": "Undo", "in": "GeometryNodeTree", "keys": ["Control+z"] },
+    { "name": "Delete it", "in": "GeometryNodeTree", "keys": ["Delete"] },
+    { "name": "Undo", "in": "GeometryNodeTree", "keys": ["Control+z"] }
+  ] },
+  { "id": "scripting", "name": "Scripting", "steps": [
+    { "name": "New text", "in": "TEXT_EDITOR", "python": "bpy.ops.text.new()" },
+    { "name": "Type a script", "in": "TEXT_EDITOR", "type": "import bpy\nbpy.data.objects['Cube'].location.x = 3" },
+    { "name": "Run Script", "in": "TEXT_EDITOR", "keys": ["Alt+p"] },
+    { "name": "Type in the console", "in": "CONSOLE", "type": "C.object.location.y = 2\n" },
+    { "name": "Move 1 along Z", "in": "VIEW_3D", "keys": ["g", "z", "1", "Enter"] }
+  ] },
+  { "id": "2d-animation", "name": "2D Animation", "template": "2D_Animation", "steps": [
+    { "name": "Draw a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
+    { "name": "Ten frames on", "in": "DOPESHEET", "keys": ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"] },
+    { "name": "Draw on frame 11", "in": "VIEW_3D", "at": [0.4, 0.35], "drag": [[0.5, 0.3], [0.6, 0.35]] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Edit Mode", "in": "VIEW_3D", "keys": ["Tab"] },
+    { "name": "Select all points", "in": "VIEW_3D", "keys": ["a"] },
+    { "name": "Move them 1 along X", "in": "VIEW_3D", "keys": ["g", "x", "1", "Enter"] },
+    { "name": "Draw Mode", "in": "VIEW_3D", "keys": ["Tab"] }
+  ] },
+  { "id": "2d-full-canvas", "name": "2D Full Canvas", "template": "2D_Animation", "steps": [
+    { "name": "Draw a stroke", "in": "VIEW_3D", "at": [0.35, 0.5], "drag": [[0.45, 0.45], [0.55, 0.55], [0.65, 0.5]] },
+    { "name": "Draw another", "in": "VIEW_3D", "at": [0.4, 0.35], "drag": [[0.5, 0.3], [0.6, 0.35]] },
+    { "name": "Undo", "in": "VIEW_3D", "keys": ["Control+z"] },
+    { "name": "Redo", "in": "VIEW_3D", "keys": ["Control+Shift+z"] },
+    { "name": "Erase across it", "in": "VIEW_3D", "at": [0.5, 0.2], "drag": [[0.5, 0.25], [0.5, 0.3], [0.5, 0.35], [0.5, 0.4]], "held": ["ctrl"] },
+    { "name": "Next frame", "in": "DOPESHEET", "keys": ["ArrowRight"] }
+  ] },
+  { "id": "video-editing", "name": "Video Editing", "template": "Video_Editing", "steps": [
+    { "name": "Add a Color strip", "in": "SEQUENCE_EDITOR", "python": "bpy.ops.sequencer.effect_strip_add(type='COLOR', frame_start=1, length=50, channel=1)" },
+    { "name": "Move it 10 frames", "in": "SEQUENCE_EDITOR", "keys": ["g", "1", "0", "Enter"] },
+    { "name": "Duplicate it 60 frames on", "in": "SEQUENCE_EDITOR", "keys": ["Shift+d", "6", "0", "Enter"] },
+    { "name": "Move it up a channel", "in": "SEQUENCE_EDITOR", "keys": ["g", "y", "1", "Enter"] },
+    { "name": "Select all strips", "in": "SEQUENCE_EDITOR", "keys": ["a"] },
+    { "name": "Undo", "in": "SEQUENCE_EDITOR", "keys": ["Control+z"] },
+    { "name": "Delete them", "in": "SEQUENCE_EDITOR", "keys": ["Delete"] }
+  ] },
+  { "id": "motion-tracking", "name": "Motion Tracking", "template": "VFX", "steps": [
+    { "name": "Open a clip", "in": "CLIP_EDITOR", "python": "import os, tempfile\npath = os.path.join(tempfile.gettempdir(), 'parity-clip-0001.png')\nimage = bpy.data.images.new('parity-clip', 320, 180)\nimage.generated_type = 'COLOR_GRID'\nimage.filepath_raw, image.file_format = path, 'PNG'\nimage.save()\nbpy.data.images.remove(image)\nspace.clip = bpy.data.movieclips.load(path)\n" },
+    { "name": "Add a marker", "in": "CLIP_EDITOR", "click": true, "at": [0.4, 0.5], "held": ["ctrl"] },
+    { "name": "Move it 0.1 along X", "in": "CLIP_EDITOR", "keys": ["g", "x", "0", ".", "1", "Enter"] },
+    { "name": "Detect Features", "in": "CLIP_EDITOR", "python": "bpy.ops.clip.detect_features()" },
+    { "name": "Select all tracks", "in": "CLIP_EDITOR", "keys": ["a"] },
+    { "name": "Undo", "in": "CLIP_EDITOR", "keys": ["Control+z"] },
+    { "name": "Next frame", "in": "CLIP_EDITOR", "keys": ["ArrowRight"] }
+  ] },
+  { "id": "masking", "name": "Masking", "template": "VFX", "steps": [
+    { "name": "Open a clip, new mask", "in": "CLIP_EDITOR", "python": "import os, tempfile\npath = os.path.join(tempfile.gettempdir(), 'parity-clip-0001.png')\nimage = bpy.data.images.new('parity-clip', 320, 180)\nimage.generated_type = 'COLOR_GRID'\nimage.filepath_raw, image.file_format = path, 'PNG'\nimage.save()\nbpy.data.images.remove(image)\nspace.clip = bpy.data.movieclips.load(path)\nspace.mask = bpy.data.masks.new('Mask')\n" },
+    { "name": "Add a point", "in": "CLIP_EDITOR", "click": true, "at": [0.4, 0.4], "held": ["ctrl"] },
+    { "name": "Add a second", "in": "CLIP_EDITOR", "click": true, "at": [0.6, 0.4], "held": ["ctrl"] },
+    { "name": "Add a third", "in": "CLIP_EDITOR", "click": true, "at": [0.5, 0.6], "held": ["ctrl"] },
+    { "name": "Select all points", "in": "CLIP_EDITOR", "keys": ["a"] },
+    { "name": "Scale by a half", "in": "CLIP_EDITOR", "keys": ["s", "0", ".", "5", "Enter"] },
+    { "name": "Undo", "in": "CLIP_EDITOR", "keys": ["Control+z"] }
+  ] }
+] }

@@ -29,6 +29,16 @@ Blender Only (`docs/features/preferences.md`) hides every addition, so its count
 
 A row says that Blender's code ran, not that its result is right or drawn right.
 
+## Workspaces beside Blender
+
+`node tools/blender-reference/parity.mjs --workspaces` opens every workspace of Blender's startup file and its templates' in the reference Blender and in Bylonder, at the same window size, with the mouse at the same place, and compares each pane three ways (`--ui blender` with Bylonder's additions hidden; names of workspaces compare those only):
+
+- Look: per region, the share of pixels that really differ, with the edges of text and lines that two renderers blend differently counted apart (`compare.mjs`). A main region Babylon draws is scored on its own.
+- Data: areas, regions with their sizes, the header's menus and buttons in order, tools, tabs, panels with whether they are open, the mode and the space's settings, read the same way on both sides.
+- Behavior: the steps of `ui-states.json`, the same keys, clicks and strokes in both, and the scene in numbers after each (`workflows.py`, which both Pythons run).
+
+It writes `.shots/workspaces/report.json` and a contact sheet per workspace, and lists the panes, those furthest from Blender first.
+
 ## Format of the notes
 
 The rest of this file is notes the view shows at their places: design decisions, equivalents and tips the code cannot say. Keep it sparse. Each entry is a level-2 heading naming a node, an optional field and free text:

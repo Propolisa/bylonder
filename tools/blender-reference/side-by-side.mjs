@@ -16,6 +16,7 @@ import { chromium, openApp, startServer } from "../../tests/e2e/app.mjs";
 import { TOOLS } from "../../tests/e2e/tools.mjs";
 import { referenceBlender } from "../../tests/blender-reference.js";
 import { compare } from "./compare.mjs";
+import { blenderKey } from "./keys.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url)), root = fileURLToPath(new URL("../..", import.meta.url));
 const args = process.argv.slice(2);
@@ -24,18 +25,6 @@ const out = resolve(args.includes("--out") ? args.splice(args.indexOf("--out"), 
 const file = args.includes("--file") ? resolve(args.splice(args.indexOf("--file"), 2)[1]) : null;
 const steps = JSON.parse(readFileSync(args[0], "utf8"));
 const size = { width: 1600, height: 950 };
-
-// Playwright's key names as Blender's event types.
-const NAMED = { Tab: "TAB", Enter: "RET", Escape: "ESC", Delete: "DEL", Backspace: "BACK_SPACE", Space: " ", Home: "HOME",
-  ArrowUp: "UP_ARROW", ArrowDown: "DOWN_ARROW", ArrowLeft: "LEFT_ARROW", ArrowRight: "RIGHT_ARROW", NumpadDecimal: "NUMPAD_PERIOD",
-  "-": "MINUS", ".": "PERIOD", "0": "ZERO", "1": "ONE", "2": "TWO", "3": "THREE", "4": "FOUR", "5": "FIVE", "6": "SIX",
-  "7": "SEVEN", "8": "EIGHT", "9": "NINE" };
-const MODIFIERS = { Shift: "shift", Control: "ctrl", Alt: "alt" };
-function blenderKey(combo) {
-  const parts = combo.split("+"), key = parts.pop();
-  const type = NAMED[key] ?? (/^Numpad\d$/.test(key) ? `NUMPAD_${key.slice(6)}` : /^F\d+$/.test(key) ? key : key.toUpperCase());
-  return { type: type === " " ? "SPACE" : type, modifiers: parts.map((m) => MODIFIERS[m]) };
-}
 
 // A target as page pixels: a Blender identifier or CSS selector (its centre), a point, or a point of the 3D Viewport.
 async function pointOf(app, target) {
@@ -54,13 +43,7 @@ async function runBylonder() {
   const shots = [], events = [];
   try {
     if (file) {
-      const chooser = app.page.waitForEvent("filechooser");
-      await app.page.click('[data-blender="TOPBAR_MT_file"]');
-      await app.page.getByRole("menuitem", { name: "Open..." }).click();
-      await (await chooser).setFiles(file);
-      await app.page.waitForTimeout(3000);
-      // A large file's open replaces the 3D Viewport's frame: wait for the new one.
-      await app.page.waitForFunction(() => !!document.querySelector('iframe[src*="viewport.html"]')?.contentWindow?.__bylonder?.views, null, { timeout: 180000 });
+      await app.openFile(file);
       await app.until((b) => b.views.idle, null, 180000).catch(() => {});
     }
     for (const step of steps) {
