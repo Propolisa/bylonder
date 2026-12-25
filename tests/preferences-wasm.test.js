@@ -7,7 +7,7 @@ import { blenderMain } from '../src/bmesh/bmesh-wasm.js';
 import { files } from '../src/port/wasm.js';
 import { __class__ } from '../src/bl_py/org.transcrypt.__runtime__.js';
 import { AnimArea, RGN_TYPE_WINDOW } from '../src/editors/animation/anim-area.js';
-import { regionPanels } from '../src/editors/interface/ui-tree.js';
+import { panelClosedSet, regionPanels } from '../src/editors/interface/ui-tree.js';
 import { areaStruct, editorTypes } from '../src/editors/screen/editor-types.js';
 import { createStatusInfo } from '../src/editors/space_statusbar/status-info.js';
 import { createTopbarArea } from '../src/editors/space_topbar/topbar-area.js';
@@ -129,6 +129,19 @@ for (const [module, name] of [['bylonder', 'Bylonder'], ['pose_library', 'Pose L
   assert.equal(listed[module], name, module);
 }
 assert.equal(contextStruct(blender.C).window_manager.addon_filter, 'All');
+
+// A shortcut's details and the Touchpad panel draw, which ask what the window system can do.
+{
+  const area = new AnimArea(blender, 19), drawn = (section) => {
+    prefs.active_section = section;
+    area.layout(RGN_TYPE_WINDOW, 0, 0, 900, 9000);
+    return JSON.stringify(area.inContext(RGN_TYPE_WINDOW, (C) => { regionPanels(C); panelClosedSet(C, 'USERPREF_PT_input_touchpad', false); return regionPanels(C); }));
+  };
+  const map = contextStruct(blender.C).window_manager.keyconfigs.user.keymaps.get('Window');
+  map.show_expanded_children = [...map.keymap_items][0].show_expanded = true;
+  assert.ok(drawn('KEYMAP').includes('"prop":"shift_ui"'));
+  assert.ok(drawn('INPUT').includes('touchpad_scroll_direction'));
+}
 
 // Startup never waits on the browser's storage: a blocked open or an aborted transaction gives factory settings.
 const storage = (opened) => ({ open() { const request = {}; setTimeout(() => opened(request)); return request; } });

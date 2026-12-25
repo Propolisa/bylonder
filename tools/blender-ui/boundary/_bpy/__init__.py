@@ -125,8 +125,9 @@ def _bl_owner_id_set(owner):
     return None
 
 
+# A browser tells neither which way fingers move on a touchpad nor of a Hyper key.
 def _wm_capabilities():
-    return {}
+    return {'TRACKPAD_PHYSICAL_DIRECTION': False, 'KEYBOARD_HYPER_KEY': False}
 
 
 # Blender's scripts ask it whether the clipboard holds images (the Image menu's Copy and Paste) and touchpads have

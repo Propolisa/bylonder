@@ -425,7 +425,7 @@ export var _wm_capabilities = function () {
 	}
 	else {
 	}
-	return dict ({});
+	return dict ({'TRACKPAD_PHYSICAL_DIRECTION': false, 'KEYBOARD_HYPER_KEY': false});
 };
 export var _ghost_backend = function () {
 	if (arguments.length) {
