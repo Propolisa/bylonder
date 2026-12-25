@@ -21,6 +21,9 @@ animation.insert(storeRef,1,0);animation.insert(storeRef,25,10);animation.seek(1
 const serialized=animation.serialize();
 const shared=decodeProject(encodeProject({name:"Animated",animation:serialized,files:{"index.js":{kind:"text",content:""}},settings:{},overrides:{},folders:[]},{includeOverrides:false}));assert.deepEqual(shared.animation,serialized);
 animation.clear(ref);animation.load(serialized);animation.seek(7);assert.ok(Math.abs(x-9*6/19)<1e-6,"Blender's F-Curves hold floats");
+// An undo step brings the F-Curves back whole in Main: what is restored after it leaves what only Main holds of them.
+const curve=animation.anim.fcurves(animation.ownerOf(ref))[0],locked=1<<5;curve.flag|=locked;animation.restore(serialized);
+assert.ok(animation.anim.fcurves(animation.ownerOf(ref))[0].flag&locked);assert.equal(animation.track(ref).keys.length,serialized.action.tracks[0].keys.length);
 animation.editKeys([{ref,frame:25}],{offset:10,duplicate:true});assert.ok(animation.track(ref).keys.some(k=>k.frame===35));assert.ok(animation.track(ref).keys.some(k=>k.frame===25));
 animation.deleteKeys([{ref,frame:35}]);assert.ok(!animation.track(ref).keys.some(k=>k.frame===35));
 assert.throws(()=>normalizeAnimation({...serialized,time:{...serialized.time,fps:0}}));

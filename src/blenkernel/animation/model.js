@@ -254,7 +254,7 @@ export function createAnimationModel(onChange = () => {}, { time = createSceneTi
       const markers = anim.markers;
       return { version: 3, action: clone({ name, tracks: out }), time: time.serialize(), ...(markers.length ? { markers } : {}) };
     },
-    load(data, { apply = true } = {}) {
+    load(data) {
       const parsed = parseAnimation(data);
       removeAll();
       name = parsed.action.name;
@@ -262,7 +262,16 @@ export function createAnimationModel(onChange = () => {}, { time = createSceneTi
       anim.markers = parsed.markers ?? [];
       curves = null;
       quiet = true; try { time.load(parsed.time); } finally { quiet = false; }
-      if (apply) evaluate(); else { for (const [ref, ch] of channels) if (ch.available()) pose.set(ref, clone(ch.get())); notify(); }
+      evaluate();
+    },
+    // What a saved state holds of the animation that is not in Main, whose F-Curves an undo step loads whole.
+    restore({ action, time: saved }) {
+      name = action.name;
+      for (const { id, path, values } of action.tracks) if (values) strings.set(address(id, path), [...values]);
+      curves = null;
+      quiet = true; try { time.load(saved); } finally { quiet = false; }
+      for (const [ref, ch] of channels) if (ch.available()) pose.set(ref, clone(ch.get()));
+      notify();
     },
     // Runs an operator of another editor that may insert keys (auto keying): the animation takes those it inserted.
     keying(run) {
