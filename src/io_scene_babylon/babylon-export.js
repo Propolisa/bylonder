@@ -28,13 +28,14 @@ import { serializePipeline } from '../overrides/babylon/pipeline-effects.js';
 
 // The World's skybox is Bylonder's (world-babylon.js) but is what a render shows; the loader rebuilds it.
 const WORLD_SKYBOX = '__worldSkybox';
-// Overlays, gizmos, extras, the grid and editor cameras are named "__" or marked doNotSerialize. A Mesh's loose edges
-// (a line child it draws, mesh-batch-cache.js) stay out, as Blender's glTF exporter leaves them out by default.
+// Overlays, gizmos, extras, the grid and editor cameras are named "__" or marked doNotSerialize, or as overlays (Edit
+// Mode's). A Mesh's loose edges (a line child it draws, mesh-batch-cache.js) stay out, as Blender's glTF exporter leaves
+// them out by default.
 // The objects and Geometry Nodes instances the view draws (main-view.js drawInstances) are thin instances of a mesh
 // sharing their source's geometry: exported as such; a particle system's display shapes are overlays.
 // An instanced light is a light of its own at each instance (main-view.js drawLightInstances).
 const instances = (node) => !!node.metadata?.instancers && (!!node.metadata.workbench || node instanceof Light);
-const helper = (node) => node.doNotSerialize || (node.name.startsWith('__') && !instances(node)) || deleted(node) || !!node.metadata?.drawOwner;
+const helper = (node) => node.doNotSerialize || (node.name.startsWith('__') && !instances(node)) || deleted(node) || !!node.metadata?.drawOwner || !!node.metadata?.overlay;
 const excluded = (node) => { for (let n = node; n; n = n.parent) if (helper(n)) return true; return false; };
 const BYLONDER_METADATA = /^(wb|editable$|editing$|drawOwner$|workbench$|instances|instancers$)/;
 // A URL another page can load: a public https URL. Others (blob, data from code, this server) are embedded.

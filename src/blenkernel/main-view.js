@@ -156,6 +156,8 @@ export function createMainView(state) {
       // Its recipe; the depsgraph's evaluation draws it.
       entry.curveRecipe = { ...curveObject(entry).data, modifiers: node.metadata?.wbCreation?.curve?.modifiers };
       node.metadata = { ...node.metadata, wbCreation: { curve: entry.curveRecipe } };
+      // What the code set before is no longer what Main holds: the same data set again goes in (main-sync.js pushCurve).
+      entry.curve = null;
       entry.drawn = false;
     } else if (type === 'ARMATURE') pullArmature(entry, true);
   }

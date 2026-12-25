@@ -494,7 +494,7 @@ const capture = windowCapture(notify);
 // View but those of an operator running modally.
 const overOtherEditor = (native) => !!native?.type?.startsWith("key") && !world.wm.modal &&
   (!!native.target.closest?.("[data-blender=PREFERENCES_WINDOW]") || (!!viewportDock.hovered && !viewports().some(({ id }) => id === viewportDock.hovered)));
-// Blender's window takes the 3D Views' input in Object Mode and mesh Edit Mode (made once Main is, below).
+// Blender's window takes the 3D Views' input (made once Main is, below).
 let view3dWindow = null;
 // The editors that are Blender's own (editors/screen/blender-area.js) take theirs.
 const blenderWindow = {

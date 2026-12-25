@@ -400,13 +400,13 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   const curveData = (node) => node.metadata?.wbCreation?.curve;
   const objectNamed = (name) => (name ? [...objects.values()].find((e) => e.node.name === name) ?? null : null);
   // A curve or text object's Curve data the code set (its recipe) goes into Main (its edit data in Edit Mode), with the
-  // objects its data and modifiers follow, which Main's depsgraph evaluates it with; the recipe Main's view made of what
-  // Main holds (main-view.js drawData) does not go back.
+  // objects its data and modifiers follow, which Main's depsgraph evaluates it with; again only until Main has all of
+  // them. The recipe Main's view made of what Main holds (main-view.js drawData) does not go back.
   function pushCurve(entry) {
     const data = CURVE_TYPES.includes(entry.type) && curveData(entry.node);
     if (!data || data === entry.curveRecipe) return;
-    const followed = [...CURVE_TARGETS.map((name) => data.targets?.[name]), ...(data.modifiers ?? []).flatMap((m) => Object.values(m.targets ?? {}))];
-    const signature = JSON.stringify([data, followed.map((name) => objectNamed(name)?.ob)]);
+    const names = [...CURVE_TARGETS.map((name) => data.targets?.[name]), ...(data.modifiers ?? []).flatMap((m) => Object.values(m.targets ?? {}))].filter(Boolean);
+    const followed = names.map((name) => objectNamed(name)?.ob), signature = JSON.stringify([data, followed]);
     if (signature === entry.curve) return;
     entry.curve = signature;
     const object = curveObject(entry);
@@ -414,6 +414,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     for (const name of CURVE_TARGETS) object.target(name, objectNamed(data.targets?.[name]));
     // A recipe without modifiers (a read file's curve) leaves Main's own stack as it is.
     if (data.modifiers) object.modifiers = data.modifiers.map((m) => ({ ...m, targets: Object.fromEntries(Object.entries(m.targets ?? {}).map(([k, name]) => [k, objectNamed(name)])) }));
+    if (followed.every(Boolean)) entry.curveRecipe = data;
   }
   // A mesh object's Blender modifiers are Main's (main-modifiers.js), which its depsgraph evaluates on Mesh data of
   // Main's: a mesh Babylon built gets its geometry as its Mesh data then. A textured modifier points at Main's Tex of

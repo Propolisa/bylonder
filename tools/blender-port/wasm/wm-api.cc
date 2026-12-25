@@ -956,6 +956,10 @@ static const char *wm_window_handle(bContext *C, FunctionRef<void(wmWindowManage
   }
   bContext *outer = std::exchange(handling_context, C);
   BLI_SCOPED_DEFER([&]() { handling_context = outer; });
+  /* Where the window last had the pointer: an operator the page ran since then left the place of its own event, in the
+   * pixels of its own view's region (wm_event_set). */
+  static int2 pointer;
+  copy_v2_v2_int(win->runtime->eventstate->xy, pointer);
   const bool run_by_page = std::exchange(operator_run_by_page, false);
   Set<wmOperator *> registered;
   for (wmOperator &op : wm->runtime->operators) {
@@ -972,6 +976,7 @@ static const char *wm_window_handle(bContext *C, FunctionRef<void(wmWindowManage
   wm_event_do_handlers(C);
   in_handlers = false;
   wm_event_do_notifiers(C);
+  pointer = int2(win->runtime->eventstate->xy);
   operator_calls_unwrap();
   operator_run_by_page = run_by_page;
   CTX_wm_window_set(C, win);

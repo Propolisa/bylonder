@@ -59,6 +59,7 @@ tests:
   - tests/editmode-main.test.js
 limits:
   - The 3D Text example builds its text from code with a Google Fonts family and needs network access; a text object added with Shift A uses Blender's built-in font.
+  - Chinese, Japanese and Korean characters are not composed by an input method in the 3D View and the built-in font has none of them; paste them and open a font that has them.
 ---
 # Curves and Text
 

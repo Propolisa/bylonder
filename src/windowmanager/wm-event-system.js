@@ -1,9 +1,9 @@
-// The browser's input for the window manager. Where Blender's window takes it (`blender`, wm-window.js's route: the
-// 3D Views in Object Mode), each DOM event is a GHOST event that Blender's own event system handles with its keymaps
-// and modal handlers; the events it leaves unhandled, with Blender's values (click, drag, double click), go down the
-// page's handler stack. Elsewhere the page's handler stack takes the DOM events itself: modal handlers (a running
-// transform, gesture or tool) on top, then the layers the app gives, top first: the mode (Edit Mode or Object Mode),
-// then the 3D View, then Screen. A modal handler of the page takes the events before Blender's window does.
+// The browser's input for the window manager. Where Blender's window takes it (`blender`, wm-window.js's route), each DOM
+// event is a GHOST event that Blender's own event system handles with its keymaps and modal handlers; the events it leaves
+// unhandled, with Blender's values (click, drag, double click), go down the page's handler stack. Elsewhere the page's
+// handler stack takes the DOM events itself: modal handlers (a running transform, gesture or tool) on top, then the layers
+// the app gives, top first: the mode (Edit Mode or Object Mode), then the 3D View, then Screen. A modal handler of the page
+// takes the events before Blender's window does.
 //
 // An event is { type, value, shift, ctrl, alt, oskey, x, y, press, view, native } with Blender's event types in
 // lower case ('a', 'leftmouse', 'wheelupmouse', 'left_ctrl') and values PRESS, RELEASE, CLICK, CLICK_DRAG.
@@ -12,6 +12,7 @@
 // `direction` which way it left.
 import { keyType } from './input/keymap.js';
 import { isTouchGesture, isTouchControl } from './input/wm-touch.js';
+import { readClipboard } from './wm-clipboard.js';
 
 // U.drag_threshold_mouse, in pixels.
 export const WM_DRAG_THRESHOLD_MOUSE = 3;
@@ -75,7 +76,8 @@ export function trackpadGesture(e) {
 export function createEventSystem({ layers, viewAt, accepts = () => true, hover = () => {}, blender = null, input = () => ({}) }) {
   const modal = [], emulation = { emulating: false };
   // Every event carries the mouse position, key presses included, as Blender's do.
-  let press = null, mouse = { x: 0, y: 0 }, blenderModal = false, buttons = 0;
+  // `told`: the last of them Blender's window got, which does not see the pointer over the page's own menus.
+  let press = null, mouse = { x: 0, y: 0 }, told = mouse, blenderModal = false, buttons = 0;
 
   const wmEvent = (native, type, value, extra = {}) => emulateInput({
     type, value, native,
@@ -114,6 +116,7 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
   function toBlender(native, kind, data, strings = {}) {
     const view = viewAt(native.clientX === undefined ? null : native);
     if (modal.length || (press?.yielded && native.type?.startsWith('pointer')) || !blender?.takes(native, view)) return false;
+    if (kind === 'pointermove') told = mouse;
     const result = blender.send(kind, data, strings, view, native);
     blenderModal = result.modal;
     if (blender.keeps?.(native)) return true;
@@ -123,17 +126,18 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
       if (handled && event.value === 'PRESS') blender.pressHandled();
       if (handled) native.preventDefault?.();
     }
-    // A key Blender used is not the browser's too (Ctrl A selects the text, not the page), but Ctrl V, which brings the
-    // clipboard (wm-clipboard.js).
-    const used = kind === 'keydown' && !result.unhandled.length && strings.code !== 'KeyV';
+    // A key Blender used is not the browser's too (Ctrl A selects the text, not the page).
+    const used = kind === 'keydown' && !result.unhandled.length;
     if (used || result.finished.length || result.modal) native.preventDefault?.();
     return true;
   }
   // Ctrl and Cmd type no text, as GHOST gives none with them, but AltGr, which some layouts give as Ctrl Alt, does.
-  const typed = (e) => e.key?.length === 1 && (!(e.ctrlKey || e.metaKey) || !!e.getModifierState?.('AltGraph'));
+  const typed = (e) => [...(e.key ?? '')].length === 1 && (!(e.ctrlKey || e.metaKey) || !!e.getModifierState?.('AltGraph'));
   const keyEvent = (e) => ({ code: e.code, key: e.key, text: typed(e) ? e.key : '' });
 
   const keyPress = (e) => {
+    // Blender's keys go to the region under the pointer.
+    if (told !== mouse) toBlender(e, 'pointermove', [mouse.x, mouse.y, ...pen(e)]);
     if (toBlender(e, 'keydown', [e.repeat ? 1 : 0], keyEvent(e))) return;
     dispatch(wmEvent(e, keyType(e), 'PRESS', { repeat: e.repeat, view: viewAt(null) }));
   };
@@ -141,9 +145,20 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
     if (toBlender(e, 'keyup', [0], keyEvent(e))) return;
     if (modal.length) dispatch(wmEvent(e, keyType(e), 'RELEASE', { view: viewAt(null) }));
   };
-  const keydown = (e) => accepts(e) && keyPress(e);
-  const keyup = (e) => accepts(e) && keyRelease(e);
+  // The browser gives what the clipboard holds with the paste event its Ctrl V brings (wm-clipboard.js), after the key: the
+  // key waits for that event, or for the next input where none comes.
+  let pasting = null, reading = null;
+  const pasted = () => { const e = pasting; pasting = null; if (e) keyPress(e); };
+  const pastes = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && e.key?.toLowerCase() === 'v';
+  const keydown = (e) => {
+    pasted();
+    if (!accepts(e)) return;
+    if (pastes(e)) pasting = e;
+    else keyPress(e);
+  };
+  const keyup = (e) => { pasted(); if (accepts(e)) keyRelease(e); };
   const pointerdown = (e) => {
+    pasted();
     if (isTouchControl(e)) return;
     const view = viewAt(e), yielded = !modal.length && !!blender?.yields?.(e, view);
     if (!yielded && toBlender(e, 'buttondown', [ghostButton(e), 0, ...pen(e)])) { buttons++; return; }
@@ -199,7 +214,9 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
       queueMicrotask(() => { throw error; });
     }
   };
-  const listeners = [['keydown', keydown], ['keyup', keyup], ['pointerdown', pointerdown], ['pointermove', pointermove], ['pointerup', pointerup], ['wheel', wheel, { passive: false }], ['contextmenu', contextmenu]]
+  const listeners = [['keydown', keydown], ['keyup', keyup], ['pointerdown', pointerdown], ['pointermove', pointermove], ['pointerup', pointerup], ['wheel', wheel, { passive: false }], ['contextmenu', contextmenu],
+    // As it bubbles, after wm-clipboard.js took its text.
+    ['paste', pasted, { capture: false }]]
     .map(([name, fn, options]) => [name, contained(fn), options]);
   for (const [name, fn, options] of listeners) addEventListener(name, fn, { capture: true, ...options });
 
@@ -215,8 +232,12 @@ export function createEventSystem({ layers, viewAt, accepts = () => true, hover 
     // A key the touch layer presses (its sticky modifiers, a shortcut tapped): { code, key, shiftKey, ctrlKey, altKey,
     // metaKey } as a keyboard's, PRESS or RELEASE.
     key(native, value) {
-      const e = { repeat: false, preventDefault() {}, ...native };
-      (value === 'PRESS' ? keyPress : keyRelease)(e);
+      const e = { repeat: false, preventDefault() {}, ...native }, send = () => (value === 'PRESS' ? keyPress : keyRelease)(e);
+      // No paste event comes with a touch: its Ctrl V reads the clipboard first, and the keys after it wait.
+      if (value === 'PRESS' && pastes(e)) reading = readClipboard();
+      if (!reading) return send();
+      const sent = (reading = reading.then(send));
+      sent.finally(() => { if (reading === sent) reading = null; });
     },
     dispose() { for (const [name, fn, options] of listeners) removeEventListener(name, fn, { capture: true, ...options }); },
   };

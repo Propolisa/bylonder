@@ -13,7 +13,7 @@ import { sceneMain } from './scene-main.js';
 import { idStruct } from '../src/python/bpy_rna.js';
 
 // A Default Cube with Subdivision Surface, a PBR material whose color is keyed, a point light and the scene camera,
-// next to Bylonder's helpers: an overlay mesh, an editor camera and the cube's loose-edge line child.
+// next to Bylonder's helpers: an overlay mesh, an editor camera, the cube's loose-edge line child and its Edit Mode overlay.
 const engine = new NullEngine(), scene = new Scene(engine);
 const cube = MeshBuilder.CreateBox('Cube', { size: 2 }, scene);
 cube.metadata = { wbId: 'cube', wbCreation: { operator: 'mesh.primitive_cube_add', options: {} }, author: 'kept' };
@@ -28,6 +28,7 @@ const editorCamera = new ArcRotateCamera('__editorCamera', 0, 1, 10, Vector3.Zer
 scene.activeCamera = editorCamera;
 const wire = MeshBuilder.CreateLines('Cube loose edges', { points: [Vector3.Zero(), Vector3.One()] }, scene);
 Object.assign(wire, { parent: cube, metadata: { drawOwner: cube } });
+Object.assign(MeshBuilder.CreatePlane('Cube edit faces', {}, scene), { parent: cube, metadata: { overlay: true, editMode: true } });
 
 const animation = createAnimationModel();
 const objects = Object.assign([cube, asObject(light), asObject(camera)], { scene });

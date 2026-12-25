@@ -10,6 +10,7 @@ import { guard } from './wm-guard.js';
 import { contextArea, defaultOperator, inArea, invokeOperator, operatorFailed, setDefaultOperator, spaceOf } from './wm-operators.js';
 import { buttonOperator } from '../editors/interface/ui-tree.js';
 import { setWindowHost, tick } from './wm-areas.js';
+import { readClipboard } from './wm-clipboard.js';
 import { provided } from '../port/wasm.js';
 
 const { exports: x, withString, cString } = blenderModule;
@@ -112,6 +113,8 @@ export function openPopup({ menu, idname: by, values: given, ...popup }, idname,
 const TEMPLATE_BUTTON = /\.(new|open|new_\w+)$/;
 // The 3D View's operators that run by the window's timers, or change its view or tool, so in it alone.
 const IN_WINDOW = /^(view3d\.(fly|walk|navigate|dolly|zoom\w*|clip_border|view_\w+)|wm\.tool_set_\w+)$/;
+// The operators that read the system's clipboard: a menu's or button's reads the browser's first; a key's came with it.
+const PASTES = /^(font\.text_paste|(text|console)\.paste|sequencer\.text_edit_paste|image\.clipboard_paste)$/;
 const in3DView = (idname, event) => scene && spaceOf(contextArea()) === 'VIEW_3D' && !(event?.button && TEMPLATE_BUTTON.test(idname));
 // Whether the module has a type of its name that is not Bylonder's own, whose poll asks the page: an add-on's in its
 // CPython is known to the module alone.
@@ -141,6 +144,10 @@ function blenderOperator(idname) {
     },
     // `context`: bpy.ops's call context, whose errors are Python's.
     run: (props, event, context) => {
+      if (event?.type === 'NONE' && !event.pasting && PASTES.test(idname)) {
+        const area = contextArea();
+        return void readClipboard().then(() => inArea(area, () => operator.run(props, { ...event, pasting: true }, context)));
+      }
       if (context === undefined && in3DView(idname, event)) {
         if (IN_WINDOW.test(idname)) return void scene.options.inWindow(idname, props, event);
         const result = runBlenderOperator(scene.sync, idname, props, { ...scene.options, event });

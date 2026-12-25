@@ -112,6 +112,7 @@ main.finishPopup(newCollection.dialog, false);
 // The view Object Mode's operators act in (main.view) is an area of the window's screen too, whose gizmo map stands in
 // for the page's: Blender's event handling reads it after a press it checked for a drag (Ctrl, then P's click).
 main.view = { ...TOP, winx: 1000, winy: 1000 };
+move(500, 500);
 window.event('keydown', [0], { code: 'ControlLeft', key: 'Control' });
 window.event('keydown', [0], { code: 'KeyP', key: 'p', text: 'p' });
 const released = window.event('keyup', [0], { code: 'KeyP', key: 'p' });

@@ -26,7 +26,7 @@ Blender's Curve and Text objects (`OB_CURVES_LEGACY`, `OB_FONT`) in Bylonder: Bl
 - A click and the box, circle and lasso selections are Blender's `view3d` operators, run from the page as in Mesh Edit Mode.
 - The overlay (`src/draw/overlay-main-edit.js` with `overlay-edit-curve.js` and `overlay-edit-text.js`) draws Main's edit data after each evaluation: handles in their type's theme colors by the 3D View's Handles setting (a curve's over any surface, as Blender draws them), the lines between NURBS and poly points, the points, the evaluated curve's normals where the 3D View shows them, and for text the cursor and selection where Blender's layout put them. The curve or text itself is Main's evaluated geometry.
 - The object's recipe (`metadata.wbCreation.curve`) follows when the mode is left; until then the edit data is ahead of it, as a mesh's edit mesh is. Project code that reads or writes the curve through RNA meanwhile reads and writes the edit data (`src/editors/curve/curve-objects.js`).
-- The clipboard is Blender's text clipboard over the browser's (`src/windowmanager/wm-clipboard.js`): pasted text keeps its styles.
+- The clipboard is Blender's text clipboard over the browser's (`src/windowmanager/wm-clipboard.js`): pasted text keeps its styles. The key that pastes waits for the browser's paste event, which brings what another program copied without asking for permission; a menu's Paste and the touch bar's Ctrl V read the clipboard first, for which the browser may ask.
 - Adding: Object Mode's Add > Curve and Add > Text make a new object whose Curve Blender's own primitive operator fills (`ED_curve_add_nurbs_primitive`), as `curvesurf_prim_add` does for a new object; in Edit Curve mode the primitive joins the edit object.
 
 ## Tests

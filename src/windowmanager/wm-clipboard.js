@@ -19,15 +19,20 @@ async function setClipboardImage(blob) {
   image = ctx ? ctx.getImageData(0, 0, bitmap.width, bitmap.height) : null;
 }
 const isImage = (type) => type.startsWith('image/');
-// Read when the window comes back, only where the user already allowed it: reading otherwise asks for permission.
-const refresh = async (event) => {
-  if (event.target !== globalThis) return;
+// Reads what the browser's clipboard holds, for a paste no paste event comes with (a menu's): it may ask for permission,
+// and what the page last knew stays where it is refused.
+export async function readClipboard() {
   try {
-    if ((await navigator.permissions.query({ name: 'clipboard-read' })).state !== 'granted') return;
     const items = await navigator.clipboard.read(), typed = (of) => items.flatMap((item) => item.types.filter(of).map((type) => item.getType(type)))[0];
     setClipboardText((await (await typed((type) => type === 'text/plain'))?.text()) ?? '');
     await setClipboardImage(await typed(isImage));
-  } catch { /* No clipboard permission to query: the paste event brings the text. */ }
+  } catch { /* Refused, or the browser has no such call. */ }
+}
+// Read when the window comes back, only where the user already allowed it.
+const refresh = async (event) => {
+  if (event.target !== globalThis) return;
+  const permission = await navigator.permissions?.query({ name: 'clipboard-read' }).catch(() => null);
+  if (permission?.state === 'granted') await readClipboard();
 };
 
 provided.clipboard_text_length = () => bytes.length;

@@ -26,6 +26,7 @@ import { provided } from '../src/port/wasm.js';
 import { blenderWindow, runWindow } from '../src/windowmanager/wm-areas.js';
 import { SPACE_VIEW3D, RGN_TYPE_WINDOW } from '../src/windowmanager/wm-window.js';
 import { createEventSystem } from '../src/windowmanager/wm-event-system.js';
+import { setClipboardText } from '../src/windowmanager/wm-clipboard.js';
 
 const scene = new Scene(new NullEngine()), objects = [];
 objects.scene = scene;
@@ -224,6 +225,22 @@ for (const type of TYPES) {
     blenderWindow().event('keyup', [0], { code: 'KeyX' });
   }
   if (type.mode === 'EDIT_CURVE') {
+    // What the page's code sets goes in once: Blender's edits after it stay, and the same set again after Blender changed it.
+    const data = () => world.curves.data(node), set = () => world.curves.update(node, ({ settings, targets }) => { settings.bevel_depth = 0.25; targets.taper_object = cube.name; });
+    set();
+    run('curve.select_all', { action: 'SELECT' });
+    run('transform.translate', { value: [0, 5, 0] });
+    const [{ co }] = data().splines[0].bezier_points;
+    cube.name = 'Renamed';
+    sync.flush();
+    sync.objectChanged(node);
+    assert.deepEqual([data().splines[0].bezier_points[0].co, data().targets.taper_object], [co, 'Renamed']);
+    run('object.mode_set', { mode: 'OBJECT' });
+    set();
+    sync.run(() => { idStruct(sync.objectOf(node)).data.bevel_depth = 0; });
+    set();
+    assert.equal(idStruct(sync.objectOf(node)).data.bevel_depth, 0.25);
+    run('object.mode_set', { mode: 'EDIT' });
     run('curve.select_all', { action: 'SELECT' });
     run('curve.delete', { type: 'VERT' });
     assert.equal(node.getTotalVertices(), 0, 'a curve without points draws nothing');
@@ -306,12 +323,16 @@ const dom = (name, fields) => listeners[name]({ type: name, isTrusted: true, pre
 const wm = createEventSystem({
   layers: () => [(event) => { page.push(`${event.type} ${event.value}`); return event.type === 'j'; }],
   viewAt: () => view,
-  blender: { takes: () => true, yields: (e) => !!e.gizmo, send: (kind, data, strings) => blenderWindow().event(kind, data, strings), pressHandled: () => blenderWindow().pressHandled() },
+  blender: { takes: (e) => !e.menu, yields: (e) => !!e.gizmo, send: (kind, data, strings) => blenderWindow().event(kind, data, strings), pressHandled: () => blenderWindow().pressHandled() },
 });
 const press = (code, k) => { dom('keydown', { code, key: k }); dom('keyup', { code, key: k }); };
 const click = () => { for (const name of ['pointerdown', 'pointerup']) dom(name, { button: 0, clientX: 600, clientY: 500, target: view }); };
 layout();
-dom('pointermove', { clientX: 500, clientY: 500, target: view });
+// A key goes where the pointer is: moved over a menu of the page's, which Blender's window does not see, and left there by an
+// operator the page ran in its view's own pixels.
+dom('pointermove', { clientX: 300, clientY: 300, target: view });
+dom('pointermove', { clientX: 500, clientY: 500, target: view, menu: true });
+sync.run(() => blender.invoke('object.select_all', { action: 'SELECT' }, { type: 'LEFTMOUSE', value: 'PRESS', x: 400, y: 700 }));
 press('KeyG', 'g');
 assert.ok(wm.modal?.blender, "G runs a modal operator of Blender's");
 dom('pointermove', { clientX: 600, clientY: 500, target: view });
@@ -353,6 +374,22 @@ dom('pointermove', { clientX: 500, clientY: 500, target: view });
 press('KeyG', 'g');
 assert.ok(wm.modal?.blender, 'the next one runs');
 press('Escape', 'Escape');
+
+// Ctrl V waits for the paste event, which brings what another program copied; the next key goes after it, with or without one.
+run('object.text_add');
+run('object.mode_set', { mode: 'EDIT' });
+const typedText = () => idStruct(sync.objectOf(selection.active)).data.body, ctrl = (name, code, k) => dom(name, { code, key: k, ctrlKey: k !== 'Control' || name === 'keydown' });
+for (const event of [true, false]) {
+  setClipboardText('old');
+  ctrl('keydown', 'ControlLeft', 'Control');
+  ctrl('keydown', 'KeyV', 'v');
+  setClipboardText(event ? 'new' : 'known');
+  if (event) listeners.paste({ type: 'paste' });
+  ctrl('keyup', 'KeyV', 'v');
+  ctrl('keyup', 'ControlLeft', 'Control');
+}
+run('object.mode_set', { mode: 'OBJECT' });
+assert.equal(typedText(), 'Textnewknown');
 
 // Every curve, surface and font operator, and clicks, drags, keys and typing in Curve and Text Edit Mode, as Blender has them.
 blenderWindow().allow(moduleOperators());
