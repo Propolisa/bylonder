@@ -175,19 +175,29 @@ function boneParents(sync, nodes, mapped, content) {
   }
   return on;
 }
+// Whether an object moves by itself: by its animation, its constraints, or Blender's simulation of its rigid body, unless
+// the page's game simulates it.
+const movesItself = (ob, simulated) => !!ob.animation_data || ob.constraints.length > 0 || (!simulated && ob.rigid_body?.type === 'ACTIVE');
+// Whether an object can move relative to the node it is written under: itself, or carried by something else than that
+// node's own transform (a bone, a vertex, a curve's path, a parent left out of the export).
+function movesApart(sync, node, simulated) {
+  const ob = idStruct(sync.objectOf(node)), { parent } = ob, under = node.parent && sync.objectOf(node.parent);
+  if (movesItself(ob, simulated) || (parent?.as_pointer() ?? 0) !== (under ?? 0)) return true;
+  return !!parent && (ob.parent_type !== 'OBJECT' || (parent.type === 'CURVE' && parent.data.use_path));
+}
 const TRANSFORM = ['position', 'rotation', 'rotationQuaternion', 'scaling', 'direction'];
-// Each placed object's evaluated transform and each animated channel's evaluated value at each of the sampling's frames
-// (sampling.js), as Blender's animation system evaluates the frames (its actions, NLA strips, drivers and constraints,
-// or a parent's), in the one pass over the frames that also samples what the runtimes read (sampling.sample); the frame
-// shown is evaluated again after. `refs`: channels whose owner has animation data; `checks`: constraint stacks the page
-// may apply (live-curves.js liveConstraints), checked at each frame.
-function evaluatedFrames(world, nodes, refs, checks, sampling) {
+// The evaluated transform of each placed object that can move apart from its parent, and each animated channel's
+// evaluated value, at each of the sampling's frames (sampling.js), as Blender's animation system evaluates the frames
+// (its actions, NLA strips, drivers and constraints), in the one pass over the frames that also samples what the
+// runtimes read (sampling.sample); the frame shown is evaluated again after. `refs`: channels whose owner has animation
+// data; `checks`: constraint stacks the page may apply (live-curves.js liveConstraints), checked at each frame.
+function evaluatedFrames(world, nodes, refs, checks, sampling, simulated = false) {
   const sync = world.mainSync, { frameStart, frameEnd } = sampling.range;
-  const moves = (node) => { const ob = idStruct(sync.objectOf(node)); return !!ob.animation_data || ob.constraints.length > 0 || ob.rigid_body?.type === 'ACTIVE'; };
-  const sampled = frameEnd > frameStart && (nodes.some(moves) || refs.length > 0);
-  const transforms = sampled ? new Map(nodes.map((node) => [node, []])) : null, channels = new Map(sampled ? refs.map((ref) => [ref, []]) : []);
+  const sampled = frameEnd > frameStart && (nodes.some((node) => movesItself(idStruct(sync.objectOf(node)), simulated)) || refs.length > 0);
+  const transforms = sampled ? new Map(nodes.filter((node) => movesApart(sync, node, simulated)).map((node) => [node, []])) : null;
+  const channels = new Map(sampled ? refs.map((ref) => [ref, []]) : []);
   if (sampled) sampling.sample(() => {
-    for (const node of nodes) transforms.get(node).push(evaluatedTransform(sync, node));
+    for (const [node, frames] of transforms) frames.push(evaluatedTransform(sync, node));
     for (const ref of refs) channels.get(ref).push(world.animation.evaluated(ref));
     for (const stack of checks) stack.check();
   });
@@ -495,7 +505,7 @@ async function serializeMapped(world, { geometry, live, mapped, parity, graphOf,
   const nodeOf = (ob) => objects.find((node) => idStruct(world.mainSync.objectOf(node)).name === ob.name);
   const stacks = bake || !world.mainSync ? new Map() : new Map(objects.map((node) => [node, liveConstraints(world.mainSync, node, nodeOf)]).filter(([, stack]) => stack));
   const bones = onBones && world.mainSync ? boneParents(world.mainSync, objects, mapped, content) : new Map();
-  const evaluated = world.mainSync ? evaluatedFrames(world, objects, refs, [...stacks.values()], sampling) : { transforms: null, channels: new Map() };
+  const evaluated = world.mainSync ? evaluatedFrames(world, objects, refs, [...stacks.values()], sampling, simulated) : { transforms: null, channels: new Map() };
   for (const [node, stack] of stacks) if (!stack.entity()) stacks.delete(node);
   mapped.settle?.();
   const clips = animations !== 'TIMELINE' && world.mainSync ? sampledClips(world, objects, mapped, sampling) : [], timeline = animations !== 'CLIPS';
