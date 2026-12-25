@@ -828,7 +828,10 @@ const primary = mountView({ section: document.querySelector("#viewport-section")
 // has its own, from what the screen says of them at first (screens.json). Each workspace keeps its 3D Viewport's overlay
 // settings, from those it starts with (examples.js GENERAL).
 const SCREEN_LOOK = ["shading", "studiolight_background_alpha", "show_region_toolbar", "show_region_ui", "show_region_tool_header"];
-const screenLook = {}, screenNodeTree = {};
+const screenLook = {}, screenNodeTree = {}, screenCamera = {};
+// Whether a screen's 3D View looks through the scene camera, as its Blender screen keeps it.
+const throughCamera = (place) => place?.space?.view_perspective === "CAMERA";
+const lookThrough = (view, camera) => (camera ? view.enterCameraView() : view.leaveCameraView());
 const workspaceOverlay = {};
 let currentWorkspace = null;
 // How a 3D Viewport looks at first on a screen (file-screen.js): the regions it shows and its shading.
@@ -840,12 +843,14 @@ function setScreen(name, { id: workspace, overlay, areas } = {}) {
   const look = viewLook(viewportDock.place("viewport"));
   screenLook[previous] = Object.fromEntries(SCREEN_LOOK.map((key) => [key, primary.state[key]]));
   screenNodeTree[previous] = previousTree;
+  screenCamera[previous] = primary.state.cameraView;
   if (currentWorkspace) workspaceOverlay[currentWorkspace] = { show_bones: primary.state.show_bones };
   currentWorkspace = workspace;
   Object.assign(primary.state, { show_bones: true, ...overlay, ...workspaceOverlay[workspace] });
   const { shading, ...studio } = { shading: "solid", studiolight_background_alpha: 0, ...look, ...screenLook[name] };
   Object.assign(primary.state, studio);
   primary.setShading(shading);
+  lookThrough(primary, screenCamera[name] ?? throughCamera(viewportDock.place("viewport")));
   const tree = screenNodeTree[name];
   if (tree && tree !== nodeEditor.type) nodeEditor.setType(tree);
 }
@@ -854,7 +859,7 @@ viewportDock.setFactory("viewport", (host, id, place) => {
   Object.assign(view.state, look);
   if (shading) view.setShading(shading);
   else view.sync();
-  if (place?.space?.view_perspective === "CAMERA") {
+  if (throughCamera(place)) {
     view.enterCameraView();
     views.setInput(primary);
   }
@@ -1177,6 +1182,7 @@ function dispose() {
   clearTimeout(toastTimer);
 }
 for (const view of viewports()) if (input.views?.[view.id]) view.setLook(input.views[view.id]);
+if (!input.views && throughCamera(viewportDock.place("viewport"))) primary.enterCameraView();
 performance.mark("bl:viewport-running");
 bootStep("Drawing the first frame", 0.95);
 send("running", {});
