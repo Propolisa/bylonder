@@ -41,7 +41,6 @@ import { ID_RECALC_TRANSFORM, ID_RECALC_SHADING, ID_RECALC_SYNC_TO_EVAL, PROJECT
 import { differencesPBR } from './material/principled-gltf.js';
 import { drawnSlots } from './material/library.js';
 
-const ID_MC = 0x434d;
 const TRANSFORM = new Set(['location', 'rotation_mode', 'rotation_euler', 'rotation_quaternion', 'scale']);
 
 const V3D_AROUND = { BOUNDING_BOX_CENTER: 0, CURSOR: 1, INDIVIDUAL_ORIGINS: 2, MEDIAN_POINT: 3, ACTIVE_ELEMENT: 4 };
@@ -840,11 +839,10 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     if (diffs.length) throw new Error(`Babylon and Main differ after ${when}:\n  ${diffs.join('\n  ')}`);
   }
 
-  // A movie clip only an editor uses: a .blend of Blender's holds its editors, but not one written here, so a fake user
-  // keeps the clip and its tracks through the next save too.
-  function keepClips() {
-    for (const clip of blender.ids(ID_MC)) if (blender.users(clip) === 1) blender.setFakeUser(clip, true);
-  }
+  // The data-blocks only an editor shows: a .blend of Blender's holds its editors, but not one written here, so they are
+  // users of it while it is written.
+  let shownIds = () => [];
+  const writeFile = (...file) => blender.withUsers(shownIds(), () => blender.writeBlend(...file));
 
   const api = {
     blender,
@@ -974,10 +972,12 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       return fn();
     },
     // The scene as a .blend file (its bytes), written by Blender's writer from Main.
-    writeBlend: (filepath, kept) => { keepClips(); return api.withMeshes(() => blender.writeBlend(filepath, kept)); },
+    writeBlend: (filepath, kept) => api.withMeshes(() => writeFile(filepath, kept)),
+    // read(): the data-blocks the editors show.
+    showsIds(read) { shownIds = read; },
     // Main as a project saves it: meshes Babylon built keep their stand-ins as they are (the project's code builds them);
     // compressed for Auto Save.
-    projectBlend: (compress = false) => { flush(); keepClips(); return blender.writeBlend(PROJECT_BLEND, keptImages(), compress); },
+    projectBlend: (compress = false) => { flush(); return writeFile(PROJECT_BLEND, keptImages(), compress); },
     // A .blend's data read into Main and made Babylon's in `scene` (the view's adopt); returns the Babylon objects it
     // made and Blender's and Bylonder's warnings. Its scene settings and collections follow when the scene sync of the
     // world starts (ids.read).

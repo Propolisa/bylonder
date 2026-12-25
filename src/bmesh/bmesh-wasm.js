@@ -1,16 +1,19 @@
 // Blender's own code (tools/blender-port/wasm, built by wasm_module.py): Main (BlenderMain) and its operators, and
 // Mesh arrays extracted as Blender's draw cache extracts its buffers.
 import { gunzipSync } from 'fflate';
-import { instantiate, files, read } from '../port/wasm.js';
+import { files, instantiate, read } from '../port/wasm.js';
 import { DATAFILES } from './datafiles.js';
 import { createMesh } from '../blenkernel/mesh/mesh.js';
 import { BMESH_WASM } from './bmesh-module.js';
 import { ATTRIBUTE_TYPES, DOMAINS, MAIN_NAMES, moduleMesh } from './module-mesh.js';
 
-const { exports: x, threads, threadsError, workers } = await instantiate(BMESH_WASM);
+const datafile = async ([name, url]) => files.set(`/blender/datafiles/${name}`, new Uint8Array(await read(url)));
+const isCatalogs = ([name]) => name.endsWith('.cats.txt');
+// The Essentials' catalogs come with the module: Blender finds their folder and reads them once, for the first asset asked for.
+const [{ exports: x, threads, threadsError, workers }] = await Promise.all([instantiate(BMESH_WASM), ...DATAFILES.filter(isCatalogs).map(datafile)]);
 // Blender's datafiles (its Essentials asset libraries) at its system directory (ghost-paths.cc), read in once the module
 // starts; what reads assets (the asset menus, object.modifier_add_node_group) waits for them.
-export const datafiles = Promise.all(DATAFILES.map(async ([name, url]) => files.set(`/blender/datafiles/${name}`, new Uint8Array(await read(url)))));
+export const datafiles = Promise.all(DATAFILES.filter((file) => !isCatalogs(file)).map(datafile));
 const { withArrays, cString, withString, meshArrays, extractedMesh, attachedMesh, setModifiers, evaluateModifiers } = moduleMesh(x, createMesh);
 // A detached extraction ({counts, buffers}) as the Mesh it was; Blender's modifier stack on a Mesh (modifier-api.cc),
 // whose result's arrays are valid until the next evaluation, with each modifier's error or null.
@@ -476,6 +479,11 @@ export class BlenderMain {
   addWorld(name) { return withString(name, (p) => x.main_world_add(this.#context, p)) >>> 0; }
   removeID(id) { x.main_id_remove(this.#context, id); }
   users(id) { return x.id_users(id); }
+  // fn run with a user more for each of the data-blocks.
+  withUsers(ids, fn) {
+    ids.forEach((id) => x.id_users_add(id, 1));
+    try { return fn(); } finally { ids.forEach((id) => x.id_users_add(id, -1)); }
+  }
   setFakeUser(id, fake) { x.id_fake_user_set(id, fake); }
   fakeUser(id) { return !!x.id_fake_user(id); }
   get world() { return x.main_scene_world(this.#context) >>> 0; }

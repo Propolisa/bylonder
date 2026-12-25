@@ -88,7 +88,8 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
   const state = reactive({ revision: 0 });
   // The regions' elements by type, and the drawings of those Blender draws whole.
   const elements = {}, canvases = {};
-  // The layouts a drawn region's draw makes (the channel search row), drawn over it by the shared renderer.
+  // The layouts a drawn region's draw makes (the channel search row), drawn over it by the shared renderer, their items at
+  // the places Blender gave them.
   const laidOver = reactive({});
   // The text buttons being edited in the drawn regions (a channel's rename), which the page's field edits.
   const renames = reactive({});
@@ -290,9 +291,9 @@ export function mountBlenderArea(section, { uiType, header: headerHost, without 
     elements[type] = el;
   }) }, [renames[type] && renameField(type, renames[type]), ...(laidOver[type] ?? []).map(({ rect: [x0, , x1, y1], layout: trees, bottom }) => h('div', {
     class: 'bl-area-layout absolute z-1 flex items-center', style: { left: x0 + 'px', top: bottom - y1 + 'px', width: x1 - x0 + 'px' },
-  }, trees.map((tree) => h(BlockView, { tree, ui: regionUI(type) }))))]);
+  }, trees.map((tree) => h(BlockView, { tree: tree.kind === 'root' ? { ...tree, kind: 'placed' } : tree, ui: regionUI(type) }))))]);
   // A region of panels (ED_region_panels), a side one's with the tabs of its categories where it has some.
-  const panels = (type) => region(type, 'bl-ui relative flex min-w-0 flex-1 bg-region', () => {
+  const panels = (type) => region(type, ['bl-ui relative flex min-w-0 flex-1 bg-region', regionOf(type).edge === 'left' && 'bl-left-region flex-row-reverse'], () => {
     const laidOut = area.inContext(type, (C) => regionPanels(C));
     return regionOf(type).units && laidOut.categories?.length ? sidebarView(regionUI(type)) : [h('div', { class: 'min-w-0 flex-1 overflow-y-auto' }, [h(PanelsView, { panels: laidOut.panels, ui: regionUI(type) })])];
   });

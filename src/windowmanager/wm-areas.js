@@ -3,15 +3,17 @@
 // those, each laid out from its elements first, and they redraw the regions Blender tagged. What Blender leaves
 // unhandled goes to the page's keymaps with the area's own first (areaKeys).
 import { RGN_TYPE_HEADER, Window, configureWindow } from './wm-window.js';
-import { blenderMain, blenderModule, newOperator } from '../bmesh/bmesh-wasm.js';
-import { drawGestures } from './wm-gestures.js';
+import { blenderMain, blenderModule, datafiles, newOperator } from '../bmesh/bmesh-wasm.js';
 import { contextStruct, pointerOf } from '../python/bpy_rna.js';
+import { drawGestures } from './wm-gestures.js';
 import { provided } from '../port/wasm.js';
-import { moves, spaceOf } from './wm-operators.js';
+import { kw, moves, spaceOf } from './wm-operators.js';
 import './wm-clipboard.js';
 
 const hosts = new Set(), watchers = new Set(), layouts = new Set();
-let window = null, active = null, taken = null;
+let window = null, active = null, taken = null, pointer = [0, 0];
+// The pointer in the page where the window's last event had it.
+export const windowPointer = () => pointer;
 
 // host: { element, area, context: its context area (wm-operators.js inArea), layout(), redraw(regions),
 // finished(operators), ran?(): after an operator ended or went on in it, keys(event), button?(native): whether a press was
@@ -167,6 +169,7 @@ export function layoutAreas() {
 export function send(native, kind, data, strings) {
   active = hostOf(native);
   taken = native;
+  if (native.clientX !== undefined) pointer = [native.clientX, native.clientY];
   layoutAreas();
   if (kind === 'buttondown' && !modal && active.button?.(native)) return { redraw: [], finished: [], unhandled: [], popup: null, modal: false };
   // At the time the browser took the event, as GHOST's events carry the system's: a double click is timed by them.
@@ -185,6 +188,19 @@ export function ticking() {
     tick();
   });
 }
+// Blender's datafiles are read in as the page starts: an asset library an asset shelf listed before (a file that opens in
+// a paint mode) is listed again.
+datafiles.then(() => {
+  const main = blenderMain(), context = contextStruct();
+  for (const area of context.screen?.areas ?? []) {
+    const region = [...area.regions].find(({ type }) => type === 'ASSET_SHELF');
+    if (!region) continue;
+    const override = context.temp_override(kw({ area, region }));
+    override.__enter__();
+    try { if (main.poll('asset.library_refresh')) main.run('asset.library_refresh'); } finally { override.__exit__(null); }
+  }
+  ticking();
+});
 // The keymaps of the area an event Blender's window left unhandled came from.
 // By the event, not its target: a redraw replaces what a region drew, the element under the pointer with it.
 const ofArea = (event) => !!active && event.native === taken;

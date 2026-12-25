@@ -12,9 +12,9 @@ import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createHistory } from '../src/editors/undo/storage.js';
 import { projectState, openProject } from '../src/runtime/project-state.js';
 import { addModifier } from '../src/modifiers/stack.js';
-import { blendData, pointerStruct, structFind } from '../src/python/bpy_rna.js';
+import { blendData } from '../src/python/bpy_rna.js';
 import { files } from '../src/port/wasm.js';
-import { Window } from '../src/windowmanager/wm-window.js';
+import { keepAreas, shownIds } from '../src/editors/screen/area-settings.js';
 
 // The project's code: a Blender primitive, a mesh Babylon builds and an empty.
 function build() {
@@ -57,10 +57,13 @@ first.mainSync.run(() => first.mainSync.blender.run('object.transform_apply', { 
 first.mainSync.run(() => first.mainSync.blender.run('object.empty_add', { location: [0, 0, 4] }));
 cube.name = 'Box';
 history.commit();
-// A movie clip only an editor uses, which the project's .blend does not hold.
+// A movie clip and an image only editors use, which the project's .blend does not hold.
 files.set('/shot.bmp', new Uint8Array(4));
-const { blender } = first.mainSync, clipEditor = new Window(blender).area(20);
-pointerStruct(structFind('Area'), 0, clipEditor.pointer).spaces.active.clip = blendData(blender.C).movieclips.load('/shot.bmp');
+const { blender } = first.mainSync, data = blendData(blender.C);
+data.movieclips.load('/shot.bmp');
+data.images.new('Paper', 8, 8);
+keepAreas({ rendering: { image: { image: ['images', 'Paper'] } }, masking: { clip: { clip: ['movieclips', 'shot.bmp'] } } });
+first.mainSync.showsIds(shownIds);
 const saved = JSON.parse(JSON.stringify(projectState(first)));
 assert(saved.blend.length < 200000, `the .blend is ${saved.blend.length} characters`);
 
@@ -78,7 +81,8 @@ assert.deepEqual(second.mainSync.modifiers.of(named('Knot')).map((m) => m.type),
 assert(!named('Ball'), 'the deleted ball stays deleted');
 assert(named('Empty'), "the object Blender's code added");
 const { blender: opened } = second.mainSync;
-assert.deepEqual(opened.ids(0x434d).map((id) => [opened.name(id), opened.fakeUser(id)]), [['shot.bmp', true]], "the editor's clip, kept through the next save too");
+const only = (code) => opened.ids(code).map((id) => [opened.name(id), opened.users(id)]);
+assert.deepEqual([only(0x434d), only(0x4d49)], [[['shot.bmp', 0]], [['Paper', 0]]], "what only the editors show");
 assert.deepEqual(second.mainSync.check(), []);
 assert.equal(second.mainSync.blender.ids(0x424f).length, 3, 'Main holds the objects once');
 console.log('Project state: a saved .blend over the code-built scene keeps names, transforms, geometry, deletions and added objects');

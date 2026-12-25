@@ -64,9 +64,17 @@ const REGION_SETTINGS = {
   },
   view: {
     get: ({ type }, region) => (DRAWN.includes(type) ? withArrays([new Float32Array(VIEW_LENGTH)], ([p]) => (x.wm_region_view(region, p) ? plain(new Float32Array(x.memory.buffer, p >>> 0, VIEW_LENGTH)) : null)) : null),
-    set: (region, view) => withArrays([Float32Array.from(view)], ([p]) => x.wm_region_view_set(region, p)),
+    set: (region, view) => withArrays([Float32Array.from(view)], ([p]) => x.wm_region_view_set(pointer(contextStruct()), region, p)),
   },
   tab: { get: ({ type }, region) => (type === 'UI' && cString(x.wm_region_category(region))) || null, set: (region, tab) => withString(tab, (p) => x.wm_region_category_set(region, p)) },
+};
+
+// What RNA does not have of a space: where an Image Editor or a Movie Clip Editor shows its image, and the tab chosen in
+// a Properties editor.
+const offset = (area) => { const at = x.wm_area_offset(area) >>> 0; return at ? new Float32Array(x.memory.buffer, at, 2) : null; };
+const AREA_SETTINGS = {
+  offset: { get: (area) => plain(offset(area)), set: (area, value) => offset(area)?.set(value) },
+  tab: { get: (area) => { const tab = x.wm_area_tab(area); return tab < 0 ? null : tab; }, set: (area, tab) => x.wm_area_tab_set(area, tab) },
 };
 
 /** All of an area's settings: { path: value }, an array or a set of flags as a list. */
@@ -78,12 +86,14 @@ export function areaSettings(area) {
       if (value !== null) settings[`regions.${region.type}.${name}`] = value;
     }
   }
-  const at = x.wm_area_offset(pointer(area)) >>> 0;
-  if (at) settings.offset = plain(offset(at));
+  for (const [name, { get }] of Object.entries(AREA_SETTINGS)) {
+    const value = get(pointer(area));
+    if (value !== null) settings[name] = value;
+  }
+  // The tab shown, which `tab` gives where the context has it.
+  if ('tab' in settings) delete settings.context;
   return settings;
 }
-// Where an Image Editor or a Movie Clip Editor shows its image, which RNA does not have.
-const offset = (at) => new Float32Array(x.memory.buffer, at, 2);
 
 // `over`'s settings after those of `base` it leaves, in the order they are set: two settings of one thing (an Image
 // Editor's ui_mode and mode) end as `over` has it.
@@ -98,17 +108,17 @@ export const settingsBeside = (settings, base) => Object.fromEntries(Object.entr
  * have yet (a File Browser's before it read its folder, a 3D View's before it was laid out).
  */
 export function setAreaSettings(area, settings) {
-  const space = area.spaces.active, later = {};
-  for (const [path, value] of Object.entries(settings)) {
+  const space = area.spaces.active, later = {}, ofRegion = ([path]) => path.startsWith('regions.');
+  // The regions' last: the space's say which there are.
+  for (const [path, value] of Object.entries(settings).sort((a, b) => ofRegion(a) - ofRegion(b))) {
     const names = path.split('.'), name = names.pop();
     if (names[0] === 'regions') {
       const region = [...area.regions].find(({ type }) => type === names[1]);
       if (region) REGION_SETTINGS[name].set(pointer(region), value);
       continue;
     }
-    if (path === 'offset') {
-      const at = x.wm_area_offset(pointer(area)) >>> 0;
-      if (at) offset(at).set(value);
+    if (path in AREA_SETTINGS) {
+      AREA_SETTINGS[path].set(pointer(area), value);
       continue;
     }
     const owner = names.reduce((struct, key) => struct?.[key], space);
@@ -138,6 +148,12 @@ export function keptAreas() {
   for (const keep of shown.values()) keep();
   return kept;
 }
+
+// The collections whose data-blocks a space is a user of (screen_foreach_id_space).
+const USED = ['images', 'movieclips', 'masks', 'texts'];
+/** The data-blocks every screen's areas show, by address. */
+export const shownIds = () => [...new Set(Object.values(keptAreas()).flatMap((areas) => Object.values(areas)).flatMap((settings) => Object.values(settings))
+  .filter((value) => Array.isArray(value) && USED.includes(value[0])).map(([collection, name]) => blendData()[collection].get(name)).filter(Boolean).map(pointer))];
 
 /**
  * The settings of an area several screens share. Made for a new area, `inArea(fn)` running fn on it, it returns

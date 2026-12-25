@@ -276,7 +276,9 @@ assert.equal(objects(), before + 1, 'one duplicate');
 // Back on a screen it is as it was left there, also once a project gives the settings back.
 {
   const near = (a, b) => (Array.isArray(a) ? Array.isArray(b) && a.every((v, i) => near(v, b[i])) : typeof a === 'number' ? Math.abs(a - b) < 1e-4 : a === b);
-  const missing = (path, value) => (Array.isArray(value) && typeof value[0] === 'string') || /^context$|HUD|zoom_percentage|frame_current$/.test(path);
+  const missing = (path, value) => (Array.isArray(value) && typeof value[0] === 'string') || /HUD|zoom_percentage|frame_current$/.test(path);
+  // A view fitted to another size than the screen's region had (its width and height, area-settings.js).
+  const fitted = (path, value, got) => path.endsWith('.view') && !!got && [8, 9].some((i) => got[i] !== value[i]);
   const shared = {}, wrong = [], view = { viewmat: TOP.viewmat, winmat: TOP.winmat, persp: true };
   const areaOf = (uiType) => shared[uiType] ??= (() => {
     const { spacetype, subtype } = editorTypes().find((type) => type.uiType === uiType), area = window.area(spacetype, subtype);
@@ -287,10 +289,13 @@ assert.equal(objects(), before + 1, 'one duplicate');
     return made;
   })();
   for (const [template, workspaces] of Object.entries(screens)) for (const { name, areas } of workspaces) areas.forEach(({ ui_type, space = {} }, slot) => {
-    const uiType = ui_type === 'UV' ? 'IMAGE_EDITOR' : ui_type, { inArea, place } = areaOf(uiType);
+    const uiType = ui_type === 'UV' ? 'IMAGE_EDITOR' : ui_type, { area, inArea, place } = areaOf(uiType);
     place({ id: uiType, screen: `${template}:${name}:${slot}`, space });
+    // Its regions' polls and its refresh, which set a region up anew, leave them.
+    area.regionsShown(areaRegions(area.pointer).map(({ type }) => type));
+    area.refresh();
     const now = inArea(areaSettings);
-    for (const [path, value] of Object.entries(space)) if (!missing(path, value) && !near(value, now[path])) wrong.push([name, ui_type, path, value, now[path]]);
+    for (const [path, value] of Object.entries(space)) if (!missing(path, value) && !fitted(path, value, now[path]) && !near(value, now[path])) wrong.push([name, ui_type, path, value, now[path]]);
   });
   assert.deepEqual(wrong, [], 'an area takes what a screen gives it');
   const { inArea, place } = areaOf('DOPESHEET'), [first, second] = ['first', 'second'].map((screen) => ({ id: 'DOPESHEET', screen, space: { mode: 'ACTION' } }));

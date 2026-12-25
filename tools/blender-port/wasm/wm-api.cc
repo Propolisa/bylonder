@@ -251,9 +251,11 @@ EXPORT(wm_region_view) bool wm_region_view(const ARegion *region, float *view)
   std::copy_n(values, REGION_VIEW_LENGTH, view);
   return true;
 }
-/* Set, the region's next layout fits the view to its size as Blender fits a file's to the window (view2d_region_reinit). */
-EXPORT(wm_region_view_set) void wm_region_view_set(ARegion *region, const float *view)
+/* Set, the region's next layout fits the view to its size as Blender fits a file's to the window (view2d_region_reinit).
+ * The context's area polls its regions first: one its settings show now is set up anew (area_regions_poll). */
+EXPORT(wm_region_view_set) void wm_region_view_set(bContext *C, ARegion *region, const float *view)
 {
+  area_regions_poll(C, WM_window_get_active_screen(CTX_wm_window(C)), CTX_wm_area(C));
   View2D &v = region->v2d;
   v.cur = {view[0], view[1], view[2], view[3]};
   v.tot = {view[4], view[5], view[6], view[7]};
@@ -277,6 +279,17 @@ EXPORT(wm_area_offset) float *wm_area_offset(ScrArea *area)
   return area->spacetype == SPACE_IMAGE ? &reinterpret_cast<SpaceImage *>(space)->xof :
          area->spacetype == SPACE_CLIP  ? &reinterpret_cast<SpaceClip *>(space)->xof :
                                           nullptr;
+}
+/* A Properties editor's tab as it was chosen (mainbuser), -1 for another area: the editor shows another while its context
+ * has none of that kind (the Strip tab without a strip). */
+EXPORT(wm_area_tab) int wm_area_tab(const ScrArea *area)
+{
+  return area->spacetype == SPACE_PROPERTIES ? int(static_cast<const SpaceProperties *>(area->spacedata.first)->mainbuser) : -1;
+}
+EXPORT(wm_area_tab_set) void wm_area_tab_set(ScrArea *area, const int tab)
+{
+  SpaceProperties *space = static_cast<SpaceProperties *>(area->spacedata.first);
+  space->mainb = space->mainbuser = eSpaceButtons_Context(tab);
 }
 /* An area's tool of its mode, Blender's default at first (WM_toolsystem_refresh_screen_area). */
 EXPORT(wm_area_tool_ensure) void wm_area_tool_ensure(bContext *C, ScrArea *area)
@@ -361,8 +374,9 @@ EXPORT(wm_area_layout) void wm_area_layout(bContext *C, ScrArea *area, const int
     if (!polled.contains(region.regiontype)) {
       SET_FLAG_FROM_TEST(region.flag, !shown, RGN_FLAG_HIDDEN);
     }
-    region.runtime->visible = shown != nullptr;
-    if (!shown) {
+    /* One the page shows but has not sized yet is not hidden, but laid out only once it has a size. */
+    region.runtime->visible = shown && shown[2] > 0 && shown[3] > 0;
+    if (!region.runtime->visible) {
       /* As region_rect_recursive leaves a hidden region: no rectangle, so no event finds it. */
       BLI_rcti_init(&region.winrct, 0, 0, 0, 0);
       continue;
@@ -1128,7 +1142,7 @@ EXPORT(wm_region_prefsizex) int wm_region_prefsizex(ScrArea *area, int regiontyp
 }
 EXPORT(wm_region_is_overlap) bool wm_region_is_overlap(ScrArea *area, int regiontype) { return ED_region_is_overlap(area->spacetype, regiontype); }
 
-/* A region of an area drawn by its type's draw callback, then what operators draw over it in its pixels, as
+/* A region of an area laid out and drawn by its type's callbacks, then what operators draw over it in its pixels, as
  * ED_region_do_draw draws it (or by its overlay's, draw_overlay), with the area and region the context's as wm_draw.cc
  * draws them, recorded by region-draw.cc: returns the recording's JSON. */
 EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, int regiontype, bool overlay)
@@ -1142,6 +1156,9 @@ EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, in
   region->runtime->do_draw &= ~RGN_DRAW_NO_REBUILD;
   region_draw_begin(region->winx, region->winy);
   ui::theme::theme_set(area->spacetype, regiontype);
+  if (!overlay && region->runtime->type->layout) {
+    region->runtime->type->layout(C, region);
+  }
   (overlay ? region->runtime->type->draw_overlay : region->runtime->type->draw)(C, region);
   if (!overlay) {
     ED_region_pixelspace(region);

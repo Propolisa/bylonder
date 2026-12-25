@@ -5,6 +5,7 @@
 @source "./";
 @source "../../../coverage/";
 @source "../../space_node/";
+@source "../../screen/";
 @source "../layout-view.js";
 @source "../../space_buttons/";
 @source "../../space_userpref/";

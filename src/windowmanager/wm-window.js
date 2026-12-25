@@ -130,14 +130,15 @@ function contained(C, fn) {
 }
 export class Area {
   constructor(window, spacetype, subtype = -1) {
-    Object.assign(this, { window, pointer: areaNew(window.C, spacetype, subtype) });
+    Object.assign(this, { window, pointer: areaNew(window.C, spacetype, subtype), laidOut: new Set() });
   }
   // Its rectangle and those of the regions it shows ({ [regiontype]: rect }), in page pixels ({ x, y, width, height }
-  // from the page's top left); the regions left out are hidden.
+  // from the page's top left); the regions left out are hidden. `laidOut`: the types it last showed.
   layout(rect, regions = {}) {
     const entries = [[-1, rect], ...Object.entries(regions).map(([type, r]) => [Number(type), r])];
     const rects = Int32Array.from(entries.flatMap(([type, r]) => [type, r.x, r.y, r.width, r.height].map(Math.round)));
     withArrays([rects], ([p]) => x.wm_area_layout(this.window.C, this.pointer, p, entries.length));
+    this.laidOut = new Set(entries.map(([type]) => type));
   }
   // Of the region types given, those Blender shows by its own polls and flags (the asset shelf), which layout() then
   // lists as Blender shows them: { [regiontype]: height in pixels }.

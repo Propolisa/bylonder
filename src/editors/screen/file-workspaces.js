@@ -23,8 +23,6 @@ function newArea(shown) {
   area.layout(RECT, { [RGN_TYPE_WINDOW]: RECT });
   if (uiType === 'VIEW_3D') area.view3d = { viewmat: IDENTITY, winmat: IDENTITY, persp: true };
   area.refresh();
-  // A Properties editor lists only the tabs its context has, so its tab is always named.
-  delete first.context;
   made[uiType] = { ...Object.fromEntries(Object.entries(settings()).filter(([path]) => path.includes('.') && !path.startsWith('regions.'))), ...first };
   area.free();
   return made[uiType];

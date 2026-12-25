@@ -20,11 +20,18 @@ const { blenderWindow } = await import('../src/windowmanager/wm-areas.js');
 const { SPACE_VIEW3D, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER } = await import('../src/windowmanager/wm-window.js');
 const { regionLayout } = await import('../src/editors/interface/ui-tree.js');
 
-await datafiles;
 const { exports: x } = blenderModule;
 const main = blenderMain();
 setContextPointer(main.C);
 main.run('mesh.primitive_cube_add', {});
+// A view in a paint mode from the start (a file saved in one) shows its asset shelf before Blender's datafiles are in place.
+const view = blenderWindow().area(SPACE_VIEW3D), SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], narrow = { x: 0, y: 0, width: 200, height: 600 };
+view.layout(narrow, { 0: narrow });
+view.inContext(0, () => main.run('object.mode_set', { mode: 'SCULPT' }));
+const heights = view.regionsShown(SHELF);
+view.layout(narrow, { 0: narrow, ...Object.fromEntries(SHELF.map((type) => [type, { ...narrow, height: heights[type] }])) });
+view.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C));
+await datafiles;
 const MENU = 'OBJECT_MT_modifier_add_root_catalogs';
 const catalogs = () => (main.menu(MENU).text.match(/"menu":"OBJECT_MT_add_modifier_catalog_assets"/g) ?? []).length;
 
@@ -45,11 +52,6 @@ const times = `menu drawn in ${drawn.toFixed(0)} ms, catalogs listed after ${loa
 // An asset shelf's tiles get the previews saved with its brushes, a job's work; on one thread, where that job would end
 // before it is asked for any and start again at every redraw, a redraw loads one.
 const tick = async () => { blenderWindow().tick(); await new Promise((resolve) => setTimeout(resolve, 5)); };
-const view = blenderWindow().area(SPACE_VIEW3D), SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], narrow = { x: 0, y: 0, width: 200, height: 600 };
-view.layout(narrow, { 0: narrow });
-view.inContext(0, () => main.run('object.mode_set', { mode: 'SCULPT' }));
-const heights = view.regionsShown(SHELF);
-view.layout(narrow, { 0: narrow, ...Object.fromEntries(SHELF.map((type) => [type, { ...narrow, height: heights[type] }])) });
 const tilesOf = (node) => (node?.type === 'PREVIEW_TILE' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(tilesOf) : []);
 let tiles = [];
 for (const from = performance.now(); (!tiles.length || !tiles.every((tile) => tile.icon_pixels)) && performance.now() - from < 30000; await tick()) {

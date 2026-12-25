@@ -45,7 +45,7 @@ export function createView3DWindow({ views, context, wake, acted }) {
   watchRedraws(redrawn);
 
   const NOWHERE = { x: 0, y: 0, width: 0, height: 0 };
-  watchLayout(() => { for (const [view, a] of areas) if (views().includes(view)) area(view); else a.layout(NOWHERE); });
+  watchLayout(() => { for (const [view, a] of areas) if (views().includes(view)) area(view); else a.layout(NOWHERE, view.regions?.rects()); });
 
   // A view's area, laid out from the page (unless `layout` is false: as it last was).
   function area(view, layout = true) {

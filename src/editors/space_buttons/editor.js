@@ -37,9 +37,8 @@ export function mountProperties(host, { world, editor, history, systems, propert
   const space = () => pointerStruct(structFind('SpaceProperties'), 0, x.anim_area_space(area.pointer) >>> 0);
   const ob = () => editor.selection.active;
   const sync = world.mainSync;
-  // Its screen's settings, set once its tabs are laid out: Blender lists only those the context has.
   const settle = screenSettings((fn) => area.inContext(RGN_TYPE_WINDOW, (C) => withContextArea(C, fn)));
-  let unsettled = place;
+  if (place) settle(place);
 
   // Region sizes from the editor's own boxes, as the screen gives Blender's regions theirs.
   const size = { width: 300, height: 600, nav: 30, header: 26 };
@@ -105,14 +104,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
       sync?.flush();
       layout();
       const header = area.inContext(RGN_TYPE_HEADER, (C) => regionHeader(C)) ?? [];
-      const navigation = () => area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
-      let nav = navigation();
-      if (unsettled) {
-        settle(unsettled);
-        unsettled = null;
-        layout();
-        nav = navigation();
-      }
+      const nav = area.inContext(RGN_TYPE_NAV_BAR, (C) => regionPanels(C));
       const main = area.inContext(RGN_TYPE_WINDOW, (C) => regionPanels(C));
       const headerView = h('div', { class: 'bl-ui bl-properties-header flex min-w-0 flex-1 items-center' }, keepDrawn(drawnHeader, header, (trees) => trees.map((tree) => h(BlockView, { tree, ui: ui[RGN_TYPE_HEADER], header: true }))));
       const tab = space().context;
@@ -142,7 +134,7 @@ export function mountProperties(host, { world, editor, history, systems, propert
     refresh() { state.revision++; },
     context(id) { space().context = id; state.revision++; },
     // Another screen's settings (screen/dock.js).
-    place(at) { unsettled = at; state.revision++; },
+    place(at) { settle(at); state.revision++; },
     dispose() { settle.end(); unsubscribers.forEach((fn) => fn()); observer.disconnect(); app.unmount(); area.dispose(); },
   };
 }

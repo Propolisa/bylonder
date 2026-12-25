@@ -208,7 +208,7 @@ function number(b, env) {
   const value = b.rna ? Number(rnaValue(b)) : b.value ?? 0;
   const set = (v, finish) => (b.rna ? setRna(b, v, ui, finish) : (ui.inContext((C) => buttonValueSet(C, b, v)), ui.refresh()));
   return h(NumberField, {
-    modelValue: value, label: (b.text ?? '').replace(/:\s*$/, ''), item: b.rna?.index >= 0 ? itemChar(m, b.rna.index) : '', meta: m, disabled: b.disabled, inactive: b.inactive, class: W, style: alignedShape(b.aligned),
+    modelValue: value, label: (b.text ?? '').replace(/:\s*$/, ''), item: b.rna?.index >= 0 ? itemChar(m, b.rna.index) : '', meta: m, disabled: b.disabled, inactive: b.inactive, class: W, style: { ...alignedShape(b.aligned), ...(b.h < 1 && { height: `calc(var(--bl-row) * ${b.h})` }) },
     slider: b.type === 'NUMSLIDER', display: (v) => displayValue(m, v), editText: (v) => (unitOf(m) ? unitText(v, unitOf(m)) : String(Number(v.toFixed(6)))),
     parse: (text) => parseUnit(String(text).replace(/\s*(mm|W|kg|s|K|nm|Hz|px|%)\s*$/, ''), unitOf(m)),
     'onUpdate:modelValue': (v) => set(v, false), onCommit: () => ui.undoPush(b.tip || b.rna?.prop || 'Value', b),
@@ -289,9 +289,11 @@ function widgetNode(b, env) {
     case 'NUM': case 'NUMSLIDER': return number(b, env);
     case 'CHECKBOX': case 'CHECKBOX_N':
       return checkbox({ checked: !!b.selected, text: shown, ...common, onChange: () => press(b, ui) });
-    case 'TEXT': case 'TEXTBOX':
-      return withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, placeholder: b.placeholder, ...common, flat, editing: !!b.renaming || (ui.popup && !!b.activate_init),
+    case 'TEXT': case 'TEXTBOX': {
+      const field = withStyle(textField({ value: b.rna ? String(rnaValue(b) ?? '') : b.value ?? shown, iconName, placeholder: b.placeholder, ...common, flat, editing: !!b.renaming || (ui.popup && !!b.activate_init),
         onChange: (v) => (b.rna ? setRna(b, v, ui) : (ui.inContext((C) => buttonTextSet(C, b, v)), ui.refresh())) }));
+      return b.text_right ? cloneVNode(field, { class: 'bl-text-right' }) : field;
+    }
     case 'COLOR':
       return withStyle(colorSwatch({ value: buttonState(b), gamma: b.rna?.subtype === 'COLOR_GAMMA', ...common, onChange: (v, finish) => setArray(b, v, ui, finish) }));
     case 'MENU': case 'POPOVER': case 'BLOCK':

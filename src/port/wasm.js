@@ -34,6 +34,7 @@ const directories = new Set();
 // While Blender's File Browser shows the project's place at the root (windowmanager/wm-place.js), the root lists the
 // place's names only, not the module's own folders.
 export const shownAtRoot = new Set();
+const OWN_FOLDERS = new Set(['tmp', 'user']);
 
 // WASI errno values and file types (wasi_snapshot_preview1).
 const ESUCCESS = 0, EBADF = 8, EEXIST = 20, EINVAL = 28, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55;
@@ -234,7 +235,7 @@ function wasiFor(memory) {
       const name = path(at, length, dir).replace(/\/$/, '');
       if (files.has(name) || isDirectory(name)) return EEXIST;
       directories.add(name);
-      if (shownAtRoot.size && name.lastIndexOf('/') === 0) shownAtRoot.add(name.slice(1));
+      if (shownAtRoot.size && name.lastIndexOf('/') === 0 && !OWN_FOLDERS.has(name.slice(1))) shownAtRoot.add(name.slice(1));
       return ESUCCESS;
     },
     path_remove_directory(dir, at, length) {

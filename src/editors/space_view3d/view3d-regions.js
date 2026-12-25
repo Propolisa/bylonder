@@ -36,8 +36,8 @@ const SPACE_STATE = [
   ...['studio_light', 'studiolight_intensity', 'studiolight_background_alpha', 'studiolight_background_blur', 'studiolight_rotate_z',
     'use_studiolight_view_rotation', 'use_world_space_lighting', 'light', 'use_scene_world', 'use_scene_lights', 'use_scene_world_render',
     'use_scene_lights_render'].map((name) => [name, ['shading', name]]),
-  // Weight Paint's contours, and Edit Mode's curve handles and normals.
-  ...['show_wpaint_contours', 'display_handle', 'show_curve_normals', 'normals_length'].map((name) => [name, ['overlay', name]]),
+  // Weight Paint's contours, Edit Mode's curve handles and normals, and Material Preview's spheres.
+  ...['show_wpaint_contours', 'display_handle', 'show_curve_normals', 'normals_length', 'show_look_dev'].map((name) => [name, ['overlay', name]]),
 ];
 // A value Blender's enum does not list now is left as the space has it, as Python's `except TypeError` would: Rendered
 // shading is listed only for engines that draw the viewport (rna_3DViewShading_type_itemf), which Cycles here does not.
@@ -49,7 +49,7 @@ const assign = (owner, name, value) => {
   }
 };
 // Region flags follow the page's regions (rects()): only Blender's changes to them come back.
-const REGION_STATE = ['show_region_toolbar', 'show_region_ui', 'show_region_tool_header'];
+const REGION_STATE = { show_region_toolbar: RGN_TYPE_TOOLS, show_region_ui: RGN_TYPE_UI, show_region_tool_header: RGN_TYPE_TOOL_HEADER };
 
 // `area()` is the view's area in Blender's window, `scene` the scene's Main (main-sync.js), `ui` runs operators and names
 // their keys (menuUI), `changed()` redraws after an edit, which `undoPush(name)` records.
@@ -76,10 +76,9 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   const space = (layout) => area(layout).inContext(RGN_TYPE_WINDOW, () => contextStruct().space_data);
   // `synced`: each setting as the view and the space last agreed on it, so only what one side changed since goes to the
   // other: a button's edit of the space (set through RNA before the module runs) stays, and so does the view's own.
-  let laidOut = {}, synced = {};
+  const synced = {}, stateOf = (type) => view.state[Object.keys(REGION_STATE).find((key) => REGION_STATE[key] === type)];
   const toSpace = () => {
     const data = space();
-    laidOut = Object.fromEntries(REGION_STATE.map((key) => [key, data[key]]));
     for (const [key, path, out = (v) => v] of SPACE_STATE) {
       const owner = path.slice(0, -1).reduce((o, name) => o[name], data), value = out(view.state[key]);
       // A setting the view has not taken from the space yet is the space's.
@@ -91,7 +90,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
   const fromSpace = () => {
     const data = space(false);
     // Read first: a setting taken lays the page's regions out, which sets them.
-    const regions = Object.fromEntries(REGION_STATE.map((key) => [key, data[key]]));
+    const { laidOut } = area(false), regions = Object.entries(REGION_STATE).map(([key, type]) => [key, data[key], laidOut.has(type)]).filter(([, shown, was]) => shown !== was);
     for (const [key, path, , back = (v) => v] of SPACE_STATE) {
       const raw = path.reduce((o, name) => o[name], data), value = back(raw);
       // An enum whose items are not there yet (the studio lights, before their files are) reads as ''.
@@ -100,7 +99,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
       if (value !== view.state[key]) (key === 'shading' ? view.setShading(value) : key === 'use_compositor' ? view.setCompositor(value)
         : key.startsWith('use_scene_') ? view.setSceneLighting(key, value) : (view.state[key] = value));
     }
-    for (const key of REGION_STATE) if (regions[key] !== laidOut[key]) view.state[key] = regions[key];
+    for (const [key, shown] of regions) view.state[key] = shown;
     view.sync?.();
   };
 
@@ -110,7 +109,7 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     toSpace();
     put(() => {
       const data = space(false);
-      for (const key of REGION_STATE) laidOut[key] = view.state[key] = data[key];
+      for (const key of Object.keys(REGION_STATE)) view.state[key] = data[key];
       fromSpace();
     });
   };
@@ -191,6 +190,10 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     mount(shelfMain, RGN_TYPE_ASSET_SHELF, () => shelfRegion(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C))),
   ];
 
+  // Blender lays the regions out for the view's size.
+  const sized = new ResizeObserver(() => draw());
+  sized.observe(view.canvas);
+
   // Draws every region again, or those of `tagged` (region types Blender's listeners tagged) unless one of them is one
   // Blender shows itself, which follow every redraw.
   function draw(tagged = null) {
@@ -200,12 +203,14 @@ export function createRegions({ view, area, scene, ui, changed, undoPush }) {
     if (!tagged || tagged.some((type) => POLLED.includes(type))) state.revision++;
     else for (const type of tagged) state.tagged[type]++;
   }
-  // The regions' rectangles in the page, for the view's area (the regions not shown are hidden there).
-  const shownHeader = () => headerRegion.isConnected && headerRegion.clientWidth > 0 && { [RGN_TYPE_HEADER]: headerRect(headerRegion) };
-  const rects = () => Object.assign(Object.fromEntries([[RGN_TYPE_TOOL_HEADER, toolHeader], [RGN_TYPE_UI, sidebar], [RGN_TYPE_TOOLS, view.toolbar?.el], [RGN_TYPE_HUD, hud],
+  // The regions' rectangles in the page, for the view's area (the regions not listed are hidden there): those the view's
+  // state shows, whether the page has sized them yet or not, and the others the page shows.
+  const rectOf = (type, el) => (type === RGN_TYPE_HEADER ? headerRegion.isConnected && headerRegion.clientWidth > 0 && headerRect(headerRegion) : el?.getBoundingClientRect()) || new DOMRect();
+  const rects = () => Object.fromEntries([[RGN_TYPE_HEADER, headerRegion], [RGN_TYPE_TOOL_HEADER, toolHeader], [RGN_TYPE_UI, sidebar], [RGN_TYPE_TOOLS, view.toolbar?.el], [RGN_TYPE_HUD, hud],
     [RGN_TYPE_ASSET_SHELF, shelfMain], [RGN_TYPE_ASSET_SHELF_HEADER, shelfHeader]]
-    .filter(([, el]) => el)
-    .filter(([, el]) => !el.hidden && !el.parentElement?.hidden && el.isConnected).map(([type, el]) => [type, el.getBoundingClientRect()])
-    .filter(([, r]) => r.width && r.height).map(([type, r]) => [type, { x: r.left, y: r.top, width: r.width, height: r.height }])), shownHeader());
-  return { header: headerRegion, over: [toolHeader, sidebar, shelf, hud, tabs], placeRedo, draw, rects, place, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf, hud, tabs].forEach((el) => el.remove()); } };
+    .map(([type, el]) => [type, rectOf(type, el), stateOf(type)]).filter(([, r, shown]) => shown ?? (r.width && r.height))
+    .map(([type, { x, y, width, height }]) => [type, { x, y, width, height }]));
+  // What the regions at the right and the bottom cover of the view, in pixels.
+  const covered = () => ({ right: sidebar.hidden ? 0 : sidebar.offsetWidth, bottom: shelf.hidden ? 0 : shelf.offsetHeight });
+  return { header: headerRegion, over: [toolHeader, sidebar, shelf, hud, tabs], placeRedo, draw, rects, place, covered, blenderUI: blenderUI(RGN_TYPE_WINDOW), dispose: () => { sized.disconnect(); apps.forEach((app) => app.unmount()); [headerRegion, toolHeader, sidebar, shelf, hud, tabs].forEach((el) => el.remove()); } };
 }

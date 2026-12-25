@@ -411,6 +411,7 @@ EXPORT(view3d_colors) void view3d_colors(const bContext *C, float *out)
 {
   const Scene *scene = CTX_data_scene(C);
   const View3D *v3d = CTX_wm_view3d(C);
+  theme::theme_set(SPACE_VIEW3D, RGN_TYPE_WINDOW);
   ED_view3d_background_color_get(scene, v3d, out);
   ED_view3d_text_colors_get(scene, v3d, out + 3, out + 7);
 }

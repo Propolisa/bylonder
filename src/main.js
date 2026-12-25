@@ -35,7 +35,7 @@ import * as BABYLON from "@babylonjs/core";
 import "./style.css";
 import "./theme.css";
 import "./editors/space_view3d/viewport.css";
-import { keepAreas, keptAreas } from "./editors/screen/area-settings.js";
+import { keepAreas, keptAreas, shownIds } from "./editors/screen/area-settings.js";
 import { createViewportOverlays, createViewportStatus } from "./editors/space_view3d/viewport-ui.js";
 import { createViews } from "./editors/space_view3d/views.js";
 import { rememberLowLatency } from "./render/low-latency.js";
@@ -610,6 +610,7 @@ const tools = createView3DTools({
 // Blender's Main, which owns the scene and its undo, drawn by Babylon (blenkernel/main-sync.js, main-view.js). As in
 // Blender, an edit is an undo step (the history's), not an evaluation, which drawing and selecting cause too.
 world.mainSync = createMainSync({ rna: blenderRNA, ids: animation.ids });
+world.mainSync.showsIds(shownIds);
 engine.onContextRestoredObservable.add(() => world.mainSync.redrawAll());
 // The video edit is kept with the action, with the scene data, and in Main's scene
 // as a custom property, so a .blend carries it too.

@@ -28,7 +28,8 @@ const templates = ["Sculpting", "Storyboarding", "VFX", "Video_Editing"].map((na
   ({ id: `template-${name.toLowerCase().replace("_", "-")}`, title: name.replace("_", " "), template: true, files: () => startupFiles(name) }));
 
 // Blender's default workspaces with their object modes (startup.blend's WorkSpace.object_mode). A workspace's third item
-// is where its 3D View's overlay starts other than Blender's default (View3DOverlay settings).
+// is where its 3D View's overlay starts other than Blender's default (View3DOverlay settings), its fourth its areas where
+// they are a file's, its fifth whether it shows the status bar.
 export const GENERAL = [["Layout", "OBJECT"], ["Modeling", "EDIT"], ["Sculpting", "SCULPT"], ["UV Editing", "EDIT"], ["Texture Paint", "TEXTURE_PAINT"], ["Shading", "OBJECT"],
   ["Animation", "POSE"], ["Rendering", "OBJECT"], ["Compositing", "OBJECT"], ["Geometry Nodes", "OBJECT"], ["Scripting", "OBJECT"]];
 // A character's rig drawn only where it is posed: Layout's Overlays > Bones off, Animation's on.
@@ -92,5 +93,5 @@ export const examples = [
   { id: "arrays", title: "Spiral Stair" },
   { id: "animation", title: "Keyframe Animation" },
   // An application template: its startup file and workspaces (File > New > 2D Animation).
-  { id: "2d-animation", title: "2D Animation", template: true, workspaces: [["2D Animation", "PAINT_GREASE_PENCIL"], ["2D Full Canvas", "PAINT_GREASE_PENCIL"]] },
+  { id: "2d-animation", title: "2D Animation", template: true, workspaces: [["2D Animation", "PAINT_GREASE_PENCIL"], ["2D Full Canvas", "PAINT_GREASE_PENCIL", {}, undefined, false]] },
 ].map((example) => ({ ...example, files: () => files(example.id) })).concat(templates);

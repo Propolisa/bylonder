@@ -11,6 +11,7 @@ import { report } from "../windowmanager/wm-reports.js";
 import { fileWorkspaces } from "../editors/screen/file-workspaces.js";
 import { createLight } from "../blenkernel/light/light-home.js";
 import { createWorld } from "../blenkernel/scene/world.js";
+import { datafiles } from "../bmesh/bmesh-wasm.js";
 export function createSDK(base, overrides, onChange, onAnimationChange = () => {}, onFileWorkspaces = () => {}) {
   const animation = createAnimationModel(onAnimationChange);
   const properties = [];
@@ -78,7 +79,8 @@ export function createSDK(base, overrides, onChange, onAnimationChange = () => {
     // A .blend file of the project opened into a scene (File > Open): Blender's reader puts its data in Main and the
     // scene sync makes it Babylon's (main-sync.js readBlend). What Bylonder cannot show is reported to the Info editor.
     async openBlend(path, scene) {
-      const bytes = new Uint8Array(await (await fetch(this.asset(path))).arrayBuffer());
+      // With Blender's Essentials, which a file's brushes are links to.
+      const [buffer] = await Promise.all([fetch(this.asset(path)).then((response) => response.arrayBuffer()), datafiles]), bytes = new Uint8Array(buffer);
       const sync = createMainSync({ rna: createRNA({ world: { scene, objects: [] } }), ids: animation.ids });
       try {
         const { nodes, warnings } = sync.readBlend(bytes, scene);

@@ -1515,6 +1515,8 @@ EXPORT(main_world_add) World *main_world_add(BlenderMain *ctx, const char *name)
 }
 EXPORT(main_id_remove) void main_id_remove(BlenderMain *ctx, ID *id) { BKE_id_delete(ctx->bmain, id); }
 EXPORT(id_users) int id_users(const ID *id) { return id->us; }
+/* Counts `count` more users (or fewer) while a file is written. */
+EXPORT(id_users_add) void id_users_add(ID *id, const int count) { id->us += count; }
 EXPORT(id_fake_user) bool id_fake_user(const ID *id) { return ID_FAKE_USERS(id); }
 EXPORT(id_fake_user_set) void id_fake_user_set_export(ID *id, bool fake)
 {
