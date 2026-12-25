@@ -559,7 +559,7 @@ export function createMainView(state) {
   // which Blender's notifiers carry, not its tags. Materials, worlds, armatures and the scene are drawEvaluated's, by
   // their tags. Navigation tags nothing, so it reads nothing. `moving`: a transform moved elements of an edit mesh,
   // which kept its topology and selection.
-  function view({ moving: transforming = false } = {}) {
+  function view({ moving: transforming = false, loaded = false } = {}) {
     let updates = new Map(), sceneUpdated = false;
     moving = transforming;
     state.applying = true;
@@ -598,10 +598,11 @@ export function createMainView(state) {
           if (entry.type === 'MESH') displayAs(node, idStruct(ob).display_type);
           extraDisplay(entry);
         }
-        // A stand-in Blender's code changed becomes Main's; one an undo step read again stays Babylon's.
+        // A stand-in Blender's code changed becomes Main's; one an undo step read again (`loaded`) stays Babylon's.
+        const babylons = loaded && !entry.owned && blender.property(ob, PROPERTIES.standin) === '1';
         const changed = ((tags.object | tags.data) & ID_RECALC_GEOMETRY) || (entry.owned && tags.data & ID_RECALC_SYNC_TO_EVAL) || sculpted(entry, tags.object);
         if (entry.type === 'MESH' && drawEditMode(entry)) continue;
-        if (changed && entry.type === 'MESH') keepMesh(entry, blender);
+        if (entry.type === 'MESH' && changed && !babylons) keepMesh(entry, blender);
         // A curve's or text's edit data is ahead of its recipe until the mode is left.
         else if ((changed || left) && entry.type !== 'ARMATURE' && mode !== 'EDIT') drawData(entry);
       }

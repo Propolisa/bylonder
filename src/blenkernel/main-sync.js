@@ -746,7 +746,7 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
   function undoLoad(step) {
     if (!blender.undoLoad(step)) return false;
     relink();
-    api.view();
+    api.view({ loaded: true });
     return true;
   }
   // The records of what an undo step's Main read again at another address (an ID it brought back), found again by
@@ -894,7 +894,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
       if (draw) mainView.drawEvaluated({ scene: true });
     },
     // Blender's undo stack, started from Main as it is (the scene's first state), its steps pushed and loaded.
-    undoInit: () => { flush(); blender.undoInit(); },
+    // From the scene with its stand-ins filled: a mesh Blender's code changes since is Main's in every step.
+    undoInit: () => { flush(); fillStandins(); blender.undoInit(); },
     undoPush,
     undoLoad,
     check,
