@@ -8,8 +8,9 @@ import { OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
 import { createModifierSystem } from '../src/modifiers/stack.js';
 import { createAnimationModel } from '../src/blenkernel/animation/model.js';
 import { contextStruct, idStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
+import { buttonsOf } from '../src/editors/space_node/node-drawing.js';
 import { Window, loadKeyconfig, RGN_TYPE_WINDOW, RGN_TYPE_HEADER, RGN_TYPE_TOOLS, RGN_TYPE_FOOTER } from '../src/windowmanager/wm-window.js';
-import { regionPanels } from '../src/editors/interface/ui-tree.js';
+import { buttonPress, regionPanels } from '../src/editors/interface/ui-tree.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { sceneMain } from './scene-main.js';
 import { ID_MA } from '../src/blenkernel/main-view.js';
@@ -120,4 +121,14 @@ assert.match(footer(), /Rows: 8 /, "the cube's eight vertices");
 python(() => { spreadsheet().attribute_domain = 'FACE'; });
 area.draw(RGN_TYPE_WINDOW);
 assert.match(footer(), /Rows: 6 /, 'and its six faces');
+// The item under the mouse stays when its region is drawn again: the layout names it, and a press takes it.
+const domains = () => area.inContext(RGN_TYPE_TOOLS, (C) => regionPanels(C)).panels.flatMap((p) => p.parts.flatMap(({ layout }) => buttonsOf(layout))).filter(({ type, text }) => type === 'VIEW_ITEM' && text);
+for (let y = 40; y < 480; y += 11) {
+  window.event('pointermove', [60, y]);
+  python(() => { spreadsheet().attribute_domain = 'FACE'; });
+  domains();
+  const [vertex] = domains();
+  area.inContext(RGN_TYPE_TOOLS, (C) => buttonPress(C, vertex));
+  assert.equal(python(() => spreadsheet().attribute_domain), 'POINT', `the vertices' item with the mouse at ${y}`);
+}
 console.log('Spreadsheet and Geometry Nodes: a modifier from New, its instances and point cloud as thin instances, an input from Group Input, the evaluated and original data by component and domain');

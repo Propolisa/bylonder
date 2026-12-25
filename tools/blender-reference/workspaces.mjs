@@ -58,7 +58,7 @@ function readScreen() {
     const regions = Object.fromEntries([["HEADER", leaf.querySelector(".dock-heading")], ...Object.entries(REGIONS).map(([type, selector]) => [type, [...content.querySelectorAll(selector)].find(shown)])].filter(([, element]) => shown(element)));
     const panels = [...content.querySelectorAll(".bl-panel[data-blender], .bl-panel-plain[data-blender]")].filter(shown).map((element) => [element.dataset.blender, !element.classList.contains("bl-panel") || element.classList.contains("is-open"), element]);
     const inside = (type) => panels.filter(([, , element]) => (type ? regions[type]?.contains(element) : !["UI", "NAVIGATION_BAR"].some((side) => regions[side]?.contains(element)))).map(([id, open]) => [id, open]);
-    const tabs = [...content.querySelectorAll("[role=tab]")].filter(shown);
+    const tabs = [...content.querySelectorAll("[role=tab]")].filter((tab) => shown(tab) && !tab.closest(".bl-asset-shelf"));
     const canvas = [...content.querySelectorAll("canvas")].filter(shown).some((each) => { const [, , w, h] = rect(each), [, , cw, ch] = rect(content); return w * h > 0.4 * cw * ch; });
     return {
       section: leaf.dataset.section, rect: rect(leaf), babylon: canvas,

@@ -159,6 +159,30 @@ extern "C" int2 WRAP(__wrap_, RESOLVE)(Block *block)
   return WRAP(__real_, RESOLVE)(block);
 }
 
+static void button_replace(Node &node, const Button *from, Button *to)
+{
+  if (node.but == from) {
+    node.but = to;
+  }
+  for (Node &child : node.children) {
+    button_replace(child, from, to);
+  }
+}
+
+#define REPLACE _ZN7blender2ui28button_group_replace_but_ptrEPNS0_5BlockEPKNS0_6ButtonEPS3_
+extern "C" void WRAP(__real_, REPLACE)(Block *block, const Button *from, Button *to);
+/* port-override: an active button (one under the mouse) stays when its block is drawn again, and the new one goes
+ * (but_update_from_old_block): the layouts recorded follow. */
+extern "C" void WRAP(__wrap_, REPLACE)(Block *block, const Button *from, Button *to)
+{
+  if (auto found = recorded.find(block); found != recorded.end()) {
+    for (Root &root : found->second) {
+      button_replace(root.node, from, to);
+    }
+  }
+  WRAP(__real_, REPLACE)(block, from, to);
+}
+
 namespace blender::ui {
 
 /* JSON. */
@@ -472,6 +496,13 @@ static void button_json(std::ostringstream &out, Button *but)
       key(out, "placeholder");
       quote(out, placeholder);
     }
+  }
+  /* A unit of the button's own, which takes precedence over its property's. */
+  if (but->unit_type) {
+    const char *unit = "";
+    RNA_enum_identifier(rna_enum_property_unit_items, button_unit_type_get(but), &unit);
+    key(out, "unit");
+    quote(out, unit);
   }
   /* A grid view's preview item's name, which its tile shows (or its tooltip, where the tile hides it). */
   if (but->type == ButtonType::ViewItem) {

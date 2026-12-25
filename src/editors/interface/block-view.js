@@ -197,9 +197,9 @@ export function openPopover(load, regionUI, at, closeOnPress = false) {
 // The RNA property a number button edits, as the interface shows it: its type, subtype, unit and precision as Blender
 // defines it for the data (ui-tree.cc), over the static description.
 const meta = (b) => {
-  if (!b.rna) return { type: 'F' };
+  if (!b.rna) return { type: 'F', unit: b.unit };
   const { type, subtype, unit, precision } = b.rna;
-  return { ...rnaProperty(b.rna.owner, b.rna.prop), ...(type && { type, subtype, unit, precision }) };
+  return { ...rnaProperty(b.rna.owner, b.rna.prop), ...(type && { type, subtype, unit: b.unit ?? unit, precision }) };
 };
 const unitOf = (m) => (m.unit === 'LENGTH' ? 'length' : m.unit === 'ROTATION' ? 'angle' : null);
 
