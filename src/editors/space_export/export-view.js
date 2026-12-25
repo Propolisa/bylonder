@@ -55,12 +55,12 @@ export function createExportEditor({ world, run: files, codeError, fullscreen, h
     const saved = savedArea(id);
     const area = reactive({ id, mode: MODE_IDS.includes(saved.mode) ? saved.mode : hasGameCode ? 'GAME' : 'PACKAGE', live: saved.live ?? true, controls: saved.controls ?? false, outside: false });
     // The mode's view, which a mode switch replaces (the area redraws with it).
-    const current = shallowRef(null), options = {}, entry = { area, window: null, get view() { return current.value; } };
+    const current = shallowRef(null), options = {}, live = () => area.live, entry = { area, window: null, get view() { return current.value; } };
     const make = () => {
       entry.view?.dispose();
       for (const key of Object.keys(options)) delete options[key];
       Object.assign(options, optionsOf(area));
-      current.value = area.mode === 'GAME' ? createGameMode({ world, options, code, assets, fullscreen: () => fullscreen?.(id) }) : createPackageMode(section, { world, options });
+      current.value = area.mode === 'GAME' ? createGameMode({ world, options, live, code, assets, fullscreen: () => fullscreen?.(id) }) : createPackageMode(section, { world, options, live });
       if (area.mode === 'PACKAGE') entry.view.regenerate();
     };
     make();

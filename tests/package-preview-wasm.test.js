@@ -10,10 +10,10 @@ import { openExample } from './open-example.js';
 
 const { world, sync } = openExample('rigged-character');
 sync.view();
-let page = null, written = null;
+let page = null, written = null, live = true, set = [];
 const statuses = [];
 const preview = createPackagePreview({
-  world, idle: (run) => run(), report: (status) => statuses.push(status),
+  world, live: () => live, set: (changes) => set.push(...changes), idle: (run) => run(), report: (status) => statuses.push(status),
   publish: async ({ files }) => { written = writePackage(files); return written.url; },
   post: (patch) => { page = page.then((blend) => blend.patch(patch)); },
 });
@@ -40,6 +40,13 @@ assert.equal(key(), at, 'an undo reaches it too');
 preview.changed();
 await preview.settled();
 assert.equal(statuses.at(-1), 'Up to date', 'an export that changes nothing sends nothing');
+
+// A Static area holds its page through an edit.
+live = false;
+set = [];
+blendData().objects.get('Key').location[0] += 0.5;
+sync.undoPush('Move held');
+assert.deepEqual(set, [], 'an edit sets nothing on the page of an area that is not live');
 written.remove();
-console.log('Package preview: Reload loads the export; each edit and undo reaches the page as a patch');
+console.log('Package preview: Reload loads the export; each edit and undo reaches the page as a patch, none a Static area\'s');
 process.exit(0);

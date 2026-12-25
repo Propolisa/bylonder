@@ -10,15 +10,15 @@ import { publishedBabylon } from '../../io_scene_babylon/babylon-sources.js';
 import { publishFiles, removeRun } from '../../workspace/module-host.js';
 import { watchShown } from '../screen/area-shown.js';
 
-/** `options`: the area's export options (export-view.js), read at each export. */
-export function createPackageMode(section, { world, options }) {
+/** `options`: the area's export options (export-view.js), read at each export; `live()`: whether the page takes edits. */
+export function createPackageMode(section, { world, options, live }) {
   const state = reactive({ url: '', status: '', busy: false });
   // Pages exported before the one shown: their files go once the new page is ready, as the old one may still be loading.
   const retired = [];
   const removeRetired = () => retired.splice(0).forEach((url) => removeRun(url.slice(0, url.lastIndexOf('/') + 1)));
   const channel = `bylonder-package-view:${crypto.randomUUID()}`, patches = new BroadcastChannel(channel);
   const preview = createPackagePreview({
-    world, options, report: (status) => { state.status = status; },
+    world, options, live, report: (status) => { state.status = status; },
     set: (changes) => patches.postMessage({ set: changes }),
     // A patch in doubt: the page is exported again and loaded fresh.
     post: (patch, fresh) => (fresh ? regenerate() : patches.postMessage({ patch })),

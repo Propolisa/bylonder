@@ -44,9 +44,10 @@ const CUSTOM = /\["(?:[^"\\]|\\.)*"\]$/;
  * `publish(made, state)` puts an export (exportPackage's, its tables `state`) where the page loads it and gives the
  * page's URL; `set(changes)` sets controls (`[path, value]` pairs) on the runs where they differ; `post(patch, fresh)`
  * sends a patch to the runs, `fresh` when they load the package fresh at it instead; `idle(run)` runs once the app is
- * idle; `report(status)` tells what the view shows.
+ * idle; `report(status)` tells what the view shows; `live()` whether it takes edits, or holds what it
+ * loaded.
  */
-export function createPackagePreview({ world, options = {}, publish, post, set = () => {}, idle = (run) => setTimeout(run, 400), report = () => {} }) {
+export function createPackagePreview({ world, options = {}, publish, post, set = () => {}, idle = (run) => setTimeout(run, 400), report = () => {}, live = () => true }) {
   let last = null, controls = liveControls({ tables: {} }), changes = 0, queued = false, shown = false, exporting = false, sending = Promise.resolve();
   // An edit made while the first export ran (it yields as it goes), which that export may have read in part.
   let editedFirst = false;
@@ -65,6 +66,7 @@ export function createPackagePreview({ world, options = {}, publish, post, set =
   // The controls of the updated IDs whose values differ from what the runs show: set on the runs, and exported at once
   // where one is remade, not set.
   const setChanged = (pointers) => {
+    if (!live()) return;
     const changes = [...pointers].flatMap((pointer) => controls.byID.get(keyOfPointer(pointer)?.replace(/@.*$/, '')) ?? [])
       .map((path) => [path, controlValue(path)]).filter(([path, value]) => value !== undefined && value !== controls.values.get(path));
     if (!changes.length) return;

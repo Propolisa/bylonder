@@ -30,8 +30,9 @@ const sources = import.meta.glob(['../../io_scene_babylon/runtime/**/*.js', '../
 const havok = () => import('@babylonjs/havok').then((m) => m.default());
 const appModule = (source) => (source === '@babylonjs/core' ? core : sources[`../../${source}`]());
 
-/** `options`: the area's export options (export-view.js), read at each export; `code` and `assets`: the project's. */
-export function createGameMode({ world, options, code, assets, fullscreen }) {
+/** `options`: the area's export options (export-view.js), read at each export; `live()`: whether the game takes edits;
+ * `code` and `assets`: the project's. */
+export function createGameMode({ world, options, live, code, assets, fullscreen }) {
   const state = reactive({ status: '', shared: '', busy: false, running: false, paused: false, evaluation: exportEvaluation(world) });
   // Each run draws on a canvas of its own, so a stopped run's drawing context goes with it.
   const newCanvas = () => {
@@ -112,7 +113,7 @@ export function createGameMode({ world, options, code, assets, fullscreen }) {
   // A run loaded fresh from the last export, with the values set since it (an edit made while it ran): the scene as it is now.
   const freshRun = async () => { await game.reset(preview.state); game.set(preview.values); hold(''); };
   const preview = createPackagePreview({
-    world, options, report,
+    world, options, live, report,
     publish: async (made, tables) => {
       const next = await publishFiles(await packagedFiles(made.files, options));
       if (base) await removeRun(base);
