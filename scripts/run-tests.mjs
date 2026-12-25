@@ -48,10 +48,14 @@ const declaredLimit = (test) => Number(/^\/\/ Time limit: (\d+) s/.exec(readFile
 const limitOf = (test) => (times[test] ? Math.max(300, declaredLimit(test), 2 * times[test]) : Math.max(900, declaredLimit(test))) * 1000;
 
 let started = 0;
+const children = new Set();
+// Stopped itself, the run takes its tests along, which run in process groups of their own.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { children.forEach(stop); process.exit(1); });
 const run = (test) => new Promise((resolve) => {
   const peakFile = join(tmpdir(), `test-peak-${process.pid}-${started++}`);
   const env = { ...process.env, TEST_PEAK_FILE: peakFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} ${preload}`.trim() };
   const start = performance.now(), child = spawn(process.execPath, [test], { stdio: ['ignore', 'pipe', 'pipe'], env, detached: POSIX });
+  children.add(child);
   let output = '';
   const timer = setTimeout(() => { output += `\nstopped after ${limitOf(test) / 1000} s\n`; stop(child); }, limitOf(test));
   child.stdout.on('data', (d) => { output += d; });
@@ -59,6 +63,7 @@ const run = (test) => new Promise((resolve) => {
   // A process the test started that outlives it keeps its output open: the test ends when its own process does.
   child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 2000).unref());
   child.on('close', (exit) => {
+    children.delete(child);
     clearTimeout(timer);
     const code = exit ?? 1; // null: killed
     resolve({ test, code, output, seconds: (performance.now() - start) / 1000, mb: readPeak(peakFile) });
