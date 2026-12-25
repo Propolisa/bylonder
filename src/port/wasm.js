@@ -390,7 +390,7 @@ export const threadImports = (memory, threads, spawn, own, { buffer, slot, notif
 
 function stopped(memory, message) {
   const bytes = new Uint8Array(memory.buffer, message >>> 0, 1020).slice();
-  throw Error(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
+  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
 }
 // Throws what stopped a thread of Blender's that trapped, for a loop that polls a job's thread without waiting on it.
 export function checkThreads(exports) {

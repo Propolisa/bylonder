@@ -396,7 +396,7 @@ var logged = /* @__PURE__ */ new Set();
 var reached = null;
 var gap = (name) => {
   if (reached) {
-    reached.add(name);
+    reached(name);
     return 0;
   }
   if (!logMissing) throw new Error(`Blender's ${name} is not in this WebAssembly module`);
@@ -494,7 +494,7 @@ var compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, compileK
 var env = (memory, threads, own = {}) => memory ? new Proxy({}, { get: (_, name) => ({ memory, hardware_threads: () => threads(), ...own })[name] ?? missing[name] }) : missing;
 function stopped(memory, message) {
   const bytes = new Uint8Array(memory.buffer, message >>> 0, 1020).slice();
-  throw Error(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
+  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
 }
 async function instantiate(url, threads = hardwareThreads(), options) {
   const { module, memory: limits } = await compile(url);

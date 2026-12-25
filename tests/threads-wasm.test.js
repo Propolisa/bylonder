@@ -23,6 +23,9 @@ for (const [what, file] of [['fails to load', worker('throw Error("no module")')
 assert.ok(threaded.exports.threads_local_destructed(), "a thread's thread_local destructors run when it ends");
 // A thread that stops on a trap while the page waits for it: the page's call throws what stopped it instead of waiting
 // forever.
-assert.throws(() => threaded.exports.threads_trap(), /^Error: A thread of Blender's stopped: RuntimeError: unreachable/, 'a trapped thread is reported');
-console.log('threads ok; thread_local destructors run at thread end; a failing thread worker leaves Blender on one thread; a thread that traps is reported, not waited on');
+assert.throws(() => threaded.exports.threads_trap(), /^RuntimeError: A thread of Blender's stopped: RuntimeError: unreachable/, 'a trapped thread is reported');
+// On one thread nothing ends a wait without a time limit (the Sequencer's thumbnails once waited for a lock their own
+// request held): the call stops at once, as on a trap, which the window contains, instead of freezing the page.
+assert.throws(() => single.exports.threads_deadlock(), /^RuntimeError: .*waits for another thread, and the page runs Blender on one/, 'a wait nothing can end stops the call');
+console.log('threads ok; thread_local destructors run at thread end; a failing thread worker leaves Blender on one thread; a thread that traps is reported, not waited on; nor is a wait that nothing can end');
 process.exit(0);

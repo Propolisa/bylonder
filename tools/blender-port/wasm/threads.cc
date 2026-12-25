@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -55,6 +56,13 @@ EXPORT(threads_died_word) void *threads_died_word()
 }
 extern "C" __attribute__((import_module("env"), import_name("threads_died"))) void threads_died(const char *message);
 
+/* A lock taken twice, for tests (tests/threads-wasm.test.js): a wait nothing ends on one thread. */
+EXPORT(threads_deadlock) void threads_deadlock()
+{
+  static std::mutex mutex;
+  mutex.lock();
+  mutex.lock();
+}
 /* A thread that traps, for tests (tests/threads-wasm.test.js): the page waits for it and reports its stop. */
 EXPORT(threads_trap) void threads_trap()
 {
@@ -163,7 +171,8 @@ extern "C" int __real___wasilibc_futex_wait(volatile void *addr, int op, int val
 /* port-override: a browser's page thread cannot block (memory.atomic.wait traps there), so it spins until the futex
  * word changes or the wait times out, making meanwhile the file calls of the threads it may wait for; threads the
  * module spawned wait as wasi-libc does, in slices between which they load the side modules the page loaded (a futex
- * wait may return early: its callers check their condition again). */
+ * wait may return early: its callers check their condition again). Where the page has one thread, nothing can end a
+ * wait without a time limit: it stops the call at once, as a trap does, instead of freezing the page. */
 extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val, int64_t max_wait_ns)
 {
   if (spawned) {
@@ -172,6 +181,9 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
     const int result = __real___wasilibc_futex_wait(addr, op, val, sliced ? SIDE_MODULES_SLICE_NS : max_wait_ns);
     side_modules_check();
     return sliced && result == -ETIMEDOUT ? 0 : result;
+  }
+  if (max_wait_ns < 0 && hardware_threads() == 1 && __atomic_load_n(static_cast<volatile int *>(addr), __ATOMIC_SEQ_CST) == val) {
+    threads_died("it waits for another thread, and the page runs Blender on one");
   }
   const int64_t start = now();
   int result = 0;
