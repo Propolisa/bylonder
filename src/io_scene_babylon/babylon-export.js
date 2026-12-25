@@ -183,7 +183,7 @@ const TRANSFORM = ['position', 'rotation', 'rotationQuaternion', 'scaling', 'dir
 // may apply (live-curves.js liveConstraints), checked at each frame.
 function evaluatedFrames(world, nodes, refs, checks, sampling) {
   const sync = world.mainSync, { frameStart, frameEnd } = sampling.range;
-  const moves = (node) => { const ob = idStruct(sync.objectOf(node)); return !!ob.animation_data || ob.constraints.length > 0; };
+  const moves = (node) => { const ob = idStruct(sync.objectOf(node)); return !!ob.animation_data || ob.constraints.length > 0 || ob.rigid_body?.type === 'ACTIVE'; };
   const sampled = frameEnd > frameStart && (nodes.some(moves) || refs.length > 0);
   const transforms = sampled ? new Map(nodes.map((node) => [node, []])) : null, channels = new Map(sampled ? refs.map((ref) => [ref, []]) : []);
   if (sampled) sampling.sample(() => {
