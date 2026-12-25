@@ -3,10 +3,11 @@
 // object with the mouse until a click confirms, as in Blender. A top orthographic view of 100 pixels per unit. Then a
 // Graph Editor area of the same window moves keys the same way.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { BlenderMain, datafiles } from '../src/bmesh/bmesh-wasm.js';
 import { blendData, contextStruct, inPythonContext, pointerStruct, setContextPointer, structFind } from '../src/python/bpy_rna.js';
 import '../src/python/bpy_interface.js';
-import { provided } from '../src/port/wasm.js';
+import { files, provided } from '../src/port/wasm.js';
 import { Window, Area, loadKeyconfig, SPACE_VIEW3D, RGN_TYPE_WINDOW, RGN_TYPE_CHANNELS, RGN_TYPE_HEADER, RGN_TYPE_PREVIEW, RGN_TYPE_TOOLS, RGN_TYPE_UI } from '../src/windowmanager/wm-window.js';
 import { BlenderAnimation, animatedProperty } from '../src/blenkernel/animation/anim-blender.js';
 import { AnimArea, SPACE_GRAPH } from '../src/editors/animation/anim-area.js';
@@ -269,6 +270,7 @@ window.tick();
 // Blender's Sequencer: strips draw their bodies (sequencer_strips_batch.cc) and its preview the frame, a text strip's
 // text included, which Blender's own font code draws.
 await datafiles;
+files.set('/ramp.png', new Uint8Array(await readFile(new URL('./fixtures/images/ramp.png', import.meta.url))));
 const sequencer = types.find(({ uiType }) => uiType === 'SEQUENCE_EDITOR'), strips = window.area(sequencer.spacetype, sequencer.subtype);
 const script = (fn) => strips.inContext(RGN_TYPE_WINDOW, (C) => inPythonContext(C, () => fn(contextStruct())));
 script(({ workspace, scene, space_data: space }) => {
@@ -277,6 +279,8 @@ script(({ workspace, scene, space_data: space }) => {
   const made = scene.sequence_editor_create().strips, color = made.new_effect('Color', 'COLOR', 1, 1, 50);
   color.color = [1, 0, 0];
   made.new_effect('Text', 'TEXT', 2, 1, 50).text = 'MMMM';
+  // A picture's strip, whose thumbnail's job would wait for itself on one thread.
+  made.new_image('Picture', '/ramp.png', 3, 60);
   scene.view_settings.view_transform = 'Standard';
 });
 const widths = Object.fromEntries(areaRegions(strips.pointer).map(({ type, units }) => [type, units]));

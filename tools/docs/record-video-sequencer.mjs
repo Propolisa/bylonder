@@ -9,7 +9,7 @@ await record("video-sequencer", { example: "video-sequencer", node: null }, asyn
   const { app, page } = r;
   // The scene runs once more with the picture its strip names, once the project's own is found.
   const scene = app.frame();
-  for (let i = 0; i < 60 && (!app.frame() || app.frame() === scene); i++) await r.pause(500);
+  for (let i = 0; i < 30 && (!app.frame() || app.frame() === scene); i++) await r.pause(500);
   await app.until((b) => b?.world && b.editor, null, 60000);
   await app.settled();
   const over = async () => {
@@ -17,7 +17,7 @@ await record("video-sequencer", { example: "video-sequencer", node: null }, asyn
     await page.mouse.move(x + width * 0.4, y + height * 0.5, { steps: 5 });
   };
   const strip = async (label) => {
-    const at = await app.locator(`${VIEW} svg text`).filter({ hasText: new RegExp(`^${label}`) }).first().boundingBox();
+    const at = await app.locator(`.dock-content${SEQUENCER} svg text`).filter({ hasText: label }).first().boundingBox();
     await page.mouse.click(at.x + 20, at.y + at.height * 2);
     await app.settled();
     await r.pause(300);
@@ -32,17 +32,17 @@ await record("video-sequencer", { example: "video-sequencer", node: null }, asyn
     await r.keys("Home");
     await r.pause(600);
   });
-  await r.keys("N", "n");
   await strip("Background");
-  await r.shot("color", VIEW);
+  await r.tab("Strip");
+  await r.shot("color");
   await strip("Poster");
-  await r.shot("picture", VIEW);
+  await r.shot("picture");
   await strip("Cross");
-  await r.shot("cross", VIEW);
-  await r.keys("N", "n");
-  await over();
+  await r.shot("cross");
   await r.frame(33);
+  await over();
   await r.keys("Ctrl Tab", "Control+Tab");
+  await r.pause(800);
   await r.keys("Home");
   await r.pause(500);
   await r.shot("thumbnail", VIEW);

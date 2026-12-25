@@ -234,3 +234,14 @@ struct RenderData;
  * rendered when it is shown. */
 void seq_prefetch_start(const RenderData * /*context*/, float /*timeline_frame*/) {}
 }  // namespace blender::seq
+
+#define THUMBNAIL_CACHE_GET _ZN7blender3seq19thumbnail_cache_getEPKNS_8bContextEPNS_5SceneEPKNS_5StripEf
+#define WRAP_(prefix, name) prefix##name
+#define WRAP(prefix, name) WRAP_(prefix, name)
+extern "C" void *WRAP(__real_, THUMBNAIL_CACHE_GET)(const void *C, void *scene, const void *strip, float timeline_frame);
+/* port-override: a strip's thumbnail is made by a job that takes the lock its request holds: on a thread of its own it
+ * waits for it, but on the page's, where a job runs to its end as it starts, it never would. Strips show none there. */
+extern "C" void *WRAP(__wrap_, THUMBNAIL_CACHE_GET)(const void *C, void *scene, const void *strip, float timeline_frame)
+{
+  return hardware_threads() > 1 ? WRAP(__real_, THUMBNAIL_CACHE_GET)(C, scene, strip, timeline_frame) : nullptr;
+}

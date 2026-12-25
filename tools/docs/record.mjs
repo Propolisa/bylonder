@@ -136,7 +136,16 @@ export async function recorder(feature, { example, node, size = SIZE, scale = 1,
   const app = await openApp(browser, URL_, { ...(example ? { link: example } : {}), node, size, scale, touch, fullResolution });
   await app.context.addInitScript(overlay);
   for (const frame of app.page.frames()) await frame.evaluate(overlay).catch(() => {});
-  await app.settled();
+  // A scene that names files the project finds runs once more: the frame waited for goes, and another starts.
+  for (let tries = 30; ; tries--) {
+    try {
+      await app.settled();
+      break;
+    } catch (error) {
+      if (!tries) throw error;
+      await app.page.waitForTimeout(1000);
+    }
+  }
 
   // A region: a page rectangle, a locator, or a selector in the 3D Viewport frame; none is the window. `part` is the
   // fractions [left, top, right, bottom] of it to keep.
