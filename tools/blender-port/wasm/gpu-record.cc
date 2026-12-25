@@ -172,22 +172,23 @@ class RecordTexture : public Texture {
   const int id = record.textures_made++;
 
   RecordTexture(const char *name) : Texture(name) {}
+  ~RecordTexture() override { Context::get()->state_manager->texture_unbind(this); }
 
   bool has_pixels() const { return !pixels_.is_empty(); }
   int2 size() const { return {w_, h_}; }
   bool is_linear() const { return sampler_state.filtering & GPU_SAMPLER_FILTERING_LINEAR; }
   bool is_float() const { return pixels_format_ != GPU_DATA_UBYTE; }
-  float4 texel(const int x, const int y) const
+  void sample(const Span<int> columns, const Span<int> rows, const int2 &mean, MutableSpan<float4> r_pixels) const
   {
-    const int channels = to_component_len(format_);
-    const int64_t at = (int64_t(y) * w_ + x) * channels;
-    float4 value(0.0f, 0.0f, 0.0f, 1.0f);
-    for (const int c : IndexRange(channels)) {
-      value[c] = pixels_format_ == GPU_DATA_UBYTE ? pixels_[at + c] / 255.0f :
-                 pixels_format_ == GPU_DATA_FLOAT ? reinterpret_cast<const float *>(pixels_.data())[at + c] :
-                                                    math::half_to_float(reinterpret_cast<const uint16_t *>(pixels_.data())[at + c]);
+    if (pixels_format_ == GPU_DATA_UBYTE) {
+      this->sample(pixels_.data(), [](const uchar value) { return value / 255.0f; }, columns, rows, mean, r_pixels);
     }
-    return channels == 1 ? float4(value.x, value.x, value.x, 1.0f) : value;
+    else if (pixels_format_ == GPU_DATA_FLOAT) {
+      this->sample(reinterpret_cast<const float *>(pixels_.data()), [](const float value) { return value; }, columns, rows, mean, r_pixels);
+    }
+    else {
+      this->sample(reinterpret_cast<const uint16_t *>(pixels_.data()), math::half_to_float, columns, rows, mean, r_pixels);
+    }
   }
 
   void generate_mipmap() override { command_add("{\"op\":\"mipmap\",\"texture\":" + std::to_string(id) + "}"); }
@@ -234,6 +235,29 @@ class RecordTexture : public Texture {
   }
 
  private:
+  template<typename T, typename ToFloat>
+  void sample(const T *pixels, const ToFloat to_float, const Span<int> columns, const Span<int> rows, const int2 &mean, MutableSpan<float4> r_pixels) const
+  {
+    const int channels = to_component_len(format_);
+    const int64_t width = columns.size() / mean.x;
+    const float share = 1.0f / (mean.x * mean.y);
+    r_pixels.fill(float4(0.0f));
+    for (const int64_t y : rows.index_range()) {
+      const T *row = pixels + int64_t(rows[y]) * w_ * channels;
+      float4 *sum = &r_pixels[y / mean.y * width];
+      for (const int64_t x : IndexRange(width)) {
+        for (const int column : columns.slice(x * mean.x, mean.x)) {
+          const T *texel = row + column * channels;
+          sum[x] += channels == 4 ? float4(to_float(texel[0]), to_float(texel[1]), to_float(texel[2]), to_float(texel[3])) :
+                    channels == 1 ? float4(float3(to_float(texel[0])), 1.0f) :
+                                    float4(to_float(texel[0]), to_float(texel[1]), channels == 3 ? to_float(texel[2]) : 0.0f, 1.0f);
+        }
+      }
+    }
+    for (float4 &pixel : r_pixels) {
+      pixel *= share;
+    }
+  }
   void keep(int mip, const int offset[3], const int extent[3], eGPUDataFormat format, const uchar *data, uint row_length)
   {
     if (mip != 0 || !data || h_ <= 0 || !ELEM(format, GPU_DATA_UBYTE, GPU_DATA_FLOAT, GPU_DATA_HALF_FLOAT)) {
@@ -531,7 +555,8 @@ class RecordShader : public Shader {
   void uniform_int(int location, int comp_len, int array_size, const int *data) override
   {
     if (push_constants_.index_range().contains(location)) {
-      push_constants_[location] = {true, {}, Vector<int>(Span<int>(data, comp_len * array_size))};
+      const Span<int> values(data, comp_len * array_size);
+      push_constants_[location] = {true, Vector<float>(values), Vector<int>(values)};
     }
   }
   std::string resources_declare(const ShaderCreateInfo & /*info*/) const override { return {}; }
@@ -821,14 +846,17 @@ const void *region_uniform_buffer(const StringRefNull name)
   return buffer ? buffer->bytes() : nullptr;
 }
 
-bool region_image(const FunctionRef<void(const RegionImage &)> fn)
+std::optional<RegionImage> region_image()
 {
   const RecordTexture *texture = bound_state().first_texture;
   if (!texture || !texture->has_pixels()) {
-    return false;
+    return std::nullopt;
   }
-  fn({texture->size(), texture->is_linear(), texture->is_float(), [&](int x, int y) { return texture->texel(x, y); }});
-  return true;
+  return RegionImage{texture->size(), texture->is_linear(), texture->is_float()};
+}
+void region_image_sample(const Span<int> columns, const Span<int> rows, const int2 &mean, MutableSpan<float4> r_pixels)
+{
+  bound_state().first_texture->sample(columns, rows, mean, r_pixels);
 }
 
 RegionTarget region_target() { return static_cast<const RecordFrameBuffer *>(Context::get()->active_fb)->target; }

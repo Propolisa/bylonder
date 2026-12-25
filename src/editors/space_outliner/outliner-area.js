@@ -4,7 +4,7 @@
 // ones kept until they end, a box gesture run by the window manager and then exec'd.
 import { blenderModule, newOperator, setOperatorProperties } from '../../bmesh/bmesh-wasm.js';
 import { dnaStruct } from '../../makesrna/dna-struct.js';
-import '../interface/region-draw.js';
+import { parseRecording } from '../interface/region-draw.js';
 import { areaNew } from '../../windowmanager/wm-window.js';
 import { guard } from '../../windowmanager/wm-guard.js';
 
@@ -44,7 +44,7 @@ export class OutlinerArea {
     x.outliner_region_size(this.pointer, 0, 0, width, height);
   }
   // The main region's draw (region-draw.cc's recording).
-  draw() { return JSON.parse(cString(x.wm_region_draw(this.main.C, this.pointer, RGN_TYPE_WINDOW, false))); }
+  draw() { return parseRecording(cString(x.wm_region_draw(this.main.C, this.pointer, RGN_TYPE_WINDOW, false))); }
   // The selection changed elsewhere: the Outliner syncs its own from the view layer's when it next draws.
   selectionChanged() { x.outliner_select_sync_from_objects(this.pointer); }
 

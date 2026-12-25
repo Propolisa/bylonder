@@ -293,12 +293,34 @@ script(({ scene }) => { [...scene.sequence_editor.strips_all].forEach((strip) =>
 const timeline = strips.draw(RGN_TYPE_WINDOW).draw, bodies = timeline.filter(({ op, inner }) => op === 'roundbox' && inner[3] > 0);
 assert.ok(bodies.some(({ inner }) => inner[0] > 0.9 && inner[1] < 0.1), `the color strip's band is its color (${JSON.stringify(bodies.map(({ inner }) => round(inner)))})`);
 assert.ok(timeline.some(({ op, outline, inner }) => op === 'roundbox' && inner[3] === 0 && outline[3] > 0), 'selected strips have their outlines');
-strips.draw(RGN_TYPE_PREVIEW);
-const frame = strips.draw(RGN_TYPE_PREVIEW).draw.find(({ op }) => op === 'image');
-assert.ok(frame, 'the preview draws the frame');
-const colors = new Set();
-for (let i = 0; i < frame.pixels.length; i += 4) colors.add(frame.pixels.slice(i, i + 3).join(' '));
+const previewed = (settings = {}) => {
+  script(({ space_data: space }) => { Object.assign(space, settings); });
+  return strips.draw(RGN_TYPE_PREVIEW).draw;
+};
+const colorsOf = ({ pixels }) => new Set(Array.from({ length: pixels.length / 4 }, (_, i) => pixels.slice(i * 4, i * 4 + 3).join(' ')));
+previewed();
+const [checker, frame] = previewed().filter(({ op }) => op === 'image');
+assert.ok(frame && colorsOf(checker).size === 2, 'the preview draws the frame over a checkerboard');
+const colors = colorsOf(frame);
 assert.ok(colors.has('255 0 0') && colors.has('255 255 255'), `the red strip under the white text (${[...colors].slice(0, 8)})`);
+for (const settings of [{ preview_channels: 'COLOR' }, { show_overexposed: 80 }]) {
+  const [black, over] = previewed(settings).filter(({ op }) => op === 'image' || op === 'roundbox');
+  assert.ok(black.inner?.join() === '0,0,0,1' && over.op === 'image', `the frame is over black (${JSON.stringify(settings)})`);
+}
+// The Sample tool shows the color under the pointer over the preview until its button is released (ED_imbuf_sample_draw).
+script(({ space_data: space }) => { space.view_type = 'PREVIEW'; });
+strips.regionsShown([RGN_TYPE_PREVIEW]);
+strips.layout(seen, { [RGN_TYPE_PREVIEW]: seen });
+strips.refresh();
+strips.inContext(RGN_TYPE_PREVIEW, () => main.run('wm.tool_set_by_id', { name: 'builtin.sample' }));
+window.space = 'SEQUENCE_EDITOR';
+window.tick();
+move(400, 200);
+window.event('buttondown', [0]);
+const sampled = () => previewed().some(({ op, text }) => op === 'text' && text.includes('R:'));
+assert.ok(sampled(), 'the Sample tool shows the color');
+window.event('buttonup', [0]);
+assert.ok(!sampled(), 'and stops with the button');
 strips.free();
 
 console.log('window manager: G, mouse moves and a click move an object in a 3D View and keys in a Graph Editor through Blender\'s own handlers');

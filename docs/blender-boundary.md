@@ -362,7 +362,7 @@ can be maintained on its own:
 - **Regions on the same backend.** Outside a recording the backend's context is a region's, and Blender's immediate
   mode, batches, matrices, state, frame buffers and builtin shaders run on it as they are. Each draw call reaches
   `region-draw.cc` with its vertices and bound shader, which records the shapes that shader draws, in region pixels, for
-  the page to draw as SVG: triangles, lines, points, keyframes, images, the Sequencer's strips and thumbnails. An image
+  the page to draw as SVG: triangles, lines, points, keyframes, images, checkerboards, the Sequencer's strips and thumbnails. An image
   (the Sequencer's preview, a movie clip, a preview icon) is sampled at the region's pixels, through Blender's own color
   transform on the CPU. A region's viewport holds two frame buffers, the region's own and the image under it, which
   shows where the region is cut open to it. Compute shaders do not run, so the Sequencer's waveform, parade and
@@ -389,10 +389,10 @@ alpha and emission color.
 ### Unresolved module imports
 
 Blender functions the module calls but does not define end in `src/port/wasm.js` `gap()`, which throws "Blender's ...
-is not in this WebAssembly module" (`BLENDER_WASM_MISSING=log` lists them in Node). Of the about 150 left, the font
+is not in this WebAssembly module" (`BLENDER_WASM_MISSING=log` lists them in Node). Of the about 80 left, the font
 API the interface reaches is defined in `region-draw.cc` over the page's text metrics (`BLF_svg_icon_bitmap` with
 Blender's nanosvg, `BLF_string_wrap`, the cursor, selection and width-to-length queries). Known gaps no interface path
-reaches yet: GPU offscreens (`GPU_offscreen_*`), EEVEE light baking, OpenVDB file IO, TIFF and OpenEXR
+reaches yet: views drawn by Blender's draw module (`DRW_*`, `GPU_material_*`), EEVEE light baking, OpenVDB file IO, TIFF and OpenEXR
 helpers, process calls (`fork`, `execvp`).
 
 ### Animation

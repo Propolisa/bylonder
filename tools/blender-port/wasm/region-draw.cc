@@ -73,8 +73,9 @@ struct RegionRecording {
   /* The theme colors of multicolor icons' groups (blender_* ids), as "id":"rrggbbaa". */
   std::string icon_colors;
   int winx = 0, winy = 0;
-  /* The images' pixels, RGBA bytes, bottom row first, which JS copies as it reads the recording. */
-  Vector<Array<uchar4>> images;
+  /* The images' pixels, RGBA bytes, bottom row first, which JS copies as it reads the recording: allocated, none in the
+   * array itself, as the recording holds their addresses. */
+  Vector<Array<uchar4, 0>> images;
 };
 static RegionRecording rec;
 
@@ -307,46 +308,61 @@ static Vector<int> corners(const GPUPrimType prim, const int num)
 static std::optional<ColormanageProcessor> image_transform;
 static bool image_transform_predivide = false;
 
-/* An image drawn on a rectangle (its corners' positions and texture coordinates), sampled where the region shows it, no
- * finer than its own pixels. */
-static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &color, const float desaturate, const rcti &clip)
+/* Pixels shown on a rectangle of the region. */
+static void image_record(const float2 &from, const float2 &to, const int2 &size, Array<uchar4, 0> pixels, const rcti &clip)
 {
-  const float2 low = math::min(pos[0], pos[1]), high = math::max(pos[0], pos[1]), span = pos[1] - pos[0];
-  const float2 from = math::max(math::round(low), float2(clip.xmin, clip.ymin));
-  const float2 to = math::min(math::round(high), float2(clip.xmax, clip.ymax));
-  if (!(from.x < to.x && from.y < to.y)) {
+  std::string &s = command("image", clip);
+  points_json(s, "rect", {from, to});
+  s += ",\"size\":[" + std::to_string(size.x) + ',' + std::to_string(size.y) + "],\"pixels\":" + std::to_string(uintptr_t(pixels.data())) + '}';
+  rec.images.append(std::move(pixels));
+}
+
+/* An image drawn on a rectangle (its corners' positions and texture coordinates), sampled where the region shows it, no
+ * finer than its own pixels: a pixel of the region's, or a texel where those are larger. */
+static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &color, const float desaturate, rcti clip)
+{
+  const std::optional<RegionImage> image = region_image();
+  const float2 low = math::round(math::min(pos[0], pos[1])), high = math::round(math::max(pos[0], pos[1]));
+  float2 from = math::max(low, float2(clip.xmin, clip.ymin)), to = math::min(high, float2(clip.xmax, clip.ymax));
+  if (!image || !(from.x < to.x && from.y < to.y)) {
     return;
   }
-  region_image([&](const RegionImage &image) {
-    const float2 texels_per_pixel = math::abs((uv[1] - uv[0]) / span) * float2(image.size);
-    const int2 size = math::max(int2(math::ceil((to - from) * math::min(texels_per_pixel, float2(1.0f)))), int2(1));
-    const float2 step = (to - from) / float2(size);
-    Array<float4> texels(int64_t(size.x) * size.y);
-    /* A shrunk image's pixel is the mean of up to 4 by 4 of the texels it covers. */
-    const int2 samples = image.linear ? math::clamp(int2(math::ceil(texels_per_pixel)), int2(1), int2(4)) : int2(1);
-    threading::parallel_for(IndexRange(size.y), 16, [&](const IndexRange rows) {
-      for (const int y : rows) {
-        for (const int x : IndexRange(size.x)) {
-          float4 sum(0.0f);
-          for (const int sy : IndexRange(samples.y)) {
-            for (const int sx : IndexRange(samples.x)) {
-              const float2 at = from + step * float2(x + (sx + 0.5f) / samples.x, y + (sy + 0.5f) / samples.y);
-              const float2 texel = (uv[0] + (at - pos[0]) / span * (uv[1] - uv[0])) * float2(image.size);
-              sum += image.texel(clamp_i(int(floorf(texel.x)), 0, image.size.x - 1), clamp_i(int(floorf(texel.y)), 0, image.size.y - 1));
-            }
-          }
-          texels[int64_t(y) * size.x + x] = sum / float(samples.x * samples.y);
-        }
-      }
-    });
-    if (image_transform) {
-      image_transform->apply(&texels[0].x, size.x, size.y, 4, image_transform_predivide);
+  const float2 texels = float2(image->size) * (uv[1] - uv[0]) / (pos[1] - pos[0]), texels_per_pixel = math::abs(texels);
+  const auto texel_at = [&](const float at, const int axis) { return uv[0][axis] * image->size[axis] + (at - pos[0][axis]) * texels[axis]; };
+  int2 size = int2(to - from);
+  clip = {int(from.x), int(to.x), int(from.y), int(to.y)};
+  for (const int axis : IndexRange(2)) {
+    if (texels_per_pixel[axis] >= 1.0f || texels_per_pixel[axis] == 0.0f) {
+      continue;
     }
-    const bool premultiplied = GPU_blend_get() == GPU_BLEND_ALPHA_PREMULT || (image_transform && image.is_float);
-    const bool opaque = GPU_blend_get() == GPU_BLEND_NONE && region_target() == RegionTarget::Region;
-    Array<uchar4> pixels(texels.size());
-    for (const int64_t i : texels.index_range()) {
-      float4 c = texels[i] * color;
+    /* Out to whole texels, within the clip. */
+    const float2 at(texel_at(from[axis], axis), texel_at(to[axis], axis));
+    const float first = std::max(floorf(math::reduce_min(at)), 0.0f), last = std::min(ceilf(math::reduce_max(at)), float(image->size[axis]));
+    size[axis] = std::max(int(last - first), 1);
+    from[axis] = pos[0][axis] + ((texels[axis] > 0.0f ? first : last) - uv[0][axis] * image->size[axis]) / texels[axis];
+    to[axis] = from[axis] + size[axis] / texels_per_pixel[axis];
+  }
+  /* A shrunk image's pixel is the mean of up to 4 by 4 of the texels it covers. */
+  const int2 mean = image->linear ? math::clamp(int2(math::ceil(texels_per_pixel)), int2(1), int2(4)) : int2(1);
+  const auto texels_along = [&](const int axis) {
+    Array<int> list(size[axis] * mean[axis]);
+    for (const int i : list.index_range()) {
+      list[i] = clamp_i(int(floorf(texel_at(from[axis] + (to[axis] - from[axis]) * (i + 0.5f) / list.size(), axis))), 0, image->size[axis] - 1);
+    }
+    return list;
+  };
+  const Array<int> columns = texels_along(0), rows = texels_along(1);
+  const bool premultiplied = GPU_blend_get() == GPU_BLEND_ALPHA_PREMULT || (image_transform && image->is_float);
+  const bool opaque = GPU_blend_get() == GPU_BLEND_NONE && region_target() == RegionTarget::Region;
+  Array<uchar4, 0> pixels(int64_t(size.x) * size.y);
+  threading::parallel_for(IndexRange(size.y), 16, [&](const IndexRange range) {
+    Array<float4> row_pixels(range.size() * size.x);
+    region_image_sample(columns, rows.as_span().slice(range.start() * mean.y, range.size() * mean.y), mean, row_pixels);
+    if (image_transform) {
+      image_transform->apply(&row_pixels[0].x, size.x, int(range.size()), 4, image_transform_predivide);
+    }
+    for (const int64_t i : row_pixels.index_range()) {
+      float4 c = row_pixels[i] * color;
       if (desaturate != 0.0f) {
         c = math::interpolate(c, float4(float3(math::dot(float3(c), float3(0.2126f, 0.7152f, 0.0722f))), c.w), desaturate);
       }
@@ -356,13 +372,32 @@ static void image_draw(const float2 pos[2], const float2 uv[2], const float4 &co
       if (opaque) {
         c.w = 1.0f;
       }
-      rgba_float_to_uchar(pixels[i], c);
+      rgba_float_to_uchar(pixels[range.start() * size.x + i], c);
     }
-    std::string &s = command("image", clip);
-    points_json(s, "rect", {from, to});
-    s += ",\"size\":[" + std::to_string(size.x) + ',' + std::to_string(size.y) + "],\"pixels\":" + std::to_string(uintptr_t(pixels.data())) + '}';
-    rec.images.append(std::move(pixels));
   });
+  image_record(from, to, size, std::move(pixels), clip);
+}
+
+/* blender-port: gpu_shader_checker_frag.glsl main, a pixel to a square. The one behind an image Blender draws without
+ * alpha, for its viewport to add. */
+static void checker_draw(const float2 pos[2])
+{
+  const int square = std::max(int(constant_float("size", 8.0f)), 1);
+  const rcti scissor = scissor_rect();
+  const rcti rect = {int(roundf(pos[0].x)), int(roundf(pos[1].x)), int(roundf(pos[0].y)), int(roundf(pos[1].y))};
+  rcti clip;
+  if (!BLI_rcti_isect(&rect, &scissor, &clip) || BLI_rcti_is_empty(&clip)) {
+    return;
+  }
+  const int2 first = int2(clip.xmin, clip.ymin) / square, last = int2(clip.xmax - 1, clip.ymax - 1) / square + 1, size = last - first;
+  uchar4 colors[2];
+  rgba_float_to_uchar(colors[0], float4(float3(constant_color("color2", float4(1.0f))), 1.0f));
+  rgba_float_to_uchar(colors[1], float4(float3(constant_color("color1", float4(1.0f))), 1.0f));
+  Array<uchar4, 0> pixels(int64_t(size.x) * size.y);
+  for (const int64_t i : pixels.index_range()) {
+    pixels[i] = colors[(first.x + i % size.x + first.y + i / size.x) & 1];
+  }
+  image_record(float2(first * square), float2(last * square), size, std::move(pixels), clip);
 }
 
 /* The box a strip's shape is within: Blender's rounding of it to pixels (gpu_shader_sequencer_lib.glsl strip_box). */
@@ -565,11 +600,27 @@ static void points_draw(const RegionDraw &draw, const Span<float2> positions, co
   }
 }
 
-/* Where the region is cut open to what its viewport holds under it, that is drawn. */
-static bool render_shown()
+/* The first and third corner of a draw call's rectangle. */
+static void corners_get(const RegionDraw &draw, const StringRefNull name, float4 r_corners[2])
 {
-  if (GPU_blend_get() != GPU_BLEND_OVERLAY_MASK_FROM_ALPHA || region_target() != RegionTarget::Region) {
+  draw.attribute(name, 0, r_corners[0]);
+  draw.attribute(name, 2, r_corners[1]);
+}
+
+/* Where the region is cut open to what its viewport holds under it, that is drawn, over black unless the cut has an
+ * image's alpha. A marking of overexposed pixels (zebra) cuts all of it open; its stripes are left out. */
+static bool render_shown(const RegionDraw &draw)
+{
+  const bool zebra = region_shader() == "gpu_shader_sequencer_zebra";
+  if (!(zebra || GPU_blend_get() == GPU_BLEND_OVERLAY_MASK_FROM_ALPHA) || region_target() != RegionTarget::Region) {
     return false;
+  }
+  if (zebra || !draw.has("texCoord")) {
+    float4 corners[2];
+    corners_get(draw, "pos", corners);
+    std::string &s = command("roundbox");
+    points_json(s, "rect", {to_region(corners[0].x, corners[0].y), to_region(corners[1].x, corners[1].y)});
+    s += ",\"radius\":0,\"corners\":0,\"inner\":[0,0,0,1],\"outline\":[0,0,0,0],\"outlineWidth\":0}";
   }
   if (!rec.render.empty()) {
     rec.draw += (rec.draw.empty() ? "" : ",") + std::exchange(rec.render, {});
@@ -623,7 +674,7 @@ Map<int, float> view3d_pick(const RegionView3D &rv3d, const int winx, const int 
 
 void region_draw(const RegionDraw &draw)
 {
-  if (render_shown() || region_target() == RegionTarget::Texture) {
+  if (render_shown(draw) || region_target() == RegionTarget::Texture) {
     return;
   }
   const StringRefNull shader = region_shader();
@@ -664,18 +715,20 @@ void region_draw(const RegionDraw &draw)
     positions[i] = float2(at);
     depths[i] = cut ? -1.0f : at.z;
   }
-  /* A checkerboard (behind transparent colors) records as its first color. */
+  if (shader == "gpu_shader_2D_checker") {
+    const float2 pos[2] = {positions[0], positions[2]};
+    checker_draw(pos);
+    return;
+  }
   const float4 uniform = constant_color("color", constant_color("color1", float4(1.0f)));
   const auto color_of = [&](const int i) {
     float4 color;
     return draw.attribute("color", i, color) ? color : uniform;
   };
   if (draw.has("texCoord")) {
-    /* A rectangle's opposite corners. */
     if (ELEM(shader, "gpu_shader_3D_image", "gpu_shader_3D_image_color", "gpu_shader_2D_image_desaturate_color") && positions.size() >= 4) {
       float4 uv[2];
-      draw.attribute("texCoord", 0, uv[0]);
-      draw.attribute("texCoord", 2, uv[1]);
+      corners_get(draw, "texCoord", uv);
       const float2 pos[2] = {positions[0], positions[2]}, corners_uv[2] = {float2(uv[0]), float2(uv[1])};
       image_draw(pos, corners_uv, uniform, shader == "gpu_shader_2D_image_desaturate_color" ? constant_float("factor", 0.0f) : 0.0f, scissor_rect());
     }
@@ -1399,8 +1452,9 @@ extern "C" void region_draw_begin(int winx, int winy)
   rec = {};
   rec.winx = winx;
   rec.winy = winy;
-  /* On still where a gizmo's drawing stopped as it was picked. */
+  /* On still where a gizmo's drawing stopped as it was picked, and set where a frame's drawing stopped. */
   pick.on = false;
+  gpu::image_transform.reset();
   gpu::region_begin(winx, winy);
   wmOrtho2(0.0f, winx, 0.0f, winy);
   /* A region draws from the interface's text size, as Blender's regions find the fonts after its widgets' text: a

@@ -3,6 +3,7 @@
  * what a region draws, batches and immediate mode alike, to the region's recording (region-draw.cc). */
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "BLI_function_ref.hh"
@@ -57,14 +58,15 @@ StringRefNull region_shader();
 Span<float> region_constant(StringRefNull name);
 const void *region_uniform_buffer(StringRefNull name);
 
-/* The texture bound to the first unit: its pixels as RGBA, bottom row first, read by `texel`. */
+/* The texture bound to the first unit, when it has pixels. */
 struct RegionImage {
   int2 size;
   bool linear;
   bool is_float;
-  FunctionRef<float4(int, int)> texel;
 };
-bool region_image(FunctionRef<void(const RegionImage &)> fn);
+std::optional<RegionImage> region_image();
+/* Its texels at columns and rows (the bottom row first) as RGBA, the mean of each `mean.x` by `mean.y` of them. */
+void region_image_sample(Span<int> columns, Span<int> rows, const int2 &mean, MutableSpan<float4> r_pixels);
 
 /* Where a region draws: its own pixels, the image its viewport holds under them (GPUViewport's render frame buffer),
  * or a texture, which nothing draws into. */

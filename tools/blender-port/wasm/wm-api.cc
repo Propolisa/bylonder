@@ -1003,8 +1003,9 @@ EXPORT(wm_region_prefsizex) int wm_region_prefsizex(ScrArea *area, int regiontyp
 }
 EXPORT(wm_region_is_overlap) bool wm_region_is_overlap(ScrArea *area, int regiontype) { return ED_region_is_overlap(area->spacetype, regiontype); }
 
-/* A region of an area drawn by its type's draw callback (or its overlay's, draw_overlay), with the area and region the
- * context's as wm_draw.cc draws them, recorded by region-draw.cc: returns the recording's JSON. */
+/* A region of an area drawn by its type's draw callback, then what operators draw over it in its pixels, as
+ * ED_region_do_draw draws it (or by its overlay's, draw_overlay), with the area and region the context's as wm_draw.cc
+ * draws them, recorded by region-draw.cc: returns the recording's JSON. */
 EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, int regiontype, bool overlay)
 {
   ARegion *region = BKE_area_find_region_type(area, regiontype);
@@ -1017,6 +1018,10 @@ EXPORT(wm_region_draw) const char *wm_region_draw(bContext *C, ScrArea *area, in
   region_draw_begin(region->winx, region->winy);
   ui::theme::theme_set(area->spacetype, regiontype);
   (overlay ? region->runtime->type->draw_overlay : region->runtime->type->draw)(C, region);
+  if (!overlay) {
+    ED_region_pixelspace(region);
+    ED_region_draw_cb_draw(C, region, REGION_DRAW_POST_PIXEL);
+  }
   CTX_wm_area_set(C, area_prev);
   CTX_wm_region_set(C, region_prev);
   return region_draw_end();

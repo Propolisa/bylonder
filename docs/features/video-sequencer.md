@@ -21,6 +21,7 @@ ui:
 operators:
   - sequencer.effect_strip_add
   - sequencer.image_strip_add
+  - sequencer.sample
   - sequencer.select_all
   - sequencer.split
   - sequencer.view_all
@@ -34,10 +35,10 @@ tests:
   - tests/wm-wasm.test.js
 limits:
   - Render Animation and Export use KubeezCut's timeline, which holds clips of its own; the two editors do not share strips.
-  - The preview's Waveform, RGB Parade and Vectorscope show their scales without the image's samples, and Show Overexposed draws nothing, as they run on the GPU in Blender; the Histogram works.
+  - The preview's Waveform, RGB Parade and Vectorscope show their scales without the image's samples, and Show Overexposed marks nothing, as they run on the GPU in Blender; the Histogram works.
   - Sound and movie strips do not work, as the module has neither Blender's audio library nor FFmpeg; use an image sequence for footage, or KubeezCut.
   - Frames are rendered as they are shown, not ahead (Prefetch Frames does nothing), and where the browser gives the page one thread (Safari) strips show no thumbnails.
-  - Sampling a color in the preview shows no values yet.
+  - The preview's tools draw no gizmos; G, S and R move, scale and rotate the selected strips there.
 ---
 # Video Sequencer
 
