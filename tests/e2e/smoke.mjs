@@ -114,13 +114,15 @@ const checks = {
       const marked = async () => (await app.page.locator(marks).count()) + (await app.locator(marks).count());
       const runtime = app.locator('[data-blender="DATA_PT_bylonder_armature_runtime"]:visible');
       await app.bylonder((b) => b.editor.selection.replace([b.world.scene.getNodeByName("Rig")]));
-      await app.locator('[role="tab"][aria-label="Data"]').click();
+      const dataTab = () => app.locator('[role="tab"][aria-label="Data"]').click();
+      await dataTab();
       await app.settled();
-      assert.deepEqual([await additions(), await marked(), await runtime.count(), ...(await listed("Bake Lightmaps"))], [0, 0, 0, 0, 0], "nothing of Bylonder's shows");
+      assert.deepEqual([await additions(), await marked(), await runtime.count(), ...(await listed("Torus Knot"))], [0, 0, 0, 0, 0], "nothing of Bylonder's shows");
       await menu("TOPBAR_MT_blender", "Show Bylonder's Features");
+      await dataTab();
       await runtime.waitFor();
       assert.ok(await additions() > 40 && await marked() > 0, "all of it shows again");
-      assert.ok((await listed("Bake Lightmaps")).every(Boolean), "in the menus and the search too");
+      assert.ok((await listed("Torus Knot")).every(Boolean), "in the menus and the search too");
       assert.equal(await app.page.evaluate(() => location.hash), "", "the choice made ends the address's");
     },
   },
@@ -1162,7 +1164,8 @@ const checks = {
         extras: scene.meshes.filter((m) => m.name.startsWith("__extra ")).map((m) => m.name.slice(8)).sort(),
       };
     });
-    assert.equal(drawn.solid, "__workbenchSolid");
+    // With the object ids its Outline reads, which Blender's startup file has on.
+    assert.equal(drawn.solid, "__workbenchSolidId");
     for (const shape of ["camera_frame", "camera_tria", "light_point_lines", "ground_line"]) assert.ok(drawn.extras.includes(shape), shape);
     // A Plain Axes empty at Blender's (3, -3, 0): clicking its Z axis selects it.
     const [fx, fy] = await app.bylonder((b) => {
