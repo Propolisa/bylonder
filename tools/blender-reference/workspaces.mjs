@@ -144,6 +144,8 @@ region = next(r for r in area.regions if r.type == 'WINDOW')
 `;
 const areaOf = (kind) => { const [type, index = 0] = kind.split(" "); return { type, index: Number(index), python: `kind, index = '${type}', ${index}\n${PICK_AREA}` }; };
 
+// Python's round: a half goes to the even number.
+const rounded = (value) => (value % 1 === 0.5 ? 2 * Math.round(value / 2) : Math.round(value));
 // A step's place in the page: fractions of the main region, a point of the scene, or one of the region's own view
 // (ui-shots.py step_point).
 async function stepPoint(app, kind, at = [0.5, 0.5]) {
@@ -152,7 +154,11 @@ async function stepPoint(app, kind, at = [0.5, 0.5]) {
   if (!main) throw Error(`No ${kind} area is shown`);
   // Blender counts a region's rows from its lowest, 0, the page from its highest (wm_window.cc).
   const [left, , width, height] = main.rect, top = main.rect[1] - 1;
-  if (Array.isArray(at)) return [left + width * at[0], top + height * at[1]];
+  if (Array.isArray(at)) {
+    // A whole pixel, the one ui-shots.py's step_point rounds to from the window's bottom.
+    const bottom = app.page.viewportSize().height - 1;
+    return [rounded(left + width * at[0]), bottom - rounded(bottom - top - height * at[1])];
+  }
   if (at.view) {
     const [x, y] = await python(app, `${pick}result = region.view2d.view_to_region(${at.view}, clip=False)`);
     return [left + x, top + height - y];

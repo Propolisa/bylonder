@@ -70,10 +70,10 @@ const REGION_SETTINGS = {
   },
   // A side region's width, 0 for its type's.
   width: { get: ({ alignment }, region) => (['LEFT', 'RIGHT'].includes(alignment) ? x.wm_region_sizex(region) : null), set: (region, width) => x.wm_region_sizex_set(region, width) },
-  // Its asset shelves' preview sizes, names and rows, each with its type's idname before them.
+  // Its asset shelves' preview sizes, names, rows and whether each hides the region, with its type's idname before them.
   shelves: {
     get: (_, region) => { const shelves = JSON.parse(cString(x.wm_region_shelves(region))); return shelves.length ? shelves : null; },
-    set(region, shelves) { for (let i = 0; i < shelves.length; i += 4) withString(shelves[i], (p) => x.wm_region_shelf_set(region, p, ...shelves.slice(i + 1, i + 4))); },
+    set(region, shelves) { for (let i = 0; i < shelves.length; i += 5) withString(shelves[i], (p) => x.wm_region_shelf_set(region, p, ...shelves.slice(i + 1, i + 5))); },
   },
   tab: { get: ({ type }, region) => (type === 'UI' && cString(x.wm_region_category(region))) || null, set: (region, tab) => withString(tab, (p) => x.wm_region_category_set(region, p)) },
 };

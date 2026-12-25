@@ -313,7 +313,7 @@ EXPORT(wm_region_category) const char *wm_region_category(const ARegion *region)
 EXPORT(wm_region_category_set) void wm_region_category_set(ARegion *region, const char *idname) { ui::panel_category_active_set(region, idname); }
 
 /* The asset shelves a region has shown, as its screen keeps them: a flat JSON array of each one's idname, preview size,
- * display flag (its names) and rows. */
+ * display flag (its names), rows and whether its region is hidden while it shows. */
 EXPORT(wm_region_shelves) const char *wm_region_shelves(const ARegion *region)
 {
   static std::string json;
@@ -322,7 +322,7 @@ EXPORT(wm_region_shelves) const char *wm_region_shelves(const ARegion *region)
   if (shelves) {
     for (const AssetShelf &shelf : shelves->shelves) {
       json += std::string(json.size() > 1 ? ",\"" : "\"") + shelf.idname + "\"," + std::to_string(shelf.settings.preview_size) + "," +
-              std::to_string(int(shelf.settings.display_flag)) + "," + std::to_string(shelf.preferred_row_count);
+              std::to_string(int(shelf.settings.display_flag)) + "," + std::to_string(shelf.preferred_row_count) + "," + std::to_string(int(shelf.instance_flag));
     }
   }
   json += "]";
@@ -331,7 +331,7 @@ EXPORT(wm_region_shelves) const char *wm_region_shelves(const ARegion *region)
 /* The width a side region was given, in pixels of the interface at 1x, or 0 for its type's. */
 EXPORT(wm_region_sizex) int wm_region_sizex(const ARegion *region) { return region->sizex > 1 ? region->sizex : 0; }
 EXPORT(wm_region_sizex_set) void wm_region_sizex_set(ARegion *region, int width) { region->sizex = short(width); }
-EXPORT(wm_region_shelf_set) void wm_region_shelf_set(ARegion *region, const char *idname, int preview_size, int display_flag, int rows)
+EXPORT(wm_region_shelf_set) void wm_region_shelf_set(ARegion *region, const char *idname, int preview_size, int display_flag, int rows, int instance_flag)
 {
   ListBaseT<AssetShelf> &shelves = RegionAssetShelf::ensure_from_asset_shelf_region(*region)->shelves;
   AssetShelf *shelf = static_cast<AssetShelf *>(BLI_findstring(&shelves, idname, offsetof(AssetShelf, idname)));
@@ -345,6 +345,7 @@ EXPORT(wm_region_shelf_set) void wm_region_shelf_set(ARegion *region, const char
   shelf->settings.preview_size = preview_size;
   shelf->settings.display_flag = AssetShelfSettings_DisplayFlag(display_flag);
   shelf->preferred_row_count = rows;
+  shelf->instance_flag = AssetShelf_InstanceFlag(instance_flag);
 }
 
 /* What an operator shows in the area's header (ED_area_status_text), or ''. */

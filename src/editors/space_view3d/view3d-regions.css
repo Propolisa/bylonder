@@ -37,7 +37,7 @@
 /* The sidebar (RGN_TYPE_UI): panels, and the category tabs on its right edge. */
 .bl-sidebar{position:absolute;top:var(--bl-header-h);right:0;bottom:0;z-index:4;display:flex;width:calc(var(--bl-row)*14);box-sizing:border-box;pointer-events:none;color:var(--bl-text);font:var(--bl-widget-font)}
 .bl-sidebar[hidden]{display:none}
-.bl-sidebar .bl-region-panels{flex:1;min-width:0;overflow:auto;padding-top:calc(var(--bl-row)*.2);pointer-events:auto}
+.bl-sidebar .bl-region-panels{flex:1;min-width:0;overflow:auto;padding-top:calc(var(--bl-row)*.1);pointer-events:auto}
 .bl-sidebar .bl-region-panels:not(:hover){scrollbar-width:none}
 .bl-region-tabs{box-sizing:border-box;display:flex;flex-direction:column;gap:var(--bl-tab-radius);width:var(--bl-row);padding:calc(var(--bl-row)*.25) calc(var(--bl-row)*.15) 0 0;pointer-events:auto}
 .bl-region-tab{writing-mode:vertical-rl;padding:calc(var(--bl-row)*.4) 0;border:0;border-radius:var(--bl-tab-radius);background:var(--bl-wcol-tab);box-shadow:inset 0 0 0 1px var(--bl-wcol-tab-outline);color:var(--bl-wcol-tab-text);font:inherit;cursor:default}

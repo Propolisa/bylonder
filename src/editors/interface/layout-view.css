@@ -3,6 +3,8 @@
 /* Panels in a region: UI_PANEL_MARGIN_X at the sides, UI_PANEL_MARGIN_Y between. */
 .bl-region-panels{gap:calc(var(--bl-row)*.1);padding:0 calc(var(--bl-row)*.4) calc(var(--bl-row)*.4)}
 .bl-area-side .bl-region-panels{flex:1;min-width:0;overflow:auto}
+/* A panel's box stands UI_PANEL_MARGIN_Y below what is above it, the region's top as well. */
+.bl-area-side .bl-region-panels>.bl-panel-root:first-child{margin-top:calc(var(--bl-row)*.1)}
 /* A widget's outline lies on its own edge pixels, its emboss under them (widget_emboss). */
 .bl-widget{box-shadow:inset 0 0 0 1px var(--bl-wcol-outline),0 1px 0 var(--bl-wcol-emboss);color:var(--bl-text)}
 .bl-widget:disabled,.bl-widget:has(:disabled){opacity:.5;cursor:default}

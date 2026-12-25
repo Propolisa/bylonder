@@ -239,9 +239,12 @@ assert(drawnAs(principled).height > height && drawnAs(principled).content.socket
 // The Compositor's asset shelf lists Blender's own node groups, whose library is read once its editor shows.
 assert(await nodeAssets('CompositorNodeTree') && !(await nodeAssets('CompositorNodeTree')), 'read once');
 show('CompositorNodeTree', 'Shelf');
-// As the startup file's Compositing screen has it: small previews with names.
-area.inContext(0, (C) => withContextArea(C, (struct) => setAreaSettings(struct, { 'regions.ASSET_SHELF.shelves': ['NODE_AST_compositor', 41, 1, 1] })));
-const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], size = { x: 0, y: 0, width: WIDTH, height: HEIGHT };
+// Hidden as the VFX template's Masking screen has it, then as the startup file's Compositing screen: small previews with names.
+const SHELF = [RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER], shelf = (settings) => area.inContext(0, (C) => withContextArea(C, (struct) => setAreaSettings(struct, settings)));
+shelf({ 'regions.ASSET_SHELF.shown': false, 'regions.ASSET_SHELF.shelves': ['NODE_AST_compositor', 64, 0, 1, 1] });
+assert.deepEqual(area.regionsShown(SHELF), {}, 'a screen that hides its shelf');
+shelf({ 'regions.ASSET_SHELF.shown': true, 'regions.ASSET_SHELF.shelves': ['NODE_AST_compositor', 41, 1, 1, 0] });
+const size = { x: 0, y: 0, width: WIDTH, height: HEIGHT };
 area.layout(size, { 0: size, ...Object.fromEntries(Object.entries(area.regionsShown(SHELF)).map(([type, height]) => [type, { ...size, height }])) });
 area.inContext(RGN_TYPE_ASSET_SHELF, () => sync.blender.run('asset.library_refresh', {}));
 const tiles = () => area.inContext(RGN_TYPE_ASSET_SHELF, (C) => regionLayout(C)).flatMap(buttonsOf).filter((b) => b.type === 'VIEW_ITEM');
