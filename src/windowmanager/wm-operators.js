@@ -10,8 +10,9 @@ import policy from './operator-policy.json' with { type: 'json' };
 
 const operators = new Map(), spaceOperators = new Map();
 // Who is told of each registration (bpy_interface.js, which makes Blender's types of Bylonder's operators).
-const registrations = new Set();
+const registrations = new Set(), unregistrations = new Set();
 export const onRegister = (fn) => { registrations.add(fn); for (const [idname, operator] of [operators, ...spaceOperators.values()].flatMap((m) => [...m])) fn(idname, operator); };
+export const onUnregister = (fn) => unregistrations.add(fn);
 // Counts what changes who runs an operator (a registration, one withheld), for what is kept by it.
 let revision = 0;
 export const operatorsRevision = () => revision;
@@ -36,7 +37,7 @@ export function registerOperators(table, space = null, reason) {
   for (const [idname, operator] of Object.entries(table)) registerOperator(idname, reason && !operator.reason ? { ...operator, reason } : operator, space);
 }
 // Bylonder's registration of an operator gone, so Blender's own runs (one an add-on registered since).
-export const unregisterOperator = (idname) => { operators.delete(idname); revision++; };
+export const unregisterOperator = (idname) => { operators.delete(idname); revision++; unregistrations.forEach((fn) => fn(idname)); };
 
 // The space type operators run in: the context area's; without one, or where the area is a 3D View itself, the 3D View's.
 export const spaceOf = (area) => (typeof area?.space === 'string' ? area.space : 'VIEW_3D');

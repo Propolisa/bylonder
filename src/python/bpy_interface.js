@@ -1,7 +1,7 @@
 // Blender's Python (bpy_interface.cc): Blender's scripts, transpiled whole (src/bl_py, tools/blender-ui/tree.py), loaded
 // and started as Blender starts them, which registers their classes. Bylonder draws and runs those classes by name.
 import { loadRNAUI, operatorIdname } from '../makesrna/rna.js';
-import { invokeOperator, runOperator, pollOperator, runsOperator, ownsOperator, unavailableReason, onRegister, extendMenus } from '../windowmanager/wm-operators.js';
+import { invokeOperator, runOperator, pollOperator, runsOperator, ownsOperator, unavailableReason, onRegister, onUnregister, extendMenus } from '../windowmanager/wm-operators.js';
 import { hasOperator as blenderHasOperator, operatorNames, newOperator, blenderModule, blenderMain } from '../bmesh/bmesh-wasm.js';
 import { set, __class__, __get__ } from '../bl_py/org.transcrypt.__runtime__.js';
 import { registerClass, inPythonContext, contextPointer, setContextPointer, inClassCall, defineAssignedProperties, bindDraws, contextStruct } from './bpy_rna.js';
@@ -96,6 +96,8 @@ defineAssignedProperties();
 // Blender's menus and buttons show them, polled and run by Bylonder.
 const ownTypes = new Set();
 export const isOwnType = (idname) => ownTypes.has(idname);
+// One Bylonder lets go of is its add-on's, which registered a type of its own (glTF's importer, once Python runs).
+onUnregister((idname) => ownTypes.delete(idname));
 onRegister((idname, { description }) => {
   if (ownTypes.has(idname) || blenderHasOperator(idname) || registered[idname] || !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(idname)) return;
   ownTypes.add(idname);
@@ -105,7 +107,7 @@ onRegister((idname, { description }) => {
       bl_idname: idname,
       bl_label: idname,
       ...(description && { bl_description: description }),
-      poll: () => pollOperator(idname, {}),
+      poll: () => isOwnType(idname) && pollOperator(idname, {}),
       execute: () => set([runOperator(idname, {}) ?? 'FINISHED']),
     }), { addition: false }); // describeOperators tells which are additions
   } catch (error) {

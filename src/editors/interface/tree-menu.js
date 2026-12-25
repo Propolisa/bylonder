@@ -66,10 +66,11 @@ export function treeMenu(tree, ui, editorTypeOwner) {
             run: () => askScreen(editorTypeOwner, { label: text, choose: true }) });
           break;
         }
-        const unavailable = () => node.operator && (ui.unavailable ?? unavailableReason)(node.operator);
+        // What the page has unavailable, which Blender greys out, can become available while the menu is open (an add-on registers).
+        const unavailable = () => node.operator && (ui.unavailable ?? unavailableReason)(node.operator), withheld = !!unavailable();
         items.push({
           label: text, icon: iconName, ...rendered, title: () => unavailable() || node.tip, blender: node.operator,
-          enabled: () => !node.disabled && !unavailable(),
+          enabled: () => (withheld || !node.disabled) && !unavailable(),
           ...(['TOGGLE', 'TOGGLE_N', 'ICON_TOGGLE', 'ICON_TOGGLE_N', 'CHECKBOX', 'CHECKBOX_N', 'ROW'].includes(node.type) && { checked: () => !!node.selected }),
           ...(node.operator && { keys: shortcut ?? ui.keys?.(node.operator, node.properties ?? {}) }),
           run: (event) => (node.operator ? runOperator(node, ui, event, { invoke: true }) : press(node, ui)),

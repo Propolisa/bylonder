@@ -15,6 +15,8 @@ import { blenderWindow } from '../src/windowmanager/wm-areas.js';
 import { setFileChooser } from '../src/windowmanager/wm-fileselect.js';
 import { startPython } from '../src/python/python.js';
 import { files } from '../src/port/wasm.js';
+import { pollOperator } from '../src/windowmanager/wm-operators.js';
+import '../src/windowmanager/blender-operators.js';
 import '../src/editors/io/io-ops.js';
 
 const fixture = (dir, name) => new Uint8Array(readFileSync(new URL(`./fixtures/${dir}/${name}`, import.meta.url)));
@@ -41,9 +43,12 @@ for (const [menu, labels] of Object.entries(ADDON_ROWS)) {
   assert.deepEqual(shown.map(({ label }) => label), labels, `${menu} ends with the add-ons' rows`);
   assert.ok(shown.every(({ disabled, tip }) => disabled && /Starting Python/.test(tip ?? '')), `greyed out while Python starts (${JSON.stringify(shown)})`);
 }
+const open = topbar.items('TOPBAR_MT_file_import').filter((item) => item.label);
 // Opening File starts Python.
 topbar.items('TOPBAR_MT_file');
 await startPython();
+assert.ok(open.slice(-ADDON_ROWS.TOPBAR_MT_file_import.length).every(({ enabled }) => enabled()), 'an open Import menu has them live too');
+for (const [idname] of JSON.parse(readFileSync(new URL('../src/editors/io/addon-menus.json', import.meta.url), 'utf8')).TOPBAR_MT_file_import) assert.ok(pollOperator(idname), `${idname} is the add-on's, which the menu runs`);
 // As in Blender, the BVH exporter polls for an armature.
 const bvhOff = () => rows('TOPBAR_MT_file_export').find(({ label }) => /bvh/i.test(label)).disabled;
 assert.ok(bvhOff(), 'BVH export without an armature');
