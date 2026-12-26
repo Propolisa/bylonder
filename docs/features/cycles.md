@@ -52,6 +52,7 @@ limits:
   - The GPU device needs a browser with WebGPU. The first render of a scene with nodes or BSDFs not used before waits while the browser compiles kernels for them; the browser keeps what it compiled.
   - On the GPU the scene and its images take at most 1 GB each, or less where the browser's limit for one buffer is lower.
   - No denoising (OpenImageDenoise), no Open Shading Language, no path guiding and no NanoVDB volumes yet, on either device.
+  - OpenEXR textures that store luminance and chroma (Y, RY, BY) render magenta; those with RGB channels are read.
   - Cycles renders three 3D Views at a time; more in Rendered shading are drawn as with EEVEE until one leaves it.
   - A mesh a project's code builds shows in the 3D Views' Cycles as it was when it came or got its geometry; vertices the code moves in place show the next time the view turns to Rendered shading.
   - Render Animation renders each frame with Blender's render operator, so render_init and render_complete handlers run for every frame, and it gives one file, not files at the output path; a ZIP of images holds at most 4 GB. The 3D Views keep their image until it is done.

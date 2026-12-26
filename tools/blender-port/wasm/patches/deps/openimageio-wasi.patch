@@ -159,3 +159,41 @@ diff -ru a/src/libutil/ustring.cpp b/src/libutil/ustring.cpp
  		switch (desc) {
  			//case kCompositeVideo:	// FIXME: can this be translated to RGB?
  			case kCbYCrY:	// 4:2:2 -> RGB, requires allocation
+--- a/src/openexr.imageio/exrinput_c.cpp	2026-12-26 14:54:10.473633624 +0000
++++ b/src/openexr.imageio/exrinput_c.cpp	2026-12-26 14:54:10.502200179 +0000
+@@ -1243,6 +1243,11 @@
+     // information is not valid!!!! instead, we will use the library
+     // which has an internal thread-safe cache of the sizes if needed
+     const ImageSpec& spec = init_part(subimage, miplevel);
++    if (spec.deep) {
++        // Its samples have no place among flat pixels, where the reader would write them.
++        errorfmt("deep data cannot be read as pixels");
++        return false;
++    }
+ 
+     chend = clamp(chend, chbegin + 1, spec.nchannels);
+ 
+@@ -1403,6 +1408,11 @@
+     // information not valid!!!! instead, we will use the library
+     // which has an internal thread-safe cache of the sizes
+     const ImageSpec& spec = init_part(subimage, miplevel);
++    if (spec.deep) {
++        // Its samples have no place among flat pixels, where the reader would write them.
++        errorfmt("deep data cannot be read as pixels");
++        return false;
++    }
+     exr_result_t rv;
+ 
+     int32_t tilew = spec.tile_width;
+@@ -1511,6 +1521,11 @@
+     // information not valid!!!! instead, we will use the library
+     // which has an internal thread-safe cache of the sizes
+     const ImageSpec& spec = init_part(subimage, miplevel);
++    if (spec.deep) {
++        // Its samples have no place among flat pixels, where the reader would write them.
++        errorfmt("deep data cannot be read as pixels");
++        return false;
++    }
+ 
+     int32_t tilew = spec.tile_width;
+     int32_t tileh = spec.tile_height;

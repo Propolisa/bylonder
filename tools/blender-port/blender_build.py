@@ -550,7 +550,7 @@ def link_module(host, out, entries, extra, archives, module_libraries, side_impo
         link = ['clang++', *TARGET, '-O2', '-mexec-model=reactor', '-Wl,--gc-sections', '-Wl,--error-limit=0', *shared,
                 '-Wl,-z,stack-size=8388608', '-Wl,--stack-first', *SHARED_MEMORY, '-Wl,--export=malloc', '-Wl,--export=free',
                 *(f'-Wl,--wrap={w}' for w in wrapped(api)), *api, '-Wl,--whole-archive', *renamed, '-Wl,--no-whole-archive', *copies, *copies, *dependencies, '-lwasi-emulated-process-clocks', '-lwasi-emulated-mman',
-                '-lwasi-emulated-signal', '-lwasi-emulated-getpid', *dependency_flags,
+                '-lwasi-emulated-signal', '-lwasi-emulated-getpid', '-lsetjmp', *dependency_flags,
                 # Undefined functions are imports, which throw when called; undefined data fails the link, as it would read
                 # as null, unless null-data.txt names it.
                 '-Wl,--import-undefined', '-Wl,--unresolved-symbols=report-all', f'-Wl,--allow-undefined-file={NULL_DATA}', '-o', module]

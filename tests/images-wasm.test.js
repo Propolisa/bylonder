@@ -30,6 +30,15 @@ for (const [name, want] of Object.entries(expected)) {
   assert.ok(error < 5e-5, `${name}: its pixels are Blender's within ${error}`);
 }
 
+// A damaged file opens without a picture, as Blender shows it, and the module goes on: a JPEG of a kind libjpeg refuses and
+// a PNG cut short, whose readers jump back out of their libraries (wasm/setjmp.cc).
+const DAMAGED = { 'ramp.jpg': (bytes) => bytes.with(bytes.findIndex((v, i) => bytes[i - 1] === 0xff && v >= 0xc0 && v <= 0xc2), 0xc3), 'ramp.png': (bytes) => bytes.slice(0, 40) };
+for (const [name, damage] of Object.entries(DAMAGED)) {
+  files.set(`/images/damaged-${name}`, damage(files.get(`/images/${name}`)));
+  main.run('image.open', { filepath: `/images/damaged-${name}` });
+  assert.deepEqual([...blendData().images.get(`damaged-${name}`).size], [0, 0], `${name}, damaged, has no picture`);
+}
+
 // Image > New's Color Grid: its labels are drawn by Blender's own font code (checker_board_text), black in white outlines
 // over each cell's color.
 await datafiles;
