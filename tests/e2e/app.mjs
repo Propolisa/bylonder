@@ -76,7 +76,7 @@ export async function openApp(browser, url, { example, link = example === undefi
   for (const script of init) await context.addInitScript(script);
   const page = await context.newPage(), pausedAt = await pauser(page);
   try {
-    return await openIn(page, pausedAt, url, { example, node, link, ui });
+    return await Promise.race([openIn(page, pausedAt, url, { example, node, link, ui }), after(OPENING).then(() => { throw Error(`the app did not open within ${OPENING / 1000} s`); })]);
   } catch (error) {
     error.stack += `\n${await evidence({ page, pausedAt }, "opening")}`;
     // Left open it would go on drawing beside the checks after it.
