@@ -33,7 +33,7 @@ var threadSpawn = (control) => {
     return -6;
   };
 };
-async function startThreads(module, memory, count, { threads = count, wait = 3e4, worker: file = new URL("./wasm-thread.js", import.meta.url), files: files2, serve } = {}) {
+async function startThreads(module, memory, count, { threads = count, wait = 3e4, worker: file = new URL("./wasm-thread.js", import.meta.url), files: files2, serve, call } = {}) {
   const control = new SharedArrayBuffer(4 * (1 + SLOT * count));
   const workers = [];
   const started2 = Promise.all(Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
@@ -41,7 +41,7 @@ async function startThreads(module, memory, count, { threads = count, wait = 3e4
     workers.push(worker);
     const listen = (type, handler) => isNode ? worker.on(type, handler) : worker.addEventListener(type, (event) => handler(type === "message" ? event.data : event));
     const ready = () => (isNode && worker.unref(), resolve());
-    listen("message", (data) => data.files ? serve() : !data.error ? ready() : data.starting ? reject(Error(`thread ${i}: ${data.error}`)) : console.error(`thread ${i}: ${data.error}`));
+    listen("message", (data) => data.files ? serve() : data.call ? call(data.call, data.text) : !data.error ? ready() : data.starting ? reject(Error(`thread ${i}: ${data.error}`)) : console.error(`thread ${i}: ${data.error}`));
     listen("error", (error) => reject(Error(`thread ${i}: ${error.message || "its worker did not load"}`)));
     worker.postMessage({ module, memory, control, threads, slot: 1 + i * SLOT, files: files2, index: i });
   })));
@@ -134,9 +134,73 @@ var fileTimes = /* @__PURE__ */ new Map();
 var started = Date.now();
 var written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));
 var directories = /* @__PURE__ */ new Set();
+var remote = /* @__PURE__ */ new Map();
+var fetches = /* @__PURE__ */ new Map();
+var WAITS_MS = 100;
+var ASKS_MS = 1e3;
+var RESTS_MS = 1e4;
+var GIVEN_UP_MS = 12e4;
+var clock = performance.now.bind(performance);
+var threadCall = false;
+var waited = 0;
+var since = 0;
+var last = -Infinity;
+function whileWaiting(serve) {
+  const now = clock();
+  if (last < 0) queueMicrotask(() => {
+    last = -Infinity;
+  });
+  if (now - last > WAITS_MS) since = now;
+  last = now;
+  waited = now - since;
+  try {
+    serve();
+  } finally {
+    waited = 0;
+  }
+}
+function openRemote(path, waiting) {
+  const at = path.lastIndexOf("/") + 1, folder = remote.get(path.slice(0, at)), name = path.slice(at), now = clock();
+  if (!folder) return ENOENT;
+  const url = folder.url(name), failed = (error) => console.warn(`${url} could not be read: ${error.message}`);
+  let fetch2 = fetches.get(path);
+  if (fetch2?.failed) {
+    if (now - fetch2.failed < (!waiting ? RESTS_MS : fetch2.waited ? ASKS_MS : 0)) {
+      if (waiting) fetch2.waited = false;
+      return ENOENT;
+    }
+    fetch2 = void 0;
+  }
+  if (!fetch2) folder.starting?.(name);
+  if (waiting && (!threadCall || fetch2 && Math.min(waited, now - fetch2.at) > WAITS_MS)) {
+    fetches.delete(path);
+    try {
+      files.set(path, readNow(url));
+    } catch (error) {
+      failed(error);
+      return ENOENT;
+    }
+    return ESUCCESS;
+  }
+  if (!fetch2) {
+    fetches.set(path, fetch2 = { at: now });
+    read(url, AbortSignal.timeout(GIVEN_UP_MS)).then((bytes) => {
+      if (fetches.get(path) !== fetch2) return;
+      fetches.delete(path);
+      files.set(path, new Uint8Array(bytes));
+      if (fetch2.passed) folder.arrived?.(name);
+    }).catch((error) => {
+      fetch2.failed = clock();
+      failed(error);
+    });
+  }
+  fetch2[waiting ? "waited" : "passed"] = true;
+  return EAGAIN;
+}
 var shownAtRoot = /* @__PURE__ */ new Set();
 var OWN_FOLDERS = /* @__PURE__ */ new Set(["tmp", "user"]);
 var ESUCCESS = 0;
+var EAGAIN = 6;
 var EBADF = 8;
 var EEXIST = 20;
 var EINVAL = 28;
@@ -150,6 +214,7 @@ var O_CREAT = 1;
 var O_DIRECTORY = 2;
 var O_EXCL = 4;
 var O_TRUNC = 8;
+var O_NONBLOCK = 4;
 var ROOT = 3;
 function wasiFor(memory) {
   const decoder = new TextDecoder(), encoder = new TextEncoder();
@@ -181,17 +246,24 @@ function wasiFor(memory) {
     view().setUint32(out, total, true);
     return total;
   }
+  const grown = /* @__PURE__ */ new WeakSet();
   function writeAt(file, iovs, count, position, out) {
     const chunks = iovecs(iovs, count).map(([pointer, length]) => new Uint8Array(memory().buffer, pointer, length).slice());
-    const total = chunks.reduce((n, c) => n + c.length, 0), data = files.get(file.path), end = position + total;
-    const grown = end > data.length ? new Uint8Array(Math.max(end, data.length * 2)) : data;
-    if (grown !== data) grown.set(data);
+    const total = chunks.reduce((n, c) => n + c.length, 0), end = position + total;
+    let data = files.get(file.path);
+    if (end > data.length) {
+      const roomy = grown.has(data.buffer) && data.buffer.byteLength >= end;
+      const whole = new Uint8Array(roomy ? data.buffer : new ArrayBuffer(Math.max(end, data.length * 2)));
+      if (!roomy) whole.set(data);
+      grown.add(whole.buffer);
+      data = whole.subarray(0, end);
+    }
     let at = position;
     for (const c of chunks) {
-      grown.set(c, at);
+      data.set(c, at);
       at += c.length;
     }
-    written(file.path, end > data.length ? grown.subarray(0, end) : grown);
+    written(file.path, data);
     view().setUint32(out, total, true);
     return total;
   }
@@ -221,14 +293,15 @@ function wasiFor(memory) {
       new Uint8Array(memory().buffer, at, length).set(encoder.encode("/").subarray(0, length));
       return fd === ROOT ? ESUCCESS : EBADF;
     },
-    path_open(dir, _lookup, at, length, oflags, _rights, _inheriting, _fdflags, fdOut) {
+    path_open(dir, _lookup, at, length, oflags, _rights, _inheriting, fdflags, fdOut) {
       const name = path(at, length, dir);
       if (oflags & O_DIRECTORY || !files.has(name) && !(oflags & O_CREAT) && isDirectory(name)) {
         if (!isDirectory(name) && !(oflags & O_CREAT)) return ENOENT;
         open.set(next, { directory: name });
       } else {
         if (files.has(name) && oflags & O_EXCL) return EEXIST;
-        if (!files.has(name) && !(oflags & O_CREAT)) return ENOENT;
+        const missed = !files.has(name) && !(oflags & O_CREAT) && openRemote(name, !(fdflags & O_NONBLOCK));
+        if (missed) return missed;
         if (!files.has(name) || oflags & O_TRUNC) written(name, new Uint8Array(0));
         open.set(next, { path: name, position: 0 });
       }
@@ -472,9 +545,9 @@ function importedMemory(bytes) {
 var compiled = /* @__PURE__ */ new Map();
 var moduleName = (url) => url.pathname.endsWith("/bmesh.wasm") ? "Blender" : url.pathname.split("/").pop();
 var megabytes = (bytes) => (bytes / 1048576).toFixed(0);
-async function read(url) {
+async function read(url, signal) {
   if (url.protocol === "file:") return process.getBuiltinModule("fs/promises").readFile(url);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) throw Error(`${url}: ${response.status} ${response.statusText}`);
   const name = moduleName(url), total = response.headers.get("content-encoding") ? 0 : +response.headers.get("content-length");
   const chunks = [], reader = response.body.getReader();
@@ -487,6 +560,15 @@ async function read(url) {
   const bytes = new Uint8Array(received);
   chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
   return bytes.buffer;
+}
+function readNow(url) {
+  if (url.protocol === "file:") return process.getBuiltinModule("fs").readFileSync(url);
+  const request = new XMLHttpRequest();
+  request.open("GET", url, false);
+  request.overrideMimeType("text/plain; charset=x-user-defined");
+  request.send();
+  if (request.status !== 200) throw Error(`${url}: ${request.status} ${request.statusText}`);
+  return Uint8Array.from(request.responseText, (character) => character.charCodeAt(0));
 }
 var app = (() => {
   try {
@@ -508,25 +590,36 @@ var compileKept = async (url) => {
 };
 var compile = (url) => compiled.get(url.href) ?? compiled.set(url.href, compileKept(url)).get(url.href);
 var env = (memory, threads, own = {}) => memory ? new Proxy({}, { get: (_, name) => ({ memory, hardware_threads: () => threads(), ...own })[name] ?? missing[name] }) : missing;
+function messageAt(memory, pointer) {
+  const bytes = new Uint8Array(memory.buffer, pointer >>> 0, 1020).slice(), end = bytes.indexOf(0);
+  return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end));
+}
 function stopped(memory, message) {
-  const bytes = new Uint8Array(memory.buffer, message >>> 0, 1020).slice();
-  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
+  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${messageAt(memory, message)}`);
 }
 async function instantiate(url, threads = hardwareThreads(), options) {
   const { module, memory: limits } = await compile(url);
   let memory = limits && new WebAssembly.Memory(limits), spawn = () => -6, threadsError, workers = 0;
   if (!limits?.shared) threads = 1;
   const pool = threads + 4, files2 = threads > 1 && filesBuffer(pool), wasi = wasiFor(() => memory);
-  const serve = () => files2 && serveFiles(files2, wasi);
+  const serve = () => {
+    if (!files2) return;
+    threadCall = true;
+    try {
+      serveFiles(files2, wasi);
+    } finally {
+      threadCall = false;
+    }
+  };
   const died = (message) => stopped(memory, message);
-  const imports = { wasi_snapshot_preview1: wasi, env: env(memory, () => threads, { serve_files: serve, threads_died: died }), wasi: { "thread-spawn": (arg) => spawn(arg) } };
+  const imports = { wasi_snapshot_preview1: wasi, env: env(memory, () => threads, { serve_files: () => whileWaiting(serve), threads_died: died }), wasi: { "thread-spawn": (arg) => spawn(arg) } };
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
   if (threads > 1) {
     try {
       workers = pool;
       bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
-      spawn = await startThreads(module, memory, workers, { ...options, threads, files: files2, serve });
+      spawn = await startThreads(module, memory, workers, { ...options, threads, files: files2, serve, call: (name, text) => provided[name]?.(text) });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;
       console.warn(threadsError);

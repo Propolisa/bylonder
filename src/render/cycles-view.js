@@ -11,6 +11,7 @@ import { RGN_TYPE_WINDOW } from '../windowmanager/wm-window.js';
 import { report } from '../windowmanager/wm-reports.js';
 import { cyclesModule, sceneEngine } from './cycles.js';
 import { compilingKernels } from './cycles-webgpu/device.js';
+import { onDenoiserArrived } from './oidn-page.js';
 
 const SHADER = 'bylonderCyclesView';
 Effect.ShadersStore[`${SHADER}FragmentShader`] = `
@@ -64,13 +65,20 @@ export function registerCyclesView({ world, scene, views, wake }) {
     view.texture?.dispose();
     view.texture = new RawTexture(halves, w, h, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
   }
+  // A new session, the view showing its image until the first of it.
+  function restart(view) {
+    if (view.session) cyclesModule().cycles_view_stop(view.session);
+    Object.assign(view, { session: 0, generation: 0 });
+    wake();
+  }
   // A scene the GPU cannot render goes on the CPU until the view leaves Rendered shading.
   function onCPU(view, failure) {
     report('WARNING', `Cycles' viewport renders on the CPU: ${failure}`);
-    cyclesModule().cycles_view_stop(view.session);
-    Object.assign(view, { session: 0, onCPU: true, generation: 0 });
-    wake();
+    view.onCPU = true;
+    restart(view);
   }
+  // One whose session goes on without the denoiser may have rendered its last sample.
+  const unheard = onDenoiserArrived(() => shown.forEach(restart));
 
   // The image right before the display transform, again after the camera's pipeline builds its post processes anew.
   function place(view, camera) {
@@ -143,6 +151,7 @@ export function registerCyclesView({ world, scene, views, wake }) {
 
   return () => {
     clearInterval(poll);
+    unheard();
     scene.onBeforeCameraRenderObservable.remove(observer);
     for (const view of shown.values()) leave(view);
     plain?.dispose();

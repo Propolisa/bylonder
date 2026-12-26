@@ -1,0 +1,131 @@
+port-override: the Denoise node runs in the page (deps/oidn.sh) where it composites renders; in the views, which replay a node's GPU work, and where it cannot denoise, it passes its image through, the latter with a warning.
+diff --git a/source/blender/compositor/derived_resources/intern/denoised_auxiliary_pass.cc b/source/blender/compositor/derived_resources/intern/denoised_auxiliary_pass.cc
+index af48bcc3..9905975a 100644
+--- a/source/blender/compositor/derived_resources/intern/denoised_auxiliary_pass.cc
++++ b/source/blender/compositor/derived_resources/intern/denoised_auxiliary_pass.cc
+@@ -106,8 +106,16 @@ DenoisedAuxiliaryPass::DenoisedAuxiliaryPass(Context &context,
+   filter.setImage("output", output_buffer, oidn::Format::Float3, size.x, size.y, 0, pixel_stride);
+   filter.set("quality", quality);
+   filter.setProgressMonitorFunction(oidn_progress_monitor_function, &context);
++#  ifdef __wasm__
++  /* port-override: a pass that cannot be denoised is used as it is. */
++  if (!is_denoising_in_place) {
++    this->result.cpu_data_for_write().copy_from(pass.cpu_data());
++  }
++  run_oidn_filter(device, filter);
++#  else
+   filter.commit();
+   filter.execute();
++#  endif
+ 
+   if (output_buffer.getStorage() != oidn::Storage::Host) {
+     output_buffer.read(
+diff --git a/source/blender/compositor/utilities/COM_utilities_oidn.hh b/source/blender/compositor/utilities/COM_utilities_oidn.hh
+index a3f8f0b0..0b138753 100644
+--- a/source/blender/compositor/utilities/COM_utilities_oidn.hh
++++ b/source/blender/compositor/utilities/COM_utilities_oidn.hh
+@@ -25,6 +25,12 @@ oidn::DeviceRef create_oidn_device(const Context &context);
+  * returned buffer. */
+ oidn::BufferRef create_oidn_buffer(const oidn::DeviceRef &device, Result &image);
+ 
++#  ifdef __wasm__
++/* Commits and executes the filter. What a page meets (its network, its memory limit) is reported and leaves the output as
++ * it was. Only a render waits while the page fetches the weights: the Sequencer's preview is drawn again with them. */
++void run_oidn_filter(oidn::DeviceRef device, oidn::FilterRef filter);
++#  endif
++
+ }  // namespace blender::compositor
+ 
+ #endif
+diff --git a/source/blender/compositor/utilities/intern/oidn.cc b/source/blender/compositor/utilities/intern/oidn.cc
+index ad564ba3..b80d95e6 100644
+--- a/source/blender/compositor/utilities/intern/oidn.cc
++++ b/source/blender/compositor/utilities/intern/oidn.cc
+@@ -18,6 +18,12 @@
+ 
+ #  include <OpenImageDenoise/oidn.hpp>
+ 
++#  ifdef __wasm__
++#    include "BKE_global.hh"
++
++#    include <report-warning.h>
++#  endif
++
+ namespace blender::compositor {
+ 
+ static oidn::DeviceRef create_oidn_gpu_device(const Context &context)
+@@ -108,6 +114,20 @@ oidn::BufferRef create_oidn_buffer(const oidn::DeviceRef &device, Result &image)
+   return buffer;
+ }
+ 
++#  ifdef __wasm__
++void run_oidn_filter(oidn::DeviceRef device, oidn::FilterRef filter)
++{
++  filter.set("waitForWeights", bool(G.is_rendering));
++  filter.commit();
++  filter.execute();
++  const char *message = nullptr;
++  const oidn::Error error = device.getError(message);
++  if (error != oidn::Error::None && error != oidn::Error::Cancelled && message[0]) {
++    report_warning(("Not denoised: " + std::string(message)).c_str());
++  }
++}
++#  endif
++
+ }  // namespace blender::compositor
+ 
+ #endif
+diff --git a/source/blender/nodes/composite/nodes/node_composite_denoise.cc b/source/blender/nodes/composite/nodes/node_composite_denoise.cc
+index 31f6247b..e54f88ef 100644
+--- a/source/blender/nodes/composite/nodes/node_composite_denoise.cc
++++ b/source/blender/nodes/composite/nodes/node_composite_denoise.cc
+@@ -105,7 +105,10 @@ static void node_init(bNodeTree * /*ntree*/, bNode *node)
+ static bool is_oidn_supported()
+ {
+ #ifdef WITH_OPENIMAGEDENOISE
+-#  if defined(__APPLE__)
++#  if defined(__wasm__)
++  /* port-override: a side module, which the page loads when a composite first needs it (src/render/oidn.js). */
++  return oidnIsCPUDeviceSupported();
++#  elif defined(__APPLE__)
+   /* Always supported through Accelerate framework BNNS. */
+   return true;
+ #  elif defined(__aarch64__) || defined(_M_ARM64)
+@@ -123,6 +126,8 @@ static void node_draw_buttons(ui::Layout &layout, bContext * /*C*/, PointerRNA *
+ {
+ #ifndef WITH_OPENIMAGEDENOISE
+   layout.label(RPT_("Disabled. Built without OpenImageDenoise"), ICON_ERROR);
++#elif defined(__wasm__)
++  layout.label(RPT_("Denoises final renders, not the views"), ICON_INFO);
+ #else
+   if (!is_oidn_supported()) {
+     layout.label(RPT_("Disabled. Platform not supported"), ICON_ERROR);
+@@ -152,6 +157,13 @@ class DenoiseOperation : public NodeOperation {
+     const Result &input_image = this->get_input("Image");
+     Result &output_image = this->get_result("Image");
+ 
++#ifdef __wasm__
++    /* port-override: the views replay the GPU work a node records (gpu-record.cc), and this one has none. */
++    if (this->context().use_gpu()) {
++      output_image.share_data(input_image);
++      return;
++    }
++#endif
+     if (!is_oidn_supported() || input_image.is_single_value()) {
+       output_image.share_data(input_image);
+       return;
+@@ -257,8 +269,14 @@ class DenoiseOperation : public NodeOperation {
+           "normal", normal_buffer, oidn::Format::Float3, size.x, size.y, 0, pixel_stride);
+     }
+ 
++#  ifdef __wasm__
++    /* port-override: an image that cannot be denoised passes through. */
++    output_image.cpu_data_for_write().copy_from(input_image.cpu_data());
++    run_oidn_filter(device, filter);
++#  else
+     filter.commit();
+     filter.execute();
++#  endif
+ 
+     if (output_buffer.getStorage() != oidn::Storage::Host) {
+       output_buffer.read(

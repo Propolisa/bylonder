@@ -123,12 +123,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Open Image Denoise's trained weights, once per version of it, before the module that wants them.
+          weights=$(node scripts/module.mjs weights)
+          (cd src/bmesh/oidn && zip -q "$OLDPWD/weights.zip" *.tza LICENSE.txt)
+          # A run stopped while it uploaded them leaves a draft.
+          if [ "$(gh release view "$weights" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "$weights" --yes; fi
+          gh release view "$weights" >/dev/null 2>&1 || gh release create "$weights" weights.zip --latest=false \
+            --title "$weights" --notes "The trained weights of Open Image Denoise, as its release has them, with its license (Apache-2.0)." --target "${{ github.sha }}"
           key=$(node scripts/module.mjs key)
           cp work/wasm-build/bylonder.wasm bmesh.wasm
           cp work/wasm-build/bylonder-names.wasm bmesh-names.wasm
           cp work/wasm-build/python/python313.zip work/wasm-build/python/scripts.zip work/wasm-build/python/addons.zip .
-          cp work/wasm-build/cycles.wasm work/wasm-build/python/cycles.zip src/bmesh/cycles-kernels.json .
-          gh release view "$key" >/dev/null 2>&1 || gh release create "$key" bmesh.wasm bmesh-names.wasm python313.zip scripts.zip addons.zip cycles.wasm cycles.zip cycles-kernels.json --latest=false \
+          cp work/wasm-build/cycles.wasm work/wasm-build/python/cycles.zip src/bmesh/cycles-kernels.json work/wasm-build/oidn.wasm .
+          gh release view "$key" >/dev/null 2>&1 || gh release create "$key" bmesh.wasm bmesh-names.wasm python313.zip scripts.zip addons.zip cycles.wasm cycles.zip cycles-kernels.json oidn.wasm --latest=false \
             --title "$key" --notes "Blender's module built from tools/blender-port at ${{ github.sha }}." --target "${{ github.sha }}"
       - uses: actions/upload-artifact@v4
         if: always()

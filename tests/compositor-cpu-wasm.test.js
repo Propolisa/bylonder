@@ -10,6 +10,7 @@ import '../src/python/bpy_interface.js';
 import { kw } from '../src/windowmanager/wm-operators.js';
 import { blendData, idStruct } from '../src/python/bpy_rna.js';
 import { compositeOnCPU } from '../src/compositor/compositor-cpu.js';
+import { loadDenoiser } from '../src/render/oidn.js';
 
 const { width, height, cases } = JSON.parse(readFileSync(new URL('./fixtures/blender-compositor.json', import.meta.url)));
 // blender-reference/compositor-fixtures.py pixel.
@@ -25,6 +26,7 @@ const tree = blendData().node_groups.new('Compositor Nodes', 'CompositorNodeTree
 tree.interface.new_socket(kw({ name: 'Image', in_out: 'OUTPUT', socket_type: 'NodeSocketColor' }));
 scene.compositing_node_group = tree;
 
+await loadDenoiser(() => {});
 const failures = [];
 for (const { node: idname, inputs, result, size, probes } of cases) {
   tree.nodes.clear();

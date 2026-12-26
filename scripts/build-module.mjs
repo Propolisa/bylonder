@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const DISTRO = 'bylonder-build';
 const ROOTFS = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz';
-const OUTPUTS = ['bmesh.wasm', 'python313.zip', 'scripts.zip', 'addons.zip', 'cycles.wasm', 'cycles.zip', 'cycles-kernels.json'];
+const OUTPUTS = ['bmesh.wasm', 'python313.zip', 'scripts.zip', 'addons.zip', 'cycles.wasm', 'cycles.zip', 'cycles-kernels.json', 'oidn.wasm', 'oidn'];
 const BUILD = (dir) => `set -euo pipefail; bash tools/blender-port/configure_host.sh ${dir}; JOBS=\${JOBS:-$(nproc)} python3.13 tools/blender-port/blender_build.py ${dir}/build-host`;
 
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: 'inherit', ...options });
@@ -34,7 +34,7 @@ if (process.platform === 'linux') {
   wsl(`cd '${mounted}' && sha1sum scripts/setup-build-host.sh | cmp -s - /root/.build-host-setup || { bash scripts/setup-build-host.sh && sha1sum scripts/setup-build-host.sh > /root/.build-host-setup; }`);
   // The checkout's files on the distro's own disk (compiling across the Windows mount is slow), then the build there.
   wsl(`mkdir -p /root/bylonder && rsync -a --delete --exclude node_modules --exclude .tools --exclude dist --exclude .git '${mounted}/' /root/bylonder/ && cd /root/bylonder && ${BUILD('/root/work')}`);
-  wsl(`cd /root/bylonder/src/bmesh && cp ${OUTPUTS.join(' ')} '${mounted}/src/bmesh/'`);
+  wsl(`cd /root/bylonder/src/bmesh && cp -r ${OUTPUTS.join(' ')} '${mounted}/src/bmesh/'`);
   rmSync(join(repo, 'src/bmesh/bmesh.wasm.key'), { force: true });
   console.log('src/bmesh/bmesh.wasm: a local build');
 } else {

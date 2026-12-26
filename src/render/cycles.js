@@ -2,13 +2,14 @@
 // module, fetched and linked into it (port/side-modules.js) the first time something renders with Cycles; nothing is
 // downloaded before. wasm/cycles-api.cc starts it as Blender's main() does and enables its add-on.
 import { blenderModule } from '../bmesh/bmesh-wasm.js';
-import { files, missing, read } from '../port/wasm.js';
+import { files, read } from '../port/wasm.js';
 import { loadSideModule } from '../port/side-modules.js';
 import { startPython } from '../python/python.js';
 import { unzip } from '../python/unzip.js';
 import { pointerStruct, structFind } from '../python/bpy_rna.js';
 import { showBlenderPanels } from './cycles-panels.js';
 import { startWebGPUDevice } from './cycles-webgpu/device.js';
+import { denoiserReady } from './oidn-page.js';
 import { report } from '../windowmanager/wm-reports.js';
 
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);
@@ -18,19 +19,22 @@ let loading = null, module = null, warm = Promise.resolve();
 const loaded = [];
 // fn() once Cycles is loaded (its add-on's panels registered), at once if it is.
 export function whenCyclesLoads(fn) {
-  if (loading) loading.then(fn, () => {});
+  if (module) fn();
   else loaded.push(fn);
 }
 // Cycles' side module's exports once it is loaded, else null.
 export const cyclesModule = () => module;
+// Where it could not be fetched, the next call tries again.
 export function loadCycles() {
   return (loading ??= (async () => {
     // Its session renders on a thread of its own.
     if (blenderModule.threads < 2) throw Error('Cycles needs threads: a cross-origin isolated page with Preferences > System > Threads on Auto');
     report('INFO', 'Cycles is loading');
-    const [bytes, addon] = await Promise.all([read(MODULE), read(ADDON), startPython()]);
+    // Beside it: what denoises waits for it.
+    denoiserReady();
+    const [bytes, addon] = await Promise.all([read(MODULE), read(ADDON), startPython()]).catch((error) => { loading = null; throw error; });
     for (const [name, data] of await unzip(addon)) files.set(`/blender/scripts/${name}`, data);
-    const cycles = await loadSideModule(blenderModule.exports, bytes, missing, blenderModule.workers);
+    const cycles = await loadSideModule(blenderModule.exports, bytes, blenderModule.workers);
     // Its GPU first: a render or a 3D View's session that waits for it holds up the page, and with it the browser's answer.
     await startWebGPUDevice(blenderModule.exports.memory, cycles.cycles_webgpu_channel() >>> 0);
     cycles.cycles_start();

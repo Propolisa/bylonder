@@ -53,6 +53,8 @@ src/bmesh/addons.zip
 src/bmesh/cycles.wasm
 src/bmesh/cycles.zip
 src/bmesh/cycles-kernels.json
+src/bmesh/oidn.wasm
+src/bmesh/oidn/
 
 # Demo packages, fetched by scripts/module.mjs from the release demo-packages (docs/demos/packages.json)
 docs/demos/*/world/

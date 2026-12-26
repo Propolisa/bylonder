@@ -31,15 +31,67 @@ const started = Date.now();
 const written = (name, data) => (files.set(name, data), fileTimes.set(name, Date.now()));
 // Directories made (path_create_directory) that may hold no file yet; any other directory is one that holds files.
 const directories = new Set();
+// Files read when the module first opens them (Open Image Denoise's weights, render/oidn.js), by their folder's path:
+// url(name in it). One is fetched while the page goes on: opening it says EAGAIN until it is there, or fails where it
+// could not be fetched, which the next open tries again. A page that waits, by a call of its own or for the thread that
+// asks, would never have it: it is read at once then. One opened not to wait (O_NONBLOCK: by a 3D View, which asks all the
+// time) never holds up the page, and is not fetched again for a while after it failed. `starting` hears the name of each
+// file as it is read, `arrived` that of one opened not to wait.
+const remote = new Map(), fetches = new Map();
+export const remoteFolder = (folder, url, { starting, arrived } = {}) => remote.set(folder, { url, starting, arrived });
+const WAITS_MS = 100, ASKS_MS = 1000, RESTS_MS = 10000, GIVEN_UP_MS = 120000;
+// The wall clock: a live render puts the page's on its virtual one (render/clock.js).
+const clock = performance.now.bind(performance);
+// Whether a thread's call is made, and for how long the page has waited in the module when it makes it: its wait makes
+// them again and again in one turn of the event loop (wasm/threads.cc).
+let threadCall = false, waited = 0, since = 0, last = -Infinity;
+function whileWaiting(serve) {
+  const now = clock();
+  if (last < 0) queueMicrotask(() => { last = -Infinity; });
+  if (now - last > WAITS_MS) since = now;
+  last = now;
+  waited = now - since;
+  try { serve(); } finally { waited = 0; }
+}
+function openRemote(path, waiting) {
+  const at = path.lastIndexOf('/') + 1, folder = remote.get(path.slice(0, at)), name = path.slice(at), now = clock();
+  if (!folder) return ENOENT;
+  const url = folder.url(name), failed = (error) => console.warn(`${url} could not be read: ${error.message}`);
+  let fetch = fetches.get(path);
+  if (fetch?.failed) {
+    if (now - fetch.failed < (!waiting ? RESTS_MS : fetch.waited ? ASKS_MS : 0)) {
+      if (waiting) fetch.waited = false;
+      return ENOENT;
+    }
+    fetch = undefined;
+  }
+  if (!fetch) folder.starting?.(name);
+  if (waiting && (!threadCall || (fetch && Math.min(waited, now - fetch.at) > WAITS_MS))) {
+    fetches.delete(path);
+    try { files.set(path, readNow(url)); } catch (error) { failed(error); return ENOENT; }
+    return ESUCCESS;
+  }
+  if (!fetch) {
+    fetches.set(path, (fetch = { at: now }));
+    read(url, AbortSignal.timeout(GIVEN_UP_MS)).then((bytes) => {
+      if (fetches.get(path) !== fetch) return;
+      fetches.delete(path);
+      files.set(path, new Uint8Array(bytes));
+      if (fetch.passed) folder.arrived?.(name);
+    }).catch((error) => { fetch.failed = clock(); failed(error); });
+  }
+  fetch[waiting ? 'waited' : 'passed'] = true;
+  return EAGAIN;
+}
 // While Blender's File Browser shows the project's place at the root (windowmanager/wm-place.js), the root lists the
 // place's names only, not the module's own folders.
 export const shownAtRoot = new Set();
 const OWN_FOLDERS = new Set(['tmp', 'user']);
 
 // WASI errno values and file types (wasi_snapshot_preview1).
-const ESUCCESS = 0, EBADF = 8, EEXIST = 20, EINVAL = 28, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55;
+const ESUCCESS = 0, EAGAIN = 6, EBADF = 8, EEXIST = 20, EINVAL = 28, ENOENT = 44, ENOSYS = 52, ENOTDIR = 54, ENOTEMPTY = 55;
 const FILETYPE_DIRECTORY = 3, FILETYPE_REGULAR = 4;
-const O_CREAT = 1, O_DIRECTORY = 2, O_EXCL = 4, O_TRUNC = 8;
+const O_CREAT = 1, O_DIRECTORY = 2, O_EXCL = 4, O_TRUNC = 8, O_NONBLOCK = 4; // The last one a flag of the file's (fdflags).
 // The one preopened directory, the root, as fd 3 (after stdin, stdout and stderr).
 const ROOT = 3;
 
@@ -77,14 +129,21 @@ function wasiFor(memory) {
     view().setUint32(out, total, true);
     return total;
   }
+  const grown = new WeakSet(); // The buffers made here, with room after their file's end.
   function writeAt(file, iovs, count, position, out) {
     const chunks = iovecs(iovs, count).map(([pointer, length]) => new Uint8Array(memory().buffer, pointer, length).slice());
-    const total = chunks.reduce((n, c) => n + c.length, 0), data = files.get(file.path), end = position + total;
-    const grown = end > data.length ? new Uint8Array(Math.max(end, data.length * 2)) : data;
-    if (grown !== data) grown.set(data);
+    const total = chunks.reduce((n, c) => n + c.length, 0), end = position + total;
+    let data = files.get(file.path);
+    if (end > data.length) {
+      const roomy = grown.has(data.buffer) && data.buffer.byteLength >= end;
+      const whole = new Uint8Array(roomy ? data.buffer : new ArrayBuffer(Math.max(end, data.length * 2)));
+      if (!roomy) whole.set(data);
+      grown.add(whole.buffer);
+      data = whole.subarray(0, end);
+    }
     let at = position;
-    for (const c of chunks) { grown.set(c, at); at += c.length; }
-    written(file.path, end > data.length ? grown.subarray(0, end) : grown);
+    for (const c of chunks) { data.set(c, at); at += c.length; }
+    written(file.path, data);
     view().setUint32(out, total, true);
     return total;
   }
@@ -114,14 +173,15 @@ function wasiFor(memory) {
       new Uint8Array(memory().buffer, at, length).set(encoder.encode('/').subarray(0, length));
       return fd === ROOT ? ESUCCESS : EBADF;
     },
-    path_open(dir, _lookup, at, length, oflags, _rights, _inheriting, _fdflags, fdOut) {
+    path_open(dir, _lookup, at, length, oflags, _rights, _inheriting, fdflags, fdOut) {
       const name = path(at, length, dir);
       if (oflags & O_DIRECTORY || (!files.has(name) && !(oflags & O_CREAT) && isDirectory(name))) {
         if (!isDirectory(name) && !(oflags & O_CREAT)) return ENOENT;
         open.set(next, { directory: name });
       } else {
         if (files.has(name) && oflags & O_EXCL) return EEXIST;
-        if (!files.has(name) && !(oflags & O_CREAT)) return ENOENT;
+        const missed = !files.has(name) && !(oflags & O_CREAT) && openRemote(name, !(fdflags & O_NONBLOCK));
+        if (missed) return missed;
         if (!files.has(name) || oflags & O_TRUNC) written(name, new Uint8Array(0));
         open.set(next, { path: name, position: 0 });
       }
@@ -318,7 +378,7 @@ export const missing = new Proxy({}, { get: (_, name) => (...args) => (provided[
 // A module's imported memory (a wasm32-wasi-threads build's, shared): { initial, maximum, shared } from its import
 // section, and where it is shared but threads are not available, the bytes made to import it unshared (the module then
 // runs on one thread: its atomics work on unshared memory, and the page's thread never waits, wasm/threads.cc).
-function importedMemory(bytes) {
+export function importedMemory(bytes) {
   const data = ArrayBuffer.isView(bytes) ? bytes : new Uint8Array(bytes);
   let at = 8;
   const uleb = () => { let value = 0, shift = 0, byte; do { byte = data[at++]; value += (byte & 0x7f) * 2 ** shift; shift += 7; } while (byte & 0x80); return value; };
@@ -351,10 +411,11 @@ const compiled = new Map();
 // The module's name on the loading screen.
 const moduleName = (url) => (url.pathname.endsWith('/bmesh.wasm') ? 'Blender' : url.pathname.split('/').pop());
 const megabytes = (bytes) => (bytes / 1048576).toFixed(0);
-// The bytes at `url`, their download shown on the loading screen: of the whole where the response says its size.
-export async function read(url) {
+// The bytes at `url`, their download shown on the loading screen: of the whole where the response says its size. `signal`
+// gives it up.
+export async function read(url, signal) {
   if (url.protocol === 'file:') return process.getBuiltinModule('fs/promises').readFile(url);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) throw Error(`${url}: ${response.status} ${response.statusText}`);
   const name = moduleName(url), total = response.headers.get('content-encoding') ? 0 : +response.headers.get('content-length');
   const chunks = [], reader = response.body.getReader();
@@ -367,6 +428,16 @@ export async function read(url) {
   const bytes = new Uint8Array(received);
   chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
   return bytes.buffer;
+}
+// The bytes at `url` while the page waits: as text, the one form a page's own request that it waits for may have.
+function readNow(url) {
+  if (url.protocol === 'file:') return process.getBuiltinModule('fs').readFileSync(url);
+  const request = new XMLHttpRequest();
+  request.open('GET', url, false);
+  request.overrideMimeType('text/plain; charset=x-user-defined');
+  request.send();
+  if (request.status !== 200) throw Error(`${url}: ${request.status} ${request.statusText}`);
+  return Uint8Array.from(request.responseText, (character) => character.charCodeAt(0));
 }
 // The app's window compiles and keeps them for every scene window, so a scene run again (a GPU Backend switch) does not
 // compile them again.
@@ -390,9 +461,13 @@ const env = (memory, threads, own = {}) => (memory ? new Proxy({}, { get: (_, na
 export const threadImports = (memory, threads, spawn, own, { buffer, slot, notify }) => ({ wasi_snapshot_preview1: threadFiles(buffer, slot, wasiFor(() => memory), notify),
   env: env(memory, () => threads, own), wasi: { 'thread-spawn': spawn } });
 
+// A message of the module's, of at most a KB, at `pointer`.
+export function messageAt(memory, pointer) {
+  const bytes = new Uint8Array(memory.buffer, pointer >>> 0, 1020).slice(), end = bytes.indexOf(0);
+  return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end));
+}
 function stopped(memory, message) {
-  const bytes = new Uint8Array(memory.buffer, message >>> 0, 1020).slice();
-  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${new TextDecoder().decode(bytes.subarray(0, bytes.indexOf(0)))}`);
+  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${messageAt(memory, message)}`);
 }
 // Throws what stopped a thread of Blender's that trapped, for a loop that polls a job's thread without waiting on it.
 export function checkThreads(exports) {
@@ -410,17 +485,21 @@ export async function instantiate(url, threads = hardwareThreads(), options) {
   if (!limits?.shared) threads = 1;
   // A worker per processor for oneTBB, and spares for threads of Blender's own (window-manager jobs, Cycles' session).
   const pool = threads + 4, files = threads > 1 && filesBuffer(pool), wasi = wasiFor(() => memory);
-  const serve = () => files && serveFiles(files, wasi);
+  const serve = () => {
+    if (!files) return;
+    threadCall = true;
+    try { serveFiles(files, wasi); } finally { threadCall = false; }
+  };
   // A thread stopped on a trap while the page waited for it (wasm/threads.cc): the page's call into the module throws.
   const died = (message) => stopped(memory, message);
-  const imports = { wasi_snapshot_preview1: wasi, env: env(memory, () => threads, { serve_files: serve, threads_died: died }), wasi: { 'thread-spawn': (arg) => spawn(arg) } };
+  const imports = { wasi_snapshot_preview1: wasi, env: env(memory, () => threads, { serve_files: () => whileWaiting(serve), threads_died: died }), wasi: { 'thread-spawn': (arg) => spawn(arg) } };
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
   if (threads > 1) {
     try {
       workers = pool;
       bootStep(`Starting ${moduleName(url)} on ${threads} threads`, 0.48);
-      spawn = await startThreads(module, memory, workers, { ...options, threads, files, serve });
+      spawn = await startThreads(module, memory, workers, { ...options, threads, files, serve, call: (name, text) => provided[name]?.(text) });
     } catch (error) {
       threadsError = `Blender runs on one thread: ${error.message}`;
       console.warn(threadsError);

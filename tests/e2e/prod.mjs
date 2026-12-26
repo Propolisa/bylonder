@@ -210,10 +210,11 @@ try {
   noErrors("booting");
   // GitHub Pages sends no isolation headers: the site's service worker adds them, so Blender's module runs on threads.
   await step("cross-origin isolated for Blender's threads", async () => assert.ok(await app.frame().evaluate(() => crossOriginIsolated)));
-  // Cycles (render/cycles.js) is fetched when the render engine becomes Cycles, so the site must serve it.
+  // Cycles (render/cycles.js) is fetched when the render engine becomes Cycles, with its denoiser (render/oidn.js), whose
+  // weights are fetched when it first denoises, so the site must serve them.
   await step("serves Cycles", async () => {
     const assets = readdirSync(new URL("../../dist/assets/", import.meta.url));
-    for (const name of ["cycles.wasm", "cycles.zip", "cycles-kernels.json"]) {
+    for (const name of ["cycles.wasm", "cycles.zip", "cycles-kernels.json", "oidn.wasm", "rt_hdr_calb_cnrm_large.tza"]) {
       const [base, extension] = name.split(".");
       const built = assets.find((file) => file.startsWith(`${base}-`) && file.endsWith(`.${extension}`));
       assert.ok(built, `${name} is not in the build: run npm run module before npm run build`);

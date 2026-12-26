@@ -260,7 +260,9 @@ the browser's storage keeps a copy, as the module starts before the Preferences 
 Side modules (`src/port/side-modules.js`) are position-independent modules (WebAssembly dynamic linking, `dylink.0`)
 linked into the module's memory and function table at run time: the page's instance applies their relocations and runs
 their constructors, and every thread's instance loads them at the same memory and table places, with thread-locals of
-its own. A thread that sleeps inside the module receives no messages, so `wasm/threads.cc` keeps the list of loaded side
+its own. What a side module exports and the module does not define is an import of the module and of the other side
+modules that resolves when it is called (`provided` in `src/port/wasm.js`): Open Image Denoise's functions, which Cycles
+and Blender's compositor call. A thread that sleeps inside the module receives no messages, so `wasm/threads.cc` keeps the list of loaded side
 modules in the module's memory: spawned threads wait in slices of 200 ms and load new ones between them, idle workers of
 the pool do the same from their JavaScript loop, and the page's load resolves once every thread has one. The module
 exports what a side module imports (`link_module`: each name kept with `-u` and exported), with its stack pointer and a
@@ -272,11 +274,10 @@ through its GOT, bound to the module's one copy.
 ### Cycles
 
 Cycles is Blender's own, built from `intern/cycles` at the tracked tag as the side module `cycles.wasm`
-(`blender_build.py` `link_cycles`), with its add-on (`intern/cycles/blender/addon`) in `cycles.zip`; neither is
+(`blender_build.py` `link_side`), with its add-on (`intern/cycles/blender/addon`) in `cycles.zip`; neither is
 downloaded until something renders with Cycles (`src/render/cycles.js`). Its required libraries (OpenImageIO,
 OpenColorIO, OpenEXR, oneTBB, OpenVDB, OpenSubdiv, Python) are the module's own, which it imports; Blender's sources
-build without `WITH_CYCLES`. The configure gives Cycles its CPU device, without OpenImageDenoise, OSL, NanoVDB or
-path guiding, and `wasm/cycles-webgpu.cc` adds a WebGPU device that runs Cycles' own GPU kernels, translated to WGSL by
+build without `WITH_CYCLES`. The configure gives Cycles its CPU device, without OSL, NanoVDB or path guiding, and `wasm/cycles-webgpu.cc` adds a WebGPU device that runs Cycles' own GPU kernels, translated to WGSL by
 `tools/blender-port/cycles-webgpu` (`docs/notes/cycles-webgpu-status.md`). On the CPU its rays go through Embree (`WITH_EMBREE`, as Blender's own builds do): Embree 4 built for wasm32 by
 `tools/blender-port/deps/embree.sh`, its SSE2 code on WebAssembly SIMD through Emscripten's SSE headers as Embree's own
 WebAssembly build runs it, its tasks on the module's oneTBB, linked into `cycles.wasm` only. Against Cycles' own BVH2,
@@ -288,6 +289,29 @@ at 5.2.3: SIMDe's `_mm_dp_ps`, behind every dot product, has no WebAssembly SIMD
 `main()` does and puts its Python module `_cycles` in `sys.modules` before enabling its add-on. `wasm/cycles-view.cc` runs
 the 3D Views' Rendered shading as Blender's viewport runs Cycles (its add-on's `view_update` and `view_draw`): one session
 a view, synchronized after each evaluation of Main, its image drawn by `src/render/cycles-view.js`.
+
+### Open Image Denoise
+
+Cycles' denoiser and the compositor's Denoise node are Open Image Denoise's own CPU device (`WITH_OPENIMAGEDENOISE` on
+their targets in the manifest), built as the side module `oidn.wasm` (0.4 MB, 0.1 MB compressed) by
+`tools/blender-port/deps/oidn.sh`. Its kernels are written in ISPC, whose release has no WebAssembly target: ISPC
+compiles them to LLVM IR for a generic 8 wide target, `deps/oidn/ispc-wasm.py` makes that what clang 18 reads for
+wasm32, and clang compiles it to WebAssembly SIMD. `patches/deps/oidn-wasi.patch` has what the page needs of OIDN: errors
+without exceptions, no thread for its queue (the pool is fixed; work runs on the module's oneTBB where it is submitted),
+tiles from 1 GB of memory, which give the same image, and Cancel within an operation, which takes seconds here.
+
+The trained weights, 45 MB on the desktop inside the library, are a file per network in `src/bmesh/oidn/`, not in git
+(`npm run module` fetches them from a release of their own, `oidn-weights-<version>`). `deps/oidn/weights.cc` opens the
+one OIDN's own choice of network names, and the page fetches it then (`remoteFolder` in `src/port/wasm.js`): 23 MB for
+Blender's default final render (High), 5.5 MB at Balanced, 4.3 MB at Fast, 1.8 MB for the 3D View's default. A render's
+thread asks again until the file is there, so Cancel stops it at once; a page that waits for that thread, and can fetch
+nothing meanwhile, reads the file while it waits. A 3D View and the Sequencer's preview do not wait: they show their
+image undenoised, and again once the file is there (`src/render/oidn-page.js`).
+
+Nothing waits for `oidn.wasm` but a render that denoises. What stops the denoiser (the module or weights that cannot be
+fetched, no memory) is a warning in the Info editor, from any thread
+(`wasm/include/report-warning.h`), and the image stays as rendered (`patches/cycles_oidn.patch`,
+`patches/compositor_oidn.patch`), where on the desktop an error ends the render. A cancelled render is not denoised.
 
 ### Motion tracking
 

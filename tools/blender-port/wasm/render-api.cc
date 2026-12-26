@@ -2,6 +2,7 @@
  * job, its progress, and its result's size and pixels through the scene's view transform, as Blender's render window
  * shows them. And Blender's preview scene, which the page draws material, world and light previews from. */
 
+#include "BKE_callbacks.hh"
 #include "BKE_context.hh"
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
@@ -19,28 +20,60 @@
 #include "DNA_scene_types.h"
 #include "IMB_colormanagement.hh"
 #include "RE_pipeline.h"
+#include "RNA_types.hh"
 #include "WM_api.hh"
 
 #include <cstdint>
+#include <mutex>
+#include <string>
 
 using namespace blender;
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
+/* What the render says of itself, as Blender's render_stats handlers hear it ("Mem: 12M | Sample 3/8 | Denoising"). */
+static struct RenderStatus {
+  std::mutex mutex;
+  std::string text;
+  bCallbackFuncStore handler = {};
+
+  RenderStatus()
+  {
+    handler.func = [](Main * /*bmain*/, PointerRNA **pointers, int /*pointers_num*/, void *status) {
+      static_cast<RenderStatus *>(status)->set(static_cast<const PrimitiveStringRNA *>(pointers[0]->data)->value);
+    };
+    handler.arg = this;
+    BKE_callback_add(&handler, BKE_CB_EVT_RENDER_STATS);
+  }
+  void set(const char *value)
+  {
+    const std::lock_guard lock(mutex);
+    text = value ? value : "";
+  }
+} render_status;
+
 #define RENDER_VIEW_OPEN _ZN7blender16render_view_openEPNS_8bContextEiiPNS_10ReportListE
 #define WRAP_(prefix, name) prefix##name
 #define WRAP(prefix, name) WRAP_(prefix, name)
 /* port-override: the page shows a render in its own Render Result window (editors/render/host.js), so F12 opens no
- * Image Editor area or window, as with the Preferences' Render In set to Keep User Interface. */
+ * Image Editor area or window, as with the Preferences' Render In set to Keep User Interface. The job starts next. */
 extern "C" ScrArea *WRAP(__wrap_, RENDER_VIEW_OPEN)(bContext * /*C*/, int /*mx*/, int /*my*/, ReportList * /*reports*/)
 {
+  render_status.set("");
   return nullptr;
 }
 
-/* Whether the scene's render job runs (render.render's invoke started it), and how far it is (0 to 1). */
+/* Whether the scene's render job runs (render.render's invoke started it), how far it is (0 to 1), and its status. */
 EXPORT(render_job_running) bool render_job_running(const bContext *C, const Scene *scene)
 {
   return WM_jobs_test(CTX_wm_manager(C), scene, WM_JOB_TYPE_RENDER);
+}
+EXPORT(render_job_status) const char *render_job_status()
+{
+  static std::string text;
+  const std::lock_guard lock(render_status.mutex);
+  text = render_status.text;
+  return text.c_str();
 }
 EXPORT(render_job_progress) float render_job_progress(const bContext *C, const Scene *scene)
 {

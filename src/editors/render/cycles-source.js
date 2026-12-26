@@ -5,6 +5,7 @@ import { blenderModule } from '../../bmesh/bmesh-wasm.js';
 import { checkThreads, files } from '../../port/wasm.js';
 import { blendData, pointerStruct, structFind } from '../../python/bpy_rna.js';
 import { cyclesWarm, loadCycles } from '../../render/cycles.js';
+import { denoiserReady } from '../../render/oidn-page.js';
 import { compilingKernels, takeFailure, withhold } from '../../render/cycles-webgpu/device.js';
 import { report } from '../../windowmanager/wm-reports.js';
 import { tick } from '../../windowmanager/wm-areas.js';
@@ -93,6 +94,8 @@ const cancelled = () => new DOMException('Render cancelled', 'AbortError');
 export async function cyclesSource(world, follow) {
   const cycles = await loadCycles();
   const blender = world.mainSync.blender, scene = () => blender.scene;
+  const { cycles: { use_denoising }, compositing_node_group } = pointerStruct(structFind('Scene'), scene(), scene());
+  if (use_denoising || compositing_node_group) await denoiserReady();
   let stopped = false, rendering = null, release = null, stage = null;
   // Not a timer where there is another way: browsers run those of a page in the background once a minute at last.
   const never = new Int32Array(new SharedArrayBuffer(4));
@@ -118,7 +121,7 @@ export async function cyclesSource(world, follow) {
         checkThreads(x);
         const done = x.render_job_progress(blender.C, scene());
         // What it throws (Cancel) is thrown on once the job has ended.
-        try { if (!stopped) progress?.(done, 1, status(done)); } catch (error) { ended = error; stop(); }
+        try { if (!stopped) progress?.(done, 1, status(done, blenderModule.cString(x.render_job_status()))); } catch (error) { ended = error; stop(); }
         if (show && !stopped) await updates.show(show);
         await pause(stopped ? 20 : wait);
         // The window ends a job that is done, also where no animation frame runs it (a page in the background).

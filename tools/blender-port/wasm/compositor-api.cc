@@ -12,6 +12,7 @@
 #include "DNA_node_types.h"
 #include "DNA_scene_types.h"
 #include "BKE_compute_contexts.hh"
+#include "BKE_global.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
 
@@ -147,7 +148,10 @@ const float *compositor_evaluate(const Main *main, const Scene *scene, const flo
     return nullptr;
   }
   BylonderContext context(cache_manager, *main, *scene, int2(width, height), render);
+  /* A final frame's, which waits for what a Denoise node fetches. */
+  G.is_rendering = true;
   context.evaluate(*scene->compositing_node_group);
+  G.is_rendering = false;
   cache_manager.reset();
   output = std::move(context.output);
   return output.is_empty() ? nullptr : output.data();

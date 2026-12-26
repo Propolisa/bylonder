@@ -134,6 +134,12 @@ const demos = () => ({
   },
 });
 
+// The licenses of Open Image Denoise, beside its module and weights (src/render/oidn.js).
+const denoiserLicense = () => ({
+  name: "denoiser-license",
+  generateBundle() { this.emitFile({ type: "asset", fileName: "assets/oidn-LICENSE.txt", source: readFileSync("src/bmesh/oidn/LICENSE.txt") }); },
+});
+
 // A dev server on a source tree whose Blender module is out of date says so, in its terminal and on the app's page,
 // instead of the app failing later on a function the old module lacks.
 const moduleCheck = () => ({
@@ -191,7 +197,7 @@ const pageFolders = () => {
 
 export default defineConfig({
   base: process.env.BASE_PATH || "/",
-  plugins: [lanHttps(), pageFolders(), vue(), tailwindcss(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), isolation(), moduleCheck()],
+  plugins: [lanHttps(), pageFolders(), vue(), tailwindcss(), blenderIconSet(), changelog(), demoFiles(), babylonSources(), gameLibraries(), exampleFiles(), demos(), denoiserLicense(), isolation(), moduleCheck()],
   define: { __BYLONDER_VERSION__: JSON.stringify(pkg.version), __BYLONDER_CHANGE__: JSON.stringify(commits()[0] ?? null) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Agents' worktrees live under .claude/: their edits must not reload this checkout's pages (a worktree's own server
@@ -200,7 +206,7 @@ export default defineConfig({
   // what tools generate (npm run module, npm run build, npm test) never reload the page: a session open on the dev
   // server outlives a module fetch or a build.
   server: { watch: { ignored: [...["./.claude", "./work"].map((dir) => `${fileURLToPath(new URL(dir, import.meta.url)).replaceAll("\\", "/")}/**`), "**/*.blend1", "**/.tools/**", "**/.shots/**", "**/examples/*/downloads/**",
-    "**/dist/**", "**/src/bmesh/*.{wasm,zip,key}", "**/docs/demos/*/world/**", "**/docs/demos/*/run.js", "**/public/{webgpu,babylon-assets,bylonder-dev-tools}/**",
+    "**/dist/**", "**/src/bmesh/*.{wasm,zip,key}", "**/src/bmesh/oidn/**", "**/docs/demos/*/world/**", "**/docs/demos/*/run.js", "**/public/{webgpu,babylon-assets,bylonder-dev-tools}/**",
     "**/public/{app-source.zip,babylon-types.json}", "**/src/editors/object/builder-schema.json", "**/src/editors/space_node/editor-classes.json",
     "**/docs/features/index.json", "**/src/coverage/{module,observed,seam}.json"] } },
   build: {

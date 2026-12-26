@@ -1,7 +1,7 @@
 import { EffectRenderer, EffectWrapper, NodeRenderGraph, Viewport } from '@babylonjs/core';
 import { bindGraph } from '../nodes/bindings.js';
 import { compositorGraph } from './compositor-tree.js';
-import { compositeFinalFrame } from './compositor-cpu.js';
+import { cancelComposite, compositeFinalFrame } from './compositor-final.js';
 import { fogGlowOnGPU } from './compositor-replay.js';
 import { BlenderRenderLayersBlock } from '../nodes/blender/compositor-io.js';
 import { blendData, idStruct } from '../python/bpy_rna.js';
@@ -163,6 +163,7 @@ export function createCompositor(world, { commit = () => {}, notify = console.wa
     // Whether final renders composite on the GPU instead: a graph of Babylon's own.
     get finalOnGPU() { return enabled && !shown && composites(); },
     finalFrame: (camera) => api.onCPU && compositeFinalFrame(world, camera),
+    cancelFinalFrame: cancelComposite,
     // Whether the scene's frame graph draws the view (a graph of Babylon's own), not the view's render and its view
     // transform.
     get drawsScene() { return !!sceneGraph(); },

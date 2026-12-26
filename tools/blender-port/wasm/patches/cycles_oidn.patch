@@ -1,0 +1,220 @@
+port-override: Open Image Denoise runs in the page (deps/oidn.sh): supported there, what stops it is a warning and leaves the image as it was rendered, Cancel stops it and the status says Denoising.
+diff --git a/intern/cycles/integrator/denoiser.cpp b/intern/cycles/integrator/denoiser.cpp
+index 3dd23b5a..a2b188e2 100644
+--- a/intern/cycles/integrator/denoiser.cpp
++++ b/intern/cycles/integrator/denoiser.cpp
+@@ -19,6 +19,11 @@
+ #include "util/log.h"
+ #include "util/openimagedenoise.h"
+ #include "util/progress.h"
++#ifdef __wasm__
++#  include "util/time.h"
++
++#  include <report-warning.h>
++#endif
+ 
+ CCL_NAMESPACE_BEGIN
+ 
+@@ -271,4 +276,29 @@ Device *Denoiser::get_denoiser_device() const
+   return denoiser_device_;
+ }
+ 
++#ifdef __wasm__
++void Denoiser::set_error(const string &error)
++{
++  rests_until_ = time_dt() + 1.0;
++  if (error.empty() || (interactive && told_)) {
++    return;
++  }
++  told_ = true;
++  report_warning(("Not denoised: " + error).c_str());
++}
++
++bool Denoiser::ready()
++{
++  if (interactive && time_dt() < rests_until_) {
++    return false;
++  }
++  /* Asked, the page loads it, and warns where it cannot (src/render/oidn-page.js). */
++  if (!oidnIsCPUDeviceSupported()) {
++    set_error("");
++    return false;
++  }
++  return true;
++}
++#endif
++
+ CCL_NAMESPACE_END
+diff --git a/intern/cycles/integrator/denoiser.h b/intern/cycles/integrator/denoiser.h
+index 4e1dac4b..760e0ae1 100644
+--- a/intern/cycles/integrator/denoiser.h
++++ b/intern/cycles/integrator/denoiser.h
+@@ -118,10 +118,21 @@ class Denoiser {
+     return is_cancelled_cb();
+   }
+ 
++#ifdef __wasm__
++  /* port-override: an error on the device ends the render or the 3D View's session, or, where another device renders, is
++   * not looked at: what a page meets (its network, its memory limit) leaves the image as rendered, with a warning. A 3D
++   * View is told once, tries again after a while, and does not wait for the weights the page fetches (an error without a
++   * message). */
++  void set_error(const string &error);
++  /* Whether to denoise now: it is loaded, and a 3D View has not just tried. */
++  bool ready();
++  bool interactive = false;
++#else
+   void set_error(const string &error)
+   {
+     denoiser_device_->set_error(error);
+   }
++#endif
+ 
+  protected:
+   Denoiser(Device *denoiser_device, const DenoiseParams &params);
+@@ -129,6 +140,10 @@ class Denoiser {
+   Device *denoiser_device_;
+   bool denoise_kernels_are_loaded_;
+   DenoiseParams params_;
++#ifdef __wasm__
++  bool told_ = false;
++  double rests_until_ = 0.0;
++#endif
+ };
+ 
+ CCL_NAMESPACE_END
+diff --git a/intern/cycles/integrator/denoiser_oidn.cpp b/intern/cycles/integrator/denoiser_oidn.cpp
+index 393182a5..f997ded3 100644
+--- a/intern/cycles/integrator/denoiser_oidn.cpp
++++ b/intern/cycles/integrator/denoiser_oidn.cpp
+@@ -391,10 +391,21 @@ class OIDNDenoiseContext {
+         set_fake_albedo_pass(oidn_filter);
+       }
+     }
++#ifdef __wasm__
++    /* port-override: the filter would keep the image of a pass no longer used, of the size it had. */
++    else {
++      oidnUnsetFilterImage(oidn_filter, "albedo");
++    }
++#endif
+ 
+     if (oidn_normal_pass_) {
+       set_pass(oidn_filter, oidn_normal_pass_);
+     }
++#ifdef __wasm__
++    else {
++      oidnUnsetFilterImage(oidn_filter, "normal");
++    }
++#endif
+   }
+ 
+   void set_fake_albedo_pass(OIDNFilter oidn_filter)
+@@ -570,7 +581,9 @@ bool OIDNDenoiser::commit_and_execute_filter(OIDNFilter filter)
+     error_message = "Unspecified OIDN error";
+   }
+ 
++#ifndef __wasm__
+   LOG_ERROR << "OIDN error: " << error_message;
++#endif
+   set_error(error_message);
+   return false;
+ }
+@@ -685,7 +698,20 @@ bool OIDNDenoiser::denoise_buffer(const BufferParams &buffer_params,
+       << "OpenImageDenoise is not supported on this platform or build.";
+ 
+ #ifdef WITH_OPENIMAGEDENOISE
++#  ifdef __wasm__
++  /* port-override: a 3D View may wait here for a render, and the page for the view: cancelled, it stops waiting. */
++  thread_scoped_lock lock(mutex_, std::defer_lock);
++  while (!lock.try_lock()) {
++    if (is_cancelled()) {
++      return false;
++    }
++    thread_mutex mutex;
++    thread_scoped_lock pause(mutex);
++    std::condition_variable().wait_for(pause, std::chrono::milliseconds(10));
++  }
++#  else
+   const thread_scoped_lock lock(mutex_);
++#  endif
+ 
+   /* Make sure the host-side data is available for denoising. */
+   unique_ptr<DeviceQueue> queue = create_device_queue(render_buffers);
+diff --git a/intern/cycles/integrator/denoiser_oidn_base.cpp b/intern/cycles/integrator/denoiser_oidn_base.cpp
+index f89947ce..35521063 100644
+--- a/intern/cycles/integrator/denoiser_oidn_base.cpp
++++ b/intern/cycles/integrator/denoiser_oidn_base.cpp
+@@ -46,6 +46,10 @@ OIDNFilter OIDNDenoiserBase::new_filter()
+ #  endif
+ 
+     oidnSetFilterBool(filter, "srgb", false);
++#  ifdef __wasm__
++    /* port-override: a 3D View goes on while the page fetches the weights (tools/blender-port/deps/oidn/weights.cc). */
++    oidnSetFilterBool(filter, "waitForWeights", !denoiser_->interactive);
++#  endif
+ 
+     /* Set custom weights if available. */
+     if (!custom_weights_.empty()) {
+diff --git a/intern/cycles/integrator/path_trace.cpp b/intern/cycles/integrator/path_trace.cpp
+index 3833fdd8..99e57317 100644
+--- a/intern/cycles/integrator/path_trace.cpp
++++ b/intern/cycles/integrator/path_trace.cpp
+@@ -585,7 +585,15 @@ void PathTrace::set_denoiser_params(const DenoiseParams &params)
+       /* Only take into account the "immediate" cancel to have interactive rendering responding to
+        * navigation as quickly as possible, but allow to run denoiser after user hit Escape key
+        * while doing offline rendering. */
++#ifdef __wasm__
++      /* port-override: denoising takes longer than on the desktop, so a cancelled render ends without it. */
++      denoiser_->is_cancelled_cb = [this]() {
++        return render_cancel_.is_requested || (progress_ && progress_->get_cancel());
++      };
++      denoiser_->interactive = !render_scheduler_.is_background();
++#else
+       denoiser_->is_cancelled_cb = [this]() { return render_cancel_.is_requested; };
++#endif
+     }
+   }
+ 
+@@ -626,6 +634,15 @@ void PathTrace::denoise(const RenderWork &render_work)
+     return;
+   }
+ 
++#ifdef __wasm__
++  if (!denoiser_->ready()) {
++    return;
++  }
++  /* port-override: it takes a while, so the render's status and the 3D View's say so, as process_full_buffer_from_disk
++   * does for a render in tiles. */
++  progress_set_status("Denoising");
++#endif
++
+   LOG_DEBUG << "Perform denoising work.";
+ 
+   const double start_time = time_dt();
+@@ -1132,10 +1149,8 @@ void PathTrace::process_full_buffer_from_disk(string_view filename)
+     set_denoiser_params(denoise_params);
+ 
+     /* Number of samples doesn't matter too much, since the samples count pass will be used. */
+-    denoiser_->denoise_buffer(
++    render_state_.has_denoised_result = denoiser_->ready() && denoiser_->denoise_buffer(
+         full_frame_buffers.params, full_frame_buffers.params, &full_frame_buffers, 0, false);
+-
+-    render_state_.has_denoised_result = true;
+   }
+ 
+   full_frame_state_.render_buffers = &full_frame_buffers;
+diff --git a/intern/cycles/util/openimagedenoise.h b/intern/cycles/util/openimagedenoise.h
+index c69d28b8..dfa791c0 100644
+--- a/intern/cycles/util/openimagedenoise.h
++++ b/intern/cycles/util/openimagedenoise.h
+@@ -15,7 +15,10 @@ CCL_NAMESPACE_BEGIN
+ static inline bool openimagedenoise_supported()
+ {
+ #ifdef WITH_OPENIMAGEDENOISE
+-#  if defined(__APPLE__)
++#  if defined(__wasm__)
++  /* port-override: built with WebAssembly SIMD, which every browser that runs Cycles has. */
++  return true;
++#  elif defined(__APPLE__)
+   /* Always supported through Accelerate framework BNNS. */
+   return true;
+ #  elif defined(__aarch64__) || defined(_M_ARM64)

@@ -107,6 +107,7 @@ region_font_descender
 region_icon_svg
 region_mono_width
 region_text_width
+report_warning
 serve_files
 side_modules_sync
 thread-spawn

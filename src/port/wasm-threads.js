@@ -38,8 +38,9 @@ export const threadSpawn = (control) => {
 // A pool of `count` threads for a compiled module on its shared memory, once every worker has instantiated it; rejected,
 // its workers stopped, when one fails to load or start or is not ready within `wait` ms. `worker`: Node's worker file.
 // `threads`: the processors the module counts on every one of them, so that oneTBB makes no more workers than the pool
-// has. `files`: the threads' file calls (thread-files.js), which `serve` makes when a worker says one waits.
-export async function startThreads(module, memory, count, { threads = count, wait = 30000, worker: file = new URL('./wasm-thread.js', import.meta.url), files, serve } = {}) {
+// has. `files`: the threads' file calls (thread-files.js), which `serve` makes when a worker says one waits. `call`:
+// makes a call of the page's functions a thread asks for, (name, text).
+export async function startThreads(module, memory, count, { threads = count, wait = 30000, worker: file = new URL('./wasm-thread.js', import.meta.url), files, serve, call } = {}) {
   const control = new SharedArrayBuffer(4 * (1 + SLOT * count));
   const workers = [];
   const started = Promise.all(Array.from({ length: count }, (_, i) => new Promise((resolve, reject) => {
@@ -49,7 +50,7 @@ export async function startThreads(module, memory, count, { threads = count, wai
     const listen = (type, handler) => (isNode ? worker.on(type, handler) : worker.addEventListener(type, (event) => handler(type === 'message' ? event.data : event)));
     // A Node process ends without waiting for its threads.
     const ready = () => (isNode && worker.unref(), resolve());
-    listen('message', (data) => (data.files ? serve() : !data.error ? ready() : data.starting ? reject(Error(`thread ${i}: ${data.error}`)) : console.error(`thread ${i}: ${data.error}`)));
+    listen('message', (data) => (data.files ? serve() : data.call ? call(data.call, data.text) : !data.error ? ready() : data.starting ? reject(Error(`thread ${i}: ${data.error}`)) : console.error(`thread ${i}: ${data.error}`)));
     listen('error', (error) => reject(Error(`thread ${i}: ${error.message || 'its worker did not load'}`)));
     worker.postMessage({ module, memory, control, threads, slot: 1 + i * SLOT, files, index: i });
   })));

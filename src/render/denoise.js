@@ -1,16 +1,15 @@
 // Open Image Denoise, as Blender's Denoise node runs it (its RT filter on HDR light, guided by albedo and normals), on
-// WebGPU: oidn-web runs OIDN's own network with OIDN's trained weights (oidn/rt_hdr_alb_nrm.tza, 1.8 MB), both fetched
-// the first time something is denoised. Without WebGPU there is no denoiser (null).
+// WebGPU: oidn-web runs OIDN's own network with OIDN's trained weights (rt_hdr_alb_nrm.tza, 1.8 MB), both fetched the
+// first time something is denoised. Without WebGPU there is no denoiser (null).
 import { read } from '../port/wasm.js';
-
-const WEIGHTS = new URL('./oidn/rt_hdr_alb_nrm.tza', import.meta.url);
+import { weightsURL } from './oidn.js';
 
 let loading = null;
 const network = () => (loading ??= (async () => {
   const adapter = await globalThis.navigator?.gpu?.requestAdapter();
   if (!adapter) return null;
   const device = await adapter.requestDevice({ requiredFeatures: adapter.features.has('shader-f16') ? ['shader-f16'] : [] });
-  const [{ initUNetFromBuffer }, weights] = await Promise.all([import('oidn-web'), read(WEIGHTS)]);
+  const [{ initUNetFromBuffer }, weights] = await Promise.all([import('oidn-web'), read(weightsURL('rt_hdr_alb_nrm'))]);
   const unet = await initUNetFromBuffer(weights instanceof ArrayBuffer ? weights : Uint8Array.from(weights).buffer, { device }, { aux: true, hdr: true });
   return { unet, device };
 })());

@@ -85,6 +85,7 @@ cases = [
     case("CompositorNodeLensdist", {"Type": "Horizontal", "Dispersion": 0.3, "Jitter": False}),  # gaku
     case("CompositorNodeKuwahara", {"Type": "Anisotropic", "Size": 4.0}),  # pizza_delivery
     case("CompositorNodeKuwahara", {"Type": "Classic", "Size": 3.0}),
+    case("CompositorNodeDenoise", {"HDR": True, "Prefilter": "None", "Quality": "Fast"}),
     case("CompositorNodeEllipseMask", {"Operation": "Add", "Value": 1.0, "Position": (0.5, 0.5), "Size": (0.8, 0.8)}),  # pizza_delivery
 ]
 json.dump({"blender": bpy.app.version_string, "width": WIDTH, "height": HEIGHT, "cases": cases}, open(out_path, "w"))

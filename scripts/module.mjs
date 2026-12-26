@@ -1,23 +1,29 @@
-// Blender's module (src/bmesh/bmesh.wasm), the files its CPython reads (python313.zip, scripts.zip, addons.zip) and Cycles (cycles.wasm, cycles.zip and
-// its WebGPU kernels, cycles-kernels.json) are built from tools/blender-port and published by CI as release assets named by that tree's git hash
-// (.github/workflows/blender-wasm.yml), not kept in git.
+// Blender's module (src/bmesh/bmesh.wasm), the files its CPython reads (python313.zip, scripts.zip, addons.zip), Cycles (cycles.wasm, cycles.zip and
+// its WebGPU kernels, cycles-kernels.json) and Open Image Denoise (oidn.wasm) are built from tools/blender-port and published by CI as release
+// assets named by that tree's git hash (.github/workflows/blender-wasm.yml), not kept in git.
 //   node scripts/module.mjs        fetches them for the checked-out tree unless a local build is in place
 //   node scripts/module.mjs key    prints the tree's key (module-<hash>)
+//   node scripts/module.mjs weights  prints the release of Open Image Denoise's trained weights the tree wants
 //   --force                        replaces a local build too
 // Each release also holds bmesh-names.wasm: the same module with its function names, whose code offsets match, to name
 // the frames of a crash reported from the live site.
 // The live demos' exported packages (docs/demos/<demo>/world/) are release assets too, in the release demo-packages, one
 // zip per package named <demo>-<content hash>; docs/demos/packages.json names the one each demo wants, and this script
 // fetches them with the module (tools/docs/upload-demo-package.mjs publishes a package exported again).
+// Open Image Denoise's trained weights (src/bmesh/oidn/, 45 MB) change with its version only: a release of their own,
+// oidn-weights-<version>, fetched once.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const REPO = 'Propolisa/bylonder', DEMO_RELEASE = 'demo-packages', DEMOS = 'docs/demos';
-const DIR = 'src/bmesh', FILES = ['bmesh.wasm', 'python313.zip', 'scripts.zip', 'addons.zip', 'cycles.wasm', 'cycles.zip', 'cycles-kernels.json'];
+const DIR = 'src/bmesh', FILES = ['bmesh.wasm', 'python313.zip', 'scripts.zip', 'addons.zip', 'cycles.wasm', 'cycles.zip', 'cycles-kernels.json', 'oidn.wasm'];
+const WEIGHTS = `${DIR}/oidn`;
 const MODULE = `${DIR}/bmesh.wasm`, MARK = `${MODULE}.key`;
 const key = () => `module-${execFileSync('git', ['rev-parse', 'HEAD:tools/blender-port'], { encoding: 'utf8' }).trim()}`;
+
+const weightsRelease = () => `oidn-weights-${JSON.parse(readFileSync('tools/blender-port/manifest.json', 'utf8')).modules['bmesh/bmesh.wasm'].dependencies.oidn.tag}`;
 
 /** The installed module's key when it is a fetched one that this tree no longer wants, else null (a local build has none). */
 export function staleModule(mark = MARK) {
@@ -73,6 +79,15 @@ export async function installPackage(zip, dir, asset) {
   writeFileSync(join(dir, '.key'), asset);
 }
 
+async function fetchWeights() {
+  const wanted = weightsRelease(), mark = join(WEIGHTS, '.key');
+  if (existsSync(mark) && readFileSync(mark, 'utf8') === wanted) return console.log(`${WEIGHTS} is ${wanted}`);
+  const url = `https://github.com/${REPO}/releases/download/${wanted}/weights.zip`, response = await fetchRetried(url);
+  if (!response.ok) throw Error(`${url}: ${response.status}. CI publishes it with the module (.github/workflows/blender-wasm.yml)`);
+  await installPackage(new Uint8Array(await response.arrayBuffer()), WEIGHTS, wanted);
+  console.log(`${WEIGHTS}: ${wanted}`);
+}
+
 async function fetchDemos() {
   for (const { demo, dir, asset } of demoPackages()) {
     if (existsSync(join(dir, '.key')) && readFileSync(join(dir, '.key'), 'utf8') === asset) { console.log(`${dir} is ${asset}`); continue; }
@@ -86,8 +101,10 @@ async function fetchDemos() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === 'key') console.log(key());
+  else if (process.argv[2] === 'weights') console.log(weightsRelease());
   else {
     await fetchModule(process.argv.includes('--force'));
+    await fetchWeights();
     await fetchDemos();
   }
 }

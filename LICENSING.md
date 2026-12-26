@@ -32,11 +32,12 @@ The seams Bylonder writes in C and C++ (`tools/blender-port/wasm`) are Bylonder'
 
 ## The built app and the module
 
-The WebAssembly modules (`bmesh.wasm`, `modifiers.wasm`, `mesh-tessellate.wasm`) are Blender's code built with its
-libraries, and are distributed under GPL-3.0-or-later as a whole. The built app (the site `npm run build` makes)
-combines Bylonder's code with that module and the GPL files above, so it too is distributed under GPL-3.0-or-later as a
-whole. Its complete source is the source archive the build includes (`SOURCE.txt`). Bylonder's own files keep their
-permissive license inside it: you can take them out and reuse them under MIT or Apache-2.0.
+The WebAssembly modules (`bmesh.wasm` with `cycles.wasm` and `oidn.wasm`, which it loads, `modifiers.wasm`,
+`mesh-tessellate.wasm`) are Blender's code built with its libraries, and are distributed under GPL-3.0-or-later as a
+whole. The built app (the site `npm run build` makes) combines Bylonder's code with that module and the GPL files above,
+so it too is distributed under GPL-3.0-or-later as a whole. Its complete source is the source archive the build includes
+(`SOURCE.txt`). Bylonder's own files keep their permissive license inside it: you can take them out and reuse them under
+MIT or Apache-2.0.
 
 ## Exported pages
 
@@ -68,6 +69,7 @@ A license-free export path, which routes each feature to a form without Blender'
 | `src/editors/space_node/babylon`, `public/babylon-types.json` | Apache-2.0 | Babylon.js |
 | `src/bl_py` Transcrypt modules | Apache-2.0 | Transcrypt |
 | `docs/media/kubeezcut-*.png` | MIT | KubeezCut |
+| `src/bmesh/oidn` (trained weights) and the code in `oidn.wasm`, neither kept in git; the site has their licenses in `assets/oidn-LICENSE.txt` | Apache-2.0, with ISPC's library functions under BSD-3-Clause | Open Image Denoise and ISPC, Intel Corporation |
 
 The npm dependencies are permissive (MIT, ISC, BSD, Apache-2.0) or MPL-2.0 (`mediabunny`), all compatible with both
 Bylonder's license and the GPL; Font Awesome's icons in Babylon's Inspector are CC-BY-4.0, which asks for credit.

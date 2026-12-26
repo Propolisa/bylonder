@@ -133,6 +133,10 @@ def dependencies(build, deps, build_all=True):
             return paths[name]
         dep = deps[name]
         path = os.path.join(build, 'deps', f'{name}-{dep["tag"]}')
+        patches = [os.path.join(WASM, 'patches', 'deps', p) for p in dep.get('patches', [])]
+        # An archive has no checkout to restore when its patches change: it is unpacked again.
+        if 'sha256' in dep and patches and not patched(path, patches):
+            shutil.rmtree(path, ignore_errors=True)
         if not os.path.exists(path):
             if 'sha256' in dep:  # An archive, checked against the hash Blender pins.
                 data = download(dep['url'])
@@ -142,7 +146,7 @@ def dependencies(build, deps, build_all=True):
                 subprocess.run(['tar', '-xJ' if dep['url'].endswith('.xz') else '-xz', '--strip-components=1', '-C', path], input=data, check=True)
             else:
                 clone(dep['url'], dep['tag'], path)
-        apply_patches(path, [os.path.join(WASM, 'patches', 'deps', p) for p in dep.get('patches', [])])
+        apply_patches(path, patches)
         for target, variables in dep.get('configure', {}).items():
             configure(os.path.join(path, target), variables, path)
         if 'build' in dep:
@@ -189,24 +193,33 @@ def dependency_archives(paths, deps):
     return archives, [f for d in deps.values() for f in d.get('build', {}).get('link', [])]
 
 
-def side_module_archives(paths, deps):
-    """The archives of the built dependencies only Cycles' side module links (build.side_module: Embree)."""
-    return [os.path.join(paths[n], a) for n, d in sorted(deps.items()) if d.get('build', {}).get('side_module')
+def side_module_archives(paths, deps, side):
+    """The archives of the built dependencies only the side module `side` links (build.side_module: Embree is Cycles')."""
+    return [os.path.join(paths[n], a) for n, d in sorted(deps.items()) if d.get('build', {}).get('side_module') == side
             for a in d['build'].get('archives', [])]
+
+
+def patches_digest(patches):
+    return hashlib.sha1(b''.join(open(p, 'rb').read() for p in patches)).hexdigest()
+
+
+def patched(path, patches):
+    """Whether the dependency's files have these patches."""
+    stamp = os.path.join(path, '.patches')
+    return os.path.exists(stamp) and open(stamp).read() == patches_digest(patches)
 
 
 def apply_patches(path, patches):
     """A dependency's `patches` (wasm/patches/deps): what WASI needs that the library does not handle yet. Applied once;
     when they change, the fetched files are restored first (a checkout of the dependency's clone)."""
-    stamp = os.path.join(path, '.patches')
-    digest = hashlib.sha1(b''.join(open(p, 'rb').read() for p in patches)).hexdigest()
-    if not patches or (open(stamp).read() if os.path.exists(stamp) else '') == digest:
+    if not patches or patched(path, patches):
         return
+    stamp = os.path.join(path, '.patches')
     if os.path.exists(stamp):
         subprocess.run(['git', '-C', path, 'checkout', '--', '.'], check=True)
     for patch in patches:
         subprocess.run(['patch', '-p1', '-s', '-d', path, '-i', patch], check=True)
-    open(stamp, 'w').write(digest)
+    open(stamp, 'w').write(patches_digest(patches))
 
 
 def include_flags(path, dep):
@@ -297,8 +310,8 @@ def configure(target, variables, root):
             return ','.join(f'0x{b:02x}' for b in open(os.path.join(root, given['bytes']), 'rb').read() + b'\0')
         return str(given)
     text = re.sub(r'\$\{([\w.-]+)\}|@([\w.-]+)@', lambda m: value(m[1] or m[2]), open(template).read())
-    text = re.sub(r'^#(\s*)cmakedefine01 (\w+).*$', lambda m: f'#{m[1]}define {m[2]} {1 if variables.get(m[2]) else 0}', text, flags=re.M)
-    text = re.sub(r'^#(\s*)cmakedefine (\w+)(.*)$', lambda m: f'#{m[1]}define {m[2]}{m[3]}' if variables.get(m[2]) else f'/* #undef {m[2]} */', text, flags=re.M)
+    text = re.sub(r'^[ \t]*#(\s*)cmakedefine01 (\w+).*$', lambda m: f'#{m[1]}define {m[2]} {1 if variables.get(m[2]) else 0}', text, flags=re.M)
+    text = re.sub(r'^[ \t]*#(\s*)cmakedefine (\w+)(.*)$', lambda m: f'#{m[1]}define {m[2]}{m[3]}' if variables.get(m[2]) else f'/* #undef {m[2]} */', text, flags=re.M)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     if not os.path.exists(target) or open(target).read() != text:
         open(target, 'w').write(text)

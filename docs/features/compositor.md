@@ -44,6 +44,7 @@ code:
   - src/compositor/compositor.js
   - src/compositor/compositor-tree.js
   - src/compositor/compositor-cpu.js
+  - src/compositor/compositor-final.js
   - src/compositor/compositor-replay.js
   - src/compositor/fog-glow.js
   - src/io_scene_babylon/runtime/fft-convolution.js
@@ -67,8 +68,9 @@ tests:
 limits:
   - In the backdrop and the views, Fog Glow convolves blocks of 2, 4, ... pixels where its kernel is wider than 512 pixels, so its halo's core is a little softer than Render Image's.
   - In the backdrop and the views, Convolve, Normalize, Levels and nodes whose GPU shaders share memory between invocations (summed area tables, Keying Screen, anisotropic Displace and Map UV, Vector Blur) pass their image through; Render Image composites them.
+  - Denoise denoises renders; in the backdrop and the views it passes its image through, and its node says so. Its Albedo and Normal come from a Cycles render's Denoising Data passes.
   - The backdrop shows the composite through the scene camera at the output's aspect, not the Viewer node's image as Blender's does.
-  - Render Layers gives the Image pass only; its other passes (Depth, Normal, Alpha and the like) and the Viewer's image are not made.
+  - With EEVEE and in the views, Render Layers gives the Image pass only (no Depth, Normal, Alpha and the like); a Cycles render gives its passes.
   - The Render window shows the composite, not the Viewer node's image; there is no Image Editor view of Viewer Node.
   - Node groups inside the compositing node group composite in Render Image only.
   - The puddles reflect the lights' highlights, not the sign, the window and the door: the view's screen-traced reflections do not reach node materials yet (Rendering).

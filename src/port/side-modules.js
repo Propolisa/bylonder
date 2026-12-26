@@ -1,9 +1,12 @@
-// Side modules: WebAssembly dynamic linking (dylink.0), as Cycles is built (tools/blender-port/blender_build.py
-// link_cycles): a position-independent module loaded into the Blender module's memory and function table, importing
-// what it does not define from the module's exports. The page loads one (loadSideModule) and every thread's instance
-// loads it too (syncSideModules), at the same memory and table places, as a pointer means the same in all of them.
+// Side modules: WebAssembly dynamic linking (dylink.0), as Cycles and Open Image Denoise are built
+// (tools/blender-port/blender_build.py link_side): a position-independent module loaded into the Blender module's memory
+// and function table, importing what it does not define from the module's exports, and giving what the module lacks to it
+// and to the other side modules (Open Image Denoise's functions). The page loads one (loadSideModule) and every thread's
+// instance loads it too (syncSideModules), at the same memory and table places, as a pointer means the same in all of them.
 // wasm/threads.cc keeps the list in the module's memory, where the threads read it: [instances that loaded one, then per
 // module its bytes, their size, memory base, table base, thread-local blocks, one block's size, blocks taken].
+import { importedMemory, missing, provided } from './wasm.js';
+
 const FIELDS = 7;
 
 function memoryInfo(module) {
@@ -29,11 +32,11 @@ function zeroed(main, size, alignment) {
   return pointer;
 }
 
-// A side module's imports in one instance of the Blender module (`main`, its exports), with `missing` for the functions
-// nothing defines (they throw when called), and finish(instance), which starts the instance made from them. The first
+// A side module's imports in one instance of the Blender module (`main`, its exports), with `missing` for what the module
+// does not define (another side module's, else it throws when called), and finish(instance), which starts the instance made from them. The first
 // instance (the page's) applies its data relocations and runs its constructors; each other one gives it thread-locals of
 // its own (`tls`, from the page: a thread may look for side modules while it waits for the allocator's lock).
-function linking(module, main, { memoryBase, tableBase }, first, missing, tls) {
+function linking(module, main, { memoryBase, tableBase }, first, tls) {
   const info = memoryInfo(module), table = main.__indirect_function_table;
   const gotFunctions = WebAssembly.Module.imports(module).filter((i) => i.module === 'GOT.func').map((i) => i.name);
   const end = tableBase + info.tableSize + gotFunctions.length;
@@ -64,6 +67,7 @@ function linking(module, main, { memoryBase, tableBase }, first, missing, tls) {
     resolve(instance.exports, memoryBase);
     const unresolved = Object.keys(got.mem).filter((name) => !got.mem[name].value);
     if (unresolved.length) throw Error(`side module: no address for ${unresolved.slice(0, 5).join(', ')}`);
+    for (const [name, value] of Object.entries(instance.exports)) if (typeof value === 'function' && !main[name]) provided[name] = value;
     if (first) {
       instance.exports.__wasm_apply_data_relocs?.();
       instance.exports.__wasm_call_ctors?.();
@@ -81,13 +85,15 @@ const list = (main) => new Int32Array(main.memory.buffer, main.side_modules_list
 // every thread's (`workers`, the pool's instances besides the page's) at its next wait or start. Resolved once they all
 // have it, or after `wait` ms: a worker busy with a long thread loads it later. Its bytes stay in the module's memory
 // until every worker has them. Its instance's exports.
-export async function loadSideModule(main, bytes, missing, workers = 0, wait = 2000) {
+export async function loadSideModule(main, bytes, workers = 0, wait = 2000) {
+  // It imports the module's memory as that is: not shared where the page is not isolated.
+  importedMemory(bytes);
   const module = await WebAssembly.compile(bytes);
   const info = memoryInfo(module);
   const memoryBase = zeroed(main, info.memorySize, info.memoryAlign);
   const place = { memoryBase, tableBase: main.__indirect_function_table.length };
   // Instantiated asynchronously: a page's thread may not instantiate a module over 8 MB synchronously (Chrome).
-  const { imports, finish } = linking(module, main, place, true, missing);
+  const { imports, finish } = linking(module, main, place, true);
   const instance = finish(await WebAssembly.instantiate(module, imports));
   if (workers) {
     const copy = main.malloc(bytes.byteLength) >>> 0;
@@ -111,7 +117,7 @@ export async function loadSideModule(main, bytes, missing, workers = 0, wait = 2
 // A thread's instance (main: its exports) loads the side modules the page loaded since it last looked; `loaded` counts
 // what it has, per instance.
 const loadedBy = new WeakMap();
-export function syncSideModules(main, missing) {
+export function syncSideModules(main) {
   if (!main.side_modules_generation) return;
   const generation = Atomics.load(new Int32Array(main.memory.buffer, main.side_modules_generation() >>> 0, 1), 0);
   for (let index = loadedBy.get(main) ?? 0; index < generation; index++) {
@@ -120,7 +126,7 @@ export function syncSideModules(main, missing) {
     const tls = (blocks >>> 0) + stride * Atomics.add(list(main), at + 6, 1);
     const module = new WebAssembly.Module(new Uint8Array(main.memory.buffer, bytes >>> 0, size).slice());
     // Synchronously: a thread loads side modules inside a wait.
-    const { imports, finish } = linking(module, main, { memoryBase: memoryBase >>> 0, tableBase }, false, missing, tls);
+    const { imports, finish } = linking(module, main, { memoryBase: memoryBase >>> 0, tableBase }, false, tls);
     finish(new WebAssembly.Instance(module, imports));
     loadedBy.set(main, index + 1);
     Atomics.add(list(main), 0, 1);

@@ -1,6 +1,6 @@
 // A worker of a module's thread pool (wasm-threads.js startThreads): instantiates the module, then runs each thread its
 // slot is given.
-import { threadImports, missing } from './wasm.js';
+import { messageAt, provided, threadImports } from './wasm.js';
 import { syncSideModules } from './side-modules.js';
 import { STARTED, IDLE, threadSpawn } from './wasm-threads.js';
 
@@ -9,7 +9,11 @@ const isNode = !!globalThis.process?.versions?.node;
 async function thread({ module, memory, control, threads, slot, files, index }, post) {
   const slots = new Int32Array(control);
   let instance;
-  const sync = () => syncSideModules(instance.exports, missing);
+  const sync = () => syncSideModules(instance.exports);
+  // Calls of the page's functions, which a thread does not wait for.
+  provided.report_warning = (message) => post({ call: 'report_warning', text: messageAt(memory, message) });
+  // Until its side module is loaded (render/oidn-page.js).
+  provided.oidnIsCPUDeviceSupported = () => (post({ call: 'oidnIsCPUDeviceSupported' }), 0);
   try {
     const own = { side_modules_sync: sync }, filesSlot = { buffer: files, slot: index, notify: () => post({ files: true }) };
     instance = await WebAssembly.instantiate(module, threadImports(memory, threads, threadSpawn(control), own, filesSlot));

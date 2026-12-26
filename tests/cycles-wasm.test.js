@@ -1,12 +1,15 @@
 // Cycles as the side module cycles.wasm (src/render/cycles.js, src/port/side-modules.js): loaded into Blender's module
 // on first use, its add-on enabled, and Blender's render operator rendering Window Light (examples/rendering) with it at
 // a few samples into a Render Result read through the view transform (wasm/render-api.cc), as desktop Blender 5.2's
-// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same, whole and in tiles;
-// faces of two materials each in its own, their image files JPEG and OpenEXR; bakes in a row; a panorama saved as
-// Radiance HDR and opened again; a large mesh; the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved
-// object; and an animation's frames (editors/render/cycles-source.js), each as a render at that frame gives it.
+// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), again the same, and denoised, its weights
+// fetched when it first needs them, and as it was rendered where they cannot be, whole and in tiles; faces of two materials
+// each in its own, their image files JPEG and OpenEXR; bakes in a row; a panorama saved as Radiance HDR and opened again; a
+// large mesh; the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object, undenoised until its
+// weights are there; and an animation's frames (editors/render/cycles-source.js), each as a render at that frame gives it,
+// also cancelled, while it denoises too.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { until } from './until.js';
 
 // Cycles renders on threads of its own (its session's).
@@ -15,7 +18,8 @@ const { blenderMain, blenderModule } = await import('../src/bmesh/bmesh-wasm.js'
 const { panels } = await import('../src/python/bpy_interface.js');
 const { blendData, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { cyclesWarm, loadCycles } = await import('../src/render/cycles.js');
-const { files } = await import('../src/port/wasm.js');
+const { files, remoteFolder } = await import('../src/port/wasm.js');
+const { weightsURL } = await import('../src/render/oidn.js');
 const { subscribeReports } = await import('../src/windowmanager/wm-reports.js');
 const { cyclesSource } = await import('../src/editors/render/cycles-source.js');
 
@@ -29,10 +33,10 @@ await cyclesWarm();
 // The WebGPU device's kernels are made for this Cycles.
 const kernels = JSON.parse(await readFile(new URL('../src/bmesh/cycles-kernels.json', import.meta.url), 'utf8'));
 assert.equal(kernels.constants.layout, cycles.cycles_webgpu_layout() >>> 0, 'cycles-kernels.json is of another build than cycles.wasm: node tools/blender-port/cycles-webgpu/build.mjs');
-// Every worker of the thread pool, spares too, loaded Cycles before the bytes it loads them from were freed (a page that
-// rendered before reuses that memory at once).
+// Every worker of the thread pool, spares too, loaded Cycles and its denoiser before the bytes it loads them from were freed
+// (a page that rendered before reuses that memory at once).
 const loads = () => Atomics.load(new Int32Array(x.memory.buffer, x.side_modules_list() >>> 0, 1), 0);
-await until(() => loads() === blenderModule.workers);
+await until(() => loads() === 2 * blenderModule.workers);
 assert.ok(panels.DATA_PT_lens.COMPAT_ENGINES.includes('CYCLES'), "Cycles shows Blender's camera Lens panel, as its add-on adds it");
 assert.ok(!panels.DATA_PT_camera_dof.COMPAT_ENGINES.includes('CYCLES'), 'but not a panel Cycles replaces with its own');
 const scene = pointerStruct(structFind('Scene'), main.scene, main.scene);
@@ -55,20 +59,39 @@ function render() {
   return rgba;
 }
 const rgba = render(), count = rgba.length / 4;
+assert.match(blenderModule.cString(x.render_job_status()), /Finished/, "Cycles' own status, as Blender's render_stats handlers hear it, in an opened file too");
 // Lit, shaded and not blank: the pixels' brightness spreads.
 const brightness = Array.from({ length: count }, (_, i) => rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]);
 const mean = brightness.reduce((a, b) => a + b) / brightness.length;
 const spread = Math.sqrt(brightness.reduce((a, b) => a + (b - mean) ** 2, 0) / brightness.length);
 assert.ok(mean > 30 && spread > 20, `a lit, shaded image: mean ${mean.toFixed(0)}, spread ${spread.toFixed(0)}`);
 // Desktop Blender's pixels for the same samples and seed: each channel's mean difference within a few levels.
-const blender = await readFile(new URL('./fixtures/cycles/window-light-64x48.rgba', import.meta.url));
-const differences = [0, 1, 2].map((c) => rgba.reduce((sum, v, i) => (i % 4 === c ? sum + Math.abs(v - blender[i]) : sum), 0) / count);
-assert.ok(differences.every((d) => d < 2), `the render matches desktop Blender's: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255`);
-// Rendering again (F12 twice) renders the same image: its session's new thread starts clean on the memory the first freed.
-assert.deepEqual(render(), rgba, 'a render again gives the same image');
-// In tiles, as Cycles renders what is larger than 2048 pixels, each written to a file (OpenEXR) and read back at the end.
+async function differencesFrom(pixels, fixture) {
+  const blender = await readFile(new URL(`./fixtures/cycles/${fixture}`, import.meta.url));
+  return [0, 1, 2].map((c) => pixels.reduce((sum, v, i) => (i % 4 === c ? sum + Math.abs(v - blender[i]) : sum), 0) / count);
+}
+const rounded = (values) => values.map((d) => d.toFixed(2)).join(', ');
+const differences = await differencesFrom(rgba, 'window-light-64x48.rgba');
+assert.ok(differences.every((d) => d < 2), `the render matches desktop Blender's: mean differences ${rounded(differences)} of 255`);
+// Denoised by Open Image Denoise's small network. Without its weights the render ends all the same, with a warning, and
+// is the same image as before (F12 twice): its session's new thread starts clean on the memory the first freed.
+Object.assign(scene.cycles, { use_denoising: true, denoising_prefilter: 'FAST', denoising_quality: 'FAST' });
+assert.equal(scene.cycles.denoiser, 'OPENIMAGEDENOISE', "the add-on offers Blender's denoiser");
+const warnings = [];
+subscribeReports(({ type, message }) => { if (type === 'WARNING') warnings.push(message); });
+remoteFolder('/blender/oidn/', () => new URL('file:///none'));
+assert.deepEqual(render(), rgba, 'a render again, without weights to denoise with, gives the same image');
+await until(() => warnings.length);
+assert.match(warnings.join(), /^Not denoised: .*weights/);
+remoteFolder('/blender/oidn/', (file) => weightsURL(file.replace('.tza', '')));
+const denoised = await differencesFrom(render(), 'window-light-64x48-denoised.rgba');
+assert.ok(denoised.every((d) => d < 1), `denoised as desktop Blender does: mean differences ${rounded(denoised)} of 255`);
+// In tiles, as Cycles renders what is larger than 2048 pixels, each written to a file (OpenEXR) and read back at the end,
+// where the whole is denoised.
 scene.cycles.tile_size = 32;
-assert.deepEqual(render(), rgba, 'and so does one in tiles');
+assert.ok((await differencesFrom(render(), 'window-light-64x48-denoised.rgba')).every((d) => d < 1), 'denoised in tiles too');
+scene.cycles.use_denoising = false;
+assert.deepEqual(render(), rgba, 'and one in tiles is the same image');
 scene.cycles.tile_size = 2048;
 // Each face its own material: eight strips, red and blue by their material index, filling the camera's view across.
 // Cycles (the side module) reads the faces' material_index through Blender's attribute API in the module, by C++
@@ -123,6 +146,7 @@ done = 0
 for i in range(8):
     node.image = bpy.data.images.new(f'Bake {i}', 32, 32, float_buffer=True)
     done += bpy.ops.object.bake(type='COMBINED', margin=2) == {'FINISHED'}
+bpy.data.images['blue.exr'].reload()  # Blue's active image, baked into too.
 open('/bakes.json', 'w').write(json.dumps(done))
 `));
 main.run('script.python_file_run', { filepath: '/bakes.py' });
@@ -151,29 +175,48 @@ assert.ok(large.every((value, i) => (i % 4 === 0 ? value > 200 : i % 4 === 3 || 
 files.set('/large.py', new TextEncoder().encode('import bpy\nbpy.data.objects.remove(bpy.context.object)'));
 main.run('script.python_file_run', { filepath: '/large.py' });
 // The 3D View looking down on the strips, 8 by 1 units, refines to all its samples, and again after the strips moved up
-// out of the lower half, without asking for more than Blender's viewport does (view_update, view_draw).
-scene.cycles.preview_samples = 2;
-scene.cycles.use_preview_denoising = false;
+// out of the lower half, without asking for more than Blender's viewport does (view_update, view_draw). It shows them before
+// the weights it denoises with have come (from a server that waits for the test), and denoised after.
+const asked = [], answers = [];
+let arrived = false;
+const server = createServer(({ url }, response) => answers.push(async () => response.end(await readFile(weightsURL(url.slice(1))))));
+await new Promise((listening) => server.listen(0, listening));
+remoteFolder('/blender/oidn/', (file) => new URL(`http://localhost:${server.address().port}/${file.replace('.tza', '')}`), { starting: (file) => asked.push(file), arrived: () => { arrived = true; } });
+Object.assign(scene.cycles, { preview_samples: 2, use_preview_denoising: true, preview_denoising_input_passes: 'RGB_ALBEDO', preview_denoising_quality: 'FAST' });
 const [W, H] = [64, 48], half = 4;
 main.view = { viewmat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -4, -0.5, -5, 1], winmat: [1 / half, 0, 0, 0, 0, W / H / half, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 1],
   winx: W, winy: H, persp: false, ofs: [-4, -0.5, 0], dist: (half * 50) / 36 };
-const view = cycles.cycles_view_start(main.C, W, H, false);
-// Its next image once refined: the red or blue of each strip across its middle row, and whether the first, red, is in a row below it.
+let view = cycles.cycles_view_start(main.C, W, H, false);
+// Its next image once refined: the red or blue of each strip across its middle row, whether the first, red, is in a row
+// below it, and that red.
 let shown = 0;
-async function refined() {
-  const drawn = () => new Int32Array(x.memory.buffer, cycles.cycles_view_draw(view, main.C, W, H) >>> 0, 6);
+async function refined(H = 48) {
+  const drawn = () => new Int32Array(x.memory.buffer, cycles.cycles_view_draw(view, main.C, W, H) >>> 0, 6), middle = H / 2;
   await until(() => {
-    const [, , , generation, status] = drawn();
-    return generation !== shown && Buffer.from(x.memory.buffer, status >>> 0, 14).toString() === 'Rendering Done' && !cycles.cycles_view_pending(view);
+    const [, , height, generation, status] = drawn();
+    return generation !== shown && height === H && Buffer.from(x.memory.buffer, status >>> 0, 14).toString() === 'Rendering Done' && !cycles.cycles_view_pending(view);
   });
   const [pixels, width, height, generation] = drawn();
   shown = generation;
   const halves = new Uint16Array(x.memory.buffer, pixels >>> 0, width * height * 4), texel = (px, py) => halves.slice((py * width + px) * 4, (py * width + px) * 4 + 3);
-  return { strips: PATTERN.map((_, i) => { const [r, , b] = texel(i * 8 + 4, 24); return r > b ? 0 : 1; }), below: texel(4, 21)[0] > 0 && !texel(4, 21)[2] };
+  // Lit: over half (0x3800), as a denoised view is not exact.
+  const lit = (px, py) => [...texel(px, py)].map((half) => +(half > 0x3800 && half < 0x8000)).join();
+  return { strips: PATTERN.map((_, i) => ['1,0,0', '0,0,1'].indexOf(lit(i * 8 + 4, middle))), below: lit(4, middle - 3) === '1,0,0', red: texel(4, middle)[0] };
 }
 const first = await refined();
 assert.deepEqual(first.strips, PATTERN, 'the 3D View shows each strip');
 assert.ok(first.below, 'and them below its middle');
+await until(() => answers.length);
+answers.pop()();
+await until(() => arrived);
+// As render/cycles-view.js starts it again then.
+cycles.cycles_view_stop(view);
+view = cycles.cycles_view_start(main.C, W, H, false);
+shown = 0;
+const again = await refined();
+assert.deepEqual(again.strips, PATTERN);
+assert.notEqual(again.red, first.red, 'denoised, a colour is not exact');
+assert.deepEqual(asked, ['rt_hdr_alb_small.tza'], 'each file is fetched once');
 files.set('/move.py', new TextEncoder().encode(`import bpy
 bpy.data.objects['Strips'].location.y = 0.45
 bpy.context.view_layer.update()
@@ -181,6 +224,9 @@ bpy.context.view_layer.update()
 main.run('script.python_file_run', { filepath: '/move.py' });
 const moved = await refined();
 assert.ok(!moved.below && moved.strips.join() === PATTERN.join(), 'the 3D View follows the strips moved up');
+// The denoiser forgets the albedo it no longer gets, of another size than the view's now.
+scene.cycles.preview_denoising_input_passes = 'RGB';
+assert.deepEqual((await refined(40)).strips, PATTERN);
 cycles.cycles_view_stop(view);
 // Render Animation: each frame is the scene there, as a render at that frame gives it (the strips keyed, a marker's wide
 // camera at the last), and a file of Blender's writer. The GPU stops in the first: that frame and the later ones go on
@@ -210,8 +256,7 @@ function stopDevice() {
   new Uint8Array(x.memory.buffer, words + ERROR).set(new TextEncoder().encode('WebGPU: lost\0'));
   Atomics.store(channel, STOPPED, 1);
 }
-const warnings = [];
-subscribeReports(({ type, message }) => { if (type === 'WARNING') warnings.push(message); });
+warnings.length = 0;
 const world = { mainSync: { blender: main, withMeshes: (run) => run() } }, ended = [];
 // Its waits (Atomics.waitAsync) do not hold Node.
 setInterval(() => {}, 1000);
@@ -236,7 +281,14 @@ const long = await animation(), frame = long.renderFrame(1, () => { throw new DO
 await assert.rejects(frame, { name: 'AbortError' });
 await long.dispose();
 assert.deepEqual(ended.map(Boolean), [false, false], 'no job is left');
-scene.cycles.samples = 1;
+// Cancelled while it denoises and waits for the first of its networks, it asks for no other.
+Object.assign(scene.cycles, { samples: 1, use_denoising: true, denoising_prefilter: 'ACCURATE' });
+asked.length = 0;
+const denoising = await animation();
+await assert.rejects(denoising.renderFrame(1, () => { if (asked.length) throw new DOMException('Render cancelled', 'AbortError'); }), { name: 'AbortError' });
+await denoising.dispose();
+assert.equal(asked.length, 1, `asked for ${asked}`);
+scene.cycles.use_denoising = false;
 // One cancelled while Cycles loads never takes hold of the scene.
 let held = 0;
 await (await cyclesSource(world, () => held++)).dispose();
@@ -269,5 +321,5 @@ main.frame = 8;
 assert.deepEqual(await falls.renderFrame(4), reached, 'a blurred frame of a simulation is whole when it is reached');
 await falls.dispose();
 x.free(size);
-console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255 per channel; each face its own material, a panorama as HDR, a large mesh, the 3D View and an animation`);
+console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${rounded(differences)} of 255 per channel, denoised ${rounded(denoised)}; each face its own material, a panorama as HDR, a large mesh, the 3D View and an animation`);
 process.exit(0);

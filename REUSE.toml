@@ -187,11 +187,11 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Blender Authors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# Patches to Apache-2.0 files: Blender's glTF add-on, Cycles, OpenImageIO.
+# Patches to Apache-2.0 files: Blender's glTF add-on, Cycles, OpenImageIO, Open Image Denoise.
 [[annotations]]
-path = ["tools/blender-port/wasm/patches/gltf_ctypes.patch", "tools/blender-port/wasm/patches/cycles_webgpu_device.patch", "tools/blender-port/wasm/patches/deps/openimageio-wasi.patch"]
+path = ["tools/blender-port/wasm/patches/gltf_ctypes.patch", "tools/blender-port/wasm/patches/cycles_webgpu_device.patch", "tools/blender-port/wasm/patches/cycles_oidn.patch", "tools/blender-port/wasm/patches/deps/openimageio-wasi.patch", "tools/blender-port/wasm/patches/deps/oidn-wasi.patch"]
 precedence = "override"
-SPDX-FileCopyrightText = ["Blender Authors", "Contributors to the OpenImageIO project", "2026 Chris Stanley"]
+SPDX-FileCopyrightText = ["Blender Authors", "Contributors to the OpenImageIO project", "Intel Corporation", "2026 Chris Stanley"]
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
@@ -358,11 +358,4 @@ SPDX-License-Identifier = "MIT"
 path = "LICENSE-APACHE"
 precedence = "override"
 SPDX-FileCopyrightText = "NONE"
-SPDX-License-Identifier = "Apache-2.0"
-
-# Open Image Denoise's trained weights (oidn-weights), which Bake Lightmaps denoises with.
-[[annotations]]
-path = "src/render/oidn/*.tza"
-precedence = "override"
-SPDX-FileCopyrightText = "Intel Corporation"
 SPDX-License-Identifier = "Apache-2.0"

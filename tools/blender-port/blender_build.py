@@ -10,6 +10,7 @@ Usage: tools/blender-port/blender_build.py HOST_BUILD [--report FILE]   (HOST_BU
 """
 import concurrent.futures
 import functools
+import glob
 import gzip
 import hashlib
 import json
@@ -31,7 +32,7 @@ from wasm_module import SHARED_MEMORY, TARGET, WASM, demangle
 SEAMS = re.compile(r'^(bf_intern_ghost|bf_gpu|bf_draw|bf_python_gpu|bf_intern_audaspace|audaspace'
                    r'|bf_intern_mantaflow|bf_blendthumb|blender$|makesdna|makesrna|datatoc'
                    r'|msgfmt|zstd_compress|.*_test|.*_tests|gtest|bf_intern_wayland|bf_intern_sky_gpu|.*_cpp_shaders_.*|shader_tool)')
-# Cycles' libraries, built into their own side module (cycles.wasm, link_cycles) that the app loads when Cycles renders.
+# Cycles' libraries, built into their own side module (cycles.wasm, link_side) that the app loads when Cycles renders.
 CYCLES = re.compile(r'^(bf_intern_cycles|cycles_)')
 # Position independent, with the inline variables it shares with the module (CPPType's instances) reached through its GOT.
 CYCLES_PIC = ['-fPIC', '-fvisibility-inlines-hidden', '-include', os.path.join(WASM, 'cycles-shared.h')]
@@ -429,7 +430,9 @@ def main():
     total = sum(len(d) for d in results.values())
     compiled = sum(1 for d in results.values() for _, o, _ in d if o)
     print(f'{compiled} of {total} sources compile; link exit {result.returncode}; {len(names)} unresolved symbols; report {report}', file=sys.stderr)
-    link_module(host, out, entries, extra, archives, module_libraries, link_cycles(out, cycles + wasm_module.side_module_archives(deps, spec['dependencies'])))
+    side = functools.partial(wasm_module.side_module_archives, deps, spec['dependencies'])
+    sides = [link_side(out, 'cycles.wasm', cycles + side('cycles')), link_side(out, 'oidn.wasm', ['-Wl,--whole-archive', *side('oidn'), '-Wl,--no-whole-archive'])]
+    link_module(host, out, entries, extra, archives, module_libraries, sides)
 
 
 def wrapped(objects):
@@ -467,33 +470,32 @@ def cycles_seam(objects, sibling, extra, name):
     return built[1]
 
 
-def link_cycles(out, objects):
-    """Cycles as a side module (cycles.wasm: WebAssembly dynamic linking, dylink.0) that src/port/side-modules.js loads
-    into the module's memory, table and threads when Cycles first renders. It imports what it does not define (libc,
-    libc++, Blender, OpenImageIO, OpenColorIO, oneTBB, OpenVDB, Python) from the module, which exports those names
-    (returned, for link_module). A Cycles that does not link leaves the module as it is."""
-    side = os.path.join(out, 'cycles.wasm')
-    with open(os.path.join(out, 'cycles-objects.rsp'), 'w') as rsp:
+def link_side(out, name, objects):
+    """A side module (WebAssembly dynamic linking, dylink.0) that src/port/side-modules.js loads into the module's memory,
+    table and threads when it is first needed: cycles.wasm when Cycles first renders, oidn.wasm (Open Image Denoise, which
+    Cycles and the compositor call) with it or when a Denoise node first runs. It imports what it does not define (libc,
+    libc++, Blender, OpenImageIO, OpenColorIO, oneTBB, OpenVDB, Python) from the module. Returns the names it imports and
+    the functions it exports."""
+    side = os.path.join(out, name)
+    with open(os.path.join(out, name.replace('.wasm', '-objects.rsp')), 'w') as rsp:
         rsp.write('\n'.join(objects))
     result = subprocess.run(['clang++', *TARGET, '-O2', '-fPIC', '-shared', '-nostdlib', '-Wl,--experimental-pic', '-Wl,--shared-memory',
                              '-Wl,--no-entry', '-Wl,--gc-sections', '-Wl,--strip-all', '-Wl,--error-limit=0',
-                             *(f'-Wl,--export={name}' for name in ('__wasm_call_ctors', '__wasm_init_tls', '__tls_size', '__tls_align')),
+                             *(f'-Wl,--export={symbol}' for symbol in ('__wasm_call_ctors', '__wasm_init_tls', '__tls_size', '__tls_align')),
                              f'@{rsp.name}', '-o', side], capture_output=True, text=True)
-    if result.returncode or not objects:
-        print(f'cycles.wasm does not link:\n{result.stderr[-3000:]}', file=sys.stderr)
-        return []
-    imports = subprocess.run(['node', '-e', 'const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));'
-                              'for (const i of WebAssembly.Module.imports(m)) if (i.module.startsWith("GOT.") || i.module === "env" && i.kind === "function") console.log(i.name)',
-                              side], capture_output=True, text=True, check=True).stdout.split()
-    print(f'{side}: {os.path.getsize(side)} bytes, {len(objects)} objects, {len(set(imports))} names from the module', file=sys.stderr)
-    return sorted(set(imports))
+    if result.returncode:
+        sys.exit(f'{name} does not link:\n{result.stderr[-3000:]}')
+    names = json.loads(subprocess.run(['node', '-e', 'const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1])), of = (list, use) => [...new Set(list.filter(use).map((i) => i.name))].sort();'
+                                       'console.log(JSON.stringify([of(WebAssembly.Module.imports(m), (i) => i.module.startsWith("GOT.") || i.module === "env" && i.kind === "function"),'
+                                       'of(WebAssembly.Module.exports(m), (i) => i.kind === "function")]))',
+                                       side], capture_output=True, text=True, check=True).stdout)
+    print(f'{side}: {os.path.getsize(side)} bytes, {len(objects)} objects, {len(names[0])} names from the module', file=sys.stderr)
+    return names
 
 
 def side_exports(out, names):
-    """The module's link arguments that give a side module (link_cycles) what it imports: each name kept and exported,
+    """The module's link arguments that give the side modules (link_side) what they import: each name kept and exported,
     in a response file, with the stack pointer and a growable function table."""
-    if not names:
-        return []
     rsp = os.path.join(out, 'side-exports.rsp')
     with open(rsp, 'w') as file:
         file.write('\n'.join(f'-Wl,-u,{name}\n-Wl,--export-if-defined={name}' for name in names))
@@ -503,12 +505,13 @@ def side_exports(out, names):
 IMPORTS = os.path.join(WASM, 'imports.txt')
 
 
-def check_imports(module):
+def check_imports(module, given):
     """The functions the module imports (each one nothing in it defines, which throws when called) are the ones
-    wasm/imports.txt lists: a new one is a source that stopped compiling (a header the sysroot does not have) or a seam
-    gone, so the link fails and names it; one no longer imported is to be taken off the list."""
+    wasm/imports.txt lists, or ones a side module gives (`given`: OIDN's, for the compositor): a new one is a source that
+    stopped compiling (a header the sysroot does not have) or a seam gone, so the link fails and names it; one no longer
+    imported is to be taken off the list."""
     allowed = {line.strip() for line in open(IMPORTS) if line.strip() and not line.startswith('#')}
-    imported = set(wasm_module.imports_of(module))
+    imported = set(wasm_module.imports_of(module)) - given
     if imported - allowed:
         new = sorted(imported - allowed)
         sys.exit(f'module link: {len(new)} functions newly imported (throwing when called), not in wasm/imports.txt:\n'
@@ -518,8 +521,9 @@ def check_imports(module):
               + ', '.join(demangle(sorted(allowed - imported))[:10]), file=sys.stderr)
 
 
-def link_module(host, out, entries, extra, archives, module_libraries, side_imports=()):
-    """The module the app loads (src/bmesh/bmesh.wasm's exports): Bylonder's API (glue) with Blender's libraries.
+def link_module(host, out, entries, extra, archives, module_libraries, sides):
+    """The module the app loads (src/bmesh/bmesh.wasm's exports): Bylonder's API (glue) with Blender's libraries, exporting
+    what the side modules (`sides`: link_side's names) import but do not give each other.
     Where both define a symbol, the loser's definition is made weak (wasm_weaken.py): the module build's own libraries
     (module_archives) win, the API wins in SEAM_LIBRARIES, Blender everywhere else. Each one is listed (wasm-build/replaced.json), so the API's stand-ins can go one by one."""
     built = glue(host, out, entries, extra)
@@ -543,8 +547,10 @@ def link_module(host, out, entries, extra, archives, module_libraries, side_impo
     # symbol something already defines.
     renamed = [c for c in copies if os.path.basename(c).startswith('renamed_')]
     replaced = {'blender': {}, 'api': {}}
-    # What cycles.wasm imports, kept and exported by name (each pulled in from the archives, -u), with what a side module
-    # shares with the module's instances: its stack pointer and its function table, which grows to hold the side's.
+    # What the side modules import, kept and exported by name (each pulled in from the archives, -u), with what they share
+    # with the module's instances: its stack pointer and its function table, which grows to hold theirs.
+    side_given = {name for _, exported in sides for name in exported}
+    side_imports = sorted({name for imported, _ in sides for name in imported} - side_given)
     shared = side_exports(out, side_imports)
     while True:
         link = ['clang++', *TARGET, '-O2', '-mexec-model=reactor', '-Wl,--gc-sections', '-Wl,--error-limit=0', *shared,
@@ -555,13 +561,13 @@ def link_module(host, out, entries, extra, archives, module_libraries, side_impo
                 # as null, unless null-data.txt names it.
                 '-Wl,--import-undefined', '-Wl,--unresolved-symbols=report-all', f'-Wl,--allow-undefined-file={NULL_DATA}', '-o', module]
         result = subprocess.run(link, capture_output=True, text=True)
-        # What cycles.wasm names that nothing in the module defines is dropped (it stays the side module's import, which
+        # What a side module names that nothing in the module defines is dropped (it stays the side module's import, which
         # throws when called): data fails the link, and a function would become the module's import where a weak
         # reference expects null (oneTBB's dlopen).
         undefined = {line.split('undefined symbol: ')[-1].strip() for line in result.stderr.splitlines() if 'undefined symbol: ' in line}
         if not result.returncode:
             undefined |= set(wasm_module.imports_of(module))
-        demangled = dict(zip(demangle(side_imports), side_imports)) if side_imports else {}
+        demangled = dict(zip(demangle(side_imports), side_imports))
         unmet = {demangled.get(name, name) for name in undefined} & set(side_imports)
         if unmet:
             side_imports = [name for name in side_imports if name not in unmet]
@@ -588,18 +594,17 @@ def link_module(host, out, entries, extra, archives, module_libraries, side_impo
     if invalid.returncode:
         sys.exit(f'module link made an invalid module: {next(l for l in invalid.stderr.splitlines() if "Error" in l)}')
     missing = wasm_module.live_imports(module)
-    check_imports(module)
+    check_imports(module, side_given)
     print(f'{module}: {os.path.getsize(module)} bytes; API wins {sum(map(len, replaced["blender"].values()))} symbols, '
           f'Blender {sum(map(len, replaced["api"].values()))} (replaced.json); {len(missing)} imports, which throw when called',
           file=sys.stderr)
     # The module the app loads starts initialized (wasm_snapshot.py): Blender's RNA and node types are in its data.
     wasm_snapshot.snapshot(module, os.path.join(out, 'bylonder.wasm'), named=os.path.join(out, 'bylonder-names.wasm'))
-    cycles = [os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree)] if side_imports else []
-    if cycles:
-        # Cycles' kernels for its WebGPU device (cycles-kernels.json), before the module they are installed beside: without
-        # them nothing is installed.
-        subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles')}, check=True)
-    install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), *cycles])
+    # Cycles' kernels for its WebGPU device (cycles-kernels.json), before the module they are installed beside: without
+    # them nothing is installed.
+    subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles')}, check=True)
+    install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree), os.path.join(out, 'oidn.wasm')],
+            deps['oidn'].removesuffix('-build'))
 
 
 # What Python's library ships without: tests, and the GUI toolkits and tools a browser has no use for.
@@ -658,13 +663,22 @@ def cycles_addon(out, tree):
     return path
 
 
-def install(module, files):
-    """The checkout's module and the files it reads become this build; without scripts/module.mjs's key it is a local
-    build, which a fetch keeps."""
+def install(module, files, oidn):
+    """The checkout's module, the files it reads and the trained weights and licenses of the Open Image Denoise at `oidn` become this
+    build; without scripts/module.mjs's key it is a local build, which a fetch keeps."""
     target = os.path.join(os.path.dirname(__file__), '..', '..', 'src', 'bmesh', 'bmesh.wasm')
     shutil.copy(module, target)
     for path in files:
         shutil.copy(path, os.path.dirname(target))
+    weights = os.path.join(os.path.dirname(target), 'oidn')
+    shutil.rmtree(weights, ignore_errors=True)
+    os.makedirs(weights)
+    for path in glob.glob(os.path.join(oidn, 'weights', 'rt_*.tza')):
+        shutil.copy(path, weights)
+    licenses = [os.path.join(os.path.dirname(__file__), 'deps', 'oidn', 'NOTICE.txt'), *(os.path.join(oidn, name) for name in ('LICENSE.txt', 'third-party-programs.txt'))]
+    open(os.path.join(weights, 'LICENSE.txt'), 'w').write(''.join(open(path).read() for path in licenses))
+    # Named as the release scripts/module.mjs fetches them from.
+    open(os.path.join(weights, '.key'), 'w').write(f'oidn-weights-{os.path.basename(oidn).removeprefix("oidn-")}')
     if os.path.exists(target + '.key'):
         os.remove(target + '.key')
 

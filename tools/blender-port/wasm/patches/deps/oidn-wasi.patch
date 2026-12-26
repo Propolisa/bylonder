@@ -1,0 +1,437 @@
+diff --git a/common/platform.h b/common/platform.h
+index d0c84b3..434a6f4 100644
+--- a/common/platform.h
++++ b/common/platform.h
+@@ -267,7 +267,9 @@ OIDN_NAMESPACE_BEGIN
+   void* alignedMalloc(size_t size, size_t alignment = memoryAlignment);
+   void alignedFree(void* ptr);
+ 
++#if !defined(__wasm32__)
+   static_assert(sizeof(size_t) == 8, "size_t is not 64-bit!");
++#endif
+ 
+   // -----------------------------------------------------------------------------------------------
+   // String functions
+diff --git a/core/data.h b/core/data.h
+index a922dc6..94fc620 100644
+--- a/core/data.h
++++ b/core/data.h
+@@ -42,4 +42,10 @@ OIDN_NAMESPACE_BEGIN
+     }
+   };
+ 
++#if defined(__wasm32__)
++  // The weights file of that name (tools/blender-port/deps/oidn/weights.cc), null where it cannot be read; while the page
++  // fetches it, waits until cancelled says so, or without cancelled is null with fetching set
++  Data loadWeights(const char* name, const std::function<bool()>& cancelled, bool& fetching);
++#endif
++
+ OIDN_NAMESPACE_END
+diff --git a/core/device.cpp b/core/device.cpp
+index 9b7b04f..8b794d4 100644
+--- a/core/device.cpp
++++ b/core/device.cpp
+@@ -358,7 +358,17 @@ OIDN_NAMESPACE_BEGIN
+       const Error code = asyncError.code;
+       const std::string message = std::move(asyncError.message);
+       asyncError = {}; // clear the error
++    #if defined(__wasm32__)
++      // port-override: no exceptions: the error goes where the API's catch puts it
++      ErrorState& state = error.get();
++      if (state.code == Error::None)
++      {
++        state.code = code;
++        state.message = message;
++      }
++    #else
+       throw Exception(code, message);
++    #endif
+     }
+   }
+ 
+diff --git a/core/progress.cpp b/core/progress.cpp
+index d36a845..8427c04 100644
+--- a/core/progress.cpp
++++ b/core/progress.cpp
+@@ -25,10 +25,34 @@ OIDN_NAMESPACE_BEGIN
+       cancel();
+   }
+ 
++#if defined(__wasm32__)
++  // Calls the progress monitor function at most every 50 ms, from one thread at a time
++  bool Progress::ask()
++  {
++    const std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
++    const auto now = std::chrono::steady_clock::now();
++    if (lock && now - asked > std::chrono::milliseconds(50))
++    {
++      asked = now;
++      if (!func(userPtr, double(current) / double(total)))
++        cancel();
++    }
++    return isCancelled();
++  }
++#endif
++
+   void Progress::submitUpdate(Engine* engine, const Ref<Progress>& progress, size_t delta)
+   {
+     if (progress->isCancelled())
++    {
++    #if defined(__wasm32__)
++      // port-override: no exceptions: what is submitted after a cancel is skipped as it comes up
++      engine->submitHostFunc([]() {}, progress);
++      return;
++    #else
+       throw Exception(Error::Cancelled, "execution was cancelled");
++    #endif
++    }
+ 
+     if (!progress->started || delta != 0) // always submit the first update
+     {
+diff --git a/core/progress.h b/core/progress.h
+index c10ce1e..e9197cd 100644
+--- a/core/progress.h
++++ b/core/progress.h
+@@ -5,6 +5,7 @@
+ 
+ #include "common/common.h"
+ #include "ref.h"
++#include <chrono>
+ #include <mutex>
+ 
+ OIDN_NAMESPACE_BEGIN
+@@ -20,6 +21,11 @@ OIDN_NAMESPACE_BEGIN
+     bool isCancelled() const { return cancelled; }
+     void cancel() { cancelled = true; }
+ 
++  #if defined(__wasm32__)
++    // port-override: an operation takes seconds here, so its work items ask whether to go on too
++    virtual bool ask() { return isCancelled(); }
++  #endif
++
+   protected:
+     std::atomic<bool> cancelled;
+   };
+@@ -34,7 +40,14 @@ OIDN_NAMESPACE_BEGIN
+     // the progress monitor function
+     static void submitUpdate(Engine* engine, const Ref<Progress>& progress, size_t delta = 0);
+ 
++  #if defined(__wasm32__)
++    bool ask() override;
++  #endif
++
+   private:
++  #if defined(__wasm32__)
++    std::chrono::steady_clock::time_point asked;
++  #endif
+     ProgressMonitorFunction func;
+     void* userPtr;
+     size_t total;     // maximum progress value
+diff --git a/core/thread.h b/core/thread.h
+index 6803cc2..b33ec8b 100644
+--- a/core/thread.h
++++ b/core/thread.h
+@@ -192,6 +192,18 @@ OIDN_NAMESPACE_BEGIN
+     std::vector<thread_affinity_policy> oldAffinities; // original thread affinities
+   };
+ 
++#elif defined(__wasm32__)
++
++  // Threads have no affinity here
++  class ThreadAffinity
++  {
++  public:
++    ThreadAffinity(int, int) {}
++    int getNumThreads() const { return 0; }
++    void set(int) {}
++    void restore(int) {}
++  };
++
+ #endif
+ 
+ OIDN_NAMESPACE_END
+diff --git a/core/unet_filter.cpp b/core/unet_filter.cpp
+index fd371d1..ae02953 100644
+--- a/core/unet_filter.cpp
++++ b/core/unet_filter.cpp
+@@ -54,6 +54,10 @@ OIDN_NAMESPACE_BEGIN
+     }
+     else if (name == "maxMemoryMB")
+       setParam(maxMemoryMB, value);
++  #if defined(__wasm32__)
++    else if (name == "waitForWeights")
++      waitForWeights = value;
++  #endif
+     else
+       device->printWarning("unknown filter parameter or type mismatch: '" + name + "'");
+ 
+@@ -139,7 +143,11 @@ OIDN_NAMESPACE_BEGIN
+     }
+ 
+     dirty = false;
++  #if defined(__wasm32__)
++    dirtyParam = H == 0; // failed
++  #else
+     dirtyParam = false;
++  #endif
+   }
+ 
+   void UNetFilter::execute(SyncMode sync)
+@@ -254,10 +262,18 @@ OIDN_NAMESPACE_BEGIN
+   void UNetFilter::init()
+   {
+     cleanup();
+-    checkParams();
++    if (!checkParams())
++      return;
+ 
+     // Select the model
+     Data weightsBlob = getWeights();
++  #if defined(__wasm32__)
++    if (!weightsBlob)
++      // An error without a message: they are on their way
++      return fetchingWeights ? fail(Error::InvalidOperation, "") :
++             isCancelled()   ? fail(Error::Cancelled, "execution was cancelled") :
++                               fail(Error::InvalidOperation, "Open Image Denoise's trained weights could not be fetched");
++  #endif
+     auto constTensors = parseTZA(weightsBlob.ptr, weightsBlob.size);
+     const bool fastMath = quality != Quality::High;
+     largeModel = constTensors->find("enc_conv1b.weight") != constTensors->end();
+@@ -297,7 +313,12 @@ OIDN_NAMESPACE_BEGIN
+     const int minTileH = round_up(minTileDim, tileAlignment, tilePadH);
+     const int minTileW = round_up(minTileDim, tileAlignment, tilePadW);
+ 
++  #if defined(__wasm32__)
++    // port-override: with 32 bit sizes a larger tile's memory sum wraps around and passes the limit
++    const int maxTileSize = defaultMaxTileSize;
++  #else
+     const int maxTileSize = (maxMemoryMB < 0) ? defaultMaxTileSize : INT_MAX;
++  #endif
+     const size_t maxMemoryByteSize = (maxMemoryMB >= 0) ? size_t(maxMemoryMB)*1024*1024 : SIZE_MAX;
+ 
+     while ((tileCountH * tileCountW) % device->getNumSubdevices() != 0 ||
+@@ -320,7 +341,11 @@ OIDN_NAMESPACE_BEGIN
+       {
+         // Cannot divide further
+         if (!buildModel())
++        #if defined(__wasm32__)
++          return fail(Error::OutOfMemory, "out of memory");
++        #else
+           throw std::runtime_error("could not build filter model");
++        #endif
+         break;
+       }
+     }
+@@ -334,6 +359,32 @@ OIDN_NAMESPACE_BEGIN
+     }
+   }
+ 
++#if defined(__wasm32__)
++  // port-override: no exceptions: the error goes the way of an asynchronous one, and the filter does nothing
++  // until it is committed again
++  void UNetFilter::fail(Error code, const std::string& message)
++  {
++    H = W = 0;
++    device->setAsyncError(code, message);
++  }
++
++  bool UNetFilter::reject(const char* message)
++  {
++    fail(Error::InvalidOperation, message);
++    return false;
++  }
++
++  bool UNetFilter::isCancelled() const
++  {
++    return progressFunc && !progressFunc(progressUserPtr, 0);
++  }
++#else
++  bool UNetFilter::reject(const char* message)
++  {
++    throw Exception(Error::InvalidOperation, message);
++  }
++#endif
++
+   void UNetFilter::cleanup()
+   {
+     instances.clear();
+@@ -343,12 +394,12 @@ OIDN_NAMESPACE_BEGIN
+     outputTemp.reset();
+   }
+ 
+-  void UNetFilter::checkParams()
++  bool UNetFilter::checkParams()
+   {
+     if (!color && !albedo && !normal)
+-      throw Exception(Error::InvalidOperation, "input image not specified");
++      return reject("input image not specified");
+     if (!output)
+-      throw Exception(Error::InvalidOperation, "output image not specified");
++      return reject("output image not specified");
+ 
+     auto isSupportedFormat = [](Format format)
+     {
+@@ -360,24 +411,24 @@ OIDN_NAMESPACE_BEGIN
+     if ((color  && !isSupportedFormat(color->getFormat()))  ||
+         (albedo && !isSupportedFormat(albedo->getFormat())) ||
+         (normal && !isSupportedFormat(normal->getFormat())))
+-      throw Exception(Error::InvalidOperation, "unsupported input image format");
++      return reject("unsupported input image format");
+ 
+     if (!isSupportedFormat(output->getFormat()))
+-      throw Exception(Error::InvalidOperation, "unsupported output image format");
++      return reject("unsupported output image format");
+ 
+     Image* input = color ? color.get() : (albedo ? albedo.get() : normal.get());
+     if (input->getC() != output->getC())
+-      throw Exception(Error::InvalidOperation, "input/output image channel count mismatch");
++      return reject("input/output image channel count mismatch");
+ 
+     if ((color  && (color->getW()  != output->getW() || color->getH()  != output->getH())) ||
+         (albedo && (albedo->getW() != output->getW() || albedo->getH() != output->getH())) ||
+         (normal && (normal->getW() != output->getW() || normal->getH() != output->getH())))
+-      throw Exception(Error::InvalidOperation, "image size mismatch");
++      return reject("image size mismatch");
+ 
+     if (directional && (hdr || srgb))
+-      throw Exception(Error::InvalidOperation, "directional and hdr/srgb modes cannot be enabled at the same time");
++      return reject("directional and hdr/srgb modes cannot be enabled at the same time");
+     if (hdr && srgb)
+-      throw Exception(Error::InvalidOperation, "hdr and srgb modes cannot be enabled at the same time");
++      return reject("hdr and srgb modes cannot be enabled at the same time");
+ 
+     if (device->isVerbose(2))
+     {
+@@ -389,6 +440,8 @@ OIDN_NAMESPACE_BEGIN
+       std::cout << std::endl;
+       std::cout << "Output: " << output->getFormat() << std::endl;
+     }
++
++    return true;
+   }
+ 
+   Data UNetFilter::getWeights()
+@@ -462,6 +515,13 @@ OIDN_NAMESPACE_BEGIN
+     if (!weightsBlob)
+       throw Exception(Error::InvalidOperation, "unsupported combination of input features");
+ 
++  #if defined(__wasm32__)
++    if (!userWeightsBlob)
++      weightsBlob = loadWeights(static_cast<const char*>(weightsBlob.ptr),
++                                waitForWeights ? std::function<bool()>([this]() { return isCancelled(); }) : nullptr,
++                                fetchingWeights);
++  #endif
++
+     return weightsBlob;
+   }
+ 
+@@ -610,6 +670,19 @@ OIDN_NAMESPACE_BEGIN
+         }
+       }
+ 
++    #if defined(__wasm32__)
++      // port-override: an allocation that fails cannot be caught: without room for it, smaller tiles are tried
++      void* room = nullptr;
++      const bool fits = !device->isSystemMemorySupported() ||
++                        posix_memalign(&room, memoryAlignment, scratchByteSize) == 0;
++      free(room);
++      if (!fits)
++      {
++        resetModel();
++        return false;
++      }
++    #endif
++
+       // Allocate the scratch buffer
+       auto scratchArena = device->getSubdevice(instanceID)->newScratchArena(scratchByteSize);
+       auto scratch = scratchArena->newBuffer(scratchByteSize);
+diff --git a/core/unet_filter.h b/core/unet_filter.h
+index 4ae0682..8846d14 100644
+--- a/core/unet_filter.h
++++ b/core/unet_filter.h
+@@ -52,7 +52,12 @@ OIDN_NAMESPACE_BEGIN
+     bool directional = false;
+     float inputScale = std::numeric_limits<float>::quiet_NaN();
+     bool cleanAux = false;
++  #if defined(__wasm32__)
++    // port-override: the page's memory is 4 GB at most; tiles overlap so far that the result is the same
++    int maxMemoryMB = 1024;
++  #else
+     int maxMemoryMB = -1;     // maximum memory usage limit in MBs, disabled if < 0
++  #endif
+     int prevMaxMemoryMB = -1; // maximum memory usage limit in MBs from the previous commit
+ 
+     struct Model
+@@ -86,8 +91,15 @@ OIDN_NAMESPACE_BEGIN
+ 
+   private:
+     void init();
++  #if defined(__wasm32__)
++    void fail(Error code, const std::string& message);
++    bool isCancelled() const;
++    bool waitForWeights = true; // the parameter of that name: whether to wait while the page fetches them
++    bool fetchingWeights = false;
++  #endif
+     void cleanup();
+-    void checkParams();
++    bool checkParams(); // false once it has rejected one
++    bool reject(const char* message);
+     Data getWeights();
+     Ref<Op> addUNet(const Ref<Graph>& graph, const Ref<Op>& inputProcess);
+     Ref<Op> addUNetLarge(const Ref<Graph>& graph, const Ref<Op>& inputProcess);
+diff --git a/devices/cpu/cpu_conv.cpp b/devices/cpu/cpu_conv.cpp
+index 7e45c5e..8236d37 100644
+--- a/devices/cpu/cpu_conv.cpp
++++ b/devices/cpu/cpu_conv.cpp
+@@ -85,6 +85,10 @@ OIDN_NAMESPACE_BEGIN
+ 
+       parallel_for(N, [&](size_t i)
+       {
++      #if defined(__wasm32__)
++        if (ct && ct->ask())
++          return;
++      #endif
+         const size_t j = i / OCBB;
+         const int ocbb = int(i % OCBB); // output channel block block index
+         const int oh   = int(j % OH);   // output height index
+diff --git a/devices/cpu/cpu_engine.cpp b/devices/cpu/cpu_engine.cpp
+index 338c054..a30165f 100644
+--- a/devices/cpu/cpu_engine.cpp
++++ b/devices/cpu/cpu_engine.cpp
+@@ -48,17 +48,21 @@ OIDN_NAMESPACE_BEGIN
+       observer = std::make_shared<PinningObserver>(affinity, *arena);
+ 
+     // Start the queue processing thread
++  #if !defined(__wasm32__)
+     queueThread = std::thread([&]() { processQueue(); });
++  #endif
+   }
+ 
+   CPUEngine::~CPUEngine()
+   {
++  #if !defined(__wasm32__)
+     {
+       std::lock_guard<std::mutex> lock(queueMutex);
+       queueShutdown = true;
+     }
+     queueCond.notify_all();
+     queueThread.join();
++  #endif
+ 
+     if (observer)
+       observer.reset();
+@@ -142,6 +146,14 @@ OIDN_NAMESPACE_BEGIN
+ 
+   void CPUEngine::submitFunc(std::function<void()>&& f, const Ref<CancellationToken>& ct)
+   {
++  #if defined(__wasm32__)
++    // port-override: the page's threads are a fixed pool, so a device has none for its queue: a task runs as it is submitted
++    if (ct && ct->isCancelled())
++      device->setAsyncError(Error::Cancelled, "execution was cancelled");
++    else
++      arena->execute(f);
++    return;
++  #endif
+     {
+       std::lock_guard<std::mutex> lock(queueMutex);
+       queue.push({std::move(f), ct});

@@ -4,9 +4,10 @@
 import registerOperators from './operator-register.json' with { type: 'json' };
 import rnaOperators from '../makesrna/rna-operators.json' with { type: 'json' };
 import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
+import { provided } from '../port/wasm.js';
 import { onOperatorFinished } from './wm-operators.js';
 
-const { exports: x, withString } = blenderModule;
+const { exports: x, withString, cString } = blenderModule;
 const REGISTER = new Set(registerOperators);
 const listeners = new Set();
 
@@ -20,6 +21,15 @@ export function report(type, message, about = {}) {
     listeners.forEach((fn) => fn(entry));
   }
 }
+// A warning of the module's own code (wasm/include/report-warning.h): where it is on the page's thread, else its text. One
+// given again and again (each sample of a 3D View that cannot be denoised) is reported once.
+const AGAIN_MS = 1000, warned = new Map();
+provided.report_warning = (warning) => {
+  const text = typeof warning === 'string' ? warning : cString(warning), now = performance.now();
+  const again = now - warned.get(text) < AGAIN_MS;
+  warned.set(text, now);
+  if (!again) report('WARNING', text);
+};
 export const subscribeReports = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
 // RNA_property_as_string: Python literals as Blender writes them.

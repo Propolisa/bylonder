@@ -36,6 +36,7 @@ export function createLiveRender({ world: built, engine, views: viewsOf, overlay
     world.collections.useRenderVisibility(true);
     const clock = installVirtualClock(globalThis, { frames: false }), frames = frameRenderer(clock);
     const dispose = () => {
+      world.compositor.cancelFinalFrame();
       clock.uninstall();
       world.collections.useRenderVisibility(false);
       gizmos(true);
