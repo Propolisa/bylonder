@@ -15,7 +15,7 @@ export function seededRandom(seed) {
 
 export function installVirtualClock(target = globalThis, { epoch = Date.UTC(2000, 0, 1), seed = 1, frames = true } = {}) {
   const original = {
-    now: target.performance.now.bind(target.performance),
+    now: target.performance.now,
     dateNow: target.Date.now,
     raf: target.requestAnimationFrame,
     caf: target.cancelAnimationFrame,

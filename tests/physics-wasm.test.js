@@ -123,11 +123,12 @@ assert.equal(sync.blender.run('ptcache.bake_all', { bake: true }).status, OPERAT
 assert(ob.particle_systems[0].point_cache.is_baked, ob.particle_systems[0].point_cache.info);
 sync.blender.run('ptcache.free_bake_all', {});
 
-// A rigid body falls; a frame jumped to is the frame played to.
+// A rigid body falls; a frame jumped to is the frame played to, also where the scene starts after the simulation.
 selection.replace([puff]);
 sync.flush();
 assert.equal(sync.run(() => sync.blender.run('rigidbody.object_add', {}), { meshes: [puff] }).status, OPERATOR_FINISHED);
 const height = () => { puff.computeWorldMatrix(true); return puff.getAbsolutePosition().y; };
+blendData().scenes[0].frame_start = 20;
 sync.frameChanged(25);
 const jumped = height();
 play(25);

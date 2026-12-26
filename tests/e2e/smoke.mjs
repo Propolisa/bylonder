@@ -2133,7 +2133,8 @@ const checks = {
   },
 
   // Video with sound renders its frames in the live scene while the scene's sound mixes in a render context of its own:
-  // frames come in from the start, with no mixing beforehand, the video has the sound, and Cancel stops it.
+  // frames come in from the start, with no mixing beforehand, and the video has the sound. Escape stops it, from the Render
+  // menu too, and Save As saves the frames done.
   "Render Animation to video mixes the scene's sound along with its frames": { open: ISLAND, async run() {
     await smallRenders();
     await app.bylonder((b) => {
@@ -2156,10 +2157,13 @@ const checks = {
     assert.ok(mean > -60, `the sound track carries the scene's sound (mean ${mean} dB)`);
     await app.bylonder((b) => b.world.animation.time.configure({ frameEnd: 400 }));
     await menu("TOPBAR_MT_render", "Render Animation");
-    await app.until((b, selector) => /^Frame \d+/.test(document.querySelector(selector).textContent), renderStatus);
-    // Forced: Playwright's stability wait counts animation frames, which a software renderer (CI) spends on the render.
-    await app.locator(".render-result [data-cancel]").click({ force: true });
-    await app.until((b, selector) => document.querySelector(selector).textContent === "Render cancelled", renderStatus, 20000);
+    await app.until((b, selector) => /^Frame 3 /.test(document.querySelector(selector).textContent), renderStatus);
+    await app.page.keyboard.press("Escape");
+    await app.until((b, selector) => /^Render cancelled \| /.test(document.querySelector(selector).textContent), renderStatus, 20000);
+    const [, done] = (await app.locator(renderStatus).textContent()).match(/\| (\d+) of 400 frames \| .*\.webm/);
+    writeFileSync(file, await downloaded(() => app.locator(".render-result [data-save]").click({ force: true })));
+    const [video] = JSON.parse(execFileSync(ffprobe, ["-v", "error", "-count_frames", "-select_streams", "v", "-show_streams", "-of", "json", file])).streams;
+    assert.equal(video.nb_read_frames, done, "the video holds the frames done");
   } },
 
   // The splash lists Blender's demo files (src/workspace/blender-demo-files.json); one downloads from the site's copy

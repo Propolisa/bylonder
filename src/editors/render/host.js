@@ -17,6 +17,8 @@ const untilCancelled = (promise, signal) => new Promise((resolve, reject) => {
   signal.addEventListener('abort', () => reject(cancelled()), { once: true });
   promise.then(resolve, reject);
 });
+// What a promise gave by now, else null.
+const ready = (promise) => Promise.race([promise.catch(() => null), new Promise((resolve) => setTimeout(resolve, 0, null))]);
 // A source still opening on Cancel is closed once it opens.
 const openUntilCancelled = (opening, signal) => untilCancelled(opening, signal).catch((error) => {
   if (signal.aborted) opening.then((source) => source.dispose(), () => {});
@@ -26,7 +28,7 @@ const openUntilCancelled = (opening, signal) => untilCancelled(opening, signal).
 // Render Image (F12), Render Animation (Ctrl F12) and View Render (F11). A job renders the live scene through its
 // camera, or the Video Sequencer's edit, and shows progress and the result in a Render Result window, like Blender's
 // render window.
-//   live(size) -> the live scene's frame source (render/live.js)
+//   live: open(size) -> the live scene's frame source; follow() -> the live scene at each frame, for Cycles (render/live.js)
 //   sceneAudio({ frameStart, frameEnd, sampleRate }, { signal }) -> the scene's sound over those frames, or null
 //   sequencer: { hasStrips(), openCompositor({ frameStart, frameEnd, width, height }) } for Post Processing > Sequencer
 // The wall clock: a live render puts the window on its virtual clock.
@@ -37,12 +39,14 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
   const win = document.createElement('section');
   win.className = 'render-result';
   win.hidden = true;
+  win.tabIndex = -1;
   win.setAttribute('aria-label', 'Render Result');
   win.innerHTML = '<header><span>Render Result</span><button data-close title="Close (Esc)" aria-label="Close">×</button></header><div class="render-result-view"><canvas></canvas></div><div class="render-result-progress" hidden><div></div></div><footer><span data-status></span><span class="render-result-actions"><button data-cancel>Cancel</button><button data-save>Save As…</button></span></footer>';
   document.body.append(win);
   const view = win.querySelector('canvas'), status = win.querySelector('[data-status]');
   const cancelButton = win.querySelector('[data-cancel]'), saveButton = win.querySelector('[data-save]');
-  const show = () => { win.hidden = false; };
+  // It takes the keys, as Blender's window does: Escape after the page's Render menu, whose document had them, cancels.
+  const show = () => { win.hidden = false; win.focus({ preventScroll: true }); };
   const setStatus = text => { status.textContent = text; };
   const bar = win.querySelector('.render-result-progress');
   // How far the job is (0 to 1), or null to hide the bar.
@@ -59,13 +63,14 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
   async function run(kind) {
     if (job) return;
     const settings = world.renderSettings.state, time = world.animation.time.state;
+    const edit = settings.render.useSequencer && sequencer?.hasStrips(), cycles = !edit && sceneEngine(world) === 'CYCLES';
     let spec;
-    const scene = world.mainSync.blender.scene;
+    const scene = world.mainSync.blender.scene, { render } = pointerStruct(structFind('Scene'), scene, scene);
     // A still is shown first and saved on request, so Render Image renders whatever the output format; a format the
-    // browser cannot write (OpenEXR) or a video one saves the still as PNG, as Blender's Save As offers; a Cycles still
-    // is written by Blender itself, in any format.
+    // browser cannot write (OpenEXR) or a video one saves the still as PNG, as Blender's Save As offers; Cycles' images
+    // are written by Blender itself, in any format.
     let note = '';
-    try { spec = outputSpec(pointerStruct(structFind('Scene'), scene, scene).render); } catch (error) {
+    try { spec = cycles && !render.is_movie_format ? { kind: 'image' } : outputSpec(render); } catch (error) {
       if (kind !== 'image') { last = null; sync(); show(); setStatus('Render failed: ' + error.message); return; }
       note = `saved as PNG: ${error.message.replace(/^The browser/, 'the browser')}`;
     }
@@ -81,50 +86,59 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
     setStatus('Preparing render…');
     setProgress(0);
     const preparing = onPreparing.add(({ ready, total }) => { setStatus(`Preparing render | compiling shaders: ${ready} of ${total} materials ready | ${clock(started)}`); setProgress(total ? ready / total : 0); });
-    let source = null, writer = null;
+    let source = null, writer = null, sound = null, audio = null, done = 0;
     try {
-      const edit = settings.render.useSequencer && sequencer?.hasStrips();
-      const cycles = !edit && sceneEngine(world) === 'CYCLES';
-      if (cycles && frames.length > 1) throw Error('Cycles renders single frames (F12) for now');
+      // The sequencer mixes its sound first; the scene's mixes while its frames render.
+      sound = spec.audio && !edit && sceneSound(frames, spec.audio.rate, signal);
       source = edit ? await openUntilCancelled(sequencer.openCompositor({ frameStart: frames[0], frameEnd: frames.at(-1), ...size }), signal)
-        : cycles ? await openUntilCancelled(cyclesSource(world), signal) : await cameraSource(size, frames, spec.audio?.rate, signal);
+        : cycles ? await openUntilCancelled(cyclesSource(world, kind === 'animation' ? live.follow : null), signal) : await live.open(size);
       onPreparing.remove(preparing);
-      const mixing = (done, total) => { setStatus(`Mixing scene sound | ${done} / ${total} | ${clock(started)}`); setProgress(done / total); };
-      // The sequencer mixes its sound first; the camera's mixes while its frames render.
-      let audio = spec.audio && edit ? await untilCancelled(source.audio(signal, mixing), signal) : null;
-      if (!source.save) writer = await createWriter(spec, { ...size, fps: frameRate(time), name: name(), frames: frames.length, audio: !!(spec.audio && (audio || !edit)) });
+      const mixing = (part, total) => { setStatus(`Mixing scene sound | ${part} / ${total} | ${clock(started)}`); setProgress(part / total); };
+      audio = spec.audio && edit ? await untilCancelled(source.audio(signal, mixing), signal) : null;
+      writer = await createWriter(spec, { ...size, fps: frameRate(time), name: name(), frames: frames.length, audio: !!(audio || sound) });
       const out = new OffscreenCanvas(size.width, size.height), ctx = out.getContext('2d');
       for (let index = 0; index < frames.length; index++) {
         if (signal.aborted) throw cancelled();
+        const place = frames.length > 1 ? ` | ${index + 1} / ${frames.length}` : '';
         // Pre-rolling a simulation (done of total frames), or a stage of the frame (a sample, Blender's Compositing).
-        const catchingUp = (done, total, stage) => {
+        const catchingUp = (part, total, stage) => {
           if (signal.aborted) throw cancelled();
-          setStatus(`Frame ${frames[index]} | ${stage ?? `catching up ${done} / ${total}`} | ${clock(started)}`);
-          if (frames.length === 1 && total) setProgress(done / total);
+          setStatus(`Frame ${frames[index]}${place} | ${stage ?? `catching up ${part} / ${total}`} | ${clock(started)}`);
+          if (total && (stage || !place)) setProgress((index + part / total) / frames.length);
         };
         const image = await untilCancelled(source.renderFrame(frames[index], catchingUp, draw), signal);
         ctx.drawImage(image, 0, 0, size.width, size.height);
         image.close?.();
         draw(await createImageBitmap(out));
         if (spec.kind === 'video') await writer.add(new VideoFrame(out, { timestamp: Math.round(index * 1e6 / frameRate(time)) }));
-        else await writer?.add(out, frames[index]);
-        setProgress((index + 1) / frames.length);
-        setStatus(`Frame ${frames[index]} | ${index + 1} / ${frames.length} | ${size.width} x ${size.height} | ${source.label} | ${clock(started)}`);
+        else await writer.add(source.file?.() ?? out, frames[index]);
+        done++;
+        setProgress(done / frames.length);
+        setStatus(`Frame ${frames[index]} | ${done} / ${frames.length} | ${size.width} x ${size.height} | ${source.label} | ${clock(started)}`);
       }
-      if (spec.audio && !edit) {
+      if (sound) {
         setStatus(`Mixing scene sound | ${clock(started)}`);
-        audio = await untilCancelled(source.audio(), signal);
+        audio = await untilCancelled(sound(), signal);
       }
       if (audio) await writer.addAudio(audio);
-      last = source.save ? source.save(name()) : await writer.finish();
+      last = await writer.finish();
       writer = null;
-      setStatus(`Finished ${frames.length === 1 ? 'frame ' + frames[0] : frames.length + ' frames'} in ${clock(started)} | ${last.filename}${[source.save ? '' : note, ...(source.warnings ?? [])].filter(Boolean).map((w) => ' | ' + w).join('')}`);
+      setStatus(`Finished ${frames.length === 1 ? 'frame ' + frames[0] : frames.length + ' frames'} in ${clock(started)} | ${last.filename}${[source.file ? '' : note, ...(source.warnings ?? [])].filter(Boolean).map((w) => ' | ' + w).join('')}`);
       if (kind === 'animation') download(last);
     } catch (error) {
-      await writer?.cancel();
-      const failed = 'Render failed: ' + errorText(error);
-      setStatus(error?.name === 'AbortError' ? 'Render cancelled' : failed);
-      if (error?.name !== 'AbortError') report('ERROR', failed, { stack: error?.stack });
+      const cancel = error?.name === 'AbortError', ended = cancel ? 'Render cancelled' : 'Render failed: ' + errorText(error);
+      setStatus(ended);
+      if (!cancel) report('ERROR', ended, { stack: error?.stack });
+      // The sound still being mixed ends too.
+      controller.abort();
+      await source?.dispose();
+      source = null;
+      if (kind === 'animation' && done && writer) {
+        audio ??= sound && await ready(sound());
+        last = await framesDone(writer, audio, done / frameRate(time)).catch(() => null);
+      }
+      if (last) setStatus(`${ended} | ${done} of ${frames.length} frames | ${last.filename}${spec.audio && !audio ? ' | without sound' : ''}`);
+      else await writer?.cancel();
     } finally {
       onPreparing.remove(preparing);
       await source?.dispose();
@@ -133,14 +147,20 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
     }
   }
 
-  // The scene camera in the live scene (render/live.js), with the scene's sound mixed meanwhile in a render context of
-  // its own (sceneAudio); silence when the scene makes none, as Blender writes a video's sound track.
-  async function cameraSource(size, frames, sampleRate, signal) {
-    const fps = frameRate(world.animation.time.state), range = { frameStart: frames[0], frameEnd: frames.at(-1), sampleRate };
-    const sound = sampleRate ? sceneAudio(range, { signal }) : null;
-    sound?.catch(() => {});
+  // The file of the frames an animation had when it was cancelled or failed, as Blender keeps those it wrote; a video's with
+  // its sound (null where that was not mixed yet) up to there.
+  async function framesDone(writer, audio, seconds) {
+    if (audio) await writer.addAudio({ ...audio, samples: audio.samples.map((channel) => channel.subarray(0, Math.round(seconds * audio.sampleRate))) });
+    return writer.finish();
+  }
+
+  // The scene's sound over the frames, mixed from now on in a render context of its own (sceneAudio); silence when the
+  // scene makes none, as Blender writes a video's sound track.
+  function sceneSound(frames, sampleRate, signal) {
+    const fps = frameRate(world.animation.time.state), sound = sceneAudio({ frameStart: frames[0], frameEnd: frames.at(-1), sampleRate }, { signal });
+    sound.catch(() => {});
     const silence = () => { const length = Math.round((frames.length / fps) * sampleRate); return { samples: [new Float32Array(length), new Float32Array(length)], sampleRate }; };
-    return { ...(await live(size)), audio: async () => (await sound) ?? silence() };
+    return async () => (await sound) ?? silence();
   }
 
   cancelButton.onclick = () => job?.controller.abort();

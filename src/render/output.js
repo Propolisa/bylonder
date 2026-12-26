@@ -1,4 +1,7 @@
-import { zipSync } from 'fflate';
+import { Zip, ZipPassThrough } from 'fflate';
+
+// What a ZIP file's frames may take: its 32-bit sizes, less room for their names.
+const ZIP_LIMIT = 0xffffffff - (1 << 24);
 
 // Writes rendered frames to a file. Video goes through WebCodecs, muxed by mediabunny (MPL-2.0, used
 // unmodified as a dependency); images through canvas encoding. An animation in an image format becomes a ZIP
@@ -7,14 +10,24 @@ import { zipSync } from 'fflate';
 //   audio: whether the video gets a sound track (for video formats with an audio codec); its sound comes with addAudio
 export async function createWriter(spec, { width, height, fps, name, frames = 1, audio = false }) {
   if (spec.kind === 'image') {
-    const files = {};
-    const encode = async (canvas) => new Uint8Array(await (await canvas.convertToBlob({ type: spec.mime, quality: spec.quality })).arrayBuffer());
+    // The ZIP packed as the frames come, in blobs, which the browser keeps out of the page's memory.
+    const parts = [], zip = new Zip((error, data) => parts.push(new Blob([data])));
+    let file = null, size = 0;
     return {
-      async add(canvas, frame) { files[`${name}${String(frame).padStart(4, '0')}.${spec.ext}`] = await encode(canvas); },
+      // A frame as its canvas, or as the file Blender's writer made of it ({ blob, extension }).
+      async add(image, frame) {
+        const blob = image.blob ?? await image.convertToBlob({ type: spec.mime, quality: spec.quality });
+        file = { blob, filename: `${name}${String(frame).padStart(4, '0')}${image.extension ?? `.${spec.ext}`}` };
+        if (frames === 1) return;
+        if ((size += blob.size) > ZIP_LIMIT) throw Error('the frames take more than the 4 GB a ZIP file holds: render fewer at a time');
+        const entry = new ZipPassThrough(file.filename);
+        zip.add(entry);
+        entry.push(new Uint8Array(await blob.arrayBuffer()), true);
+      },
       async finish() {
-        const entries = Object.entries(files);
-        if (frames === 1 && entries.length === 1) return { blob: new Blob([entries[0][1]], { type: spec.mime }), filename: entries[0][0] };
-        return { blob: new Blob([zipSync(files, { level: 0 })], { type: 'application/zip' }), filename: name + '.zip' };
+        if (frames === 1) return file;
+        zip.end();
+        return { blob: new Blob(parts, { type: 'application/zip' }), filename: name + '.zip' };
       },
       cancel() {},
     };

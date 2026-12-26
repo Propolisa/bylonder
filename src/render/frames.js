@@ -24,6 +24,16 @@ async function gpuDrawn(engine) {
 
 export const frameMs = (frame, start, fps) => (frame - start + 1) * 1000 / fps;
 
+// A frame of the scene without drawing it (its animations and physics, its camera, and the logic its code runs around
+// each render), at a fraction of a render's cost.
+export function advanceScene(scene) {
+  scene.onBeforeAnimationsObservable.notifyObservers(scene);
+  scene.animate();
+  scene.activeCamera?.update();
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  scene.onAfterRenderObservable.notifyObservers(scene);
+}
+
 export function createFrameRenderer({ world: built, engine, canvas, resize, clock }) {
   // Render effects attach to the camera that renders (the scene may already have it active from its code), and
   // their shaders compile before its first frame.
@@ -58,16 +68,31 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
 
   // Frame the scene state was last advanced to, so sequential final frames pre-roll only once.
   let simulated = null;
+  // The first frame a final frame runs through: a scene with physics pre-rolls from the start frame, so it reaches the
+  // state a full animation render would. Without physics a frame is its time alone.
+  const firstFor = (frame) => (!built().scene.isPhysicsEnabled() ? frame : simulated !== null && simulated < frame ? simulated + 1 : quality().start);
   // Whether the camera has drawn a frame. Its first draws what was set up for the views before (light shadows the
   // views drew empty), so a render's first frame draws once, adding nothing to the film, before its samples.
   let warm = false;
 
+  // Main's simulations stepped to a frame one at a time, as playing does, the page getting its turn between them.
+  async function simulate(frame, progress) {
+    const { mainSync } = built().world, next = () => mainSync?.blender.simulationsNext(frame) ?? frame, first = next();
+    if (first === frame) return;
+    for (let f = first; f < frame; f = Math.max(f + 1, next())) {
+      mainSync.frameChanged(f, { draw: false });
+      progress?.(f - first + 1, frame - first);
+      await nextTask();
+    }
+    mainSync.frameChanged(frame);
+  }
+
   async function drawFinalFrame(frame, width, height, progress) {
+    await simulate(frame, progress);
     const q = quality(), job = { ...q, width, height };
     const { out, ctx, accumulator } = surfaceFor(width, height, q.samples);
-    // A scene with physics pre-rolls from the start frame, so it reaches the state a full animation render would; its
-    // frames are thrown away, so they draw at the smallest size. Without physics a frame is its time alone.
-    const from = !built().scene.isPhysicsEnabled() ? frame : simulated !== null && simulated < frame ? simulated + 1 : q.start;
+    // The frames of a pre-roll are thrown away, so they draw at the smallest size.
+    const from = firstFor(frame);
     if (from < frame) {
       resize(2, 2);
       for (let f = from; f < frame; f++) {
@@ -135,14 +160,35 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
     return createImageBitmap(canvas);
   }
 
-  // Renders one sample at scene frame t (may be fractional) with a sub-pixel jitter, once modifiers have evaluated for
-  // it off the main thread and everything it draws is ready.
-  async function renderSample(t, offset, { start, fps, width, height }) {
-    const { world, scene, animation } = built();
-    const camera = scene.activeCamera;
+  // The scene's time at frame t (may be fractional), once modifiers have evaluated for it off the main thread.
+  async function seek(t, { start, fps }) {
+    const { world, animation } = built();
     clock.set(frameMs(t, start, fps));
     animation.time.configure({ frameCurrent: t }, { record: false });
     await world.modifiers.settled();
+  }
+
+  // The scene at a frame, pre-rolled as a final frame, for a render engine that draws it itself.
+  async function advance(frame, progress) {
+    await simulate(frame, progress);
+    const from = firstFor(frame), q = quality();
+    for (let f = from; f <= frame; f++) {
+      await seek(f, q);
+      engine().beginFrame();
+      advanceScene(built().scene);
+      engine().endFrame();
+      if (f === frame) continue;
+      progress?.(f - from + 1, frame - from);
+      await nextTask();
+    }
+    simulated = frame;
+  }
+
+  // Renders one sample at scene frame t with a sub-pixel jitter, once everything it draws is ready.
+  async function renderSample(t, offset, { start, fps, width, height }) {
+    const { scene } = built();
+    const camera = scene.activeCamera;
+    await seek(t, { start, fps });
     // Geometry modifiers just drew may need shaders compiled before it can be drawn.
     await sceneReady(scene);
     await readySceneDepth(scene, camera);
@@ -157,5 +203,5 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
     camera.unfreezeProjectionMatrix();
   }
 
-  return { useCamera, renderFrame, forget: () => { shadedCamera = null; simulated = null; warm = false; } };
+  return { useCamera, renderFrame, advance, forget: () => { shadedCamera = null; simulated = null; warm = false; } };
 }

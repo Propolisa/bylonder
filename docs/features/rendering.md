@@ -134,7 +134,8 @@ a soft point light for fill, a dusk blue world, and glass, copper, glazed and wo
    ![Properties > Render > Sampling](../media/features/rendering/samples.png)
 
 8. **Render Image.** Render > Render Image (F12) renders through the scene camera at the output's resolution, in a
-   Render Result window; Image > Save As saves it.
+   Render Result window; Image > Save As saves it. Render > Render Animation (Ctrl F12) renders the frame range into a
+   video with the scene's sound or a ZIP of images; one cancelled leaves the frames done to Save As.
 
    ![Render > Render Image](../media/features/rendering/render-image.png)
 

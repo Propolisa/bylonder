@@ -38,7 +38,8 @@ export function registerCyclesView({ world, scene, views, wake }) {
   // 3D View -> its session's View and what draws its image: `camera` is the one that has them now, which views may share
   // (a camera view), each taking it as it draws.
   const shown = new Map(), engine = scene.getEngine();
-  const wanted = (view3d) => cyclesModule() && view3d.active && view3d.rendered && views().includes(view3d) && sceneEngine(world) === 'CYCLES';
+  // None while a render holds the views: their sessions would take its threads and GPU.
+  const wanted = (view3d) => cyclesModule() && !world.views?.held && view3d.active && view3d.rendered && views().includes(view3d) && sceneEngine(world) === 'CYCLES';
 
   // The view's session at the view it is drawn at, and its state: a new image goes into its texture.
   function trace(view, area, width, height) {

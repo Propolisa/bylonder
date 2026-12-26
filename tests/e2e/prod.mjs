@@ -649,8 +649,9 @@ try {
   });
 
   // Picking Cycles after a render (whose memory the page then reuses) loads it on every thread (port/side-modules.js),
-  // and Properties shows its panels without further input.
-  await ownStep("Cycles loads after a render and shows its panels", () => withApp(BOOT, async (opened) => {
+  // and Properties shows its panels without further input. Render Animation then renders its frames with it, as files of
+  // Blender's writer, and leaves the scene at the frame it was.
+  await ownStep("Cycles loads after a render, shows its panels and renders an animation", () => withApp(BOOT, async (opened) => {
     const result = opened.locator(".render-result");
     // Its size is what leaves memory to reuse; one sample draws it.
     await opened.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 1));
@@ -662,6 +663,17 @@ try {
     await opened.locator('[data-blender="RENDER_PT_context"]').getByText("EEVEE", { exact: true }).first().click();
     await opened.frame().getByText("Cycles", { exact: true }).last().click();
     await opened.locator('[data-blender="CYCLES_RENDER_PT_sampling"]').first().waitFor({ state: "attached", timeout: 120000 });
+    await opened.bylonder((b) => {
+      for (const [path, value] of [["render.resolutionX", 32], ["render.resolutionY", 18]]) b.world.renderSettings.set(path, value);
+      b.world.animation.time.configure({ frameStart: 2, frameEnd: 6, frameStep: 2, frameCurrent: 9 });
+      b.mainScene.cycles.samples = 1;
+      b.mainScene.render.image_settings.file_format = "OPEN_EXR";
+    });
+    await opened.page.click('[data-blender="TOPBAR_MT_render"]');
+    const [download] = await Promise.all([opened.page.waitForEvent("download", { timeout: 120000 }), opened.page.getByRole("menuitem", { name: "Render Animation" }).click()]);
+    assert.deepEqual(Object.keys(unzipSync(readFileSync(await download.path()))).map((name) => name.slice(-8)), ["0002.exr", "0004.exr", "0006.exr"]);
+    await opened.until((b) => !b.renderHost.busy);
+    assert.deepEqual(await opened.bylonder((b) => [b.world.animation.time.frame, b.mainScene.frame_current]), [9, 9], "back at its frame");
   }));
 
   // The live demos whose packages are release assets (docs/demos/packages.json): each one's package is in the build and

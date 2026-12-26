@@ -7,7 +7,7 @@ import { createEngine } from './gpu-engine.js';
 import { sceneReady } from './ready.js';
 import { installVirtualClock } from './clock.js';
 import { createWorld } from '../runtime/world.js';
-import { createFrameRenderer, frameMs } from './frames.js';
+import { advanceScene, createFrameRenderer, frameMs } from './frames.js';
 
 const clock = installVirtualClock(window);
 const canvas = document.getElementById('render');
@@ -49,16 +49,6 @@ async function open(input, { width, height }, { camera: cameraName, audio } = {}
   return { camera: camera.name, warnings };
 }
 
-// A frame of the scene without drawing it: what its sound follows (its animations, its camera, and the logic its code
-// runs around each render), at a fraction of a render's cost.
-function advance(scene) {
-  scene.onBeforeAnimationsObservable.notifyObservers(scene);
-  scene.animate();
-  scene.activeCamera?.update();
-  scene.onBeforeRenderObservable.notifyObservers(scene);
-  scene.onAfterRenderObservable.notifyObservers(scene);
-}
-
 // The scene's sound over the frames it was opened for, as its camera hears it (Blender's mixdown of a scene): its own
 // Babylon audio engines play into the offline audio context, which pauses at each frame for the scene to move its
 // sources and listener there. Null for a scene that makes no sound. progress(done, total) hears of each frame mixed.
@@ -74,7 +64,7 @@ async function renderAudio(progress = () => {}) {
     await reached[frame - frameStart];
     clock.set(frameMs(frame, start, fps));
     animation.time.configure({ frameCurrent: frame }, { record: false });
-    advance(scene);
+    advanceScene(scene);
     progress(frame - frameStart + 1, frameEnd - frameStart + 1);
     context.resume();
   }

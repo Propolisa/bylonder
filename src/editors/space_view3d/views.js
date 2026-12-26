@@ -157,6 +157,7 @@ export function createViews({ engine, scene, live = () => false, settle = () => 
     relayout() { layoutDirty = true; api.wake(); },
     // A render in the live scene holds the engine: the views leave its size and camera alone until it lets go.
     hold(on) { held = on; if (!on) api.relayout(); },
+    get held() { return held; },
     // While frozen (a light cache baking) the views keep drawing, each frame setting the scene up for them as for any
     // frame, but show the image they had.
     freeze(on) {

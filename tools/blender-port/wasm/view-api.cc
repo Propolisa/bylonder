@@ -107,15 +107,23 @@ static int simulated_until(Depsgraph *depsgraph)
   return until;
 }
 
+/* The next frame Main's simulations have to be stepped to on the way to `frame`, or `frame` where none has one before it. */
+EXPORT(view_simulations_next) int view_simulations_next(bContext *C, int frame)
+{
+  const int until = simulated_until(CTX_data_depsgraph_pointer(C));
+  return until < frame ? until + 1 : frame;
+}
+
 /* The scene at a frame, as Blender's depsgraph evaluates a new frame. Simulations step a frame at a time, so frames they
- * have not reached are stepped first (as playing every frame does): a jump ahead, or a frame rendered on its own, shows
- * the state playing up to it gives. */
+ * have not reached are stepped first, from the start of their caches, which may be before the scene's: a jump ahead, or a
+ * frame rendered on its own, shows the state playing from there gives. */
 EXPORT(view_frame_set) void view_frame_set(bContext *C, float frame)
 {
   Scene *scene = CTX_data_scene(C);
   Depsgraph *depsgraph = CTX_data_depsgraph_pointer(C);
-  const int until = simulated_until(depsgraph);
-  for (int step = std::max(until + 1, int(scene->r.sfra)); until != INT_MAX && step < int(frame); step++) {
+  for (int step = view_simulations_next(C, int(frame)); step < int(frame);
+       step = std::max(step + 1, view_simulations_next(C, int(frame))))
+  {
     BKE_scene_frame_set(scene, step);
     BKE_scene_graph_update_for_newframe(depsgraph);
   }
@@ -123,6 +131,27 @@ EXPORT(view_frame_set) void view_frame_set(bContext *C, float frame)
   /* As ED_update_for_newframe does for the Movie Clip Editors, which keep a frame of their own. */
   ED_clip_update_frame(CTX_data_main(C), scene->r.cfra);
   BKE_scene_graph_update_for_newframe(depsgraph);
+}
+
+/* For a render of the scene's frame with motion blur: the simulations one frame further, whose caches then hold the
+ * end of its shutter, as a baked one's do; the scene is left at its frame. Not where a simulation zone keeps no frames
+ * (Object.use_simulation_cache off), which a step back would lose. */
+EXPORT(view_simulate_shutter) void view_simulate_shutter(bContext *C)
+{
+  const Scene *scene = CTX_data_scene(C);
+  const int frame = scene->r.cfra;
+  if (!(scene->r.mode & R_MBLUR) || view_simulations_next(C, frame + 2) > frame + 1) {
+    return;
+  }
+  for (const Object &ob : CTX_data_main(C)->objects) {
+    int until = INT_MAX;
+    simulation_zones_until(ob, frame, until);
+    if (until != INT_MAX && !(ob.flag & OB_FLAG_USE_SIMULATION_CACHE)) {
+      return;
+    }
+  }
+  view_frame_set(C, frame + 1);
+  view_frame_set(C, frame);
 }
 
 /* An object Main holds in Edit Mode: its edit mesh's arrays as the draw cache extracts them (extraction.hh), the parts

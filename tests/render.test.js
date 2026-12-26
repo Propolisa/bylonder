@@ -11,6 +11,7 @@ import { halton, jitter, sampleTimes, jitterProjection, createAccumulator } from
 import { createFilm, filmJitter, filmWeights } from '../src/render/film.js';
 import { ditherOffset } from '../src/render/dither.js';
 import { setEeveeParity } from '../src/draw/eevee-parity.js';
+import { createLiveRender } from '../src/render/live.js';
 
 // Output settings live in the render slice, shaped like Blender's scene.render.
 const engine = new NullEngine(), scene = new Scene(engine);
@@ -263,6 +264,36 @@ acc.reset(); assert.equal(acc.count, 0);
   assert.deepEqual(displayedViewSettings({ viewTransform: 'STANDARD', look: 'HIGH_CONTRAST', exposure: 1, gamma: 0.5 }, false),
     { viewTransform: 'STANDARD', look: 'HIGH_CONTRAST', exposure: 0, gamma: 1 });
   settings.dispose(); scene.dispose(); engine.dispose();
+}
+
+// Render Animation with Cycles renders each frame from Main: the live scene is advanced there (live.js follow), Blender's
+// simulations stepped frame by frame, then what the project's code moves at that frame, on the frame's time; Cancel ends
+// a long pre-roll, and the frame and camera the user was on come back.
+{
+  const engine = new NullEngine(), scene = new Scene(engine), camera = scene.activeCamera = new FreeCamera('view', Vector3.Zero(), scene);
+  const animation = createAnimationModel(), box = MeshBuilder.CreateBox('Box', {}, scene), stepped = [], written = [];
+  animation.time.configure({ frameCurrent: 7, frameStart: 3, fps: 10 });
+  let reached = 0, held = false;
+  const mainSync = { blender: { simulationsNext: (frame) => Math.min(reached + 1, frame) }, frameChanged: (frame) => { reached = Math.max(reached, frame); stepped.push(frame); },
+    sceneChanged: () => written.push([animation.time.frame, box.position.x]) };
+  animation.evaluateMain = (frame) => { reached = Math.max(reached, frame); };
+  const world = { mainSync, modifiers: { settled: async () => {} }, renderSettings: createRenderSettings({ scene, animation }) };
+  scene.onBeforeRenderObservable.add(() => { box.position.x = performance.now(); scene.activeCamera = null; });
+  const live = createLiveRender({ world: () => ({ world, scene, animation }), engine, views: () => ({ hold: (on) => { held = on; } }), loop: () => scene.render, restored() {} });
+  const now = performance.now, stage = live.follow(), caught = [];
+  assert.ok(held, 'the views wait');
+  await stage.advance(5, (done, total) => caught.push(`${done} / ${total}`));
+  await stage.advance(6);
+  assert.deepEqual([stepped, caught], [[1, 2, 3, 4, 5], ['1 / 4', '2 / 4', '3 / 4', '4 / 4']], 'simulations catch up from their start, once');
+  assert.deepEqual(written, [[5, 300], [6, 400]], 'Main holds what the code did at each frame, at its time');
+  assert.equal(performance.now, now, "Blender's job runs on the page's clock");
+  reached = 0;
+  await assert.rejects(stage.advance(200, () => { throw new DOMException('Render cancelled', 'AbortError'); }), { name: 'AbortError' }, 'Cancel ends a pre-roll');
+  assert.equal(reached, 1, 'at its first frame');
+  stage.dispose();
+  assert.deepEqual([held, animation.time.frame, scene.activeCamera], [false, 7, camera], 'the views, the frame and the camera are back');
+  engine.stopRenderLoop();
+  world.renderSettings.dispose(); scene.dispose(); engine.dispose();
 }
 
 // A view transform as a .blend names it maps to a Babylon tone map, AgX to the filmic one.

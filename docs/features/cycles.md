@@ -1,8 +1,8 @@
 ---
 id: cycles
 title: Cycles
-summary: Blender's own Cycles path tracer in the page, for Render Image and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.
-expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, without denoising. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.
+summary: Blender's own Cycles path tracer in the page, for Render Image, Render Animation and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.
+expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, without denoising. An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -15,6 +15,7 @@ media:
   - cycles/engine.png
   - cycles/render-image.gif
   - cycles/render-result.png
+  - cycles/render-animation.png
   - cycles/viewport.gif
   - cycles/viewport.png
 ui:
@@ -28,6 +29,7 @@ operators:
 code:
   - src/render/cycles.js
   - src/editors/render/cycles-source.js
+  - src/render/live.js
   - src/port/side-modules.js
   - tools/blender-port/wasm/cycles-api.cc
   - tools/blender-port/wasm/cycles-display.cc
@@ -52,7 +54,8 @@ limits:
   - No denoising (OpenImageDenoise), no Open Shading Language, no path guiding and no NanoVDB volumes yet, on either device.
   - Cycles renders three 3D Views at a time; more in Rendered shading are drawn as with EEVEE until one leaves it.
   - A mesh a project's code builds shows in the 3D Views' Cycles as it was when it came or got its geometry; vertices the code moves in place show the next time the view turns to Rendered shading.
-  - Render Image of a still only; Render Animation is not done yet.
+  - Render Animation renders each frame with Blender's render operator, so render_init and render_complete handlers run for every frame, and it gives one file, not files at the output path; a ZIP of images holds at most 4 GB. The 3D Views keep their image until it is done.
+  - A simulation that is not baked is stepped from its start before a frame of an animation that needs it, where desktop Blender renders what its cache holds; baked there, it gives the same picture.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
 ---
 # Cycles
@@ -89,10 +92,18 @@ of the EEVEE look.
 
    ![The Render Result window](../media/features/cycles/render-result.png)
 
-4. **The GPU.** Properties > Render > Device: GPU Compute renders on the GPU, in Render Image and in the 3D Viewport.
+4. **Render Animation.** Render > Render Animation (Ctrl F12) renders Properties > Output > Frame Range one frame after
+   another, with the scene's animation, simulations, motion blur and the cameras its markers name: a video with the
+   scene's sound, or a ZIP of images in any format Blender writes (PNG, OpenEXR, Radiance HDR). The window shows the frame,
+   how many there are and how far Cycles is in it. Cancel or Escape stops it, and Save As then saves the frames done.
+   Properties > Render > Performance > Final Render > Persistent Data keeps the scene between frames, which then start sooner.
+
+   ![Render > Render Animation with Cycles](../media/features/cycles/render-animation.png)
+
+5. **The GPU.** Properties > Render > Device: GPU Compute renders on the GPU, in Render Image and in the 3D Viewport.
    Edit > Preferences > System > Cycles Render Devices has WebGPU picked where the browser offers it.
 
-5. **Rendered shading.** In the 3D Viewport, Z > Rendered (Shift Z) renders the view with Cycles and refines it up to
+6. **Rendered shading.** In the 3D Viewport, Z > Rendered (Shift Z) renders the view with Cycles and refines it up to
    Sampling > Viewport > Max Samples, starting over when the view or the scene changes.
 
    ![Rendered shading with Cycles](../media/features/cycles/viewport.gif)
@@ -104,5 +115,6 @@ of the EEVEE look.
 - [rendering.py](../../examples/rendering/rendering.py): builds the room, the objects, their materials, the lights,
   the world and the camera, in Blender 5.2.
 - [rendering.blend](../../examples/rendering/rendering.blend): the file the script saves.
-- Recorded by [record-cycles.mjs](../../tools/docs/record-cycles.mjs) and
+- Recorded by [record-cycles.mjs](../../tools/docs/record-cycles.mjs),
+  [record-cycles-animation.mjs](../../tools/docs/record-cycles-animation.mjs) and
   [record-cycles-viewport.mjs](../../tools/docs/record-cycles-viewport.mjs).
