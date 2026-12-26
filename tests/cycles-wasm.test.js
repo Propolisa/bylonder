@@ -213,6 +213,8 @@ function stopDevice() {
 const warnings = [];
 subscribeReports(({ type, message }) => { if (type === 'WARNING') warnings.push(message); });
 const world = { mainSync: { blender: main, withMeshes: (run) => run() } }, ended = [];
+// Its waits (Atomics.waitAsync) do not hold Node.
+setInterval(() => {}, 1000);
 const animation = () => cyclesSource(world, () => ({ async advance(frame) { main.frame = frame; }, dispose: () => ended.push(x.render_job_running(main.C, main.scene)) }));
 const upright = (rgba) => Array.from({ length: 16 }, (_, y) => [...rgba.subarray((15 - y) * 64, (16 - y) * 64)]).flat();
 const source = await animation();
@@ -221,8 +223,8 @@ for (const [i, still] of stills.entries()) {
   const image = await source.renderFrame(i + 1, () => { if (stopping) stopDevice(); stopping = false; });
   assert.deepEqual([...image.data], upright(still), `frame ${i + 1} is the scene at that frame`);
   assert.equal(channel[WITHHELD], 1, `frame ${i + 1} is rendered without the GPU that stopped`);
-  const { blob, extension } = source.file();
-  assert.deepEqual([extension, new DataView(await blob.arrayBuffer()).getUint32(0, true)], ['.exr', 20000630], 'saved as OpenEXR');
+  const [{ blob, suffix }] = source.files();
+  assert.deepEqual([suffix, new DataView(await blob.arrayBuffer()).getUint32(0, true)], ['.exr', 20000630], 'saved as OpenEXR');
 }
 assert.equal(new Set(stills.map(String)).size, 3, 'and no two are alike');
 await source.dispose();
@@ -234,6 +236,22 @@ const long = await animation(), frame = long.renderFrame(1, () => { throw new DO
 await assert.rejects(frame, { name: 'AbortError' });
 await long.dispose();
 assert.deepEqual(ended.map(Boolean), [false, false], 'no job is left');
+scene.cycles.samples = 1;
+// One cancelled while Cycles loads never takes hold of the scene.
+let held = 0;
+await (await cyclesSource(world, () => held++)).dispose();
+assert.equal(held, 0);
+// Stereoscopy gives a file a view; a format Blender does not write here says so.
+Object.assign(scene.render, { use_multiview: true });
+Object.assign(scene.render.image_settings, { file_format: 'PNG', views_format: 'INDIVIDUAL' });
+const pair = await animation();
+await pair.renderFrame(1);
+assert.deepEqual(pair.files().map(({ suffix }) => suffix).sort(), ['_L.png', '_R.png'], 'a left and a right file');
+scene.render.use_multiview = false;
+scene.render.image_settings.file_format = 'AVIF';
+assert.throws(() => pair.files(), /^Error: Blender wrote no AVIF file \(.+\): pick another/);
+assert.deepEqual([...files.keys()].filter((path) => path.startsWith('/tmp/render/')), [], 'nothing stays behind');
+await pair.dispose();
 // With motion blur a frame's shutter ends in the next one: a simulation is stepped there first, so a frame just reached
 // is the frame it is once played past.
 files.set('/falls.py', new TextEncoder().encode(`import bpy

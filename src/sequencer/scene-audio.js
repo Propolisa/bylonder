@@ -11,6 +11,7 @@ const SAMPLE_RATE = 48000;
 export async function renderSceneAudio(payload, { frameStart, frameEnd, fps, sampleRate = SAMPLE_RATE, progress, signal }) {
   const { context, dispose } = await openRenderContext(payload, { width: 2, height: 2 }, { audio: { frameStart, frameEnd, fps, sampleRate } });
   try {
+    signal?.throwIfAborted();
     const audio = await new Promise((resolve, reject) => {
       signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
       context.renderAudio(progress).then(resolve, reject);

@@ -12,20 +12,22 @@ export async function createWriter(spec, { width, height, fps, name, frames = 1,
   if (spec.kind === 'image') {
     // The ZIP packed as the frames come, in blobs, which the browser keeps out of the page's memory.
     const parts = [], zip = new Zip((error, data) => parts.push(new Blob([data])));
-    let file = null, size = 0;
+    let only = null, size = 0;
     return {
-      // A frame as its canvas, or as the file Blender's writer made of it ({ blob, extension }).
+      // A frame as its canvas, or as the files Blender's writer made of it ({ blob, suffix }: one, or one a view).
       async add(image, frame) {
-        const blob = image.blob ?? await image.convertToBlob({ type: spec.mime, quality: spec.quality });
-        file = { blob, filename: `${name}${String(frame).padStart(4, '0')}${image.extension ?? `.${spec.ext}`}` };
-        if (frames === 1) return;
-        if ((size += blob.size) > ZIP_LIMIT) throw Error('the frames take more than the 4 GB a ZIP file holds: render fewer at a time');
-        const entry = new ZipPassThrough(file.filename);
-        zip.add(entry);
-        entry.push(new Uint8Array(await blob.arrayBuffer()), true);
+        const made = Array.isArray(image) ? image : [{ blob: await image.convertToBlob({ type: spec.mime, quality: spec.quality }), suffix: `.${spec.ext}` }];
+        for (const { blob, suffix } of made) {
+          const filename = `${name}${String(frame).padStart(4, '0')}${suffix}`;
+          if (frames === 1 && made.length === 1) return void (only = { blob, filename });
+          if ((size += blob.size) > ZIP_LIMIT) throw Error('the frames take more than the 4 GB a ZIP file holds: render fewer at a time');
+          const entry = new ZipPassThrough(filename);
+          zip.add(entry);
+          entry.push(new Uint8Array(await blob.arrayBuffer()), true);
+        }
       },
       async finish() {
-        if (frames === 1) return file;
+        if (only) return only;
         zip.end();
         return { blob: new Blob(parts, { type: 'application/zip' }), filename: name + '.zip' };
       },

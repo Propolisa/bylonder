@@ -17,6 +17,15 @@ const untilCancelled = (promise, signal) => new Promise((resolve, reject) => {
   signal.addEventListener('abort', () => reject(cancelled()), { once: true });
   promise.then(resolve, reject);
 });
+// A frame's picture on the canvas a video is made of, clear of the frame before (a film can be transparent) and at its own
+// size: the last column and row of an odd one fill the even size a video has.
+function paint(ctx, image) {
+  const { width, height } = ctx.canvas;
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(image, 0, 0, width, height);
+  ctx.clearRect(0, 0, image.width, image.height);
+  ctx.drawImage(image, 0, 0);
+}
 // What a promise gave by now, else null.
 const ready = (promise) => Promise.race([promise.catch(() => null), new Promise((resolve) => setTimeout(resolve, 0, null))]);
 // A source still opening on Cancel is closed once it opens.
@@ -75,7 +84,8 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
       note = `saved as PNG: ${error.message.replace(/^The browser/, 'the browser')}`;
     }
     if (kind === 'image' && (!spec || spec.kind === 'video')) spec = { kind: 'image', ...fileFormats.PNG, quality: 1 };
-    const size = encodeSize(outputSize(settings.render), spec.kind === 'video');
+    const video = spec.kind === 'video', size = encodeSize(outputSize(settings.render), video);
+    if (video && cycles && render.use_multiview) report('WARNING', note = 'a video shows the first view of Stereoscopy only; images hold every view');
     const frames = [];
     if (kind === 'image') frames.push(Math.round(world.animation.time.frame));
     else for (let f = time.frameStart; f <= time.frameEnd; f += time.frameStep) frames.push(f);
@@ -95,8 +105,14 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
       onPreparing.remove(preparing);
       const mixing = (part, total) => { setStatus(`Mixing scene sound | ${part} / ${total} | ${clock(started)}`); setProgress(part / total); };
       audio = spec.audio && edit ? await untilCancelled(source.audio(signal, mixing), signal) : null;
-      writer = await createWriter(spec, { ...size, fps: frameRate(time), name: name(), frames: frames.length, audio: !!(audio || sound) });
-      const out = new OffscreenCanvas(size.width, size.height), ctx = out.getContext('2d');
+      let ctx = null;
+      const begin = async (picture) => {
+        const { width, height } = encodeSize(picture, video);
+        ctx = new OffscreenCanvas(width, height).getContext('2d');
+        writer = await createWriter(spec, { width, height, fps: frameRate(time), name: name(), frames: frames.length, audio: !!(audio || sound) });
+      };
+      // How large a region cropped to is, its first picture tells.
+      if (!(cycles && render.use_border && render.use_crop_to_border)) await begin(size);
       for (let index = 0; index < frames.length; index++) {
         if (signal.aborted) throw cancelled();
         const place = frames.length > 1 ? ` | ${index + 1} / ${frames.length}` : '';
@@ -107,14 +123,15 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
           if (total && (stage || !place)) setProgress((index + part / total) / frames.length);
         };
         const image = await untilCancelled(source.renderFrame(frames[index], catchingUp, draw), signal);
-        ctx.drawImage(image, 0, 0, size.width, size.height);
+        if (!writer) await begin(image);
+        paint(ctx, image);
         image.close?.();
-        draw(await createImageBitmap(out));
-        if (spec.kind === 'video') await writer.add(new VideoFrame(out, { timestamp: Math.round(index * 1e6 / frameRate(time)) }));
-        else await writer.add(source.file?.() ?? out, frames[index]);
+        draw(await createImageBitmap(ctx.canvas));
+        if (video) await writer.add(new VideoFrame(ctx.canvas, { timestamp: Math.round(index * 1e6 / frameRate(time)) }));
+        else await writer.add(source.files?.() ?? ctx.canvas, frames[index]);
         done++;
         setProgress(done / frames.length);
-        setStatus(`Frame ${frames[index]} | ${done} / ${frames.length} | ${size.width} x ${size.height} | ${source.label} | ${clock(started)}`);
+        setStatus(`Frame ${frames[index]} | ${done} / ${frames.length} | ${ctx.canvas.width} x ${ctx.canvas.height} | ${source.label} | ${clock(started)}`);
       }
       if (sound) {
         setStatus(`Mixing scene sound | ${clock(started)}`);
@@ -123,7 +140,7 @@ export function createRenderHost({ world, live, sceneAudio, sequencer, name = ()
       if (audio) await writer.addAudio(audio);
       last = await writer.finish();
       writer = null;
-      setStatus(`Finished ${frames.length === 1 ? 'frame ' + frames[0] : frames.length + ' frames'} in ${clock(started)} | ${last.filename}${[source.file ? '' : note, ...(source.warnings ?? [])].filter(Boolean).map((w) => ' | ' + w).join('')}`);
+      setStatus(`Finished ${frames.length === 1 ? 'frame ' + frames[0] : frames.length + ' frames'} in ${clock(started)} | ${last.filename}${[source.files && !video ? '' : note, ...(source.warnings ?? [])].filter(Boolean).map((w) => ' | ' + w).join('')}`);
       if (kind === 'animation') download(last);
     } catch (error) {
       const cancel = error?.name === 'AbortError', ended = cancel ? 'Render cancelled' : 'Render failed: ' + errorText(error);

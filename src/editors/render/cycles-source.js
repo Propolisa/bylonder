@@ -11,16 +11,23 @@ import { tick } from '../../windowmanager/wm-areas.js';
 
 const { exports: x } = blenderModule;
 
-// The Render Result as a file of the scene's output format, written by Blender's image writer (Image.save_render), so
-// float formats keep their range: Radiance HDR and OpenEXR for an environment rendered with a panoramic camera.
-function resultFile(C, scenePointer) {
-  const scene = pointerStruct(structFind('Scene'), scenePointer, scenePointer);
-  const extension = scene.render.file_extension, path = '/tmp/render/result' + extension;
-  blendData(C).images.get('Render Result').save_render(path, scene);
-  const bytes = files.get(path);
-  files.delete(path);
-  if (!bytes) throw Error(`Blender wrote no ${scene.render.image_settings.file_format} file`);
-  return { blob: new Blob([bytes]), extension };
+// The Render Result as files of the scene's output format, written by Blender's image writer (Image.save_render), so
+// float formats keep their range (Radiance HDR and OpenEXR for an environment rendered with a panoramic camera): one, or
+// one a view with Stereoscopy (_L, _R). `suffix`: what a file's name ends in after the frame's number.
+const WRITTEN = '/tmp/render/result';
+function resultFiles(C, scenePointer) {
+  const scene = pointerStruct(structFind('Scene'), scenePointer, scenePointer), { file_format, views_format } = scene.render.image_settings;
+  let failure = null;
+  try { blendData(C).images.get('Render Result').save_render(WRITTEN + scene.render.file_extension, scene); } catch (error) { failure = error; }
+  const written = [...files.keys()].filter((path) => path.startsWith(WRITTEN)).map((path) => ({ blob: new Blob([files.get(path)]), suffix: path.slice(WRITTEN.length), path }));
+  for (const { path } of written) files.delete(path);
+  // Of a file a view, Blender says they could not be saved when they were (image_save_single's `ok`).
+  const views = scene.render.use_multiview && views_format === 'INDIVIDUAL' && written.length > 1;
+  if ((failure && !views) || !written.length) {
+    const [reason] = String(failure?.__args__?.[0] ?? failure?.message ?? '').replace(/^Error: /, '').split('\n');
+    throw Error(`Blender wrote no ${file_format} file${reason && ` (${reason})`}: pick another in Properties > Output`);
+  }
+  return written;
 }
 
 // 8-bit RGBA rows that start at the bottom, as Blender writes them (pixels(at): writes width * height * 4 bytes at
@@ -85,8 +92,11 @@ const cancelled = () => new DOMException('Render cancelled', 'AbortError');
 // frames are rendered, each one the scene at that frame; without it the scene as it is.
 export async function cyclesSource(world, follow) {
   const cycles = await loadCycles();
-  const blender = world.mainSync.blender, scene = () => blender.scene, stage = follow?.();
-  let stopped = false, rendering = null, release = null;
+  const blender = world.mainSync.blender, scene = () => blender.scene;
+  let stopped = false, rendering = null, release = null, stage = null;
+  // Not a timer where there is another way: browsers run those of a page in the background once a minute at last.
+  const never = new Int32Array(new SharedArrayBuffer(4));
+  const pause = (ms) => Atomics.waitAsync?.(never, 0, 0, ms).value ?? new Promise((resolve) => setTimeout(resolve, ms));
   const stop = () => {
     if (!stopped && rendering) x.render_job_stop(blender.C, scene());
     stopped = true;
@@ -110,7 +120,7 @@ export async function cyclesSource(world, follow) {
         // What it throws (Cancel) is thrown on once the job has ended.
         try { if (!stopped) progress?.(done, 1, status(done)); } catch (error) { ended = error; stop(); }
         if (show && !stopped) await updates.show(show);
-        await new Promise((resolve) => setTimeout(resolve, stopped ? 20 : wait));
+        await pause(stopped ? 20 : wait);
         // The window ends a job that is done, also where no animation frame runs it (a page in the background).
         tick();
       }
@@ -124,6 +134,8 @@ export async function cyclesSource(world, follow) {
   async function render(frame, progress, show) {
     await cyclesWarm();
     if (stopped) throw cancelled();
+    // The scene is taken hold of once there is a frame to render, not by a render cancelled while Cycles was loading.
+    stage ??= follow?.();
     await stage?.advance(frame, progress);
     if (stopped) throw cancelled();
     takeFailure();
@@ -141,7 +153,7 @@ export async function cyclesSource(world, follow) {
   return {
     label: 'Cycles',
     renderFrame: (frame, progress, show) => (rendering = render(frame, progress, show)),
-    file: () => resultFile(blender.C, scene()),
+    files: () => resultFiles(blender.C, scene()),
     async dispose() {
       stop();
       await rendering?.catch(() => {});

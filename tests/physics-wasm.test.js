@@ -10,7 +10,7 @@ import { CurvesPlugin } from '../src/draw/curves.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createSelection } from '../src/editors/object/selection.js';
 import { blendData, setContextPointer } from '../src/python/bpy_rna.js';
-import { OPERATOR_FINISHED } from '../src/bmesh/bmesh-wasm.js';
+import { OPERATOR_FINISHED, blenderModule } from '../src/bmesh/bmesh-wasm.js';
 import { sceneMain } from './scene-main.js';
 
 const scene = new Scene(new NullEngine()), objects = [];
@@ -24,7 +24,7 @@ const cube = (name) => {
 const emitter = cube('Emitter'), puff = cube('Puff');
 const selection = createSelection(scene, objects);
 selection.replace([emitter]);
-const sync = sceneMain({ scene, objects }, selection);
+const world = { scene, objects }, sync = sceneMain(world, selection);
 sync.flush();
 setContextPointer(sync.blender.C);
 const drawn = (prefix) => scene.meshes.filter((m) => m.name.startsWith(prefix));
@@ -123,15 +123,71 @@ assert.equal(sync.blender.run('ptcache.bake_all', { bake: true }).status, OPERAT
 assert(ob.particle_systems[0].point_cache.is_baked, ob.particle_systems[0].point_cache.info);
 sync.blender.run('ptcache.free_bake_all', {});
 
-// A rigid body falls; a frame jumped to is the frame played to, also where the scene starts after the simulation.
+// A rigid body falls; a frame jumped to is the frame played to. A render steps the simulations of a scene that starts
+// after them from their own start (frames.js simulate), each frame evaluated once.
 selection.replace([puff]);
 sync.flush();
 assert.equal(sync.run(() => sync.blender.run('rigidbody.object_add', {}), { meshes: [puff] }).status, OPERATOR_FINISHED);
 const height = () => { puff.computeWorldMatrix(true); return puff.getAbsolutePosition().y; };
-blendData().scenes[0].frame_start = 20;
-sync.frameChanged(25);
+const { blender } = sync, { exports: x } = blenderModule, [main] = blendData().scenes;
+const range = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+function caughtUp(frame) {
+  const evaluated = [];
+  for (let f = blender.simulationsNext(frame); f < frame; f = blender.simulationsNext(frame, f + 1)) { evaluated.push(f); blender.step(f); }
+  return evaluated;
+}
+const show = (frame) => { world.animation.time.configure({ frameCurrent: frame }, { record: false }); sync.frameChanged(frame); };
+main.frame_start = 20;
+assert.deepEqual(caughtUp(25), range(1, 24));
+show(25);
 const jumped = height();
 play(25);
 assert(jumped < -3, `it fell: ${jumped}`);
 assert(Math.abs(height() - jumped) < 1e-5, `jumping to frame 25 (${jumped}) is playing to it (${height()})`);
+main.frame_start = 1;
+const replay = (to) => range(1, to).forEach(show);
+// It goes on from the last frame its caches hold, read first where the scene is elsewhere: also after the start frame was
+// shown again, which has Blender forget how far they were (PointCache.last_exact).
+replay(27);
+const played = height();
+settings.count = 150;
+replay(25);
+show(1);
+show(27);
+assert(Math.abs(height() - played) < 1e-5, `from frame 1 to 27, past what is cached (${height()}), is playing to it (${played})`);
+show(1);
+assert.deepEqual(caughtUp(30), range(27, 29), 'nothing cached is stepped again');
+// With motion blur the start frame is evaluated again after the next one, for its shutter.
+Object.assign(main.render, { use_motion_blur: true });
+settings.count = 100;
+show(1);
+x.view_simulate_shutter(blender.C);
+assert.equal(main.frame_current, 1);
+assert.deepEqual([caughtUp(3), caughtUp(4)], [[2], [3]], 'a simulation goes on after its first shutter');
+main.render.use_motion_blur = false;
+// Playback of a scene that starts at frame 1001 evaluates nothing more where no simulation can step: ended caches, hair
+// without dynamics, a disabled modifier, a hidden object, a world that is off.
+const viewed = (frame) => x.view_simulations_next(blender.C, -(2 ** 31), frame, true);
+main.frame_end = 1100;
+sync.view();
+main.frame_start = 1001;
+main.rigidbody_world.enabled = false;
+settings.type = 'HAIR';
+sync.view();
+show(1001);
+assert.equal(viewed(1010), 1010, 'hair without dynamics');
+Object.assign(settings, { type: 'EMITTER', frame_end: 1100, lifetime: 1000 });
+sync.view();
+show(1001);
+assert.equal(viewed(1010), 1002, 'particles step, from the start of the scene');
+show(1002);
+show(1003);
+assert.equal(viewed(1004), 1004, 'and go on from there, though they never were at the start of their cache');
+ob.modifiers[0].show_viewport = false;
+sync.view();
+assert.equal(viewed(1010), 1010, 'a disabled modifier');
+ob.modifiers[0].show_viewport = true;
+ob.hide_viewport = true;
+sync.view();
+assert.equal(viewed(1010), 1010, 'a hidden object');
 console.log('physics ok');

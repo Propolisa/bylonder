@@ -267,31 +267,45 @@ acc.reset(); assert.equal(acc.count, 0);
 }
 
 // Render Animation with Cycles renders each frame from Main: the live scene is advanced there (live.js follow), Blender's
-// simulations stepped frame by frame, then what the project's code moves at that frame, on the frame's time; Cancel ends
-// a long pre-roll, and the frame and camera the user was on come back.
+// simulations stepped frame by frame, each once, then the scene's own frame with what the project's code does in it, its
+// render loops too, on the frame's time; Cancel ends a long pre-roll, and the frame and camera the user was on come back.
 {
   const engine = new NullEngine(), scene = new Scene(engine), camera = scene.activeCamera = new FreeCamera('view', Vector3.Zero(), scene);
-  const animation = createAnimationModel(), box = MeshBuilder.CreateBox('Box', {}, scene), stepped = [], written = [];
+  const animation = createAnimationModel(), box = MeshBuilder.CreateBox('Box', {}, scene), evaluated = [], written = [], deltas = [];
   animation.time.configure({ frameCurrent: 7, frameStart: 3, fps: 10 });
   let reached = 0, held = false;
-  const mainSync = { blender: { simulationsNext: (frame) => Math.min(reached + 1, frame) }, frameChanged: (frame) => { reached = Math.max(reached, frame); stepped.push(frame); },
+  const evaluate = (frame) => { reached = Math.max(reached, frame); evaluated.push(frame); };
+  const mainSync = { blender: { simulationsNext: (frame, from = 0) => Math.min(Math.max(reached + 1, from), frame), step: evaluate }, flush() {}, frameChanged: evaluate,
     sceneChanged: () => written.push([animation.time.frame, box.position.x]) };
-  animation.evaluateMain = (frame) => { reached = Math.max(reached, frame); };
+  animation.evaluateMain = evaluate;
   const world = { mainSync, modifiers: { settled: async () => {} }, renderSettings: createRenderSettings({ scene, animation }) };
   scene.onBeforeRenderObservable.add(() => { box.position.x = performance.now(); scene.activeCamera = null; });
-  const live = createLiveRender({ world: () => ({ world, scene, animation }), engine, views: () => ({ hold: (on) => { held = on; } }), loop: () => scene.render, restored() {} });
-  const now = performance.now, stage = live.follow(), caught = [];
+  const loop = () => scene.render(), own = () => deltas.push(engine.getDeltaTime());
+  engine.runRenderLoop(loop);
+  engine.runRenderLoop(own);
+  const live = createLiveRender({ world: () => ({ world, scene, animation }), engine, views: () => ({ hold: (on) => { held = on; } }), loop: () => loop, restored() {} });
+  const now = performance.now, stage = live.follow(), caught = [], counted = scene.getFrameId();
   assert.ok(held, 'the views wait');
   await stage.advance(5, (done, total) => caught.push(`${done} / ${total}`));
+  engine._renderFrame();
   await stage.advance(6);
-  assert.deepEqual([stepped, caught], [[1, 2, 3, 4, 5], ['1 / 4', '2 / 4', '3 / 4', '4 / 4']], 'simulations catch up from their start, once');
+  assert.deepEqual([evaluated, caught], [[1, 2, 3, 4, 5, 6], ['1 / 4', '2 / 4', '3 / 4', '4 / 4']], 'simulations catch up from their start, an evaluation a frame');
   assert.deepEqual(written, [[5, 300], [6, 400]], 'Main holds what the code did at each frame, at its time');
+  assert.equal(scene.getFrameId() - counted, 2, 'code that counts the scene frames goes on');
+  assert.deepEqual(deltas, [100, 100], "the project's own render loop runs once a frame, a frame's time after the last");
   assert.equal(performance.now, now, "Blender's job runs on the page's clock");
-  reached = 0;
+  // The user on the frame rendered: its time does not move, so Main is evaluated there for the render.
+  animation.time.configure({ frameCurrent: 200 }, { record: false });
+  [reached, evaluated.length] = [198, 0];
+  await stage.advance(200);
+  assert.deepEqual(evaluated, [199, 200]);
+  animation.time.configure({ frameCurrent: 7 }, { record: false });
+  [reached, evaluated.length] = [0, 0];
   await assert.rejects(stage.advance(200, () => { throw new DOMException('Render cancelled', 'AbortError'); }), { name: 'AbortError' }, 'Cancel ends a pre-roll');
-  assert.equal(reached, 1, 'at its first frame');
+  assert.deepEqual(evaluated, [1], 'at its first frame');
   stage.dispose();
-  assert.deepEqual([held, animation.time.frame, scene.activeCamera], [false, 7, camera], 'the views, the frame and the camera are back');
+  assert.deepEqual([held, animation.time.frame, evaluated.at(-1), scene.activeCamera], [false, 7, 7, camera], 'the views, the frame, in Main too, and the camera are back');
+  assert.deepEqual(engine._activeRenderLoops.map((run) => [loop, own].indexOf(run)).sort(), [0, 1], 'and the render loops');
   engine.stopRenderLoop();
   world.renderSettings.dispose(); scene.dispose(); engine.dispose();
 }

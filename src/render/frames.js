@@ -27,11 +27,9 @@ export const frameMs = (frame, start, fps) => (frame - start + 1) * 1000 / fps;
 // A frame of the scene without drawing it (its animations and physics, its camera, and the logic its code runs around
 // each render), at a fraction of a render's cost.
 export function advanceScene(scene) {
-  scene.onBeforeAnimationsObservable.notifyObservers(scene);
-  scene.animate();
-  scene.activeCamera?.update();
-  scene.onBeforeRenderObservable.notifyObservers(scene);
-  scene.onAfterRenderObservable.notifyObservers(scene);
+  const { customRenderFunction } = scene;
+  scene.customRenderFunction = () => scene.onBeforeRenderObservable.notifyObservers(scene);
+  try { scene.render(); } finally { scene.customRenderFunction = customRenderFunction; }
 }
 
 export function createFrameRenderer({ world: built, engine, canvas, resize, clock }) {
@@ -75,16 +73,22 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
   // views drew empty), so a render's first frame draws once, adding nothing to the film, before its samples.
   let warm = false;
 
-  // Main's simulations stepped to a frame one at a time, as playing does, the page getting its turn between them.
+  // Main's simulations stepped to a frame, an evaluation at a time, the page getting its turn between them. The scene's
+  // time stays where it is meanwhile: what is drawn next moves it, and with it Main.
   async function simulate(frame, progress) {
-    const { mainSync } = built().world, next = () => mainSync?.blender.simulationsNext(frame) ?? frame, first = next();
-    if (first === frame) return;
-    for (let f = first; f < frame; f = Math.max(f + 1, next())) {
-      mainSync.frameChanged(f, { draw: false });
-      progress?.(f - first + 1, frame - first);
+    const { world: { mainSync }, animation } = built(), next = (from) => mainSync?.blender.simulationsNext(frame, from) ?? frame;
+    mainSync?.flush();
+    if (next() === frame) return;
+    // All the page holds, which would outdate them later.
+    mainSync.flush(true);
+    const first = next();
+    for (let f = first; f < frame; f = next(f + 1)) {
+      mainSync.blender.step(f);
+      // Before the progress, which ends it on Cancel: nothing steps once the scene was put back.
       await nextTask();
+      progress?.(f - first + 1, frame - first);
     }
-    mainSync.frameChanged(frame);
+    if (animation.time.frame === frame) mainSync.frameChanged(frame);
   }
 
   async function drawFinalFrame(frame, width, height, progress) {
@@ -168,18 +172,26 @@ export function createFrameRenderer({ world: built, engine, canvas, resize, cloc
     await world.modifiers.settled();
   }
 
-  // The scene at a frame, pre-rolled as a final frame, for a render engine that draws it itself.
-  async function advance(frame, progress) {
+  // The scene at a frame, pre-rolled as a final frame, for a render engine that draws it itself. `loops`: the project's own
+  // render loops, which a frame runs too.
+  async function advance(frame, progress, loops = []) {
     await simulate(frame, progress);
     const from = firstFor(frame), q = quality();
+    // Its first frame comes a frame's time after the one before it, not after the page's last.
+    if (simulated === null) {
+      clock.set(frameMs(from - 1, q.start, q.fps));
+      engine().beginFrame();
+      engine().endFrame();
+    }
     for (let f = from; f <= frame; f++) {
       await seek(f, q);
       engine().beginFrame();
+      for (const run of loops) run();
       advanceScene(built().scene);
       engine().endFrame();
       if (f === frame) continue;
-      progress?.(f - from + 1, frame - from);
       await nextTask();
+      progress?.(f - from + 1, frame - from);
     }
     simulated = frame;
   }

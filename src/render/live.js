@@ -9,12 +9,14 @@ import { createFrameRenderer } from './frames.js';
 export function createLiveRender({ world: built, engine, views: viewsOf, overlays, gizmos, loop, restored }) {
   // The views and the render loop wait until the function returned runs, which puts back the frame and the camera.
   function hold() {
-    const { scene, animation } = built(), views = viewsOf();
+    const { world, scene, animation } = built(), views = viewsOf();
     const kept = { frame: animation.time.state.frameCurrent, camera: scene.activeCamera };
     animation.time.pause();
     engine.stopRenderLoop(loop());
     views.hold(true);
     return () => {
+      // Main too where the time did not move: simulations that were catching up moved Main alone, and markers its camera.
+      if (animation.time.frame === kept.frame) world.mainSync?.frameChanged(kept.frame);
       animation.time.configure({ frameCurrent: kept.frame }, { record: false });
       scene.activeCamera = kept.camera;
       views.hold(false);
@@ -55,21 +57,21 @@ export function createLiveRender({ world: built, engine, views: viewsOf, overlay
 
   // The scene at one frame after another in Main, for a render engine of Blender's (Cycles): what the project's code
   // moves or changes at a frame is written there. On the virtual clock only while a frame is made, as the engine's job
-  // is timed by the page's own.
+  // is timed by the page's own; the project's own render loops run with a frame then, not on the page's clock between two.
   function follow() {
-    const { world } = built(), release = hold();
+    const { world } = built(), release = hold(), loops = [...engine._activeRenderLoops];
+    engine.stopRenderLoop();
     let clock = null;
     const frames = frameRenderer({ set: (ms) => clock.set(ms) });
     return {
       async advance(frame, progress) {
         clock = installVirtualClock(globalThis, { frames: false, seed: frame });
-        try { await frames.advance(frame, progress); } finally { clock.uninstall(); }
+        try { await frames.advance(frame, progress, loops); } finally { clock.uninstall(); }
         world.mainSync.sceneChanged();
       },
       dispose() {
         release();
-        // Main's camera too, which markers switched.
-        world.mainSync.sceneChanged();
+        for (const run of loops) engine.runRenderLoop(run);
       },
     };
   }

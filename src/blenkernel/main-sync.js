@@ -889,7 +889,8 @@ export function createMainSync({ rna, ids = createBlenderIDs() }) {
     frameChanged(frame, { draw = true } = {}) {
       if (jobHoldsMain()) return;
       scene.shadow.set('frame_current', Math.floor(frame)).set('frame_subframe', frame - Math.floor(frame));
-      flush(draw, draw);
+      // Drawn at the new frame only: Main may be at another than the page was (a render stepped its simulations).
+      flush(draw, false);
       blender.frame = frame;
       if (draw) mainView.drawEvaluated({ scene: true });
     },

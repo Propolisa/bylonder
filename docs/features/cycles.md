@@ -55,7 +55,7 @@ limits:
   - OpenEXR textures that store luminance and chroma (Y, RY, BY) render magenta; those with RGB channels are read.
   - Cycles renders three 3D Views at a time; more in Rendered shading are drawn as with EEVEE until one leaves it.
   - A mesh a project's code builds shows in the 3D Views' Cycles as it was when it came or got its geometry; vertices the code moves in place show the next time the view turns to Rendered shading.
-  - Render Animation renders each frame with Blender's render operator, so render_init and render_complete handlers run for every frame, and it gives one file, not files at the output path; a ZIP of images holds at most 4 GB. The 3D Views keep their image until it is done.
+  - Render Animation renders each frame with Blender's render operator, so render_init and render_complete handlers run for every frame, and it gives one file, not files at the output path; a ZIP of images holds at most 4 GB. With Stereoscopy images hold every view, a video the first one. The 3D Views keep their image until it is done.
   - A simulation that is not baked is stepped from its start before a frame of an animation that needs it, where desktop Blender renders what its cache holds; baked there, it gives the same picture.
   - Cycles' panels in Properties > Render come with its add-on once it is fetched; Bylonder's own render panels for Babylon show beside them.
 ---

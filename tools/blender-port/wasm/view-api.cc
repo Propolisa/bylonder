@@ -7,6 +7,8 @@
 #include "BLI_map.hh"
 #include "BKE_main.hh"
 #include "BKE_mesh.hh"
+#include "BKE_modifier.hh"
+#include "BKE_particle.h"
 #include "BKE_scene.hh"
 #include "BKE_pointcache.h"
 #include "BKE_bake_geometry_nodes_modifier.hh"
@@ -14,9 +16,12 @@
 #include "DNA_modifier_types.h"
 #include "MOD_nodes.hh"
 #include "BLI_listbase.h"
+#include "BLI_vector.hh"
 #include "DEG_depsgraph_query.hh"
 #include "DNA_mesh_types.h"
 #include "DNA_object_types.h"
+#include "DNA_particle_types.h"
+#include "DNA_rigidbody_types.h"
 #include "DNA_scene_types.h"
 #include "DNA_view3d_types.h"
 #include "extraction.hh"
@@ -47,8 +52,6 @@ EXPORT(mesh_attributes_list) const char *mesh_attributes_list(const Object *ob)
   return list.c_str();
 }
 
-/* The scene at a frame, evaluated by its depsgraph as Blender evaluates a new frame (animation, drivers and what
- * depends on them). */
 /* The last frame a geometry nodes modifier's simulation zones were stepped to, as their caches hold it (the last frame
  * cached, or the previous state kept), the frame before the start for a zone not simulated yet; baked zones are left out. */
 static void simulation_zones_until(const Object &ob, const int start, int &until)
@@ -70,7 +73,11 @@ static void simulation_zones_until(const Object &ob, const int start, int &until
           if ((*zone)->cache_status == bke::bake::CacheStatus::Baked) {
             continue;
           }
-          if (!(*zone)->bake.frames.is_empty()) {
+          /* One evaluated first at a later frame, or edited there, starts again. */
+          if ((*zone)->cache_status == bke::bake::CacheStatus::Invalid) {
+            last = start - 1;
+          }
+          else if (!(*zone)->bake.frames.is_empty()) {
             last = (*zone)->bake.frames.last()->frame.frame();
           }
           else if ((*zone)->prev_cache) {
@@ -83,64 +90,147 @@ static void simulation_zones_until(const Object &ob, const int start, int &until
   }
 }
 
-/* The last frame Main's simulations (particles, cloth, soft body, dynamic paint, rigid bodies, geometry nodes'
- * simulation zones) were stepped to without a gap since their caches started, as their caches record it
- * (PointCache.last_exact, which an edit that outdates a cache resets); INT_MAX without one that could step further. */
-static int simulated_until(Depsgraph *depsgraph)
+/* The last frame a point cache holds without a gap from `start` on, the frame before it where it holds none; the start
+ * itself may be missing, as some simulations write none. An outdated cache starts again, at its own start frame only.
+ * Blender's own record of it (PointCache.last_exact) is lost each time the start frame is evaluated again, so it is put
+ * right here. */
+static int point_cache_reached(Scene *scene, PTCacheID &pid, const int start)
 {
+  PointCache &cache = *pid.cache;
+  /* Its cached_frames made as long as its range. */
+  BKE_ptcache_id_time(&pid, scene, 0.0f, nullptr, nullptr, nullptr);
+  int reached = start - 1;
+  if (cache.cached_frames && !((cache.flag & PTCACHE_OUTDATED) && start == cache.startframe)) {
+    const int gap = std::max(cache.step, 1);
+    for (int frame = start; frame <= cache.endframe && frame - reached <= gap + (reached < start); frame++) {
+      if (cache.cached_frames[frame - cache.startframe]) {
+        reached = frame;
+        cache.last_exact = std::max(cache.last_exact, frame);
+      }
+    }
+  }
+  return reached;
+}
+
+/* Whether an object's evaluation runs a point cache's simulation: hair without dynamics has none, a disabled modifier's
+ * stands still. */
+static bool point_cache_simulates(Object *ob, const PTCacheID &pid)
+{
+  const ModifierData *md = nullptr;
+  if (pid.type == PTCACHE_TYPE_PARTICLES) {
+    ParticleSystem *psys = static_cast<ParticleSystem *>(pid.calldata);
+    md = psys->part->type == PART_HAIR ? nullptr : reinterpret_cast<ModifierData *>(psys_get_modifier(ob, psys));
+  }
+  else if (pid.type == PTCACHE_TYPE_CLOTH) {
+    md = &static_cast<ClothModifierData *>(pid.calldata)->modifier;
+  }
+  else if (ELEM(pid.type, PTCACHE_TYPE_SOFTBODY, PTCACHE_TYPE_DYNAMICPAINT)) {
+    md = BKE_modifiers_findby_type(ob, pid.type == PTCACHE_TYPE_SOFTBODY ? eModifierType_Softbody : eModifierType_DynamicPaint);
+  }
+  return md && (md->mode & eModifierMode_Realtime);
+}
+
+/* The frames Main's simulations (particles, cloth, soft body, dynamic paint, rigid bodies, geometry nodes' simulation
+ * zones) go on from on their way to `frame`: the last each has, or its start; those that have `frame` or end before it are
+ * left out, as those of objects that are not evaluated. They start where their caches do, or with `scene_start` no earlier
+ * than the scene, as playing it does. */
+static Vector<int> simulations_at(bContext *C, const int frame, const bool scene_start)
+{
+  Depsgraph *depsgraph = CTX_data_depsgraph_pointer(C);
   Scene *scene = DEG_get_evaluated_scene(depsgraph);
-  int until = INT_MAX;
+  const int first = scene->r.sfra;
+  Vector<int> at;
+  const auto point_cache = [&](PTCacheID &pid) {
+    const PointCache &cache = *pid.cache;
+    const int start = scene_start ? std::max(cache.startframe, first) : cache.startframe;
+    if ((cache.flag & PTCACHE_BAKED) || start > cache.endframe) {
+      return;
+    }
+    const int reached = point_cache_reached(scene, pid, start);
+    /* Rigid bodies start at their cache's start frame only (BKE_rigidbody_rebuild_world). */
+    if (pid.type == PTCACHE_TYPE_RIGIDBODY && reached < start && start > cache.startframe) {
+      return;
+    }
+    if (reached < std::min(frame, cache.endframe)) {
+      /* What it holds past a gap would be read in place of the frames stepped now. */
+      BKE_ptcache_id_clear(&pid, reached < cache.startframe ? PTCACHE_CLEAR_ALL : PTCACHE_CLEAR_AFTER, reached);
+      at.append(std::max(reached, start));
+    }
+  };
   for (Object &ob : DEG_get_bmain(depsgraph)->objects) {
     Object *evaluated = DEG_get_evaluated(depsgraph, &ob);
+    if (evaluated == &ob || !DEG_object_geometry_is_evaluated(*evaluated)) {
+      continue;
+    }
     ListBaseT<PTCacheID> pids;
-    BKE_ptcache_ids_from_object(&pids, evaluated ? evaluated : &ob, scene, 0);
+    BKE_ptcache_ids_from_object(&pids, evaluated, nullptr, 0);
     for (PTCacheID &pid : pids) {
-      const PointCache *cache = pid.cache;
-      const int exact = cache->flag & PTCACHE_OUTDATED ? cache->startframe - 1 : std::max(cache->last_exact, cache->startframe - 1);
-      if (!(cache->flag & PTCACHE_BAKED) && exact < cache->endframe) {
-        until = std::min(until, exact);
+      if (point_cache_simulates(evaluated, pid)) {
+        point_cache(pid);
       }
     }
     BLI_freelistN(&pids);
-    simulation_zones_until(ob, int(scene->r.sfra), until);
+    int zones_until = INT_MAX;
+    simulation_zones_until(ob, first, zones_until);
+    if (zones_until < frame) {
+      at.append(std::max(zones_until, first));
+    }
   }
-  return until;
+  if (RigidBodyWorld *rbw = scene->rigidbody_world; rbw && !(rbw->flag & RBW_FLAG_MUTED)) {
+    PTCacheID pid;
+    BKE_ptcache_id_from_rigidbody(&pid, nullptr, rbw);
+    point_cache(pid);
+  }
+  return at;
 }
 
-/* The next frame Main's simulations have to be stepped to on the way to `frame`, or `frame` where none has one before it. */
-EXPORT(view_simulations_next) int view_simulations_next(bContext *C, int frame)
+/* The next frame to evaluate, `from` at least, for Main's simulations to reach `frame` as playing every frame reaches it,
+ * or `frame`: each goes on from the last frame it has, evaluated first where the scene is at another. One that a step left
+ * where it was is behind `from` then, and not tried again. */
+EXPORT(view_simulations_next) int view_simulations_next(bContext *C, const int from, const int frame, const bool scene_start)
 {
-  const int until = simulated_until(CTX_data_depsgraph_pointer(C));
-  return until < frame ? until + 1 : frame;
+  const float current = DEG_get_ctime(CTX_data_depsgraph_pointer(C));
+  int next = frame;
+  for (const int at : simulations_at(C, frame, scene_start)) {
+    const int step = at + (at == current);
+    if (step >= from) {
+      next = std::min(next, step);
+    }
+  }
+  return next;
 }
 
-/* The scene at a frame, as Blender's depsgraph evaluates a new frame. Simulations step a frame at a time, so frames they
- * have not reached are stepped first, from the start of their caches, which may be before the scene's: a jump ahead, or a
- * frame rendered on its own, shows the state playing from there gives. */
-EXPORT(view_frame_set) void view_frame_set(bContext *C, float frame)
+/* The scene at a frame, as Blender's depsgraph evaluates a new frame. */
+EXPORT(view_frame_step) void view_frame_step(bContext *C, const float frame)
 {
   Scene *scene = CTX_data_scene(C);
-  Depsgraph *depsgraph = CTX_data_depsgraph_pointer(C);
-  for (int step = view_simulations_next(C, int(frame)); step < int(frame);
-       step = std::max(step + 1, view_simulations_next(C, int(frame))))
-  {
-    BKE_scene_frame_set(scene, step);
-    BKE_scene_graph_update_for_newframe(depsgraph);
-  }
   BKE_scene_frame_set(scene, frame);
   /* As ED_update_for_newframe does for the Movie Clip Editors, which keep a frame of their own. */
   ED_clip_update_frame(CTX_data_main(C), scene->r.cfra);
-  BKE_scene_graph_update_for_newframe(depsgraph);
+  BKE_scene_graph_update_for_newframe(CTX_data_depsgraph_pointer(C));
 }
 
-/* For a render of the scene's frame with motion blur: the simulations one frame further, whose caches then hold the
- * end of its shutter, as a baked one's do; the scene is left at its frame. Not where a simulation zone keeps no frames
- * (Object.use_simulation_cache off), which a step back would lose. */
+/* The scene at a frame, the ones its simulations have not reached stepped first from the scene's start: a jump ahead, or a
+ * frame on its own, shows the state playing up to it gives. */
+EXPORT(view_frame_set) void view_frame_set(bContext *C, const float frame)
+{
+  /* What is not evaluated after this is hidden. */
+  BKE_scene_graph_update_tagged(CTX_data_depsgraph_pointer(C), CTX_data_main(C));
+  const int end = int(frame);
+  for (int step = view_simulations_next(C, INT_MIN, end, true); step < end; step = view_simulations_next(C, step + 1, end, true)) {
+    view_frame_step(C, step);
+  }
+  view_frame_step(C, frame);
+}
+
+/* For a Cycles render of the scene's frame with motion blur: the simulations that are at it stepped one further, whose
+ * caches then hold the end of its shutter, as a baked one's do; the scene is left at its frame. Not where a simulation
+ * zone keeps no frames (Object.use_simulation_cache off), which a step back would lose. */
 EXPORT(view_simulate_shutter) void view_simulate_shutter(bContext *C)
 {
   const Scene *scene = CTX_data_scene(C);
   const int frame = scene->r.cfra;
-  if (!(scene->r.mode & R_MBLUR) || view_simulations_next(C, frame + 2) > frame + 1) {
+  if (!(scene->r.mode & R_MBLUR) || !simulations_at(C, frame + 1, true).contains(frame)) {
     return;
   }
   for (const Object &ob : CTX_data_main(C)->objects) {
@@ -150,8 +240,8 @@ EXPORT(view_simulate_shutter) void view_simulate_shutter(bContext *C)
       return;
     }
   }
-  view_frame_set(C, frame + 1);
-  view_frame_set(C, frame);
+  view_frame_step(C, frame + 1);
+  view_frame_step(C, frame);
 }
 
 /* An object Main holds in Edit Mode: its edit mesh's arrays as the draw cache extracts them (extraction.hh), the parts

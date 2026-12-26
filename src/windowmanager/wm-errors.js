@@ -5,9 +5,9 @@ import ErrorTray from '../editors/interface/components/ErrorTray.vue';
 
 const BURST = 4, BURST_MS = 5000, SHOWN = 5;
 
-// A thrown value's message, whatever was thrown.
+// A thrown value's message, whatever was thrown (a Python exception's is its first argument).
 export function errorText(error) {
-  try { return String(error?.message || error); } catch { return Object.prototype.toString.call(error); }
+  try { return String(error?.message || error?.__args__?.[0] || error); } catch { return Object.prototype.toString.call(error); }
 }
 
 // { kind: 'trap' | 'error', message, stack }: a trap or abort of Blender's module, which may answer no further calls, or

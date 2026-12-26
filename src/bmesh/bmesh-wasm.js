@@ -321,8 +321,10 @@ export class BlenderMain {
   hasKeyframe(id, frame) { return !!x.anim_id_has_keyframe(id, Math.round(frame)); }
   // The scene at a frame, evaluated by its depsgraph (animation, drivers and what depends on them).
   set frame(frame) { x.view_frame_set(this.#C, frame); }
-  // The next frame its simulations have to step to on the way to `frame`, or `frame`.
-  simulationsNext(frame) { return x.view_simulations_next(this.#C, frame); }
+  // One frame evaluated, and the next one, `from` at least, that its simulations need evaluated on the way to `frame`, from
+  // the start of their caches on (view-api.cc view_simulations_next), or `frame`; Main is evaluated before.
+  step(frame) { x.view_frame_step(this.#C, frame); }
+  simulationsNext(frame, from = -(2 ** 31)) { return x.view_simulations_next(this.#C, from, frame, false); }
   // The curves Main's objects draw (main-api.cc main_curves): their evaluated curves (system -1) and particle hair,
   // { ob, system, render (the render engines draw it), viewport (Workbench and, in Wireframe, the overlay do), overlay
   // (the overlay always does: its viewport display is Path), material (Main's Material, or 0), faces (the Hair shape's

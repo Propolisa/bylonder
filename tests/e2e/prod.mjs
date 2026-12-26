@@ -650,7 +650,8 @@ try {
 
   // Picking Cycles after a render (whose memory the page then reuses) loads it on every thread (port/side-modules.js),
   // and Properties shows its panels without further input. Render Animation then renders its frames with it, as files of
-  // Blender's writer, and leaves the scene at the frame it was.
+  // Blender's writer, and leaves the scene at the frame it was. The window shows a transparent film cropped to a region at
+  // its own size, without the frames before it.
   await ownStep("Cycles loads after a render, shows its panels and renders an animation", () => withApp(BOOT, async (opened) => {
     const result = opened.locator(".render-result");
     // Its size is what leaves memory to reuse; one sample draws it.
@@ -668,11 +669,19 @@ try {
       b.world.animation.time.configure({ frameStart: 2, frameEnd: 6, frameStep: 2, frameCurrent: 9 });
       b.mainScene.cycles.samples = 1;
       b.mainScene.render.image_settings.file_format = "OPEN_EXR";
+      Object.assign(b.mainScene.render, { film_transparent: true, use_border: true, use_crop_to_border: true, border_min_x: 0.25, border_max_x: 0.75 });
+      const { scene, animation } = b.world, nodes = ["sphere", "ground"].map((name) => scene.getNodeByName(name));
+      scene.onBeforeRenderObservable.add(() => { for (const node of nodes) node.position.x = b.renderHost.busy && animation.time.frame === 6 ? 1000 : 0; });
     });
     await opened.page.click('[data-blender="TOPBAR_MT_render"]');
     const [download] = await Promise.all([opened.page.waitForEvent("download", { timeout: 120000 }), opened.page.getByRole("menuitem", { name: "Render Animation" }).click()]);
     assert.deepEqual(Object.keys(unzipSync(readFileSync(await download.path()))).map((name) => name.slice(-8)), ["0002.exr", "0004.exr", "0006.exr"]);
     await opened.until((b) => !b.renderHost.busy);
+    const shown = await opened.bylonder(() => {
+      const canvas = document.querySelector(".render-result canvas"), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      return [canvas.width, canvas.height, data.some((value) => value)];
+    });
+    assert.deepEqual(shown, [16, 18, false], "the region at its size, empty in the frame that has nothing in it");
     assert.deepEqual(await opened.bylonder((b) => [b.world.animation.time.frame, b.mainScene.frame_current]), [9, 9], "back at its frame");
   }));
 
