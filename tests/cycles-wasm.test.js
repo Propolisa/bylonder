@@ -119,7 +119,8 @@ for device in preferences.devices: device.use = device.type == '${type}'
 `);
 };
 renderDevice('WEBGPU');
-Object.assign(scene.cycles, { denoising_use_gpu: true, tile_size: 2048 });
+assert.equal(scene.cycles.denoising_use_gpu, true, 'renders denoise on the GPU by default');
+scene.cycles.tile_size = 2048;
 render();
 assert.equal(takeFailure(), null, 'the worker takes every command of the denoiser');
 assert.equal(told(CONVOLUTIONS), 16, "each of the network's convolutions, whole");

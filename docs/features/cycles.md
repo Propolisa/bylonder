@@ -2,7 +2,7 @@
 id: cycles
 title: Cycles
 summary: Blender's own Cycles path tracer in the page, for Render Image, Render Animation and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.
-expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the page's processors or, with Use GPU and in the 3D View, on the GPU. Denoising on the processors takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why. Open Shading Language, with Script nodes and Custom cameras, runs on the CPU, as in Blender.
+expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the GPU where the browser has WebGPU (Use GPU is on by default, for renders too, where Blender has it off for them), else on the page's processors. Denoising on the processors takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why. Open Shading Language, with Script nodes and Custom cameras, runs on the CPU, as in Blender.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -128,8 +128,8 @@ of the EEVEE look.
 
 6. **Denoising.** Properties > Render > Sampling > Render > Denoise is on, as in Blender, with its Passes, Prefilter and
    Quality; the Render Result window says when Cycles denoises. Quality on Balanced or Fast is quicker and fetches smaller
-   networks. Use GPU, off as in Blender, denoises on the GPU, also what the processors render. Sampling > Viewport >
-   Denoise does the same for Rendered shading, from its Start Sample on, and takes the GPU where the browser has WebGPU.
+   networks. Use GPU denoises on the GPU where the browser has WebGPU, also what the processors render; it is on here, where
+   Blender has it off. Sampling > Viewport > Denoise does the same for Rendered shading, from its Start Sample on.
 
    ![A render of 8 samples, noisy and denoised](../media/features/cycles/denoise.png)
 

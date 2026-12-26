@@ -317,8 +317,9 @@ fetched, no memory) is a warning in the Info editor, from any thread
 (`patches/deps/oidn-webgpu.patch`): OIDN keeps the filters, networks, tiling, weights and its GPU kernels, which the
 translator of Cycles' kernels makes WGSL of, and the convolution is `src/render/cycles-webgpu/conv.js`. It writes its
 commands to Cycles' WebGPU device (`cycles-webgpu.cc` `device_webgpu_denoiser`), so Cycles' Use GPU, and Automatic in the
-3D View, denoise on the browser's GPU by Blender's own rules (`docs/notes/cycles-webgpu-status.md` Denoising). What stops
-it there the CPU device makes up for. The compositor has no GPU denoiser: its node runs on the CPU device.
+3D View, denoise on the browser's GPU by Blender's own rules (`docs/notes/cycles-webgpu-status.md` Denoising). Use GPU is
+on by default for renders too (`patches/cycles_denoise_gpu.patch`), as the processors take longer here. What stops it there
+the CPU device makes up for. The compositor has no GPU denoiser: its node runs on the CPU device.
 
 ### Open Shading Language
 

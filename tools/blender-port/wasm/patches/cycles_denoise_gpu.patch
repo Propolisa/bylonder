@@ -1,0 +1,14 @@
+diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+index 02aef651..e75f8e25 100644
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -438,7 +438,8 @@ class CyclesRenderSettings(bpy.types.PropertyGroup):
+     denoising_use_gpu: BoolProperty(
+         name="Denoise on GPU",
+         description="Perform denoising on GPU devices configured in the system tab in the user preferences. This is significantly faster than on CPU, but requires additional GPU memory. When large scenes need more GPU memory, this option can be disabled",
+-        default=False,
++        # port-override: on, as for the viewport: without the desktop's wide SIMD the processors take several times as long.
++        default=True,
+     )
+ 
+     use_preview_denoising: BoolProperty(
