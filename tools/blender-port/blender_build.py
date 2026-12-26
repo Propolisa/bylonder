@@ -393,7 +393,9 @@ def main():
         sys.exit('\n'.join(['Cycles does not build:', *broken]))
     cycles = [o for target, done in results.items() if CYCLES.match(target) for s, o, _ in done if o and not s.endswith(CYCLES_REPLACED)]
     if 'bf_intern_cycles' in by_target:
-        cycles += [cycles_seam(objects, by_target['bf_intern_cycles'][0], extra + own.get('bf_intern_cycles', []), seam) for seam in CYCLES_SEAMS]
+        cycles += [cycles_source(objects, by_target['bf_intern_cycles'][0], extra + own.get('bf_intern_cycles', []), os.path.join(WASM, seam)) for seam in CYCLES_SEAMS]
+        osl_kernel = {name: cycles_source(objects, by_target['cycles_scene'][0], extra + own.get('cycles_scene', []), os.path.join(tree, 'intern/cycles/kernel/osl', name + '.cpp'))
+                      for name in ('globals', 'closures', 'services')}
     for target, done in ((t, d) for t, d in results.items() if not CYCLES.match(t)):
         built = [o for _, o, _ in done if o]
         if built:
@@ -431,7 +433,15 @@ def main():
     compiled = sum(1 for d in results.values() for _, o, _ in d if o)
     print(f'{compiled} of {total} sources compile; link exit {result.returncode}; {len(names)} unresolved symbols; report {report}', file=sys.stderr)
     side = functools.partial(wasm_module.side_module_archives, deps, spec['dependencies'])
-    sides = [link_side(out, 'cycles.wasm', cycles + side('cycles')), link_side(out, 'oidn.wasm', ['-Wl,--whole-archive', *side('oidn'), '-Wl,--no-whole-archive'])]
+    whole = lambda name: ['-Wl,--whole-archive', *side(name), '-Wl,--no-whole-archive']
+    # Each render thread's data for Open Shading Language is Cycles', used or not; what shaders call and the closures they
+    # make go with the library.
+    runtime = osl_runtime(deps['osl'].removesuffix('-build'))
+    check_identities([*cycles, *osl_kernel.values()])
+    sides = link_sides(out, {'cycles.wasm': [*cycles, osl_kernel['globals'], *side('cycles')], 'oidn.wasm': whole('oidn'),
+                             'osl.wasm': [osl_kernel['closures'], osl_kernel['services'], *whole('osl'), *(f'-Wl,--export={name}' for name in runtime)]})
+    # A shader that calls one with another signature than its generator was told would not run.
+    subprocess.run(['node', os.path.join(OSL_TOOLS, 'signatures.mjs'), os.path.join(out, 'osl.wasm')], input='\n'.join(map(' '.join, runtime.items())), text=True, check=True)
     link_module(host, out, entries, extra, archives, module_libraries, sides)
 
 
@@ -454,28 +464,53 @@ SEAM_LIBRARIES = {'bf_blenfont', 'bf_editor_interface', 'bf_editor_screen', 'bf_
 
 # The side module's seams: its start, its display driver in place of Blender's (which draws with the GPU module) and its
 # kernel's warm-up.
-CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc', 'cycles-view.cc', 'cycles-warm-up.cc', 'cycles-webgpu.cc')
+CYCLES_SEAMS = ('cycles-api.cc', 'cycles-display.cc', 'cycles-osl.cc', 'cycles-view.cc', 'cycles-warm-up.cc', 'cycles-webgpu.cc')
 CYCLES_REPLACED = ('intern/cycles/blender/display_driver.cpp',)
 
 
-def cycles_seam(objects, sibling, extra, name):
-    """A seam of the side module (wasm/<name>), compiled as `sibling` (a source of Blender's Cycles library) is."""
-    source = os.path.join(WASM, name)
+def cycles_source(objects, sibling, extra, source):
+    """A source Cycles' libraries do not name, compiled as `sibling` (a source of theirs) is: a seam of the side module
+    (wasm/), or Cycles' own for Open Shading Language (kernel/osl), which the host configure leaves out."""
     args = shlex.split(sibling['command']) if 'command' in sibling else sibling['arguments']
     entry = {'directory': sibling['directory'], 'file': source,
              'arguments': [arg for arg in args if not arg.endswith(os.path.basename(sibling['file']))]}
     built = compile_one(objects, entry, [*extra, *CYCLES_PIC])
     if not built[1]:
-        sys.exit(f'{name} does not build: {first_error(built[2])}')
+        sys.exit(f'{os.path.basename(source)} does not build: {first_error(built[2])}')
     return built[1]
+
+
+# What only the side modules define: Cycles, Open Shading Language and Embree. (_ZTH: a thread-local's start, which one
+# without has none of.)
+SIDE_OWN = re.compile(r'^(?!_ZTH).*(3ccl|3OSL)|^rtc')
+
+
+def link_sides(out, modules):
+    """The side modules (link_side) by name, each from its objects and exporting what the others name of it: Cycles' kernel
+    runs shaders in osl.wasm, which look images up and trace rays in cycles.wasm. What one exports keeps more of its code,
+    which may name more, so they are linked until nothing new is asked for."""
+    names = {name: link_side(out, name, objects) for name, objects in modules.items()}
+    asked = {name: set() for name in modules}
+    while True:
+        wanted = {name: {n for other in names if other != name for n in names[other][0] if SIDE_OWN.search(n)} - set(names[name][2]) - asked[name] for name in names}
+        if not any(wanted.values()):
+            break
+        for name in (n for n in names if wanted[n]):
+            asked[name] |= wanted[name]
+            names[name] = link_side(out, name, [*modules[name], *(f'-Wl,--export-if-defined={n}' for n in sorted(asked[name]))])
+    given = {n for _, _, exported, _ in names.values() for n in exported}
+    if nowhere := sorted({n for imported, *_ in names.values() for n in imported if SIDE_OWN.search(n)} - given):
+        sys.exit('side modules name what none of them defines:\n' + '\n'.join(demangle(nowhere)))
+    return list(names.values())
 
 
 def link_side(out, name, objects):
     """A side module (WebAssembly dynamic linking, dylink.0) that src/port/side-modules.js loads into the module's memory,
     table and threads when it is first needed: cycles.wasm when Cycles first renders, oidn.wasm (Open Image Denoise, which
-    Cycles and the compositor call) with it or when a Denoise node first runs. It imports what it does not define (libc,
-    libc++, Blender, OpenImageIO, OpenColorIO, oneTBB, OpenVDB, Python) from the module. Returns the names it imports and
-    the functions it exports."""
+    Cycles and the compositor call) with it or when a Denoise node first runs, osl.wasm when a scene of Cycles' first uses
+    Open Shading Language. It imports what it does not define (libc, libc++, Blender, OpenImageIO, OpenColorIO, oneTBB,
+    OpenVDB, Python) from the module and the other side modules. Returns the names it imports, those of data among them,
+    the names it exports, and those of functions it takes the address of."""
     side = os.path.join(out, name)
     with open(os.path.join(out, name.replace('.wasm', '-objects.rsp')), 'w') as rsp:
         rsp.write('\n'.join(objects))
@@ -487,7 +522,8 @@ def link_side(out, name, objects):
         sys.exit(f'{name} does not link:\n{result.stderr[-3000:]}')
     names = json.loads(subprocess.run(['node', '-e', 'const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1])), of = (list, use) => [...new Set(list.filter(use).map((i) => i.name))].sort();'
                                        'console.log(JSON.stringify([of(WebAssembly.Module.imports(m), (i) => i.module.startsWith("GOT.") || i.module === "env" && i.kind === "function"),'
-                                       'of(WebAssembly.Module.exports(m), (i) => i.kind === "function")]))',
+                                       'of(WebAssembly.Module.imports(m), (i) => i.module === "GOT.mem"), of(WebAssembly.Module.exports(m), () => true),'
+                                       'of(WebAssembly.Module.imports(m), (i) => i.module === "GOT.func")]))',
                                        side], capture_output=True, text=True, check=True).stdout)
     print(f'{side}: {os.path.getsize(side)} bytes, {len(objects)} objects, {len(names[0])} names from the module', file=sys.stderr)
     return names
@@ -503,6 +539,17 @@ def side_exports(out, names):
 
 
 IMPORTS = os.path.join(WASM, 'imports.txt')
+# The variables whose address is a type's identity, which a side module's objects are to share with the module.
+TYPE_IDENTITY = re.compile(r'cpp_type_impl|info_for_inline')
+
+
+def check_identities(objects):
+    """Refuses objects of a side module with a type's identity of their own: hidden data, as an instance is of a type
+    that wasm/cycles-shared.h does not declare visible."""
+    objdump = shutil.which('llvm-objdump') or shutil.which('llvm-objdump-18')
+    symbols = subprocess.run([objdump, '-t', *objects], capture_output=True, text=True, check=True).stdout.splitlines()
+    if hidden := sorted({line.split()[-1] for line in symbols if ' O ' in line and '.hidden' in line and TYPE_IDENTITY.search(line)}):
+        sys.exit('side modules have types whose identity Blender does not share (declare them in wasm/cycles-shared.h):\n' + '\n'.join(demangle(hidden)))
 
 
 def check_imports(module, given):
@@ -549,8 +596,11 @@ def link_module(host, out, entries, extra, archives, module_libraries, sides):
     replaced = {'blender': {}, 'api': {}}
     # What the side modules import, kept and exported by name (each pulled in from the archives, -u), with what they share
     # with the module's instances: its stack pointer and its function table, which grows to hold theirs.
-    side_given = {name for _, exported in sides for name in exported}
-    side_imports = sorted({name for imported, _ in sides for name in imported} - side_given)
+    # One that names an address it has itself (CPPType's instances, wasm/cycles-shared.h) shares the module's.
+    side_given = {name for _, data, exported, _ in sides for name in set(exported) - set(data)}
+    side_data = {name for _, data, *_ in sides for name in data} - side_given
+    own_data = side_data & {name for _, _, exported, _ in sides for name in exported}
+    side_imports = sorted({name for imported, *_ in sides for name in imported} - side_given)
     shared = side_exports(out, side_imports)
     while True:
         link = ['clang++', *TARGET, '-O2', '-mexec-model=reactor', '-Wl,--gc-sections', '-Wl,--error-limit=0', *shared,
@@ -593,6 +643,13 @@ def link_module(host, out, entries, extra, archives, module_libraries, sides):
     invalid = subprocess.run(['node', '-e', 'new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))', module], capture_output=True, text=True)
     if invalid.returncode:
         sys.exit(f'module link made an invalid module: {next(l for l in invalid.stderr.splitlines() if "Error" in l)}')
+    exported = set(wasm_module.exports_of(module))
+    # Data without an address would be read at 0. What a side module has itself it keeps, but for a type's identity.
+    if nowhere := {name for name in side_data - exported if name not in own_data or TYPE_IDENTITY.search(name)}:
+        sys.exit('module link: side modules name data the module does not give them:\n' + '\n'.join(demangle(sorted(nowhere))))
+    # A function of the page's has no place in the table: its address would be null.
+    if nulls := sorted({n for *_, taken in sides for n in taken if not n.startswith('_ZTH')} - side_given - exported):
+        sys.exit('module link: side modules take the address of functions that have none:\n' + '\n'.join(demangle(nulls)))
     missing = wasm_module.live_imports(module)
     check_imports(module, side_given)
     print(f'{module}: {os.path.getsize(module)} bytes; API wins {sum(map(len, replaced["blender"].values()))} symbols, '
@@ -603,7 +660,8 @@ def link_module(host, out, entries, extra, archives, module_libraries, sides):
     # Cycles' kernels for its WebGPU device (cycles-kernels.json), before the module they are installed beside: without
     # them nothing is installed.
     subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles'), 'OIDN_SOURCE': deps['oidn'].removesuffix('-build')}, check=True)
-    install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree), os.path.join(out, 'oidn.wasm')],
+    install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree), os.path.join(out, 'oidn.wasm'),
+                                                  os.path.join(out, 'osl.wasm'), osl_shaders(out, tree, deps['osl'])],
             deps['oidn'].removesuffix('-build'))
 
 
@@ -613,7 +671,7 @@ PYTHON_EXCLUDED = re.compile(r'^(test|idlelib|tkinter|turtledemo|ensurepip|lib2t
 # transpiled tree's), its core add-ons and presets; and Bylonder's startup script (python/startup).
 # Blender's scripts by the zip that ships them and their place in it: its startup packages as modules (the tree registers
 # the interface), and its core add-ons (glTF, FBX, BVH, SVG, ...) in their own zip.
-SCRIPT_ZIPS = {'scripts.zip': {'modules': 'modules', 'startup': 'modules', 'presets': 'presets', **{f'templates_{kind}': f'templates_{kind}' for kind in ('py', 'toml')}},
+SCRIPT_ZIPS = {'scripts.zip': {'modules': 'modules', 'startup': 'modules', 'presets': 'presets', **{f'templates_{kind}': f'templates_{kind}' for kind in ('py', 'osl', 'toml')}},
                'addons.zip': {'addons_core': 'addons_core'}}
 
 
@@ -661,6 +719,39 @@ def cycles_addon(out, tree):
             for name in sorted(names):
                 if '__pycache__' not in directory:
                     archive.write(os.path.join(directory, name), os.path.join('addons_core', 'cycles', os.path.relpath(os.path.join(directory, name), source)))
+    return path
+
+
+OSL_TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'deps', 'osl')
+
+
+def osl_runtime(source):
+    """The functions Open Shading Language's compiled shaders call, as it declares them to its code generator
+    (builtindecl.h): each one's name and a letter per type, the result's first."""
+    lines = '#define DECL(name, letters) DECLARED name letters\n#include "builtindecl.h"\n'
+    declared = subprocess.run(['clang++', '-E', '-P', '-x', 'c++', '-DOSL_LLVM_NO_BITCODE', '-I' + os.path.join(source, 'src', 'liboslexec'), '-'],
+                              input=lines, capture_output=True, text=True, check=True).stdout
+    return {name: re.sub(r'[^A-Za-z0-9*]', '', letters) for name, letters in re.findall(r'DECLARED\s+(\w+)((?:\s*"[^"]*")+)', declared)}
+
+
+def osl_shaders(out, tree, osl):
+    """osl.zip: Cycles' nodes in Open Shading Language, compiled by its own compiler (deps/osl/oslc.mjs), and the headers
+    shaders include, unpacked where Blender installs them (addons_core/cycles/shader) when a scene first uses it."""
+    source, folder = os.path.join(tree, 'intern', 'cycles', 'kernel', 'osl', 'shaders'), os.path.join(out, 'python', 'osl')
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(os.path.join(osl, 'shaders'), folder)
+    listed = re.search(r'set\(SRC_OSL\n(.*?)\)', open(os.path.join(source, 'CMakeLists.txt')).read(), re.S)[1].split()
+    for name in [*listed, *(n for n in os.listdir(source) if n.endswith('.h'))]:
+        shutil.copy(os.path.join(source, name), folder)
+    oslc = os.path.join(out, 'oslc.wasm')
+    subprocess.run(['clang++', *TARGET, '-O2', os.path.join(osl, 'oslcmain.o'), os.path.join(osl, 'libosl.a'), os.path.join(out, 'archives', 'openimageio_src_libutil.a'),
+                    *SHARED_MEMORY, '-Wl,--gc-sections', '-Wl,--export-table', '-Wl,--allow-undefined', '-Wl,-z,stack-size=8388608', '-lwasi-emulated-process-clocks',
+                    '-lwasi-emulated-mman', '-lwasi-emulated-signal', '-lwasi-emulated-getpid', '-o', oslc], check=True)
+    subprocess.run(['node', '--no-warnings', os.path.join(OSL_TOOLS, 'oslc.mjs'), oslc, folder], check=True)
+    path = os.path.join(out, 'python', 'osl.zip')
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in sorted(n for n in os.listdir(folder) if not n.endswith('.osl')):
+            archive.write(os.path.join(folder, name), os.path.join('addons_core', 'cycles', 'shader', name))
     return path
 
 

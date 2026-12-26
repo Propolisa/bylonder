@@ -1,5 +1,6 @@
 /* What Blender's threads (TBB's workers, on wasi-threads) need from the page: the number of processors it gives them,
  * and waits the page's thread can make. Linked with --wrap (blender_build.py wrapped). */
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
@@ -154,6 +155,16 @@ EXPORT(side_modules_list) int *side_modules_list()
 {
   return side_modules;
 }
+/* Room for `count` functions in every thread's function table: side modules' and those written at run time
+ * (deps/osl/jit.cc). `least`: the table's size where the page asks, the module's own functions at first. */
+EXPORT(side_table_reserve) int side_table_reserve(int count, int least)
+{
+  static std::atomic<int> end;
+  int base = end;
+  while (!end.compare_exchange_weak(base, std::max(base, least) + count)) {
+  }
+  return std::max(base, least);
+}
 static thread_local int side_seen;
 extern "C" __attribute__((import_module("env"), import_name("side_modules_sync"))) void side_modules_sync(int generation);
 static void side_modules_check()
@@ -163,6 +174,19 @@ static void side_modules_check()
     side_seen = generation;
     side_modules_sync(generation);
   }
+}
+
+/* Whether this is the page's thread, and whether that waits for another since longer than `ns`: what a thread asks of the
+ * page would not come meanwhile. */
+static std::atomic<int64_t> page_waits_since;
+bool threads_on_page()
+{
+  return !spawned;
+}
+bool threads_page_waits(const int64_t ns)
+{
+  const int64_t since = page_waits_since;
+  return since && now() - since > ns;
 }
 
 /* The file calls the module's threads wait on, made by the page's thread (src/port/thread-files.js). */
@@ -190,6 +214,7 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
     threads_died("it waits for another thread, and the page runs Blender on one");
   }
   const int64_t start = now();
+  page_waits_since = start;
   int result = 0;
   for (unsigned i = 1; __atomic_load_n(static_cast<volatile int *>(addr), __ATOMIC_SEQ_CST) == val; i++) {
     if (i & 1023) {
@@ -197,6 +222,7 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
     }
     serve_files();
     if (thread_died.word.load(std::memory_order_acquire)) {
+      page_waits_since = 0;
       threads_died(thread_died.message);
     }
     if (max_wait_ns >= 0 && now() - start >= max_wait_ns) {
@@ -204,6 +230,7 @@ extern "C" int __wrap___wasilibc_futex_wait(volatile void *addr, int op, int val
       break;
     }
   }
+  page_waits_since = 0;
   const int64_t waited = now() - start;
   longest_wait = waited > longest_wait ? waited : longest_wait;
   return result;

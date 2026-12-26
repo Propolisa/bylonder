@@ -11,7 +11,8 @@ async function thread({ module, memory, control, threads, slot, files, index }, 
   let instance;
   const sync = () => syncSideModules(instance.exports);
   // Calls of the page's functions, which a thread does not wait for.
-  provided.report_warning = (message) => post({ call: 'report_warning', text: messageAt(memory, message) });
+  for (const call of ['report_warning', 'report_error']) provided[call] = (message) => post({ call, text: messageAt(memory, message) });
+  provided.osl_load = () => post({ call: 'osl_load' });
   // Until its side module is loaded (render/oidn-page.js).
   provided.oidnIsCPUDeviceSupported = () => (post({ call: 'oidnIsCPUDeviceSupported' }), 0);
   try {

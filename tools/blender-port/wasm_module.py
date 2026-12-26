@@ -149,14 +149,18 @@ def dependencies(build, deps, build_all=True):
         apply_patches(path, patches)
         for target, variables in dep.get('configure', {}).items():
             configure(os.path.join(path, target), variables, path)
+        for patterns in dep.get('install', {}).values():
+            for pattern in (p for p in patterns if p.startswith('@')):
+                provide(pattern[1:].partition('/')[0])
+        install({**paths, name: path}, name, dep.get('install', {}))
         if 'build' in dep:
             path = built(name, dep, path, [provide(u) for u in dep['build'].get('uses', [])])
         paths[name] = path
         return path
 
     def built(name, dep, source, uses):
-        """The dependency built by its script into <name>-<tag>-build, again when the script, what it uses or the
-        source's patches change."""
+        """The dependency built by its script into <name>-<tag>-build, again when the script, what it uses or the patches
+        of either change."""
         out = source + '-build'
         script = os.path.join(HERE, dep['build']['script'])
         # The script, the helpers beside it (deps/clang-wasi, deps/config.site-cpython) but the other scripts, and the
@@ -165,8 +169,8 @@ def dependencies(build, deps, build_all=True):
                    *(os.path.join(HERE, p) for p in dep['build'].get('inputs', []))]
         digest = hashlib.sha1(b''.join(open(p, 'rb').read() for p in scripts if os.path.isfile(p)) + ' '.join(map(os.path.realpath, uses)).encode()).hexdigest()[:16]
         stamp = os.path.join(out, '.built')
-        patched = os.path.join(source, '.patches')
-        repatched = os.path.exists(patched) and os.path.exists(stamp) and os.path.getmtime(patched) > os.path.getmtime(stamp)
+        patched = [p for p in (os.path.join(d, '.patches') for d in [source, *uses]) if os.path.exists(p)]
+        repatched = os.path.exists(stamp) and any(os.path.getmtime(p) > os.path.getmtime(stamp) for p in patched)
         if repatched or not (os.path.exists(stamp) and open(stamp).read() == digest):
             print(f'{name}: building with {dep["build"]["script"]}', file=sys.stderr, flush=True)
             # From a clean directory: a build system an earlier script configured keeps that script's toolchain.
@@ -179,8 +183,6 @@ def dependencies(build, deps, build_all=True):
         path = provide(name)
         if not deps[name].get('private'):
             includes += include_flags(path, deps[name])
-    for name in list(paths):
-        install(paths, name, deps[name].get('install', {}))
     return paths, includes, ' '.join(f'{n}@{d["tag"]}' for n, d in sorted(deps.items()) if not d.get('private'))
 
 
@@ -253,6 +255,9 @@ def library_flags(entry, tree, deps, spec):
              + [f'-I{os.path.join(HERE if d.startswith("wasm/") else tree, d)}' for d in entry.get('includes', [])]
              + [f'-D{d}' for d in entry.get('defines', [])] + entry.get('flags', []))
     key = ''.join(f'{n}@{specs[n]["tag"]}' for n in used)
+    # A library built from a patched dependency again when the patches change, which its other sources may include.
+    if patches := specs.get(entry.get('dependency'), {}).get('patches'):
+        key += patches_digest([os.path.join(WASM, 'patches', 'deps', p) for p in patches])
     # The module's own include directories' headers (wasm/process), so a change to one builds its users again.
     for d in entry.get('includes', []):
         if d.startswith('wasm/'):
@@ -582,6 +587,12 @@ def imports_of(path):
     """The names a module imports besides WASI's, as linked (mangled)."""
     script = ("const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));"
               "console.log(JSON.stringify(WebAssembly.Module.imports(m).filter((i) => i.module !== 'wasi_snapshot_preview1').map((i) => i.name)))")
+    return json.loads(subprocess.run(['node', '-e', script, path], capture_output=True, text=True, check=True).stdout)
+
+
+def exports_of(path):
+    """The names a module exports, as linked (mangled)."""
+    script = 'console.log(JSON.stringify(WebAssembly.Module.exports(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).map((e) => e.name)))'
     return json.loads(subprocess.run(['node', '-e', script, path], capture_output=True, text=True, check=True).stdout)
 
 

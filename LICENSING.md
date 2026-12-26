@@ -39,6 +39,12 @@ so it too is distributed under GPL-3.0-or-later as a whole. Its complete source 
 (`SOURCE.txt`). Bylonder's own files keep their permissive license inside it: you can take them out and reuse them under
 MIT or Apache-2.0.
 
+`osl.wasm` and `osl.zip`, which the app fetches when a scene uses Open Shading Language, hold that library and its
+headers (BSD-3-Clause, Copyright (c) 2009-present Contributors to the Open Shading Language project), Imath
+(BSD-3-Clause, Copyright Contributors to the OpenEXR Project), robin-map (MIT, Copyright (c) 2017 Thibaut
+Goetghebuer-Planchon), pugixml (MIT, Copyright (C) 2006-2022 Arseny Kapoulkine), fmt (MIT, Copyright (c) 2012 - present
+Victor Zverovich and {fmt} contributors), simplecpp (0BSD), and Cycles' kernel for it and shaders (Apache-2.0).
+
 ## Exported pages
 
 A page exported from Bylonder takes the license of the code it ships:

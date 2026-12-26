@@ -12,7 +12,7 @@ LFS=https://projects.blender.org/blender/blender.git/info/lfs
 # names an OpenCV include directory it does not install.
 SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
 $SUDO apt-get install -y -q libjpeg-dev libpng-dev libfreetype-dev libepoxy-dev libtbb-dev libzstd-dev libbrotli-dev libfmt-dev \
-  libeigen3-dev libopenexr-dev libopenimageio-dev openimageio-tools libopencolorio-dev libosd-dev libopenvdb-dev >/dev/null
+  libeigen3-dev libopenexr-dev libopenimageio-dev openimageio-tools libopencolorio-dev libosd-dev libopenvdb-dev flex bison >/dev/null
 $SUDO mkdir -p /usr/lib/x86_64-linux-gnu/cmake/OpenColorIO /usr/include/opencv4
 $SUDO cp -n /usr/share/cmake/OpenColorIO*.cmake /usr/lib/x86_64-linux-gnu/cmake/OpenColorIO/ 2>/dev/null || true
 

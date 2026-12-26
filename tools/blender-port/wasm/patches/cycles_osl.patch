@@ -1,0 +1,313 @@
+diff --git a/intern/cycles/kernel/camera/camera.h b/intern/cycles/kernel/camera/camera.h
+index b907a9a1..17a07a8e 100644
+--- a/intern/cycles/kernel/camera/camera.h
++++ b/intern/cycles/kernel/camera/camera.h
+@@ -312,6 +312,11 @@ ccl_device_inline Spectrum camera_sample_custom(KernelGlobals kg,
+                                                 ccl_private int &r_cache_miss)
+ {
+ #ifdef WITH_OSL
++  /* No shader, or no library to run it yet. */
++  if (!(kernel_data.kernel_features & KERNEL_FEATURE_OSL_CAMERA)) {
++    return zero_spectrum();
++  }
++
+   /* Transform raster position to camera space. */
+   const ProjectionTransform rastertocamera = cam->rastertocamera;
+   float3 sensor = transform_perspective(&rastertocamera, make_float3(raster.x, raster.y, 0.0f));
+diff --git a/intern/cycles/kernel/osl/services.cpp b/intern/cycles/kernel/osl/services.cpp
+index 306caedc..66579de6 100644
+--- a/intern/cycles/kernel/osl/services.cpp
++++ b/intern/cycles/kernel/osl/services.cpp
+@@ -29,8 +29,6 @@ CCL_NAMESPACE_BEGIN
+ 
+ /* RenderServices implementation */
+ 
+-ImageManager *OSLRenderServices::image_manager = nullptr;
+-
+ OSLRenderServices::OSLRenderServices(const int device_type)
+     /* Dummy texture system pointer so OSL doesn't create its own. Such an opaque texture system
+      * pointer is supported and normally would be done with the OSL_NO_DEFAULT_TEXTURESYSTEM
+diff --git a/intern/cycles/kernel/osl/strings.h b/intern/cycles/kernel/osl/strings.h
+index a1588309..9d277aa1 100644
+--- a/intern/cycles/kernel/osl/strings.h
++++ b/intern/cycles/kernel/osl/strings.h
+@@ -25,7 +25,7 @@ CCL_NAMESPACE_BEGIN
+ #else
+ #  define OSL_DEVICE_STRING(name, str, hash) \
+     static ustring name(str); \
+-    static_assert(OIIO::Strutil::strhash(str) == hash);
++    static_assert(OIIO::Strutil::strhash64(str) == hash);
+ #endif
+ 
+ namespace DeviceStrings {
+diff --git a/intern/cycles/kernel/osl/types.h b/intern/cycles/kernel/osl/types.h
+index ab3fd38f..9634b9aa 100644
+--- a/intern/cycles/kernel/osl/types.h
++++ b/intern/cycles/kernel/osl/types.h
+@@ -12,6 +12,7 @@
+ 
+ #include "util/defines.h"
+ #include "util/types_float3.h"
++#include "util/types_image.h"
+ 
+ CCL_NAMESPACE_BEGIN
+ 
+@@ -67,17 +68,17 @@ struct OSLClosure {
+   OSLClosureType id;
+ };
+ 
+-struct ccl_align(8) OSLClosureMul : public OSLClosure {
++struct ccl_align(sizeof(void *)) OSLClosureMul : public OSLClosure {
+   packed_float3 weight;
+   const ccl_private OSLClosure *closure;
+ };
+ 
+-struct ccl_align(8) OSLClosureAdd : public OSLClosure {
++struct ccl_align(sizeof(void *)) OSLClosureAdd : public OSLClosure {
+   const ccl_private OSLClosure *closureA;
+   const ccl_private OSLClosure *closureB;
+ };
+ 
+-struct ccl_align(8) OSLClosureComponent : public OSLClosure {
++struct ccl_align(sizeof(void *)) OSLClosureComponent : public OSLClosure {
+   packed_float3 weight;
+ };
+ 
+@@ -150,8 +151,23 @@ struct OSLTextureOptions {};
+  * the OSL will interpret as an invalid handle. */
+ enum class OSLTextureHandleType : unsigned int { IMAGE = 1, IES = 2, BEVEL = 3, AO = 4 };
+ 
+-#define OSL_TEXTURE_HANDLE_ENCODE(type, id) ((uintptr_t(type) << 32) | uintptr_t(uint(id)))
+-#define OSL_TEXTURE_HANDLE_TYPE(handle) OSLTextureHandleType(uintptr_t(handle) >> 32)
+-#define OSL_TEXTURE_HANDLE_ID(handle) int(uint(uintptr_t(handle) & uintptr_t(0xFFFFFFFF)))
++#ifdef __wasm32__
++/* A 32 bit pointer has room for the type in 3 bits and the id in 29, negative ones included; the least of them stands
++ * for KERNEL_IMAGE_NONE. */
++constexpr int OSL_TEXTURE_HANDLE_NONE = -(1 << 28);
++#  define OSL_TEXTURE_HANDLE_ENCODE(type, id) \
++    ((uintptr_t(type) << 29) | \
++     (uintptr_t((id) == KERNEL_IMAGE_NONE ? OSL_TEXTURE_HANDLE_NONE : int(id)) & 0x1FFFFFFF))
++#  define OSL_TEXTURE_HANDLE_TYPE(handle) OSLTextureHandleType(uintptr_t(handle) >> 29)
++ccl_device_inline int OSL_TEXTURE_HANDLE_ID(const void *handle)
++{
++  const int id = int(uintptr_t(handle) << 3) >> 3;
++  return (id == OSL_TEXTURE_HANDLE_NONE) ? KERNEL_IMAGE_NONE : id;
++}
++#else
++#  define OSL_TEXTURE_HANDLE_ENCODE(type, id) ((uintptr_t(type) << 32) | uintptr_t(uint(id)))
++#  define OSL_TEXTURE_HANDLE_TYPE(handle) OSLTextureHandleType(uintptr_t(handle) >> 32)
++#  define OSL_TEXTURE_HANDLE_ID(handle) int(uint(uintptr_t(handle) & uintptr_t(0xFFFFFFFF)))
++#endif
+ 
+ CCL_NAMESPACE_END
+diff --git a/intern/cycles/scene/camera.cpp b/intern/cycles/scene/camera.cpp
+index 38409bb0..9833ed24 100644
+--- a/intern/cycles/scene/camera.cpp
++++ b/intern/cycles/scene/camera.cpp
+@@ -923,6 +923,11 @@ void Camera::set_osl_camera(Scene *scene,
+                             const std::string &bytecode)
+ {
+ #ifdef WITH_OSL
++  if (!osl_ready(scene->params.background)) {
++    clear_osl_camera(scene);
++    return;
++  }
++
+   /* Ensure shading system exists before we try to load a shader. */
+   scene->osl_manager->shading_system_init(scene->shader_manager->get_scene_linear_interop_id());
+ 
+diff --git a/intern/cycles/scene/osl.cpp b/intern/cycles/scene/osl.cpp
+index 9cfb69ed..c3fffb79 100644
+--- a/intern/cycles/scene/osl.cpp
++++ b/intern/cycles/scene/osl.cpp
+@@ -27,6 +27,9 @@
+ #  include "util/projection.h"
+ #  include "util/task.h"
+ 
++#  include <OSL/guard.h>
++#  include <report-warning.h>
++
+ #endif
+ 
+ CCL_NAMESPACE_BEGIN
+@@ -39,7 +42,95 @@ thread_mutex ts_shared_mutex;
+ 
+ map<DeviceType, std::shared_ptr<OSL::ShadingSystem>> ss_shared;
+ thread_mutex ss_shared_mutex;
+-OSL::ErrorHandler errhandler;
++ImageManager *OSLRenderServices::image_manager = nullptr;
++
++/* What the compiler and the shaders have to say goes to the reports, a line each, as a page shows no console; what a
++ * shader prints goes to the browser's. */
++struct OSLReports : public OSL::ErrorHandler {
++  void operator()(const int errcode, const string &message) override
++  {
++    vector<string> lines;
++    string_split(lines, message, "\n");
++    for (const string &line : lines) {
++      tell(errcode & 0xffff0000, line);
++    }
++  }
++
++  virtual void tell(const int severity, const string &line)
++  {
++    if (severity == EH_WARNING) {
++      report_warning(line.c_str());
++    }
++    else if (severity == EH_ERROR || severity == EH_SEVERE) {
++      report_error(line.c_str());
++    }
++    else if (severity == EH_MESSAGE) {
++      printf("%s\n", line.c_str());
++      fflush(stdout);
++    }
++  }
++};
++
++/* A shader says it at every sample. The first line of a kind, the numbers in it aside, is told at once, and the first
++ * PRINTED lines it prints; how many followed is told when the shaders go or change. */
++struct ShaderReports : public OSLReports {
++  static constexpr int KINDS = 20, PRINTED = 1000;
++  struct Kind {
++    string line;
++    int severity;
++    int64_t count;
++  };
++  thread_mutex mutex;
++  map<string, Kind> kinds;
++  int64_t printed = 0, others = 0;
++
++  void tell(const int severity, const string &line) override
++  {
++    const thread_scoped_lock lock(mutex);
++    if (severity == EH_MESSAGE) {
++      if (++printed <= PRINTED) {
++        OSLReports::tell(severity, line);
++      }
++      return;
++    }
++    string kind;
++    for (size_t i = 0; i < line.size(); i++) {
++      if (!strchr(i && isdigit(line[i - 1]) ? "0123456789.+-e" : "0123456789.+-", line[i])) {
++        kind += line[i];
++      }
++    }
++    if (const auto found = kinds.find(kind); found != kinds.end()) {
++      found->second.count++;
++    }
++    else if (kinds.size() < KINDS) {
++      kinds[kind] = {line, severity, 1};
++      OSLReports::tell(severity, line);
++    }
++    else {
++      others++;
++    }
++  }
++
++  void finish()
++  {
++    const thread_scoped_lock lock(mutex);
++    for (const auto &[_, kind] : kinds) {
++      if (kind.count > 1) {
++        OSLReports::tell(kind.severity, string_printf("%s (and %lld more like it)", kind.line.c_str(), (long long)kind.count - 1));
++      }
++    }
++    if (others) {
++      OSLReports::tell(EH_WARNING, string_printf("%lld other messages of shaders are left out", (long long)others));
++    }
++    if (printed > PRINTED) {
++      OSLReports::tell(EH_MESSAGE, string_printf("%lld more lines of shaders are left out", (long long)printed - PRINTED));
++    }
++    kinds.clear();
++    printed = others = 0;
++  }
++};
++static OSLReports compiler_reports;
++static ShaderReports shader_reports;
+ 
+ std::atomic<int> OSLCompiler::texture_shared_unique_id = 0;
+ 
+@@ -119,6 +210,7 @@ void OSLManager::device_update_pre(Device * /*device*/, Scene *scene)
+   if (!need_update()) {
+     return;
+   }
++  shader_reports.finish();
+ 
+   /* set texture system (only on CPU devices, since GPU devices cannot use OIIO) */
+   if (scene->shader_manager->use_osl()) {
+@@ -333,7 +425,7 @@ void OSLManager::shading_system_init(const string &colorspace_interop_id)
+       auto *ts = reinterpret_cast<OSL::TextureSystem *>(1);
+ 
+       auto ss = std::shared_ptr<OSL::ShadingSystem>(
+-          new OSL::ShadingSystem(services, ts, &errhandler), [](OSL::ShadingSystem *ss) {
++          new OSL::ShadingSystem(services, ts, &shader_reports), [](OSL::ShadingSystem *ss) {
+             util_aligned_delete(static_cast<OSLRenderServices *>(ss->renderer()));
+             delete ss;
+           });
+@@ -417,6 +509,7 @@ void OSLManager::shading_system_init(const string &colorspace_interop_id)
+ 
+ void OSLManager::shading_system_free()
+ {
++  shader_reports.finish();
+   ss_map.clear();
+ 
+   /* if ss_shared is the only reference to the underlying shading system,
+@@ -433,6 +526,10 @@ void OSLManager::shading_system_free()
+ 
+ bool OSLManager::osl_compile(const string &inputfile, const string &outputfile)
+ {
++  if (!osl_ready(true)) {
++    return false;
++  }
++
+   vector<string> options;
+   string stdosl_path;
+   const string shader_path = path_get("shader");
+@@ -453,8 +550,14 @@ bool OSLManager::osl_compile(const string &inputfile, const string &outputfile)
+   static thread_mutex osl_compiler_mutex;
+   const thread_scoped_lock lock(osl_compiler_mutex);
+ 
+-  OSL::OSLCompiler compiler = OSL::OSLCompiler(&OSL::ErrorHandler::default_handler());
+-  const bool ok = compiler.compile(string_view(inputfile), options, string_view(stdosl_path));
++  bool ok = false;
++  const string stopped = guarded([&] {
++    OSL::OSLCompiler compiler = OSL::OSLCompiler(&compiler_reports);
++    ok = compiler.compile(string_view(inputfile), options, string_view(stdosl_path));
++  });
++  if (!stopped.empty()) {
++    compiler_reports.errorfmt("{}: {}", inputfile, stopped);
++  }
+ 
+   return ok;
+ }
+diff --git a/intern/cycles/scene/osl.h b/intern/cycles/scene/osl.h
+index d0c29721..44226f52 100644
+--- a/intern/cycles/scene/osl.h
++++ b/intern/cycles/scene/osl.h
+@@ -41,6 +41,10 @@ class ShaderOutput;
+ 
+ #ifdef WITH_OSL
+ 
++/* Whether the library is loaded. If not, it is asked for, or loaded at once for what cannot wait: a render that is not a
++ * view's (Bylonder's cycles-osl.cc). */
++bool osl_ready(bool now);
++
+ /* OSL Shader Info
+  * to auto detect closures in the shader for MIS and transparent shadows */
+ 
+diff --git a/intern/cycles/scene/scene.cpp b/intern/cycles/scene/scene.cpp
+index cf58010d..7b947ace 100644
+--- a/intern/cycles/scene/scene.cpp
++++ b/intern/cycles/scene/scene.cpp
+@@ -57,8 +57,9 @@ Scene ::Scene(const SceneParams &params_, Device *device)
+   memset((void *)&dscene.data, 0, sizeof(dscene.data));
+ 
+   osl_manager = make_unique<OSLManager>(device);
+-  shader_manager = ShaderManager::create(device->info.has_osl ? params.shadingsystem :
+-                                                                SHADINGSYSTEM_SVM);
++  const bool use_osl = device->info.has_osl && params.shadingsystem == SHADINGSYSTEM_OSL &&
++                       osl_ready(params.background);
++  shader_manager = ShaderManager::create(use_osl ? SHADINGSYSTEM_OSL : SHADINGSYSTEM_SVM);
+ 
+   light_manager = make_unique<LightManager>();
+   geometry_manager = make_unique<GeometryManager>();

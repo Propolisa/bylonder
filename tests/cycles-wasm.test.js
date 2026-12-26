@@ -8,7 +8,8 @@
 // weights are there; and an animation's frames (editors/render/cycles-source.js), each as a render at that frame gives it,
 // also cancelled, while it denoises too. Denoised with Use GPU, its commands pass the WebGPU worker's own checks on a
 // stand-in for the GPU, and the CPU takes over where the GPU has no memory for it or stops; cancelled there, the render is
-// still read, and the next one denoised.
+// still read, and the next one denoised. With Open Shading Language (render/osl.js), fetched when the
+// scene uses it: the same image from Cycles' nodes and through a Custom camera, and a Script node, whose shader may be wrong.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -22,7 +23,7 @@ const { panels } = await import('../src/python/bpy_interface.js');
 const { blendData, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { cyclesWarm, loadCycles } = await import('../src/render/cycles.js');
 const { takeFailure } = await import('../src/render/cycles-webgpu/device.js');
-const { files, remoteFolder } = await import('../src/port/wasm.js');
+const { files, provided, remoteFolder } = await import('../src/port/wasm.js');
 const { weightsURL } = await import('../src/render/oidn.js');
 const { subscribeReports } = await import('../src/windowmanager/wm-reports.js');
 const { cyclesSource } = await import('../src/editors/render/cycles-source.js');
@@ -43,6 +44,11 @@ const loads = () => Atomics.load(new Int32Array(x.memory.buffer, x.side_modules_
 await until(() => loads() === 2 * blenderModule.workers);
 assert.ok(panels.DATA_PT_lens.COMPAT_ENGINES.includes('CYCLES'), "Cycles shows Blender's camera Lens panel, as its add-on adds it");
 assert.ok(!panels.DATA_PT_camera_dof.COMPAT_ENGINES.includes('CYCLES'), 'but not a panel Cycles replaces with its own');
+const python = (source) => {
+  files.set('/test.py', new TextEncoder().encode(source));
+  main.run('script.python_file_run', { filepath: '/test.py' });
+};
+const written = (path) => JSON.parse(new TextDecoder().decode(files.get(path)));
 const scene = pointerStruct(structFind('Scene'), main.scene, main.scene);
 scene.render.engine = 'CYCLES';
 assert.equal(scene.render.engine, 'CYCLES', "Cycles' add-on registered its render engine");
@@ -53,6 +59,9 @@ const size = x.malloc(8) >>> 0;
 function render() {
   const { status, report } = main.run('render.render', {});
   assert.ok(status & OPERATOR_FINISHED, `render.render finished: status ${status}, ${report}`);
+  return result();
+}
+function result() {
   assert.ok(x.render_result_size(main.scene, size), 'a render result');
   const [width, height] = new Int32Array(x.memory.buffer, size, 2);
   assert.deepEqual([width, height], [scene.render.resolution_x, scene.render.resolution_y]);
@@ -70,10 +79,8 @@ const mean = brightness.reduce((a, b) => a + b) / brightness.length;
 const spread = Math.sqrt(brightness.reduce((a, b) => a + (b - mean) ** 2, 0) / brightness.length);
 assert.ok(mean > 30 && spread > 20, `a lit, shaded image: mean ${mean.toFixed(0)}, spread ${spread.toFixed(0)}`);
 // Desktop Blender's pixels for the same samples and seed: each channel's mean difference within a few levels.
-async function differencesFrom(pixels, fixture) {
-  const blender = await readFile(new URL(`./fixtures/cycles/${fixture}`, import.meta.url));
-  return [0, 1, 2].map((c) => pixels.reduce((sum, v, i) => (i % 4 === c ? sum + Math.abs(v - blender[i]) : sum), 0) / count);
-}
+const differencesOf = (pixels, others) => [0, 1, 2].map((c) => pixels.reduce((sum, v, i) => (i % 4 === c ? sum + Math.abs(v - others[i]) : sum), 0) / (pixels.length / 4));
+const differencesFrom = async (pixels, fixture) => differencesOf(pixels, await readFile(new URL(`./fixtures/cycles/${fixture}`, import.meta.url)));
 const rounded = (values) => values.map((d) => d.toFixed(2)).join(', ');
 const differences = await differencesFrom(rgba, 'window-light-64x48.rgba');
 assert.ok(differences.every((d) => d < 2), `the render matches desktop Blender's: mean differences ${rounded(differences)} of 255`);
@@ -104,13 +111,12 @@ gpu.on('error', (error) => { throw error; });
 gpu.postMessage({ memory: x.memory, channel: cycles.cycles_webgpu_channel() >>> 0, kernels: new URL('../src/bmesh/cycles-kernels.json', import.meta.url).href });
 await until(() => told(READY));
 const renderDevice = (type) => {
-  files.set('/device.py', new TextEncoder().encode(`import bpy
+  python(`import bpy
 preferences = bpy.context.preferences.addons['cycles'].preferences
 preferences.compute_device_type = '${type}'
 preferences.refresh_devices()
 for device in preferences.devices: device.use = device.type == '${type}'
-`));
-  main.run('script.python_file_run', { filepath: '/device.py' });
+`);
 };
 renderDevice('WEBGPU');
 Object.assign(scene.cycles, { denoising_use_gpu: true, tile_size: 2048 });
@@ -130,7 +136,7 @@ scene.cycles.tile_size = 2048;
 // Cycles (the side module) reads the faces' material_index through Blender's attribute API in the module, by C++
 // types the two share. The colours are image files, red a JPEG and blue an OpenEXR, which Cycles reads itself.
 const PATTERN = [0, 1, 1, 0, 1, 0, 0, 1];
-files.set('/strips.py', new TextEncoder().encode(`import bpy
+python(`import bpy
 scene = bpy.context.scene
 for ob in list(scene.objects):
     bpy.data.objects.remove(ob)
@@ -159,11 +165,11 @@ camera = bpy.data.objects.new('Camera', bpy.data.cameras.new('Camera'))
 camera.data.type, camera.data.ortho_scale, camera.location = 'ORTHO', 8, (4, 0.5, 5)
 scene.collection.objects.link(camera)
 scene.camera = camera
-`));
-main.run('script.python_file_run', { filepath: '/strips.py' });
+`);
 assert.deepEqual(['/tmp/red.jpg', '/tmp/blue.exr'].map((path) => files.get(path)[0]), [0xff, 0x76], 'a JPEG and an OpenEXR file');
 const strips = (pixels) => PATTERN.map((_, i) => { const [r, , b] = pixels.slice((24 * 64 + i * 8 + 4) * 4); return r > 2 * b ? 0 : b > 2 * r ? 1 : '?'; });
-assert.deepEqual(strips(render()), PATTERN, 'each strip renders its own material');
+const plain = render();
+assert.deepEqual(strips(plain), PATTERN, 'each strip renders its own material');
 // A GPU that stops once it has denoised, as the picture is read back.
 scene.cycles.use_denoising = true;
 Atomics.store(standIn, ASKED, NO_READS);
@@ -173,6 +179,10 @@ await until(() => warnings.length);
 assert.deepEqual(warnings, ['Cycles denoises on the CPU: WebGPU: no reads'], 'and says why');
 // Cancelled while the GPU denoises what it rendered: the picture is still read from it, not denoised, and with Persistent
 // Data, which keeps the device, the next render runs on it.
+globalThis.ImageData ??= class { constructor(data) { this.data = data; } };
+globalThis.createImageBitmap ??= async (image) => image;
+// A page stays while a render's loop waits; Node would end.
+setInterval(() => {}, 1000);
 const world = { mainSync: { blender: main, withMeshes: (run) => run() } };
 scene.cycles.device = 'GPU';
 scene.render.use_persistent_data = true;
@@ -191,9 +201,99 @@ scene.render.use_persistent_data = false;
 Object.assign(scene.cycles, { device: 'CPU', use_denoising: false });
 renderDevice('NONE');
 await gpu.terminate();
+// With Open Shading Language, of which nothing is loaded before: a render waits on its own thread until the page has it, or
+// it is cancelled, and Cycles' nodes as its shaders give the same image, also through a camera like the scene's written in it.
+assert.equal(loads(), 2 * blenderModule.workers, 'a scene without it loads nothing of Open Shading Language');
+scene.cycles.shading_system = true;
+const load = provided.osl_load;
+let wanted = false;
+provided.osl_load = () => { wanted = true; };
+const waiting = await cyclesSource(world), givenUp = assert.rejects(waiting.renderFrame(), { name: 'AbortError' });
+await until(() => wanted);
+await Promise.all([waiting.dispose(), givenUp]);
+provided.osl_load = load;
+await (await cyclesSource(world)).renderFrame();
+const same = (pixels, what) => assert.ok(differencesOf(pixels, plain).every((d) => d < 0.5), `${what} renders the same image: mean differences ${rounded(differencesOf(pixels, plain))} of 255`);
+same(result(), 'Open Shading Language');
+await until(() => loads() === 3 * blenderModule.workers);
+python(`import bpy
+text = bpy.data.texts.new('Lens')
+text.write("""shader lens(float scale = 1.0, output point position = 0.0, output vector direction = vector(0, 0, 1), output color throughput = 1.0)
+{
+  position = (camera_shader_raster_position() - point(0.5)) * vector(scale, scale * 0.75, 0);
+}""")
+camera = bpy.context.scene.camera.data
+camera.type, camera.custom_mode, camera.custom_shader = 'CUSTOM', 'INTERNAL', text
+camera.cycles_custom['scale'] = camera.ortho_scale
+`);
+same(render(), 'a Custom camera');
+scene.camera.data.type = 'ORTHO';
+// A Script node on the red strips: Update makes the sockets its shader has, and the shader runs, with a loop, a break and a
+// division by zero; an edit leaves no more of what was compiled than there was. What is wrong in one is reported, and the
+// next render is as the one before.
+python(`import bpy
+text = bpy.data.texts.new('Steps')
+text.write("""shader steps(int Count = 3, float Grey = 0.25 [[ string label = "Shade of Grey" ]], string Name = "a", color Tint = color(1, 0, 0), output closure color Glow = 0)
+{
+  color sum = Count / (Count - Count);
+  for (int i = 0; i < 10; i++) {
+    if (i == Count)
+      break;
+    sum += Grey * Tint;
+  }
+  Glow = sum * emission();
+}
+#if 0
+Isn't read.
+#endif""")
+tree = bpy.data.materials['Red'].node_tree
+node = tree.nodes.new('ShaderNodeScript')
+node.script = text
+tree.links.new(node.outputs['Glow'], next(n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL').inputs['Surface'])
+import json
+open('/sockets.json', 'w').write(json.dumps([[s.bl_idname, s.name, list(v) if hasattr(v := s.default_value, '__len__') and not isinstance(v, str) else v] for s in node.inputs]))
+`);
+assert.deepEqual(written('/sockets.json'), [['NodeSocketInt', 'Count', 3], ['NodeSocketFloat', 'Shade of Grey', 0.25], ['NodeSocketString', 'Name', 'a'], ['NodeSocketColor', 'Tint', [1, 0, 0, 1]]]);
+const scripted = render(), red = PATTERN.indexOf(0) * 8 + 4, modules = provided.osl_jit_modules();
+const lit = (pixels, x) => [...pixels.slice((24 * 64 + x) * 4, (24 * 64 + x) * 4 + 3)];
+assert.ok(lit(scripted, red)[0] > 100 && lit(scripted, red)[1] < 60, `the shader's red: ${lit(scripted, red)}`);
+const edit = (from, to) => python(`import bpy
+text = bpy.data.texts['Steps']
+source = text.get('source') or text.as_string()
+text['source'] = source
+text.from_string(source.replace(${JSON.stringify(from)}, ${JSON.stringify(to)}))
+next(n for n in bpy.data.materials['Red'].node_tree.nodes if n.type == 'SCRIPT').script = text
+`);
+const errors = [], listen = subscribeReports(({ type, message }) => { if (type === 'ERROR') errors.push(message); });
+edit('sum * emission', 'transformc("ACEScg", "Linear Rec.709", sum) * emission');
+assert.ok(lit(render(), red)[0] > lit(scripted, red)[0], "an edited shader renders, with a color space of Blender's");
+assert.equal(provided.osl_jit_modules(), modules, 'and what was compiled for the last one is freed');
+// What a render finds out: a loop without an end, one that fills the memory, more variables than a thread's stack has room
+// for, a regular expression that is none; and what the shader itself says.
+for (const [from, to, error] of [['Grey * Tint;', 'Grey * Tint; i = 0;', /a loop does not end/], ['* emission();', '* emission(); for (int i = 0; i < 9; i = 0) Glow += emission();', /a loop fills the memory/],
+  ['color sum =', 'float many[300000]; many[(int)(u * 9)] = u; color sum = many[(int)(v * 9)] +', /its variables need \d+ KB/],
+  ['color sum =', 'color sum = regex_search(Name, "([") +', /"\(\[" is not a regular expression/], ['color sum =', 'error("at %g", P[0]); color sum =', /: at .* \(and \d+ more like it\)$/]]) {
+  edit(from, to);
+  render();
+  await until(() => errors.some((message) => error.test(message)));
+}
+const says = () => errors.filter((message) => message.includes(': at ')).length;
+await until(() => says() > 1);
+edit('', '');
+assert.deepEqual(render(), scripted, 'the next render is as before');
+edit('color sum =', '\n#define TWICE(a, b) (a + b)\ncolor sum = TWICE(1) *');
+assert.match(errors.join('\n'), /:5: error: .*TWICE/, 'a macro used wrongly is reported with its line');
+assert.deepEqual(render(), scripted, 'and the shader stays as it was');
+assert.equal(says(), 2, 'what every sample says is told once, and how often');
+listen();
+scene.cycles.shading_system = false;
+python(`import bpy
+tree = bpy.data.materials['Red'].node_tree
+tree.links.new(next(n for n in tree.nodes if n.type == 'EMISSION').outputs[0], next(n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL').inputs['Surface'])
+`);
 // Baking again and again, on the page's thread and Cycles' (object.bake into an image of the strips): the page's
 // thread-locals of Cycles are its own, so no bake overwrites the allocator's state, which a later allocation trapped on.
-files.set('/bakes.py', new TextEncoder().encode(`import bpy, json
+python(`import bpy, json
 ob = bpy.data.objects['Strips']
 ob.data.uv_layers.new()
 mat = ob.active_material
@@ -207,9 +307,8 @@ for i in range(8):
     done += bpy.ops.object.bake(type='COMBINED', margin=2) == {'FINISHED'}
 bpy.data.images['blue.exr'].reload()  # Blue's active image, baked into too.
 open('/bakes.json', 'w').write(json.dumps(done))
-`));
-main.run('script.python_file_run', { filepath: '/bakes.py' });
-assert.equal(JSON.parse(new TextDecoder().decode(files.get('/bakes.json'))), 8, 'eight bakes in a row finish');
+`);
+assert.equal(written('/bakes.json'), 8, 'eight bakes in a row finish');
 // A panoramic camera renders the scene whole around it, which Blender's image writer saves as Radiance HDR, its range kept.
 const PANORAMA = '/tmp/panorama.hdr', images = blendData(main.C).images;
 Object.assign(scene.camera.data, { type: 'PANO', panorama_type: 'EQUIRECTANGULAR' });
@@ -224,15 +323,13 @@ assert.ok(panorama.is_float, 'opened again as a float image');
 scene.camera.data.type = 'ORTHO';
 scene.render.resolution_y = 48;
 // A mesh of 720000 triangles, whose BVH Embree builds in blocks of the system's memory, covers the strips in red.
-files.set('/large.py', new TextEncoder().encode(`import bpy
+python(`import bpy
 bpy.ops.mesh.primitive_grid_add(x_subdivisions=600, y_subdivisions=600, size=10, location=(4, 0.5, 1))
 bpy.context.object.data.materials.append(bpy.data.materials['Red'])
-`));
-main.run('script.python_file_run', { filepath: '/large.py' });
+`);
 const large = render();
 assert.ok(large.every((value, i) => (i % 4 === 0 ? value > 200 : i % 4 === 3 || value < 50)), `a large mesh renders red, not ${large.slice(0, 3)}`);
-files.set('/large.py', new TextEncoder().encode('import bpy\nbpy.data.objects.remove(bpy.context.object)'));
-main.run('script.python_file_run', { filepath: '/large.py' });
+python('import bpy\nbpy.data.objects.remove(bpy.context.object)');
 // The 3D View looking down on the strips, 8 by 1 units, refines to all its samples, and again after the strips moved up
 // out of the lower half, without asking for more than Blender's viewport does (view_update, view_draw). It shows them before
 // the weights it denoises with have come (from a server that waits for the test), and denoised after.
@@ -276,11 +373,10 @@ const again = await refined();
 assert.deepEqual(again.strips, PATTERN);
 assert.notEqual(again.red, first.red, 'denoised, a colour is not exact');
 assert.deepEqual(asked, ['rt_hdr_alb_small.tza'], 'each file is fetched once');
-files.set('/move.py', new TextEncoder().encode(`import bpy
+python(`import bpy
 bpy.data.objects['Strips'].location.y = 0.45
 bpy.context.view_layer.update()
-`));
-main.run('script.python_file_run', { filepath: '/move.py' });
+`);
 const moved = await refined();
 assert.ok(!moved.below && moved.strips.join() === PATTERN.join(), 'the 3D View follows the strips moved up');
 // The denoiser forgets the albedo it no longer gets, of another size than the view's now.
@@ -290,7 +386,7 @@ cycles.cycles_view_stop(view);
 // Render Animation: each frame is the scene there, as a render at that frame gives it (the strips keyed, a marker's wide
 // camera at the last), and a file of Blender's writer. The GPU stops in the first: that frame and the later ones go on
 // the CPU, until the animation ends.
-files.set('/animation.py', new TextEncoder().encode(`import bpy
+python(`import bpy
 scene = bpy.context.scene
 strips, camera = bpy.data.objects['Strips'], scene.camera
 for frame, x in ((1, 0), (3, 3)):
@@ -301,14 +397,11 @@ wide.data.ortho_scale, wide.location = 16, camera.location
 scene.collection.objects.link(wide)
 scene.timeline_markers.new('Near', frame=1).camera = camera
 scene.timeline_markers.new('Wide', frame=3).camera = wide
-`));
-main.run('script.python_file_run', { filepath: '/animation.py' });
+`);
 Object.assign(scene.render, { resolution_x: 16, resolution_y: 16 });
 scene.render.image_settings.file_format = 'OPEN_EXR';
 scene.cycles.samples = 1;
 const stills = [1, 2, 3].map((frame) => { main.frame = frame; return render(); });
-globalThis.ImageData ??= class { constructor(data) { this.data = data; } };
-globalThis.createImageBitmap ??= async (image) => image;
 // The WebGPU device's channel (cycles-webgpu.cc): the device withheld, and stopped with an error's text.
 const [WITHHELD, STOPPED, ERROR] = [5, 6, 124], words = cycles.cycles_webgpu_channel() >>> 0, channel = new Int32Array(x.memory.buffer, words, STOPPED + 1);
 function stopDevice() {
@@ -365,22 +458,21 @@ assert.deepEqual([...files.keys()].filter((path) => path.startsWith('/tmp/render
 await pair.dispose();
 // With motion blur a frame's shutter ends in the next one: a simulation is stepped there first, so a frame just reached
 // is the frame it is once played past.
-files.set('/falls.py', new TextEncoder().encode(`import bpy
+python(`import bpy
 scene, strips = bpy.context.scene, bpy.data.objects['Strips']
 strips.animation_data_clear()
 bpy.context.view_layer.objects.active = strips
 bpy.ops.rigidbody.object_add(type='ACTIVE')
 scene.gravity = (0, -300, 0)
 scene.render.use_motion_blur = True
-`));
-main.run('script.python_file_run', { filepath: '/falls.py' });
+`);
 scene.cycles.samples = 4;
 const falls = await animation(), reached = await falls.renderFrame(4);
 main.frame = 8;
 assert.deepEqual(await falls.renderFrame(4), reached, 'a blurred frame of a simulation is whole when it is reached');
 await falls.dispose();
 x.free(size);
-console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${rounded(differences)} of 255 per channel, denoised ${rounded(denoised)}; each face its own material, a panorama as HDR, a large mesh, the 3D View and an animation`);
+console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${rounded(differences)} of 255 per channel, denoised ${rounded(denoised)}; each face its own material, a panorama as HDR, a large mesh, the 3D View, an animation, and Open Shading Language`);
 process.exit(0);
 
 // In a thread of its own: `standIn` counts the convolutions launched and the buffers read, and has that the worker is ready

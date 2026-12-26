@@ -280,6 +280,13 @@ function wasiFor(memory) {
       filestat(out, name);
       return ESUCCESS;
     },
+    // utime: the modification time, given (flag 4) or now.
+    path_filestat_set_times(dir, _flags, at, length, _accessed, modified, given) {
+      const name = path(at, length, dir);
+      if (!files.has(name)) return ENOENT;
+      if (given & 12) fileTimes.set(name, given & 4 ? Number(modified / 1000000n) : Date.now());
+      return ESUCCESS;
+    },
     path_rename(dir, from, fromLength, toDir, to, toLength) {
       const source = path(from, fromLength, dir).replace(/\/$/, ''), target = path(to, toLength, toDir).replace(/\/$/, '');
       if (files.has(source)) return files.set(target, files.get(source)), fileTimes.set(target, fileTimes.get(source)), files.delete(source), ESUCCESS;
@@ -430,7 +437,7 @@ export async function read(url, signal) {
   return bytes.buffer;
 }
 // The bytes at `url` while the page waits: as text, the one form a page's own request that it waits for may have.
-function readNow(url) {
+export function readNow(url) {
   if (url.protocol === 'file:') return process.getBuiltinModule('fs').readFileSync(url);
   const request = new XMLHttpRequest();
   request.open('GET', url, false);
@@ -467,7 +474,7 @@ export function messageAt(memory, pointer) {
   return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end));
 }
 function stopped(memory, message) {
-  throw new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${messageAt(memory, message)}`);
+  throw Object.assign(new WebAssembly.RuntimeError(`A thread of Blender's stopped: ${messageAt(memory, message)}`), { thread: true });
 }
 // Throws what stopped a thread of Blender's that trapped, for a loop that polls a job's thread without waiting on it.
 export function checkThreads(exports) {

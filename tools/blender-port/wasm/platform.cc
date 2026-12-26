@@ -91,18 +91,23 @@ extern "C" __attribute__((weak)) struct passwd *getpwuid(unsigned) { return null
 extern "C" __attribute__((weak)) char *mkdtemp(char *) { return nullptr; }
 /* port-override: wasi-libc's sbrk grows the memory by the pages malloc asks for, and V8 answers every growth with a
  * full garbage collection of the page's heap (its new buffer counts as that much external memory): the memory grows
- * by at least 16 MiB at a time, which malloc's later requests take from. */
+ * by at least 16 MiB at a time, which malloc's later requests take from. In 64 bits, as the end of 4 GB has no address:
+ * what would come to it is refused, and malloc gives null. */
 extern "C" void *sbrk(intptr_t increment)
 {
-  constexpr uintptr_t page = 65536, step = 256;
-  static uintptr_t brk = 0;
-  const uintptr_t size = __builtin_wasm_memory_size(0) * page;
+  constexpr uint64_t page = 65536, step = 256;
+  static uint64_t brk = 0;
+  const uint64_t size = __builtin_wasm_memory_size(0) * page;
   if (!brk) {
     brk = size;
   }
-  const uintptr_t end = brk + uintptr_t(increment);
+  const uint64_t end = brk + int64_t(increment);
+  if (end > UINT32_MAX) {
+    errno = ENOMEM;
+    return reinterpret_cast<void *>(-1);
+  }
   if (end > size) {
-    const uintptr_t pages = (end - size + page - 1) / page;
+    const uint64_t pages = (end - size + page - 1) / page;
     if (__builtin_wasm_memory_grow(0, pages < step ? step : pages) == SIZE_MAX &&
         __builtin_wasm_memory_grow(0, pages) == SIZE_MAX)
     {
@@ -110,7 +115,7 @@ extern "C" void *sbrk(intptr_t increment)
       return reinterpret_cast<void *>(-1);
     }
   }
-  void *old = reinterpret_cast<void *>(brk);
+  void *old = reinterpret_cast<void *>(uintptr_t(brk));
   brk = end;
   return old;
 }

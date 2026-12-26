@@ -277,7 +277,7 @@ Cycles is Blender's own, built from `intern/cycles` at the tracked tag as the si
 (`blender_build.py` `link_side`), with its add-on (`intern/cycles/blender/addon`) in `cycles.zip`; neither is
 downloaded until something renders with Cycles (`src/render/cycles.js`). Its required libraries (OpenImageIO,
 OpenColorIO, OpenEXR, oneTBB, OpenVDB, OpenSubdiv, Python) are the module's own, which it imports; Blender's sources
-build without `WITH_CYCLES`. The configure gives Cycles its CPU device, without OSL, NanoVDB or path guiding, and `wasm/cycles-webgpu.cc` adds a WebGPU device that runs Cycles' own GPU kernels, translated to WGSL by
+build without `WITH_CYCLES`. The configure gives Cycles its CPU device, without NanoVDB or path guiding, and `wasm/cycles-webgpu.cc` adds a WebGPU device that runs Cycles' own GPU kernels, translated to WGSL by
 `tools/blender-port/cycles-webgpu` (`docs/notes/cycles-webgpu-status.md`). On the CPU its rays go through Embree (`WITH_EMBREE`, as Blender's own builds do): Embree 4 built for wasm32 by
 `tools/blender-port/deps/embree.sh`, its SSE2 code on WebAssembly SIMD through Emscripten's SSE headers as Embree's own
 WebAssembly build runs it, its tasks on the module's oneTBB, linked into `cycles.wasm` only. Against Cycles' own BVH2,
@@ -319,6 +319,36 @@ translator of Cycles' kernels makes WGSL of, and the convolution is `src/render/
 commands to Cycles' WebGPU device (`cycles-webgpu.cc` `device_webgpu_denoiser`), so Cycles' Use GPU, and Automatic in the
 3D View, denoise on the browser's GPU by Blender's own rules (`docs/notes/cycles-webgpu-status.md` Denoising). What stops
 it there the CPU device makes up for. The compositor has no GPU denoiser: its node runs on the CPU device.
+
+### Open Shading Language
+
+Cycles builds with Open Shading Language 1.15 (`WITH_OSL` on its targets in the manifest), for the CPU device, as in
+Blender without OptiX. The library (its compiler, optimizer, code generator and runtime functions,
+`tools/blender-port/deps/osl.sh`) and Cycles' `kernel/osl` are the side module `osl.wasm`; `osl.zip` has Cycles' nodes
+compiled by OSL's own compiler at build time and the headers shaders include. The page fetches both when a render, a 3D
+View or a Script node's or Custom camera's Update first asks for them (`wasm/cycles-osl.cc`, `src/render/osl.js`). A
+render or a bake on its own thread waits until the page has them, a script's loads them at once, a 3D View renders without
+them and starts again after, and an update is made after.
+
+LLVM is not in the page. OSL's generator reaches it through one class, `LLVM_Util`, of which `deps/osl/wasm-util.cc` is
+another implementation: it keeps the generator's instructions in a small IR (`wasm-ir.h`), and `wasm-writer.cc` writes
+them as one WebAssembly module per shader group. Its functions import OSL's runtime functions by name. The bytes go
+into the shared memory with a place in the function table (`jit.cc`), and each thread instantiates the modules it does
+not have yet before it next runs a shader (`src/port/side-modules.js`), so none waits for the page. A shader group that
+goes frees its bytes and its place. OSL preprocesses with Clang; `deps/osl/preprocessor.cc` does with simplecpp.
+
+The module has no C++ exceptions, so what a user's shader can make fail runs in `guarded` (`deps/osl/guard.h`), under
+JavaScript's try: a macro used wrongly, a regular expression, a trap, an overflow of the stack. A loop asks for more rounds
+every 4096 (`jit.cc` `osl_loop_rounds`), which stops one that does not end or fills the memory, and one whose render is
+cancelled. Arrays and local variables have a largest size. Each of these ends in an error in the Info editor,
+where what OSL reports on the desktop's console goes too: one line for all that differ only in numbers, and how many more
+there were. A shader that does not compile leaves the node as it was, a wrong regular expression matches nothing, and a
+shader that was stopped or is too large renders black.
+
+A string's hash, its address and a `TypeDesc::STRING` are of one size to OSL. On wasm32 that is 32 bits, so OpenImageIO's
+`ustring` has a hash of a pointer's size there and keeps its 64 bit one beside it, by which Blender's `UString` is looked
+up (`patches/ustring_hash.patch`). `transformc` converts between the color spaces of Blender's OpenColorIO configuration, as
+`cycles-osl.cc` gives OSL them.
 
 ### Motion tracking
 

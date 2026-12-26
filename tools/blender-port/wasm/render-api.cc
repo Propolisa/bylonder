@@ -82,6 +82,8 @@ EXPORT(render_job_progress) float render_job_progress(const bContext *C, const S
 /* Stops it, as Esc does in Blender's render window. */
 EXPORT(render_job_stop) void render_job_stop(const bContext *C, const Scene *scene)
 {
+  /* As Blender's Escape does, for what is no part of the job's own loop. */
+  G.is_break = true;
   WM_jobs_stop_type(CTX_wm_manager(C), scene, WM_JOB_TYPE_RENDER);
 }
 

@@ -1,3 +1,57 @@
+diff -ru a/src/include/OpenImageIO/ustring.h b/src/include/OpenImageIO/ustring.h
+diff -ru a/src/include/OpenImageIO/ustring.h b/src/include/OpenImageIO/ustring.h
+--- a/src/include/OpenImageIO/ustring.h
++++ b/src/include/OpenImageIO/ustring.h
+@@ -124,7 +124,8 @@ class OIIO_UTIL_API ustring {
+ public:
+     using rep_t      = const char*;  ///< The underlying representation type
+     using value_type = char;
+-    using hash_t     = uint64_t;  ///< The hash type
++    // Of a pointer's size, as OSL takes a string's hash, its address and a TypeDesc::STRING to have one size.
++    using hash_t     = uintptr_t;  ///< The hash type
+     using pointer    = value_type*;
+     using reference  = value_type&;
+     using const_reference        = const value_type&;
+@@ -313,6 +314,16 @@ public:
+         return rep->hashed;
+     }
+ 
++    /// Return the string's Strutil::strhash64, of which hash() has fewer bits
++    /// where a pointer has 32 (and others for strings that share those).
++    uint64_t hash64() const noexcept
++    {
++        if (!m_chars)
++            return 0;
++        const TableRep* rep = ((const TableRep*)m_chars) - 1;
++        return rep->hashed64;
++    }
++
+     /// Return a hashed version of the string
+     ustringhash uhash() const noexcept;
+ 
+@@ -736,7 +747,10 @@ public:
+     // if you know the rep, the chars are at (char *)(rep+1), and if you
+     // know the chars, the rep is at ((TableRep *)chars - 1).
+     struct TableRep {
+-        hash_t hashed;    // precomputed Hash value
++        // First, so that what follows stays as far from the characters as it
++        // is without it, and code that reads them compiles to the same.
++        hash_t hashed;      // precomputed Hash value
++        uint64_t hashed64;  // precomputed Strutil::strhash64
+         std::string str;  // String representation
+         size_t length;    // Length of the string; must be right before cap
+         size_t dummy_capacity;  // Dummy field! must be right before refcount
+@@ -981,8 +995,8 @@ private:
+ 
+ 
+ 
+-static_assert(sizeof(ustringhash) == sizeof(uint64_t),
+-              "ustringhash should be the same size as a uint64_t");
++static_assert(sizeof(ustringhash) == sizeof(ustring::hash_t),
++              "ustringhash should be the same size as its hash");
+ static_assert(sizeof(ustring) == sizeof(const char*),
+               "ustring should be the same size as a const char*");
+ 
 diff -ru a/src/libutil/filesystem.cpp b/src/libutil/filesystem.cpp
 --- a/src/libutil/filesystem.cpp	2026-11-01 21:20:37.118130849 +0000
 +++ b/src/libutil/filesystem.cpp	2026-11-01 21:20:37.634479541 +0000
@@ -136,9 +190,18 @@ diff -ru a/src/libutil/thread.cpp b/src/libutil/thread.cpp
              int oldNThreads = size();
              if (oldNThreads
 diff -ru a/src/libutil/ustring.cpp b/src/libutil/ustring.cpp
---- a/src/libutil/ustring.cpp	2026-11-02 02:05:47.434648704 +0000
-+++ b/src/libutil/ustring.cpp	2026-11-02 02:05:47.470694781 +0000
-@@ -404,7 +404,8 @@
+diff -ru a/src/libutil/ustring.cpp b/src/libutil/ustring.cpp
+--- a/src/libutil/ustring.cpp
++++ b/src/libutil/ustring.cpp
+@@ -369,6 +369,7 @@ enum {
+ 
+ ustring::TableRep::TableRep(string_view strref, ustring::hash_t hash)
+     : hashed(hash)
++    , hashed64(Strutil::strhash64(strref))
+ {
+     length = strref.length();
+     memcpy((char*)c_str(), strref.data(), length);
+@@ -404,7 +405,8 @@ ustring::TableRep::TableRep(string_view strref, ustring::hash_t hash)
      OIIO_DASSERT(str.c_str() == c_str() && str.size() == length);
      return;
  

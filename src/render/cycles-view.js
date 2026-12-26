@@ -12,6 +12,7 @@ import { report } from '../windowmanager/wm-reports.js';
 import { cyclesModule, sceneEngine } from './cycles.js';
 import { compilingKernels } from './cycles-webgpu/device.js';
 import { onDenoiserArrived } from './oidn-page.js';
+import { whenShadersLoad } from './osl.js';
 
 const SHADER = 'bylonderCyclesView';
 Effect.ShadersStore[`${SHADER}FragmentShader`] = `
@@ -77,8 +78,9 @@ export function registerCyclesView({ world, scene, views, wake }) {
     view.onCPU = true;
     restart(view);
   }
-  // One whose session goes on without the denoiser may have rendered its last sample.
-  const unheard = onDenoiserArrived(() => shown.forEach(restart));
+  // One whose session goes on without the denoiser may have rendered its last sample, and one that began without Open
+  // Shading Language shades without it.
+  const unheard = [onDenoiserArrived, whenShadersLoad].map((when) => when(() => shown.forEach(restart)));
 
   // The image right before the display transform, again after the camera's pipeline builds its post processes anew.
   function place(view, camera) {
@@ -151,7 +153,7 @@ export function registerCyclesView({ world, scene, views, wake }) {
 
   return () => {
     clearInterval(poll);
-    unheard();
+    unheard.forEach((stop) => stop());
     scene.onBeforeCameraRenderObservable.remove(observer);
     for (const view of shown.values()) leave(view);
     plain?.dispose();

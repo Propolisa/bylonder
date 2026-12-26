@@ -350,6 +350,10 @@ class WebGPUDevice : public GPUDevice {
       send("\"op\":\"denoiser\"");
       return true;
     }
+    if (kernel_features & KERNEL_FEATURE_OSL_CAMERA) {
+      set_error("WebGPU: a Custom camera is an Open Shading Language shader, which only the CPU runs");
+      return false;
+    }
     string names;
     for (int kernel = 0; kernel < DEVICE_KERNEL_NUM; kernel++) {
       if (kernel_used(DeviceKernel(kernel), kernel_features)) {

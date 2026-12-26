@@ -7,6 +7,7 @@ import { report, subscribeReports } from "./windowmanager/wm-reports.js";
 import { catchErrors } from "./windowmanager/wm-errors.js";
 import { loadCycles, sceneEngine } from "./render/cycles.js";
 import { registerCyclesPreferences } from "./render/cycles-panels.js";
+import { whenShadersLoad } from "./render/osl.js";
 import { syncLightDirections } from "./runtime/object-transform.js";
 import { appObserver, projectObserving } from "./runtime/app-observers.js";
 import { createLookdevSpheres } from "./draw/lookdev-spheres.js";
@@ -665,6 +666,8 @@ registerBehaviorTypes({
 // Render properties > Bake > Lightmaps (Cycles' panel, once Cycles is loaded).
 registerBakeLightmaps({ icon: bylonderIcon(), blender: () => world.mainSync.blender, changed: () => { world.mainSync.view(); commit(); refreshUI(); } });
 registerCyclesView({ world, scene, views: viewports, wake: () => views.wake() });
+// Script nodes and Custom cameras whose shaders waited for Open Shading Language.
+whenShadersLoad((updated) => { if (updated) { world.mainSync.view(); commit(); refreshUI(); } });
 // WebGPU's render pipelines arrive asynchronously (overrides/webgpu/async-pipelines.js): the views draw again with them.
 waitWhileMade(scene);
 engine.onPipelinesReadyObservable?.add(() => { world.renderSettings.resetFilms(); views.wake(); });

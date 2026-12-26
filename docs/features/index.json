@@ -292,12 +292,13 @@
   "id": "cycles",
   "title": "Cycles",
   "summary": "Blender's own Cycles path tracer in the page, for Render Image, Render Animation and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.",
-  "expect": "The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the page's processors or, with Use GPU and in the 3D View, on the GPU. Denoising on the processors takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.",
+  "expect": "The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the page's processors or, with Use GPU and in the 3D View, on the GPU. Denoising on the processors takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why. Open Shading Language, with Script nodes and Custom cameras, runs on the CPU, as in Blender.",
   "blender_version": "5.2.3",
   "blender_manual": [
    "https://docs.blender.org/manual/en/5.2/render/cycles/index.html",
    "https://docs.blender.org/manual/en/5.2/render/cycles/render_settings/sampling.html",
-   "https://docs.blender.org/manual/en/5.2/render/output/render_output.html"
+   "https://docs.blender.org/manual/en/5.2/render/output/render_output.html",
+   "https://docs.blender.org/manual/en/5.2/render/shader_nodes/osl.html"
   ],
   "example": "rendering",
   "thumbnail": "cycles/thumbnail.png",
@@ -309,7 +310,8 @@
    "cycles/denoise.png",
    "cycles/render-animation.png",
    "cycles/viewport.gif",
-   "cycles/viewport.png"
+   "cycles/viewport.png",
+   "cycles/script-node.png"
   ],
   "ui": [
    "PROPERTIES",
@@ -318,10 +320,14 @@
    "CYCLES_RENDER_PT_sampling_viewport",
    "CYCLES_RENDER_PT_sampling_viewport_denoise",
    "CYCLES_RENDER_PT_sampling_render_denoise",
-   "USERPREF_PT_system_cycles_devices"
+   "USERPREF_PT_system_cycles_devices",
+   "CYCLES_CAMERA_PT_lens_custom_parameters",
+   "TEXT_MT_templates_osl"
   ],
   "operators": [
-   "render.render"
+   "render.render",
+   "node.shader_script_update",
+   "object.camera_custom_update"
   ],
   "code": [
    "src/render/cycles.js",
@@ -342,7 +348,10 @@
    "tools/blender-port/wasm/cycles-view.cc",
    "tools/blender-port/cycles-webgpu/build.mjs",
    "tools/blender-port/deps/oidn.sh",
-   "tools/blender-port/deps/oidn/webgpu/webgpu_engine.cpp"
+   "tools/blender-port/deps/oidn/webgpu/webgpu_engine.cpp",
+   "src/render/osl.js",
+   "tools/blender-port/wasm/cycles-osl.cc",
+   "tools/blender-port/deps/osl.sh"
   ],
   "tests": [
    "tests/cycles-wasm.test.js",
@@ -358,8 +367,10 @@
    "On the GPU the denoiser takes 255 to 510 MB of its memory at 1920 x 1080 beside the scene. Where the browser refuses it, or the GPU is lost, the processors denoise, and the Info editor says why. A render that is cancelled is not denoised.",
    "Denoising on the processors takes 4 to 6 times as long as on the desktop. At 960 x 540 on 4 threads, desktop Blender and Bylonder take 2.0 and 12.3 s with Blender's defaults for renders (Quality High), 1.1 and 4.9 s on Balanced, 0.9 and 3.8 s on Fast, and 0.4 and 1.5 s for the 3D View's defaults.",
    "A render that cannot fetch the denoiser or its weights, or has no memory for it, finishes undenoised, and the Info editor says so. The 3D View shows its image undenoised while it fetches them.",
-   "No Open Shading Language, no path guiding and no NanoVDB volumes yet, on either device.",
+   "No path guiding and no NanoVDB volumes yet, on either device.",
    "OpenEXR textures that store luminance and chroma (Y, RY, BY) render magenta; those with RGB channels are read.",
+   "Open Shading Language is for the CPU, as in Blender without OptiX. With Device on GPU Compute its option hides and a Script node does nothing; a scene with a Custom camera goes on the CPU with a message. It takes longer than Cycles' own shading, Window Light 31% here and 16% on the desktop.",
+   "A shader may use 1 MB of memory for its variables (Blender 2 MB) and arrays of a million values. One whose loops go round more than 16 million times, or for 5 seconds, or take 128 MB counts as endless. Such a shader renders black, with a message in the Info editor. `transformc` to Filmic and AgX needs Blender's color management files: a script that renders before the page has them gets a message that names the space.",
    "Cycles renders three 3D Views at a time; more in Rendered shading are drawn as with EEVEE until one leaves it.",
    "A mesh a project's code builds shows in the 3D Views' Cycles as it was when it came or got its geometry; vertices the code moves in place show the next time the view turns to Rendered shading.",
    "Render Animation renders each frame with Blender's render operator, so render_init and render_complete handlers run for every frame, and it gives one file, not files at the output path; a ZIP of images holds at most 4 GB. With Stereoscopy images hold every view, a video the first one. The 3D Views keep their image until it is done.",
@@ -371,14 +382,14 @@
   "example_title": "Window Light",
   "coverage": {
    "operators": {
-    "supported": 1,
+    "supported": 4,
     "own": 2,
-    "total": 3
+    "total": 6
    },
    "ui": {
-    "supported": 5,
+    "supported": 7,
     "own": 0,
-    "total": 6
+    "total": 8
    }
   }
  },

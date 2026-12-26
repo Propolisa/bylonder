@@ -10,6 +10,7 @@ import { pointerStruct, structFind } from '../python/bpy_rna.js';
 import { showBlenderPanels } from './cycles-panels.js';
 import { startWebGPUDevice } from './cycles-webgpu/device.js';
 import { denoiserReady } from './oidn-page.js';
+import './osl.js';
 import { report } from '../windowmanager/wm-reports.js';
 
 const MODULE = new URL('../bmesh/cycles.wasm', import.meta.url);

@@ -1,0 +1,589 @@
+diff --git a/src/include/OSL/encodedtypes.h b/src/include/OSL/encodedtypes.h
+index 8c26367..7b31735 100644
+--- a/src/include/OSL/encodedtypes.h
++++ b/src/include/OSL/encodedtypes.h
+@@ -117,7 +117,7 @@ template<> struct TypeEncoder<int64_t> {
+ 
+ // On macOS 10.+ ptrdiff_t is a long, but on linux this
+ // specialization would conflict with int64_t
+-#if defined(__APPLE__) && defined(__MACH__)
++#if (defined(__APPLE__) && defined(__MACH__)) || defined(__wasm32__)
+ template<> struct TypeEncoder<ptrdiff_t> {
+     using DataType                     = int64_t;
+     static constexpr EncodedType value = EncodedType::kInt64;
+diff --git a/src/liboslcomp/oslcomp.cpp b/src/liboslcomp/oslcomp.cpp
+index f978dd1..ae9cd04 100644
+--- a/src/liboslcomp/oslcomp.cpp
++++ b/src/liboslcomp/oslcomp.cpp
+@@ -18,23 +18,6 @@
+ #include <OpenImageIO/sysutil.h>
+ #include <OpenImageIO/thread.h>
+ 
+-#if !defined(__STDC_CONSTANT_MACROS)
+-#    define __STDC_CONSTANT_MACROS 1
+-#endif
+-#include <clang/Basic/TargetInfo.h>
+-#include <clang/Frontend/CompilerInstance.h>
+-#include <clang/Frontend/TextDiagnosticPrinter.h>
+-#include <clang/Frontend/Utils.h>
+-#include <clang/Lex/PreprocessorOptions.h>
+-#if OSL_LLVM_VERSION < 160
+-#    include <llvm/Support/Host.h>
+-#else
+-#    include <llvm/TargetParser/Host.h>
+-#endif
+-#include <llvm/Support/MemoryBuffer.h>
+-#include <llvm/Support/ToolOutputFile.h>
+-#include <llvm/Support/raw_ostream.h>
+-
+ 
+ OSL_NAMESPACE_BEGIN
+ 
+@@ -139,135 +122,6 @@ OSLCompilerImpl::preprocess_file(const std::string& filename,
+ 
+ 
+ 
+-bool
+-OSLCompilerImpl::preprocess_buffer(const std::string& buffer,
+-                                   const std::string& filename,
+-                                   const std::string& stdoslpath,
+-                                   const std::vector<std::string>& defines,
+-                                   const std::vector<std::string>& includepaths,
+-                                   std::string& result)
+-{
+-    using OIIO::Strutil::fmt::format;
+-    std::string instring;
+-    if (!stdoslpath.empty()) {
+-        instring = format("#include \"{}\"\n",
+-                          OIIO::Strutil::escape_chars(stdoslpath));
+-        // Note: because we're turning this from a regular string into a
+-        // double-quoted string injected into the OSL parse stream, we need
+-        // to fully escape any backslashes used in Windows file paths. We
+-        // don't want "c:\path\to\new\osl" to be interpreted as
+-        // "c:\path<tab>o<newline>ew\osl" !
+-    } else {
+-        instring = "\n";
+-    }
+-    instring += buffer;
+-    std::unique_ptr<llvm::MemoryBuffer> mbuf(
+-        llvm::MemoryBuffer::getMemBuffer(instring, filename));
+-
+-    clang::CompilerInstance inst;
+-
+-    // Set up error capture for the preprocessor
+-    std::string preproc_errors;
+-    llvm::raw_string_ostream errstream(preproc_errors);
+-    clang::DiagnosticOptions* diagOptions = new clang::DiagnosticOptions();
+-    clang::TextDiagnosticPrinter* diagPrinter
+-#if OSL_LLVM_VERSION < 210
+-        = new clang::TextDiagnosticPrinter(errstream, diagOptions);
+-#else
+-        = new clang::TextDiagnosticPrinter(errstream, *diagOptions);
+-#endif
+-    llvm::IntrusiveRefCntPtr<clang::DiagnosticIDs> diagIDs(
+-        new clang::DiagnosticIDs);
+-    clang::DiagnosticsEngine* diagEngine
+-#if OSL_LLVM_VERSION < 210
+-        = new clang::DiagnosticsEngine(diagIDs, diagOptions, diagPrinter);
+-#else
+-        = new clang::DiagnosticsEngine(diagIDs, *diagOptions, diagPrinter);
+-#endif
+-    inst.setDiagnostics(diagEngine);
+-
+-    const std::shared_ptr<clang::TargetOptions> targetopts
+-        = std::make_shared<clang::TargetOptions>(inst.getTargetOpts());
+-    targetopts->Triple = llvm::sys::getDefaultTargetTriple();
+-    clang::TargetInfo* target
+-#if OSL_LLVM_VERSION < 210
+-        = clang::TargetInfo::CreateTargetInfo(inst.getDiagnostics(),
+-                                              targetopts);
+-#else
+-        = clang::TargetInfo::CreateTargetInfo(inst.getDiagnostics(),
+-                                              *targetopts);
+-#endif
+-
+-    inst.setTarget(target);
+-
+-    inst.createFileManager();
+-#if OSL_LLVM_VERSION >= 220
+-    inst.createSourceManager();
+-#else
+-    inst.createSourceManager(inst.getFileManager());
+-#endif
+-    clang::SourceManager& sm = inst.getSourceManager();
+-    sm.setMainFileID(sm.createFileID(std::move(mbuf), clang::SrcMgr::C_User));
+-
+-    inst.getPreprocessorOutputOpts().ShowCPP               = 1;
+-    inst.getPreprocessorOutputOpts().ShowMacros            = 0;
+-    inst.getPreprocessorOutputOpts().ShowComments          = 0;
+-    inst.getPreprocessorOutputOpts().ShowLineMarkers       = 1;
+-    inst.getPreprocessorOutputOpts().ShowMacroComments     = 0;
+-    inst.getPreprocessorOutputOpts().ShowIncludeDirectives = 0;
+-
+-    clang::HeaderSearchOptions& headerOpts = inst.getHeaderSearchOpts();
+-    headerOpts.UseBuiltinIncludes          = 0;
+-    headerOpts.UseStandardSystemIncludes   = 0;
+-    headerOpts.UseStandardCXXIncludes      = 0;
+-    // headerOpts.Verbose = 1;
+-    std::string directory = OIIO::Filesystem::parent_path(filename);
+-    if (directory.empty())
+-        directory = OIIO::Filesystem::current_path();
+-    headerOpts.AddPath(directory, clang::frontend::Angled, false, true);
+-    for (auto&& inc : includepaths) {
+-        headerOpts.AddPath(inc, clang::frontend::Angled,
+-                           false /* not a framework */,
+-                           true /* ignore sys root */);
+-    }
+-
+-    clang::PreprocessorOptions& preprocOpts = inst.getPreprocessorOpts();
+-    preprocOpts.UsePredefines               = 0;
+-    preprocOpts.addMacroDef(
+-        format("OSL_VERSION_MAJOR={}", OSL_LIBRARY_VERSION_MAJOR));
+-    preprocOpts.addMacroDef(
+-        format("OSL_VERSION_MINOR={}", OSL_LIBRARY_VERSION_MINOR));
+-    preprocOpts.addMacroDef(
+-        format("OSL_VERSION_PATCH={}", OSL_LIBRARY_VERSION_PATCH));
+-    preprocOpts.addMacroDef(format("OSL_VERSION={}", OSL_LIBRARY_VERSION_CODE));
+-    for (auto&& d : defines) {
+-        if (d[1] == 'D')
+-            preprocOpts.addMacroDef(d.c_str() + 2);
+-        else if (d[1] == 'U')
+-            preprocOpts.addMacroUndef(d.c_str() + 2);
+-    }
+-
+-    inst.getLangOpts().LineComment = 1;
+-    inst.createPreprocessor(clang::TU_Prefix);
+-
+-    llvm::raw_string_ostream ostream(result);
+-    diagPrinter->BeginSourceFile(inst.getLangOpts(), &inst.getPreprocessor());
+-    clang::DoPrintPreprocessedInput(inst.getPreprocessor(), &ostream,
+-                                    inst.getPreprocessorOutputOpts());
+-    diagPrinter->EndSourceFile();
+-
+-    if (preproc_errors.size()) {
+-        while (preproc_errors.size()
+-               && preproc_errors[preproc_errors.size() - 1] == '\n')
+-            preproc_errors.erase(preproc_errors.size() - 1);
+-        errorfmt(ustring(), -1, "{}", preproc_errors);
+-        return false;
+-    }
+-    return true;
+-}
+-
+-
+-
+ void
+ OSLCompilerImpl::read_compile_options(const std::vector<std::string>& options,
+                                       std::vector<std::string>& defines,
+diff --git a/src/liboslcomp/osllex.l b/src/liboslcomp/osllex.l
+index da2650d..3acb1af 100644
+--- a/src/liboslcomp/osllex.l
++++ b/src/liboslcomp/osllex.l
+@@ -357,7 +357,7 @@ preprocess (const char *str, OSLCompilerImpl* oslcompiler, YYLTYPE* yyloc_param)
+                 // Make it relative to the working directory, so error output
+                 // isn't hugely cluttered (and also to make the preprocessor's
+                 // error output match the standard cpp.
+-                if (filename.find (oslcompiler->cwd()) == 0) {
++                if (oslcompiler->cwd() != "/" && filename.find (oslcompiler->cwd()) == 0) {
+                     filename.erase (0, oslcompiler->cwd().size());
+                     if (filename.size() &&
+                         (filename[0] == '/' || filename[0] == '\\'))
+@@ -365,16 +365,6 @@ preprocess (const char *str, OSLCompilerImpl* oslcompiler, YYLTYPE* yyloc_param)
+                 }
+                 ustring ufilename(filename);
+                 oslcompiler->filename (ufilename);
+-                // TODO: We no longer use Boost Wave, so verify if the
+-                // workaround below is still needed ..
+-                // Spooky workaround for Boost Wave bug: force_include
+-                // is broken and doesn't give us the right lines/files, so
+-                // instead we forcefully insert a '#include "stdosl.h"' into
+-                // the stream ourselves, but this in turn makes the rest
+-                // of the main file all have line counts one line off!
+-                // So we fix it here, ugh.
+-                if (ufilename == oslcompiler->main_filename())
+-                    --line;
+             }
+             oslcompiler->lineno (line);
+         } else {
+diff --git a/src/liboslexec/backendllvm.cpp b/src/liboslexec/backendllvm.cpp
+index 161ec85..ec93a2f 100644
+--- a/src/liboslexec/backendllvm.cpp
++++ b/src/liboslexec/backendllvm.cpp
+@@ -96,6 +96,8 @@ BackendLLVM::llvm_pass_type(const TypeSpec& typespec)
+         lt = (llvm::Type*)ll.type_void_ptr();
+     else if (t == TypeDesc::LONGLONG)
+         lt = ll.type_longlong();
++    else if (t == TypeDesc::UINT32)
++        lt = ll.type_ustring();
+     else if (t == OSL::TypeUInt64)
+         lt = ll.type_int64();  //LLVM does not recognize signed bits
+     else {
+diff --git a/src/liboslexec/backendllvm.h b/src/liboslexec/backendllvm.h
+index ed5f4fd..881fd81 100644
+--- a/src/liboslexec/backendllvm.h
++++ b/src/liboslexec/backendllvm.h
+@@ -142,7 +142,7 @@ public:
+ 
+     llvm::Value* llvm_const_hash(ustring str)
+     {
+-        return ll.constant64((uint64_t)str.hash());
++        return ll.constant(str);
+     }
+ 
+     /// Legacy version
+diff --git a/src/liboslexec/constfold.cpp b/src/liboslexec/constfold.cpp
+index bc3364a..7b0cb50 100644
+--- a/src/liboslexec/constfold.cpp
++++ b/src/liboslexec/constfold.cpp
+@@ -1448,7 +1448,7 @@ DECLFOLDER(constfold_regex_search)
+         OSL_DASSERT(Subj.typespec().is_string() && Reg.typespec().is_string());
+         ustring s(Subj.get_string());
+         ustring r(Reg.get_string());
+-        std::regex reg(r.string());
++        const std::regex& reg(rop.shadingcontext()->find_regex(r));
+         int result = std::regex_search(s.string(), reg);
+         int cind   = rop.add_constant(result);
+         rop.turn_into_assign(op, cind, "const fold regex_search");
+diff --git a/src/liboslexec/context.cpp b/src/liboslexec/context.cpp
+index 2939ad0..1eefbe8 100644
+--- a/src/liboslexec/context.cpp
++++ b/src/liboslexec/context.cpp
+@@ -21,6 +21,8 @@
+ #include <OSL/wide.h>
+ 
+ #include "oslexec_pvt.h"
++#include "guard.h"
++#include "jit.h"
+ 
+ OSL_NAMESPACE_BEGIN
+ 
+@@ -109,8 +111,9 @@ ShadingContext::execute_init(ShaderGroup& sgroup, int threadindex,
+             shadingsys().optimize_group(sgroup, this, true /*do_jit*/);
+             if (shadingsys().m_greedyjit
+                 && shadingsys().m_groups_to_compile_count) {
+-                // If we are greedily JITing, optimize/JIT everything now
+-                shadingsys().optimize_all_groups();
++                // If we are greedily JITing, optimize/JIT everything now, in
++                // this thread: a page has few to start.
++                shadingsys().optimize_all_groups(1);
+             }
+             restoreFromJit(restore_state);
+         }
+@@ -155,6 +158,7 @@ ShadingContext::execute_init(ShaderGroup& sgroup, int threadindex,
+         ssg.thread_index        = threadindex;
+         ssg.shade_index         = shadeindex;
+         //TODO: Possible remove shadeindex from run_func
++        jit_ready();
+         run_func(&ssg, m_heap.get(), userdata_base_ptr, output_base_ptr,
+                  shadeindex, sgroup.interactive_arena_ptr());
+     }
+@@ -183,6 +187,7 @@ ShadingContext::execute_layer(int threadindex, int shadeindex,
+     if (!run_func)
+         return false;
+ 
++    jit_ready();
+     run_func(&ssg, m_heap.get(), userdata_base_ptr, output_base_ptr, shadeindex,
+              group()->interactive_arena_ptr());
+ 
+@@ -237,10 +242,14 @@ ShadingContext::execute(ShaderGroup& sgroup, int threadindex, int shadeindex,
+     }
+ 
+     bool result = true;
++    loops_start();
++    const std::string stopped = guarded([&] {
+     while (1) {
+         if (!execute_init(sgroup, threadindex, shadeindex, ssg,
+-                          userdata_base_ptr, output_base_ptr, run))
+-            return false;
++                          userdata_base_ptr, output_base_ptr, run)) {
++            result = false;
++            return;
++        }
+         if (run && n)
+             execute_layer(threadindex, shadeindex, ssg, userdata_base_ptr,
+                           output_base_ptr, group()->nlayers() - 1);
+@@ -255,6 +264,17 @@ ShadingContext::execute(ShaderGroup& sgroup, int threadindex, int shadeindex,
+             ssg.Ci = NULL;
+         }
+     }
++    });
++    if (!stopped.empty()) {
++        if (stopped != CANCELLED) {
++            // It would stop again at every point.
++            sgroup.does_nothing(true);
++            errorfmt("Shader group \"{}\" stopped: {}", sgroup.name(), stopped);
++        }
++        execute_cleanup();
++        ssg.Ci = nullptr;
++        return false;
++    }
+     return result;
+ }
+ 
+@@ -637,7 +657,13 @@ ShadingContext::find_regex(ustring r)
+     if (found != m_regex_map.end())
+         return *found->second;
+     // otherwise, it wasn't found, add it
+-    m_regex_map[r].reset(new std::regex(r.c_str()));
++    const std::string stopped = guarded(
++        [&] { m_regex_map[r].reset(new std::regex(r.c_str())); });
++    if (!stopped.empty()) {
++        errorfmt("\"{}\" is not a regular expression", r);
++        // One that matches nothing.
++        m_regex_map[r].reset(new std::regex("(?!)"));
++    }
+     m_shadingsys.m_stat_regexes += 1;
+     // std::cerr << "Made new regex for " << r << "\n";
+     return *m_regex_map[r];
+diff --git a/src/liboslexec/dictionary.cpp b/src/liboslexec/dictionary.cpp
+index 9335592..c8c691e 100644
+--- a/src/liboslexec/dictionary.cpp
++++ b/src/liboslexec/dictionary.cpp
+@@ -19,6 +19,7 @@ namespace pugi = OIIO::pugi;
+ 
+ 
+ #include "oslexec_pvt.h"
++#include "guard.h"
+ #include <OSL/fmt_util.h>
+ 
+ OSL_NAMESPACE_BEGIN
+@@ -205,17 +206,16 @@ Dictionary::dict_find(ExecContextPtr ec, ustring dictionaryname, ustring query)
+     // Query was not found.  Do the expensive lookup and cache it
+     pugi::xpath_node_set matches;
+ 
+-    try {
+-        matches = doc->select_nodes(query.c_str());
+-    } catch (const pugi::xpath_exception& e) {
++    const std::string stopped = guarded([&] { matches = doc->select_nodes(query.c_str()); });
++    if (!stopped.empty()) {
+         // Batched case doesn't support error customization yet,
+         // so continue to report through the context when ec is null
+         if (ec == nullptr) {
+             m_context->errorfmt("Invalid dict_find query '{}': {}", query,
+-                                e.what());
++                                "it is not an XPath query");
+         } else {
+             OSL::errorfmt(ec, "Invalid dict_find query '{}': {}", query,
+-                          e.what());
++                          "it is not an XPath query");
+         }
+         return 0;
+     }
+@@ -258,17 +258,16 @@ Dictionary::dict_find(ExecContextPtr ec, int nodeID, ustring query)
+ 
+     // Query was not found.  Do the expensive lookup and cache it
+     pugi::xpath_node_set matches;
+-    try {
+-        matches = m_nodes[nodeID].node.select_nodes(query.c_str());
+-    } catch (const pugi::xpath_exception& e) {
++    const std::string stopped = guarded([&] { matches = m_nodes[nodeID].node.select_nodes(query.c_str()); });
++    if (!stopped.empty()) {
+         // Batched case doesn't support error customization yet,
+         // so continue to report through the context when ec is null
+         if (ec == nullptr) {
+             m_context->errorfmt("Invalid dict_find query '{}': {}", query,
+-                                e.what());
++                                "it is not an XPath query");
+         } else {
+             OSL::errorfmt(ec, "Invalid dict_find query '{}': {}", query,
+-                          e.what());
++                          "it is not an XPath query");
+         }
+         return 0;
+     }
+diff --git a/src/liboslexec/instance.cpp b/src/liboslexec/instance.cpp
+index e18db60..98986e5 100644
+--- a/src/liboslexec/instance.cpp
++++ b/src/liboslexec/instance.cpp
+@@ -10,6 +10,7 @@
+ #include <OpenImageIO/strutil.h>
+ 
+ #include "oslexec_pvt.h"
++#include "jit.h"
+ 
+ 
+ OSL_NAMESPACE_BEGIN
+@@ -764,6 +765,9 @@ ShaderGroup::~ShaderGroup()
+     }
+ #endif
+ 
++    if (m_llvm_compiled_init)
++        jit_remove((void*)m_llvm_compiled_init);
++
+     // Free any GPU memory associated with this group
+     if (m_device_interactive_arena)
+         shadingsys().renderer()->device_free(
+diff --git a/src/liboslexec/llvm_gen.cpp b/src/liboslexec/llvm_gen.cpp
+index 3b9e788..ff77a47 100644
+--- a/src/liboslexec/llvm_gen.cpp
++++ b/src/liboslexec/llvm_gen.cpp
+@@ -3576,7 +3576,7 @@ LLVMGEN(llvm_gen_getmessage)
+     llvm::Value* args[9];
+     args[0] = rop.sg_void_ptr();
+     args[1] = has_source ? rop.llvm_load_value(Source)
+-                         : rop.ll.constant64(uint64_t(ustring().hash()));
++                         : rop.ll.constant(ustring());
+     args[2] = rop.llvm_load_value(Name);
+ 
+     if (Data.typespec().is_closure_based()) {
+@@ -3968,7 +3968,7 @@ LLVMGEN(llvm_gen_pointcloud_search)
+     int nattrs = (op.nargs() - attr_arg_offset) / 2;
+ 
+     // Generate local space for the names/types/values arrays
+-    llvm::Value* names  = rop.ll.op_alloca(rop.ll.type_int64(), nattrs);
++    llvm::Value* names  = rop.ll.op_alloca(rop.ll.type_ustring(), nattrs);
+     llvm::Value* types  = rop.ll.op_alloca(rop.ll.type_typedesc(), nattrs);
+     llvm::Value* values = rop.ll.op_alloca(rop.ll.type_void_ptr(), nattrs);
+ 
+@@ -4134,7 +4134,7 @@ LLVMGEN(llvm_gen_pointcloud_write)
+     int nattrs = (op.nargs() - 3) / 2;
+ 
+     // Generate local space for the names/types/values arrays
+-    llvm::Value* names  = rop.ll.op_alloca(rop.ll.type_int64(), nattrs);
++    llvm::Value* names  = rop.ll.op_alloca(rop.ll.type_ustring(), nattrs);
+     llvm::Value* types  = rop.ll.op_alloca(rop.ll.type_typedesc(), nattrs);
+     llvm::Value* values = rop.ll.op_alloca(rop.ll.type_void_ptr(), nattrs);
+ 
+diff --git a/src/liboslexec/llvm_instance.cpp b/src/liboslexec/llvm_instance.cpp
+index 209799b..97c29fc 100644
+--- a/src/liboslexec/llvm_instance.cpp
++++ b/src/liboslexec/llvm_instance.cpp
+@@ -20,15 +20,13 @@
+ 
+ #include "oslexec_pvt.h"
+ #include "backendllvm.h"
++#include "guard.h"
+ 
+ #if OSL_USE_OPTIX
+ #    include <llvm/Linker/Linker.h>
+ #endif
+ 
+ // Create external declarations for all built-in funcs we may call from LLVM
+-#define DECL(name, signature) extern "C" void name();
+-#include "builtindecl.h"
+-#undef DECL
+ 
+ 
+ /*
+@@ -176,7 +174,7 @@ initialize_llvm_helper_function_map()
+     if (llvm_helper_function_map_initialized)
+         return;
+ #define DECL(name, signature)                                            \
+-    llvm_helper_function_map[#name] = HelperFuncRecord(signature, name); \
++    llvm_helper_function_map[#name] = HelperFuncRecord(signature, nullptr); \
+     external_function_names.push_back(#name);
+ #include "builtindecl.h"
+ #undef DECL
+@@ -1949,6 +1947,7 @@ BackendLLVM::initialize_llvm_group()
+ }
+ 
+ 
++#if OSL_USE_OPTIX
+ void
+ BackendLLVM::prepare_module_for_cuda_jit()
+ {
+@@ -2069,6 +2068,7 @@ BackendLLVM::prepare_module_for_cuda_jit()
+     }
+ #endif
+ }
++#endif
+ 
+ 
+ 
+@@ -2344,9 +2344,9 @@ BackendLLVM::run()
+ 
+     if (shadingsys().m_max_local_mem_KB
+         && m_llvm_local_mem / 1024 > shadingsys().m_max_local_mem_KB) {
+-        shadingcontext()->errorfmt(
+-            "Shader group \"{}\" needs too much local storage: {} KB",
+-            group().name(), m_llvm_local_mem / 1024);
++        // A thread's stack would overflow without a trap.
++        stop_guarded(fmtformat("it needs too much local storage: {} KB",
++                               m_llvm_local_mem / 1024));
+     }
+ 
+     // The module contains tons of "library" functions that our generated IR
+diff --git a/src/liboslexec/osogram.y b/src/liboslexec/osogram.y
+index b5c0fba..48daae1 100644
+--- a/src/liboslexec/osogram.y
++++ b/src/liboslexec/osogram.y
+@@ -170,6 +170,12 @@ symbol
+                         osoreader->stop_parsing_at_temp_symbols())
+                         YYACCEPT;
+                     TypeSpec typespec = osoreader->current_typespec();
++                    // Its defaults alone could take the module's memory,
++                    // which ends it.
++                    if ($3 > (1 << 20)) {
++                        osoreader->errhandler().errorfmt("Array \"{}\" is too large", $4);
++                        YYABORT;
++                    }
+                     if ($3)
+                         typespec.make_array ($3);
+                     osoreader->symbol ((SymType)$1, typespec, $4);
+diff --git a/src/liboslexec/shadingsys.cpp b/src/liboslexec/shadingsys.cpp
+index 671b396..014c084 100644
+--- a/src/liboslexec/shadingsys.cpp
++++ b/src/liboslexec/shadingsys.cpp
+@@ -13,6 +13,8 @@
+ #include <OSL/fmt_util.h>
+ #include <OSL/genclosure.h>
+ #include "backendllvm.h"
++#include "guard.h"
++#include "host.h"
+ #if OSL_USE_BATCHED
+ #    include "batched_backendllvm.h"
+ #    include <OSL/wide.h>
+@@ -3767,6 +3769,7 @@ ShadingSystemImpl::optimize_group(ShaderGroup& group, ShadingContext* ctx,
+         ctx           = get_context(thread_info);
+         ctx_allocated = true;
+     }
++    const std::string stopped = guarded([&] {
+     if (!group.optimized()) {
+         RuntimeOptimizer rop(*this, group, ctx);
+         rop.run();
+@@ -3864,6 +3867,14 @@ ShadingSystemImpl::optimize_group(ShaderGroup& group, ShadingContext* ctx,
+                                                  lljitter.m_llvm_local_mem);
+         }
+     }
++    });
++    if (!stopped.empty()) {
++        ctx->errorfmt("Shader group \"{}\" does not compile: {}", group.name(),
++                      stopped);
++        group.does_nothing(true);
++        group.m_optimized = true;
++        group.m_jitted    = true;
++    }
+ 
+     if (ctx_allocated) {
+         release_context(ctx);
+@@ -4202,8 +4213,15 @@ OCIOColorSystem::load_transform(ustring fromspace, ustring tospace,
+ {
+     if (fromspace != m_last_colorproc_fromspace
+         || tospace != m_last_colorproc_tospace) {
+-        m_last_colorproc = colorconfig(ss).createColorProcessor(fromspace,
+-                                                                tospace);
++        // Blender's spaces, then OpenImageIO's own: where OpenColorIO does
++        // not know one it throws, which ends a WebAssembly thread built
++        // without exceptions.
++        m_last_colorproc = ccl::osl_color_processor(fromspace.c_str(),
++                                                    tospace.c_str());
++        const OIIO::ColorConfig& config = colorconfig(ss);
++        if (!m_last_colorproc && config.getColorSpaceIndex(fromspace) >= 0
++            && config.getColorSpaceIndex(tospace) >= 0)
++            m_last_colorproc = config.createColorProcessor(fromspace, tospace);
+         m_last_colorproc_fromspace = fromspace;
+         m_last_colorproc_tospace   = tospace;
+     }
+diff --git a/src/liboslexec/typespec.cpp b/src/liboslexec/typespec.cpp
+index 0722585..826ac6e 100644
+--- a/src/liboslexec/typespec.cpp
++++ b/src/liboslexec/typespec.cpp
+@@ -132,7 +132,7 @@ TypeSpec::type_from_code(const char* code, int* advance)
+     case 'n': t = TypeNormal; break;
+     case 'm': t = TypeMatrix; break;
+     case 's': t = TypeString; break;
+-    case 'h': t = OSL::TypeUInt64; break;  // ustringhash_pod
++    case 'h': t = TypeDesc(sizeof(ustringhash_pod) == 8 ? TypeDesc::UINT64 : TypeDesc::UINT32); break;  // ustringhash_pod
+     case 'x': t = TypeDesc(TypeDesc::NONE); break;
+     case 'X': t = TypeDesc(TypeDesc::PTR); break;
+     case 'L': t = TypeDesc(TypeDesc::LONGLONG); break;

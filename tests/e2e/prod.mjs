@@ -211,10 +211,11 @@ try {
   // GitHub Pages sends no isolation headers: the site's service worker adds them, so Blender's module runs on threads.
   await step("cross-origin isolated for Blender's threads", async () => assert.ok(await app.frame().evaluate(() => crossOriginIsolated)));
   // Cycles (render/cycles.js) is fetched when the render engine becomes Cycles, with its denoiser (render/oidn.js), whose
-  // weights are fetched when it first denoises, so the site must serve them.
+  // weights are fetched when it first denoises, and Open Shading Language (render/osl.js) when a scene uses it, so the site
+  // must serve them.
   await step("serves Cycles", async () => {
     const assets = readdirSync(new URL("../../dist/assets/", import.meta.url));
-    for (const name of ["cycles.wasm", "cycles.zip", "cycles-kernels.json", "oidn.wasm", "rt_hdr_calb_cnrm_large.tza"]) {
+    for (const name of ["cycles.wasm", "cycles.zip", "cycles-kernels.json", "oidn.wasm", "osl.wasm", "osl.zip", "rt_hdr_calb_cnrm_large.tza"]) {
       const [base, extension] = name.split(".");
       const built = assets.find((file) => file.startsWith(`${base}-`) && file.endsWith(`.${extension}`));
       assert.ok(built, `${name} is not in the build: run npm run module before npm run build`);
@@ -652,14 +653,18 @@ try {
   // Picking Cycles after a render (whose memory the page then reuses) loads it on every thread (port/side-modules.js),
   // and Properties shows its panels without further input. Render Animation then renders its frames with it, as files of
   // Blender's writer, and leaves the scene at the frame it was. The window shows a transparent film cropped to a region at
-  // its own size, without the frames before it.
+  // its own size, without the frames before it. Open Shading Language is fetched once a render takes it.
   await ownStep("Cycles loads after a render, shows its panels and renders an animation", () => withApp(BOOT, async (opened) => {
-    const result = opened.locator(".render-result");
+    const result = opened.locator(".render-result"), shaders = [];
+    opened.page.on("request", (request) => { const [, kind] = /\/osl-[^/]+\.(wasm|zip)$/.exec(request.url()) ?? []; if (kind) shaders.push(kind); });
+    const renderImage = async (ended) => {
+      await opened.page.click('[data-blender="TOPBAR_MT_render"]');
+      await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
+      await result.locator("[data-status]").filter({ hasText: ended }).waitFor({ timeout: 120000 });
+    };
     // Its size is what leaves memory to reuse; one sample draws it.
     await opened.bylonder((b) => b.world.renderSettings.set("eevee.taaRenderSamples", 1));
-    await opened.page.click('[data-blender="TOPBAR_MT_render"]');
-    await opened.page.getByRole("menuitem", { name: "Render Image" }).click();
-    await result.locator("[data-status]").filter({ hasText: /^(Finished|Render failed)/ }).waitFor({ timeout: 120000 });
+    await renderImage(/^(Finished|Render failed)/);
     await result.locator("[data-close]").click();
     await opened.locator('[role="tab"][aria-label="Render"]').click();
     await opened.locator('[data-blender="RENDER_PT_context"]').getByText("EEVEE", { exact: true }).first().click();
@@ -684,6 +689,13 @@ try {
     });
     assert.deepEqual(shown, [16, 18, false], "the region at its size, empty in the frame that has nothing in it");
     assert.deepEqual(await opened.bylonder((b) => [b.world.animation.time.frame, b.mainScene.frame_current]), [9, 9], "back at its frame");
+    assert.deepEqual(shaders, [], "no Open Shading Language without a scene that uses it");
+    await opened.bylonder((b) => Object.assign(b.mainScene.cycles, { device: "CPU", shading_system: true }));
+    for (let i = 0; i < 2; i++) {
+      await renderImage(/^Finished/);
+      await result.locator("[data-close]").click();
+    }
+    assert.deepEqual(shaders.sort(), ["wasm", "zip"], "fetched once for a render with it");
   }));
 
   // The live demos whose packages are release assets (docs/demos/packages.json): each one's package is in the build and

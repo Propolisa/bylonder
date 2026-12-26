@@ -1,0 +1,125 @@
+diff -ru a/simplecpp.cpp b/simplecpp.cpp
+--- a/simplecpp.cpp	2026-12-26 18:03:52.652954940 +0000
++++ b/simplecpp.cpp	2026-12-26 18:03:52.654590334 +0000
+@@ -543,8 +543,12 @@
+     sizeOfType.clear();
+ }
+ 
++long simplecpp::tokens_left;
++
+ void simplecpp::TokenList::push_back(Token *tok)
+ {
++    if (--tokens_left < 0)
++        throw std::runtime_error("its macros and includes come to too much");
+     if (!frontToken)
+         frontToken = tok;
+     else
+@@ -586,7 +590,8 @@
+ 
+ static bool isNameChar(unsigned char ch)
+ {
+-    return std::isalnum(ch) || ch == '_' || ch == '$';
++    // Letters beyond ASCII too: they may be in a block that is skipped.
++    return std::isalnum(ch) || ch == '_' || ch == '$' || ch >= 0x80;
+ }
+ 
+ static std::string escapeString(const std::string &str)
+@@ -622,19 +627,14 @@
+ 
+ void simplecpp::TokenList::lineDirective(unsigned int fileIndex, unsigned int line, Location *location)
+ {
+-    if (fileIndex != location->fileIndex || line >= location->line) {
+-        location->fileIndex = fileIndex;
+-        location->line = line;
+-        return;
+-    }
+-
+-    if (line + 2 >= location->line) {
+-        location->line = line;
++    // The next line may have the directive's own number, whose tokens would be one line with it.
++    if (fileIndex == location->fileIndex && line < location->line && line + 2 >= location->line) {
+         while (cback()->op != '#')
+             deleteToken(back());
+         deleteToken(back());
+-        return;
+     }
++    location->fileIndex = fileIndex;
++    location->line = line;
+ }
+ 
+ static const std::string COMMENT_END("*/");
+@@ -656,20 +656,6 @@
+         if (!stream.good())
+             break;
+ 
+-        if (ch >= 0x80) {
+-            if (outputList) {
+-                simplecpp::Output err(files);
+-                err.type = simplecpp::Output::UNHANDLED_CHAR_ERROR;
+-                err.location = location;
+-                std::ostringstream s;
+-                s << static_cast<int>(ch);
+-                err.msg = "The code contains unhandled character(s) (character code=" + s.str() + "). Neither unicode nor extended ascii is supported.";
+-                outputList->push_back(err);
+-            }
+-            clear();
+-            return;
+-        }
+-
+         if (ch == '\n') {
+             if (cback() && cback()->op == '\\') {
+                 if (location.col > cback()->location.col + 1U)
+@@ -873,9 +859,6 @@
+             }
+ 
+             currentToken = readUntil(stream,location,ch,ch,outputList);
+-            if (currentToken.size() < 2U)
+-                // Error is reported by readUntil()
+-                return;
+ 
+             std::string s = currentToken;
+             std::string::size_type pos;
+@@ -911,8 +894,6 @@
+             const Token * const llTok = lastLineTok();
+             if (llTok && llTok->op == '#' && llTok->next && llTok->next->str() == "include") {
+                 currentToken = readUntil(stream, location, '<', '>', outputList);
+-                if (currentToken.size() < 2U)
+-                    return;
+             }
+         }
+ 
+@@ -1390,16 +1371,11 @@
+         }
+     }
+ 
+-    if (!stream.good() || ch != end) {
+-        clear();
+-        if (outputList) {
+-            Output err(files);
+-            err.type = Output::SYNTAX_ERROR;
+-            err.location = location;
+-            err.msg = std::string("No pair for character (") + start + "). Can't process file. File is either invalid or unicode, which is currently not supported.";
+-            outputList->push_back(err);
+-        }
+-        return "";
++    // Without its pair it is one token to the end of its line: that may be in a block that is skipped.
++    if (ch != end && ret.size() > 1U) {
++        ret.erase(ret.size() - 1U);
++        if (ch == '\r' || ch == '\n')
++            stream.ungetChar();
+     }
+ 
+     return ret;
+diff -ru a/simplecpp.h b/simplecpp.h
+--- a/simplecpp.h	2026-12-26 18:03:52.653373724 +0000
++++ b/simplecpp.h	2026-12-26 18:03:52.650572743 +0000
+@@ -209,6 +209,9 @@
+ 
+     typedef std::list<Output> OutputList;
+ 
++    /** How many tokens lists may still take: macros and includes can multiply them without end. */
++    SIMPLECPP_LIB extern long tokens_left;
++
+     /** List of tokens. */
+     class SIMPLECPP_LIB TokenList {
+     public:
