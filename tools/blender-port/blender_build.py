@@ -613,7 +613,8 @@ PYTHON_EXCLUDED = re.compile(r'^(test|idlelib|tkinter|turtledemo|ensurepip|lib2t
 # transpiled tree's), its core add-ons and presets; and Bylonder's startup script (python/startup).
 # Blender's scripts by the zip that ships them and their place in it: its startup packages as modules (the tree registers
 # the interface), and its core add-ons (glTF, FBX, BVH, SVG, ...) in their own zip.
-SCRIPT_ZIPS = {'scripts.zip': {'modules': 'modules', 'startup': 'modules', 'presets': 'presets'}, 'addons.zip': {'addons_core': 'addons_core'}}
+SCRIPT_ZIPS = {'scripts.zip': {'modules': 'modules', 'startup': 'modules', 'presets': 'presets', **{f'templates_{kind}': f'templates_{kind}' for kind in ('py', 'toml')}},
+               'addons.zip': {'addons_core': 'addons_core'}}
 
 
 def python_files(out, tree, deps):

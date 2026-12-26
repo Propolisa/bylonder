@@ -193,6 +193,8 @@ const { categories } = view.inContext(RGN_TYPE_UI, (C) => regionPanels(C));
 assert.ok(categories.includes('Test'), "a panel CPython registered is one of the sidebar's tabs");
 assert.ok(JSON.stringify(view.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, 'VIEW3D_MT_add'))).includes('Hello from CPython'),
   "a function CPython appended to the transpiled tree's Add menu draws in it");
+for (const menu of ['TEXT_MT_templates', 'TEXT_MT_templates_py'])
+  assert.doesNotMatch(JSON.stringify(view.inContext(RGN_TYPE_WINDOW, (C) => menuTree(C, menu))), /Missing Paths/, `${menu} lists Blender's templates`);
 window.event('pointermove', [400, 400]);
 press('KeyH', 'h', ['ctrl', 'shift']);
 assert.equal(hello(), 1, "the add-on keymap item runs CPython's operator through Blender's window manager");
