@@ -70,6 +70,9 @@ jobs:
       # Chrome); apt is only tried, since its mirrors fail at times and failed this step on every retry.
       - run: for i in 1 2 3; do npx playwright install chromium && exit 0; sleep 30; done; exit 1
       - run: npx playwright install-deps chromium || echo "apt failed; using the runner image's libraries"
+      # Mesa, which Chromium draws with here (tests/e2e/tools.mjs GL_ARGS): its own software renderer is slower, and at
+      # times stops for good, and its pages with it. Without it the checks go on with that one.
+      - run: for i in 1 2 3; do sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri && exit 0; sudo apt-get update || true; sleep 10; done; echo "apt failed; using Chromium's own renderer"
       - run: npm run module
       # Files Babylon loads from its CDNs, served by the app (scripts/babylon-assets.mjs), pinned by hash; npm test
       # fetches them first, as the WebGPU shader tests compile with them.
