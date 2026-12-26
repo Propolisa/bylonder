@@ -214,8 +214,18 @@ async function processes(browser) {
   }));
   const before = threads();
   await after(1000);
-  return [...threads()].map(([name, { state, ticks }]) => ({ name, state, ms: 10 * (ticks - (before.get(name)?.ticks ?? ticks)) }))
-    .filter(({ name, ms }) => ms > 50 || name.endsWith("(main)")).sort((a, b) => b.ms - a.ms).slice(0, 20).map(({ name, state, ms }) => `${name}: ${state}, ${ms} ms`).join("; ");
+  const used = [...threads()].map(([name, { state, ticks }]) => ({ name, state, ms: 10 * (ticks - (before.get(name)?.ticks ?? ticks)) }));
+  const busy = used.filter(({ name, ms }) => ms > 50 || name.endsWith("(main)")).sort((a, b) => b.ms - a.ms).slice(0, 20).map(({ name, state, ms }) => `${name}: ${state}, ${ms} ms`).join("; ");
+  return used.some(({ ms }) => ms > 50) ? busy : [busy, ...told.processInfo.filter(({ type }) => /renderer|GPU/i.test(type)).map(waitingIn)].join("\n");
+}
+
+// What each thread of a process that does nothing waits in, by gdb where it may look (GitHub's machines): threads that wait
+// in the same place once, with their number.
+function waitingIn({ type, id }) {
+  const { stdout } = spawnSync("sudo", ["-n", "timeout", "60", "gdb", "-p", String(id), "-batch", "-nx", "-ex", "set print frame-arguments none", "-ex", "thread apply all backtrace 24"], { encoding: "utf8", maxBuffer: 2 ** 26 });
+  const stacks = Map.groupBy((stdout ?? "").split(/\n(?=Thread \d+ )/).slice(1), (thread) =>
+    [...thread.matchAll(/^#\d+ +(?:0x[0-9a-f]+ in )?(.+?) \(.*?\)(?: (?:from|at) (\S+))?/gm)].map(([, name, from]) => `${name}${from ? ` (${basename(from)})` : ""}`).join(" < "));
+  return `${type} ${id} waits in\n${[...stacks].map(([stack, threads]) => `  ${threads.length} x ${/"(.*?)"/.exec(threads[0])?.[1] ?? "thread"}: ${stack.slice(0, 900)}`).join("\n").slice(0, 12000) || "  (gdb tells nothing)"}`;
 }
 
 // What a failed check says of its page: its picture in test-results/, which CI keeps for a failed run, or what a page too
