@@ -40,7 +40,7 @@ function changes() {
 const PERF = /^(src\/(draw|render|runtime|runtimes|blenkernel|nodes|compositor|bmesh|modifiers|editors\/space_view3d)\/|src\/main\.js$|tools\/(blender-port|blender-nodes)\/|package-lock\.json$)/;
 
 // Changes that touch.mjs alone checks: what a finger meets first.
-const TOUCH = /^src\/(editors\/(interface\/(touch|components\/)|screen\/dock)|windowmanager\/wm-(back|event-system)\.js|theme\.css)|^tests\/e2e\/touch\.mjs$/;
+const TOUCH = /^src\/(editors\/(interface\/(touch|components\/)|screen\/dock)|windowmanager\/(input\/|wm-(back|event-system)\.js)|theme\.css)|^tests\/e2e\/touch\.mjs$/;
 
 const full = process.argv.includes('--full');
 const parity = (part) => run(`export parity ${part}`, process.execPath, ['tests/export-parity/matrix.mjs', `--${part}`, ...(full ? [] : ['--changed']), ...(part === 'look' ? ['--prod'] : [])]);

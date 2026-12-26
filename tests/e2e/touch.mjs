@@ -23,13 +23,14 @@ export function fingers(page, show) {
   // Each finger from its start to its end in `steps` moves.
   async function gesture(paths, { steps = 12, hold = 0, interval = 16 } = {}) {
     const at = (t) => paths.map(([[x0, y0], [x1, y1]]) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
-    await send("touchStart", at(0));
+    // Moved by the clock, however late a busy page takes it in: a finger that waited for the page would be a hold.
+    const sent = [send("touchStart", at(0))];
     if (hold) await wait(hold);
     for (let i = 1; i <= steps; i++) {
-      await send("touchMove", at(i / steps));
+      sent.push(send("touchMove", at(i / steps)));
       await wait(interval);
     }
-    await send("touchEnd", []);
+    await Promise.all([...sent, send("touchEnd", [])]);
   }
   return {
     send,
@@ -100,7 +101,9 @@ const checks = {
     const rendered = app.locator('.bl-view3d-header [data-value="RENDERED"]').first();
     const [, y] = await center(header);
     const box = await header.boundingBox();
-    for (let i = 0; !(await rendered.evaluate((el) => { const r = el.getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0; })); i++) {
+    // Whole within the header, which ends before the page does where areas are folded beside it.
+    const shows = async () => { const { x, width } = await rendered.boundingBox(); return x >= box.x && x + width <= box.x + box.width; };
+    for (let i = 0; !(await shows()); i++) {
       assert.ok(i < 10, "drags scroll the header");
       await touch.drag([box.x + box.width - 10, y], [box.x + 10, y]);
       // Until the header's momentum scroll has stopped.
@@ -303,22 +306,29 @@ const checks = {
     const step = async (points) => { await touch.send("touchMove", points); await app.page.waitForTimeout(30); };
     // A finger's drag from 0 to 20 pixels right, then over `distance` more, with a second finger on `soft` from there.
     const readout = app.locator(".bl-value-readout");
+    // The value under a finger at rest: once the region has drawn the field with the readout's text.
+    const shown = async () => {
+      const texts = async () => [await readout.textContent(), (await field.textContent()).trim()];
+      for (let i = 0, [read, text] = await texts(); !read.includes(text); i++, [read, text] = await texts()) {
+        assert.ok(i < 100, `the readout (${read}) shows the field's text (${text})`);
+        await app.page.waitForTimeout(100);
+      }
+      return value();
+    };
     async function drag(distance, soft) {
       await touch.send("touchStart", [[x, y]]);
       for (let dx = 5; dx <= 20; dx += 5) await step([[x + dx, y]]);
       await readout.waitFor();
       const second = soft ? [await center(app.locator(`.bl-value-drag button[aria-label="${soft}"]`))] : [];
       if (soft) await touch.send("touchStart", [[x + 20, y], ...second]);
-      const before = await value();
+      const before = await shown();
       for (let dx = 25; dx <= 20 + distance; dx += 5) await step([[x + dx, y], ...second]);
-      return (await value()) - before;
+      return (await shown()) - before;
     }
     // Once the region has drawn the value again, so the next drag presses the field it shows.
     const end = async () => { await touch.send("touchEnd", []); await readout.waitFor({ state: "detached" }); await app.settled(); await still(field); };
     const normal = await drag(40);
     assert.match(await readout.textContent(), /Location X/);
-    const shown = await field.textContent(), read = await readout.textContent();
-    assert.ok(read.includes(shown.trim()), `the readout (${read}) shows the field's text (${shown})`);
     const box = await readout.boundingBox(), finger = 44;
     assert.ok(box.y + box.height <= y - finger / 2 || box.y >= y + finger / 2, `the readout (${box.y}..${box.y + box.height}) is clear of the finger at ${y}`);
     assert.ok(normal > 0, "a drag right raises the value");
@@ -423,13 +433,11 @@ const checks = {
   },
 
   async "the touch bar's sticky Ctrl latches for one press"() {
-    const ctrl = app.locator('.bl-touch-bar button[aria-label="Ctrl"]');
-    await touch.tap(await center(ctrl));
-    assert.equal(await ctrl.getAttribute("data-state"), "once");
-    await touch.tap(await center(ctrl));
-    assert.equal(await ctrl.getAttribute("data-state"), "locked");
-    await touch.tap(await center(ctrl));
-    assert.equal(await ctrl.getAttribute("data-state"), "off");
+    const ctrl = '.bl-touch-bar button[aria-label="Ctrl"]';
+    for (const state of ["once", "locked", "off"]) {
+      await touch.tap(await center(app.locator(ctrl)));
+      await app.locator(`${ctrl}[data-state="${state}"]`).waitFor();
+    }
   },
 
   // Kept as Blender keeps the Preferences: saved by Save Preferences, or on leaving with Auto-Save Preferences.
@@ -473,6 +481,7 @@ if (process.argv[1] === fileURLToPath(new URL(import.meta.url))) {
           // No finger stays down for the next check.
           await touch.send("touchEnd", []).catch(() => {});
           console.log(`FAIL  ${device}: ${name}\n${error.stack}\n${await evidence(app, `touch-${device}-${name}`)}`);
+          await closeDrawer().catch(() => {});
           app.errors.length = 0;
         }
       }

@@ -106,6 +106,7 @@ npm ci
 npm run module   # Blender's WebAssembly module, built by CI for this checkout
 npm run dev      # dev server
 npm test         # unit and integration tests
+npm test -- --freed   # the same, showing what uses memory Blender's module has freed
 npm run build    # static site in dist/
 ```
 

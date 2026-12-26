@@ -1,4 +1,3 @@
-// Shares a process
 // Babylon's lighting takes the view's incoming direction as Blender's (draw-view.js viewEye): an orthographic camera's
 // forward axis, in Babylon's PBR material through its plugin and in a Blender node material through its surface block.
 import assert from 'node:assert/strict';
