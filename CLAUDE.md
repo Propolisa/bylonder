@@ -14,10 +14,13 @@ Commit subjects are the app's changelog (Splash Screen > Changelog): one commit 
 saying what a user gets. No WIP commits reach `main`; branches merge with `git merge --squash`. Before pushing to
 `main`: `node scripts/gates.mjs` passes. It runs the build and the production check, and of the rest only what the
 change can reach: the unit tests whose imports reach a changed file, the smoke checks of its areas, the workflows when
-every check is needed, the perf guard when drawing, rendering or evaluation changed (`--list` shows the selection,
-`--full` runs everything). When every unit test is needed, the gates run them all (`npm test`); CI's gates and the
-Pages deploy do too, with the build and the production check. `npm run test:fast` is a quicker check while working: it
-leaves out tests marked `// Full suite only:`.
+every check is needed, the touch checks then too and when touch, dock or component code changed, the perf guard when
+drawing, rendering or evaluation changed (`--list` shows the selection, `--full` runs everything). When every unit test
+is needed, the gates run them all (`npm test`); CI's gates and the Pages deploy do too, with the build and the
+production check. `npm run test:fast` is a quicker check while working: it leaves out tests marked `// Full suite only:`.
+
+A light unit test begins with the line `// Shares a process`: it runs with the others in one process, so it leaves
+nothing behind. Tests wait with `until` (`tests/until.js`) for what they expect, not for a fixed time.
 
 ## Roadmap
 
