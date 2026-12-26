@@ -148,3 +148,14 @@ diff -ru a/src/libutil/ustring.cpp b/src/libutil/ustring.cpp
      // FIXME -- we seem to do the wrong thing with libcpp on Mac M1. Disable
      // when on aarch64 for now. Come back and fix then when I have easier
      // access to an M1 Mac.
+--- a/src/dpx.imageio/libdpx/DPXColorConverter.cpp	2026-12-26 13:30:46.755851706 +0000
++++ b/src/dpx.imageio/libdpx/DPXColorConverter.cpp	2026-12-26 13:30:46.819881380 +0000
+@@ -290,7 +290,7 @@
+ 		}
+ 	}
+ 
+-	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const size_t pixels, const size_t bytes) {
++	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const int64_t pixels, const int64_t bytes) {
+ 		switch (desc) {
+ 			//case kCompositeVideo:	// FIXME: can this be translated to RGB?
+ 			case kCbYCrY:	// 4:2:2 -> RGB, requires allocation

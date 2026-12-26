@@ -1,0 +1,18 @@
+diff --git a/source/blender/imbuf/intern/oiio/openimageio_api.cpp b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+index 7d99ad00..c194c59d 100644
+--- a/source/blender/imbuf/intern/oiio/openimageio_api.cpp
++++ b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+@@ -24,8 +24,13 @@ void OIIO_init()
+     OIIO::attribute("threads", threads_override);
+   }
+ 
++#ifdef __wasm__
++  /* port-override: OpenEXR's C++ reader throws on a damaged or empty file, which ends the module; its C one says so. */
++  OIIO::attribute("openexr:core", 1);
++#else
+   /* As of OpenEXR 3.2.1 there are still issues related to the use of OpenEXR Core. */
+   OIIO::attribute("openexr:core", 0);
++#endif
+ 
+   /* Allow OpenImageIO to open files up to the size specified. An 80gb limit
+    * will allow a 4-gigapixel, 5-channel, image to be opened (e.g. like what

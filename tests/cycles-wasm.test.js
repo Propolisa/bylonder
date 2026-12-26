@@ -1,10 +1,10 @@
 // Cycles as the side module cycles.wasm (src/render/cycles.js, src/port/side-modules.js): loaded into Blender's module
 // on first use, its add-on enabled, and Blender's render operator rendering Window Light (examples/rendering) with it at
 // a few samples into a Render Result read through the view transform (wasm/render-api.cc), as desktop Blender 5.2's
-// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same; faces of two
-// materials each in its own; bakes in a row; a panorama saved as Radiance HDR and opened again; a large mesh; the 3D
-// View's Rendered shading (wasm/cycles-view.cc), which follows a moved object; and an animation's frames
-// (editors/render/cycles-source.js), each as a render at that frame gives it.
+// Cycles renders it on the CPU (tools/blender-reference/cycles-window-light.py), and again the same, whole and in tiles;
+// faces of two materials each in its own, their image files JPEG and OpenEXR; bakes in a row; a panorama saved as
+// Radiance HDR and opened again; a large mesh; the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved
+// object; and an animation's frames (editors/render/cycles-source.js), each as a render at that frame gives it.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { until } from './until.js';
@@ -66,9 +66,13 @@ const differences = [0, 1, 2].map((c) => rgba.reduce((sum, v, i) => (i % 4 === c
 assert.ok(differences.every((d) => d < 2), `the render matches desktop Blender's: mean differences ${differences.map((d) => d.toFixed(2)).join(', ')} of 255`);
 // Rendering again (F12 twice) renders the same image: its session's new thread starts clean on the memory the first freed.
 assert.deepEqual(render(), rgba, 'a render again gives the same image');
+// In tiles, as Cycles renders what is larger than 2048 pixels, each written to a file (OpenEXR) and read back at the end.
+Object.assign(scene.cycles, { use_auto_tile: true, tile_size: 32 });
+assert.deepEqual(render(), rgba, 'and so does one in tiles');
+scene.cycles.use_auto_tile = false;
 // Each face its own material: eight strips, red and blue by their material index, filling the camera's view across.
 // Cycles (the side module) reads the faces' material_index through Blender's attribute API in the module, by C++
-// types the two share.
+// types the two share. The colours are image files, red a JPEG and blue an OpenEXR, which Cycles reads itself.
 const PATTERN = [0, 1, 1, 0, 1, 0, 0, 1];
 files.set('/strips.py', new TextEncoder().encode(`import bpy
 scene = bpy.context.scene
@@ -76,13 +80,18 @@ for ob in list(scene.objects):
     bpy.data.objects.remove(ob)
 mesh = bpy.data.meshes.new('Strips')
 mesh.from_pydata([(x, y, 0) for x in range(9) for y in (0, 1)], [], [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(8)])
-for name, color in (('Red', (1, 0, 0, 1)), ('Blue', (0, 0, 1, 1))):
+for name, color, format, path in (('Red', (1, 0, 0, 1), 'JPEG', '/tmp/red.jpg'), ('Blue', (0, 0, 1, 1), 'OPEN_EXR', '/tmp/blue.exr')):
+    image = bpy.data.images.new(name, 8, 8, float_buffer=format == 'OPEN_EXR')
+    image.generated_color, image.file_format, image.filepath_raw = color, format, path
+    image.save()
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
     nodes.clear()
     emission = nodes.new('ShaderNodeEmission')
-    emission.inputs['Color'].default_value = color
+    texture = nodes.new('ShaderNodeTexImage')
+    texture.image = bpy.data.images.load(path)
+    mat.node_tree.links.new(texture.outputs['Color'], emission.inputs['Color'])
     mat.node_tree.links.new(emission.outputs[0], nodes.new('ShaderNodeOutputMaterial').inputs['Surface'])
     mesh.materials.append(mat)
 mesh.polygons.foreach_set('material_index', ${JSON.stringify(PATTERN)})
@@ -95,7 +104,7 @@ scene.camera = camera
 `));
 main.run('script.python_file_run', { filepath: '/strips.py' });
 const strips = render(), at = (x, y) => strips.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
-const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > b ? 0 : 1; });
+const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > 2 * b ? 0 : b > 2 * r ? 1 : '?'; });
 assert.deepEqual(seen, PATTERN, `each strip renders its own material: ${seen.join('')}, not ${PATTERN.join('')}`);
 // Baking again and again, on the page's thread and Cycles' (object.bake into an image of the strips): the page's
 // thread-locals of Cycles are its own, so no bake overwrites the allocator's state, which a later allocation trapped on.
