@@ -527,6 +527,8 @@ const checks = {
     const edited = `${await disk("read", "index.js")}// edited on disk\n`;
     await disk("write", "index.js", edited);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    // What the code editor asked of the old file it calls off, which is no error (wm-errors.js).
+    await page.evaluate(() => { Promise.reject(Object.assign(new Error("Canceled"), { name: "Canceled" })); });
     // The new folder shows in the Explorer (its file inside, once the folder is opened).
     await page.locator("#file-tree [role=treeitem]", { hasText: /^content$/ }).waitFor({ state: "attached" });
     await page.locator("#run-status", { hasText: "Running" }).waitFor();

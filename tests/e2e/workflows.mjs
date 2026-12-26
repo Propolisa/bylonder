@@ -85,6 +85,7 @@ function compare(actual, wanted) {
 
 const keys = async (...list) => {
   await app.hover(0.5, 0.6);
+  await app.until((b) => b.views.input.canvas.matches(":hover"));
   for (const key of list) {
     await app.page.keyboard.press(key);
     await app.settled();
@@ -106,6 +107,8 @@ async function typeInto(selector, value) {
   await app.page.keyboard.press("Control+A");
   await app.page.keyboard.type(value);
   await app.page.keyboard.press("Enter");
+  // Closed, it no longer takes the keys that follow.
+  await app.locator(`${selector} input`).waitFor({ state: "detached" });
 }
 // The 3D Viewport's context menu (right click), then the menu path.
 async function contextMenu(...path) {

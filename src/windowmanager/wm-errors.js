@@ -22,10 +22,11 @@ export function errorEntry(error) {
   return { kind: trap ? 'trap' : 'error', message, stack: error?.stack };
 }
 
-// Calls add(entry) for each uncaught error and unhandled rejection of `win`.
+// Calls add(entry) for each uncaught error and unhandled rejection of `win`, but for a request the code editor called
+// off, as when its file changed meanwhile: Monaco rejects it so, and passes over it in its own error handling too.
 export function catchErrors(win, add) {
   win.addEventListener('error', (e) => add(errorEntry(e.error ?? e.message)));
-  win.addEventListener('unhandledrejection', (e) => add(errorEntry(e.reason)));
+  win.addEventListener('unhandledrejection', (e) => (e.reason?.name === 'Canceled' ? e.preventDefault() : add(errorEntry(e.reason))));
 }
 
 // Mounts the tray. showLog() opens the Info log, reload() and reset() recover from a trap. Returns add({ kind, message,
