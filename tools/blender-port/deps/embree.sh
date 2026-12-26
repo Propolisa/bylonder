@@ -14,7 +14,7 @@ EMSCRIPTEN=3.1.74
 # Emscripten's SSE intrinsics on WebAssembly SIMD (MIT), at a pinned release.
 mkdir -p "$BUILD/compat"
 for h in $(awk '{print $2}' "$HERE/sse-headers.sha256"); do
-  [ -f "$BUILD/compat/$h" ] || curl -sfL -o "$BUILD/compat/$h" \
+  [ -f "$BUILD/compat/$h" ] || curl -sfL --retry 6 --retry-all-errors -o "$BUILD/compat/$h" \
     "https://raw.githubusercontent.com/emscripten-core/emscripten/$EMSCRIPTEN/system/include/compat/$h"
 done
 (cd "$BUILD/compat" && sha256sum --quiet -c "$HERE/sse-headers.sha256")

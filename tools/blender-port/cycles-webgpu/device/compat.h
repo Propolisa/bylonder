@@ -129,7 +129,16 @@ template<typename U> struct is_same<U, U> {
 typedef int3 bool3;
 typedef int4 bool4;
 namespace metal {
+enum class mem_flags { mem_threadgroup };
+inline void threadgroup_barrier(mem_flags)
+{
+  webgpu_workgroup_barrier();
+}
 using ::abs;
+using ::exp;
+using ::exp2;
+using ::log2;
+using ::pow;
 using ::clamp;
 using ::isfinite;
 using ::isnan;

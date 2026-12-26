@@ -602,7 +602,7 @@ def link_module(host, out, entries, extra, archives, module_libraries, sides):
     wasm_snapshot.snapshot(module, os.path.join(out, 'bylonder.wasm'), named=os.path.join(out, 'bylonder-names.wasm'))
     # Cycles' kernels for its WebGPU device (cycles-kernels.json), before the module they are installed beside: without
     # them nothing is installed.
-    subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles')}, check=True)
+    subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cycles-webgpu', 'build.mjs')], env={**os.environ, 'CYCLES_SOURCE': os.path.join(tree, 'intern', 'cycles'), 'OIDN_SOURCE': deps['oidn'].removesuffix('-build')}, check=True)
     install(os.path.join(out, 'bylonder.wasm'), [*python_files(out, tree, deps), os.path.join(out, 'cycles.wasm'), cycles_addon(out, tree), os.path.join(out, 'oidn.wasm')],
             deps['oidn'].removesuffix('-build'))
 

@@ -11,10 +11,10 @@ import { link, openLibrary } from '../src/render/cycles-webgpu/link.js';
 const module = parseModule(readFileSync(new URL('./fixtures/cycles/webgpu-kernel.ll', import.meta.url), 'utf8'));
 // Its constants: pointers into the scene, the heap and the atomics buffer, then a setting.
 const memory = new Memory(module, ['kernel_gpu_shade'], { members: [[4, 4, 'heap'], [8, 4, 'atomics']] });
-const { functions, helpers, structs, workgroupWords, constants } = writeLibrary(memory, module);
+const { functions, helpers, structs, constants } = writeLibrary(memory, module);
 functions.find(({ entry }) => entry).threads = 64;
 const library = openLibrary({
-  functions, helpers: [...helpers], structs: [...structs], workgroupWords, constants: { size: 32 + constants.words.length * 4 },
+  functions, helpers: [...helpers], structs: [...structs], constants: { size: 32 + constants.words.length * 4 },
   shapes: memory.classes.map(({ id, kind, quads, nullable, edges }) => ({ id, kind, quads, nullable, members: edges.length ? edges : undefined })),
 });
 const plain = link(library, 'shade', new Set()), extra = link(library, 'shade', new Set(['EXTRA']));
@@ -57,6 +57,41 @@ define void @kernel_gpu_pair(ptr %render_buffer, <4 x float> %value) {
 const pair = writeLibrary(new Memory(reaching, ['kernel_gpu_pair'], { members: [] }), reaching).functions.map(({ text }) => text).join('\n');
 const [, read] = /fn second[\s\S]*?(m\d+)/.exec(pair);
 assert.equal(pair.split(/^fn /m).find((text) => text.startsWith('kernel_pair') || text.includes('second(')).match(new RegExp(`\\b${read}(?:_put\\w*\\(|\\[)`, 'g'))?.length, 2, `both members are written where the function reads:\n${pair}`);
+
+// Open Image Denoise's kernels: an image's pixels are bytes apart, which are whole words, and in the render buffer; its
+// tensors are halves, two to a word; and a workgroup's memory is as large as the kernel's own array.
+const denoising = parseModule(`
+@kernel_params = external constant <4 x float>
+@sums = internal addrspace(3) global [6 x i32] undef, align 4
+declare i32 @webgpu_pack_halves(<2 x float>)
+declare <2 x float> @webgpu_unpack_halves(i32)
+define void @kernel_gpu_pixel(ptr %image_input, ptr %tensor, i32 %row, i32 %bytes) {
+  %offset = mul i32 %row, %bytes
+  %at = getelementptr inbounds i8, ptr %image_input, i32 %offset
+  %x = load float, ptr %at, align 4
+  %red = insertelement <2 x float> undef, float %x, i64 0
+  %pair = insertelement <2 x float> %red, float %x, i64 1
+  %halves = call i32 @webgpu_pack_halves(<2 x float> %pair)
+  store i32 %halves, ptr %tensor, align 4
+  %sum = getelementptr inbounds [6 x i32], ptr addrspace(3) @sums, i32 0, i32 %row
+  store i32 %halves, ptr addrspace(3) %sum, align 4
+  ret void
+}
+define void @kernel_gpu_unpacked(ptr %tensor, ptr %image_output) {
+  %halves = load i32, ptr %tensor, align 4
+  %pair = call <2 x float> @webgpu_unpack_halves(i32 %halves)
+  %x = extractelement <2 x float> %pair, i64 1
+  store float %x, ptr %image_output, align 4
+  ret void
+}
+`);
+const denoiser = writeLibrary(new Memory(denoising, ['kernel_gpu_pixel', 'kernel_gpu_unpacked'], { members: [] }), denoising);
+for (const fn of denoiser.functions) fn.threads = 64;
+const [pixel, unpacked] = ['pixel', 'unpacked'].map((name) => link(openLibrary({ functions: denoiser.functions, helpers: [...denoiser.helpers], structs: [], shapes: [], constants: { size: 16 } }), name));
+has(pixel, /atomicLoad\(&A\[[^\]]*>> 2u/, "bytes from one pixel of the render buffer to another's are taken as words");
+has(pixel, /let (_\w+) = w_pack_halves2f\(vec2f\(.*\n\s*H\[\w+\] = \1;/, 'a pair of halves is one word');
+has(pixel, /var<workgroup> W: array<atomic<i32>, 6>;/, 'its workgroup array is its own');
+has(unpacked, /atomicStore\(&A\[\w+\], bitcast<u32>\(w_unpack_halvesi\(H\[\w+\]\)\.y\)\)/, 'a tensor is unpacked into the render buffer');
 
 // The changes the kernels make to Cycles' sources before they are compiled (sources.mjs): what a scene can do without is
 // tested as a constant, and never in a way that changes what a scene with it renders.

@@ -18,8 +18,9 @@ export const IMAGE = 'webgpu_image_word';
 const pure = (module, fn) => /memory\(none\)/.test(module.attributes.get(fn.attributes) ?? '');
 export const isPure = pure;
 
-/** Kernel arguments that point into the atomics buffer; the others point into the heap. */
-const ATOMIC_ARGUMENTS = /^(render_buffer|num_active_pixels|num_indices|num_possible_splits|key_counter|key_prefix_sum|counter|prefix_sum)$/;
+/** Kernel arguments that point into the atomics buffer; the others point into the heap. `pixels` and `image_*` are the
+ *  denoiser's images, in the render buffer. */
+const ATOMIC_ARGUMENTS = /^(render_buffer|guiding_buffer|pixels|image_\w+|num_active_pixels|num_indices|num_possible_splits|key_counter|key_prefix_sum|counter|prefix_sum)$/;
 
 export class Memory {
   /** `members`: [first byte, bytes, space] of the pointers in the launch's constants that are not into the scene. */

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Open Image Denoise 2.5 (Cycles' denoiser and the compositor's Denoise node) for wasm32-wasi-threads, position
 # independent for its side module: its CPU device on the module's oneTBB, its ISPC kernels compiled by ISPC to LLVM IR
-# (its generic 8 wide target; its release has none for WebAssembly) and from there to WebAssembly SIMD by clang.
+# (its generic 8 wide target; its release has none for WebAssembly) and from there to WebAssembly SIMD by clang; and a
+# WebGPU device (oidn/webgpu), whose kernels cycles-webgpu/build.mjs makes.
 # Usage: deps/oidn.sh OIDN_SOURCE TBB BUILD   (BUILD gets liboidn.a and include/)
 set -euo pipefail
 SRC=$(realpath "$1")
@@ -33,7 +34,7 @@ source_file() {
   # The API, which Cycles and the compositor call from other modules.
   [ "$(basename "$1")" = api.cpp ] && visibility=default
   "$TOOLS/clang-wasi" --driver-mode=g++ -std=c++17 -O2 -DNDEBUG -fPIC -msimd128 -fignore-exceptions -fvisibility=$visibility -fvisibility-inlines-hidden \
-    -Wno-everything -DOpenImageDenoise_EXPORTS -I"$SRC" -I"$BUILD/headers" -I"$TBB/include" -c "$1" -o "$BUILD/objects/$(basename "$1").o"
+    -Wno-everything -DOpenImageDenoise_EXPORTS -I"$SRC" -I"$SRC/include" -I"$BUILD/headers" -I"$TBB/include" -c "$1" -o "$BUILD/objects/$(basename "$1").o"
 }
 export -f kernel source_file
 export SRC TBB BUILD TOOLS
@@ -44,7 +45,7 @@ for weights in "$SRC"/weights/*.tza; do
   echo "namespace oidn { namespace blobs { namespace weights { static const char $name[] = \"$name\"; }}}" >"$BUILD/headers/weights/$name.h"
 done
 find "$SRC/devices/cpu" -maxdepth 1 -name '*.ispc' ! -name '*amx*' -print0 | xargs -0 -n1 -P "${JOBS:-8}" bash -c 'set -e; kernel "$0"'
-find "$SRC/common" "$SRC/core" "$SRC/devices/cpu" "$SRC/api" "$TOOLS/oidn" -maxdepth 1 \( -name '*.cpp' -o -name '*.cc' \) ! -name '*amx*' ! -name module.cpp ! -name thread.cpp -print0 |
+find "$SRC/common" "$SRC/core" "$SRC/devices/cpu" "$SRC/api" "$TOOLS/oidn" "$TOOLS/oidn/webgpu" -maxdepth 1 \( -name '*.cpp' -o -name '*.cc' \) ! -name '*amx*' ! -name module.cpp ! -name thread.cpp -print0 |
   xargs -0 -n1 -P "${JOBS:-8}" bash -c 'set -e; source_file "$0"'
 
 rm -f "$BUILD/liboidn.a"

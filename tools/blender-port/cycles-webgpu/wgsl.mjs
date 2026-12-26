@@ -97,6 +97,7 @@ const BUILTINS = {
   'llvm.ctlz': 'countLeadingZeros', 'llvm.cttz': 'countTrailingZeros', 'llvm.round': 'w_round', 'llvm.copysign': 'w_copysign',
   rsqrt: 'inverseSqrt', tan: 'tan', asin: 'asin', acos: 'acos', atan: 'atan', sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', atan2: 'atan2',
   dot: 'dot', length: 'length', distance: 'distance', normalize: 'normalize', cross: 'cross', ldexp: 'ldexp', cbrt: 'w_cbrt', erf: 'w_erf',
+  webgpu_pack_halves: 'w_pack_halves', webgpu_unpack_halves: 'w_unpack_halves',
 };
 const suffix = (type) => (type.k === 'float' ? 'f' : type.k === 'vec' ? `${type.n}f` : 'i');
 
@@ -117,6 +118,8 @@ export const HELPERS = {
   let p16 = p4 * p4 * p4 * p4;
   return select(-1f, 1f, x >= 0f) * (1f - 1f / p16);
 }`,
+  w_pack_halves2f: 'fn w_pack_halves2f(x: vec2f) -> i32 { return i32(pack2x16float(x)); }',
+  w_unpack_halvesi: 'fn w_unpack_halvesi(x: i32) -> vec2f { return unpack2x16float(u32(x)); }',
   add64: 'fn add64(a: vec2u, b: vec2u) -> vec2u { let lo = a.x + b.x; return vec2u(lo, a.y + b.y + u32(lo < a.x)); }',
   sub64: 'fn sub64(a: vec2u, b: vec2u) -> vec2u { return vec2u(a.x - b.x, a.y - b.y - u32(a.x < b.x)); }',
   mul64: `fn mul64(a: vec2u, b: vec2u) -> vec2u {
@@ -148,14 +151,9 @@ const TAKEN = new Set(('abs acos acosh all any array arrayLength asin asinh atan
   + 'faceForward f32 floor fma fract frexp i32 inverseSqrt ldexp length log log2 max min mix modf normalize pow quantizeToF16 radians reflect refract '
   + 'reverseBits round saturate select sign sin sinh smooth smoothstep sqrt step tan tanh target transpose trunc u32').split(' '));
 
-/** The library of `memory`'s functions: { functions: [{ name, text, locals }], structs, helpers, constants }. */
+/** The library of `memory`'s functions: { functions: [{ name, text, locals, workgroupWords }], structs, helpers, constants }. */
 export function writeLibrary(memory, module) {
-  const library = { functions: [], structs: new Map(), helpers: new Map(), constants: constantPlaces(module), workgroupWords: 0 };
-  // Workgroup arrays, one place for each size and use: kernels do not share them, so they start at the same word.
-  library.workgroup = (from, name) => {
-    library.workgroupWords = Math.max(library.workgroupWords, sizeOf(from.globals.get(name).type) / 4);
-    return 0;
-  };
+  const library = { functions: [], structs: new Map(), helpers: new Map(), constants: constantPlaces(module) };
   const names = new Map();
   for (const inst of memory.list) {
     const base = inst.entry ? inst.fn.name.replace(/^kernel_gpu_/, 'kernel_') : `${TAKEN.has(readableName(inst.fn.name)) ? 'cycles_' : ''}${readableName(inst.fn.name)}`;
@@ -671,8 +669,11 @@ class Writer {
     if (value.k === 'null' || value.k === 'undef' || value.k === 'zero') return number();
     if (value.k === 'global') {
       if (USAGE.test(value.name)) return number();
-      const { space } = this.module.globals.get(value.name);
-      return number(null, space === 3 ? this.library.workgroup(this.module, value.name) : this.library.constants.places.get(value.name) ?? fail(`no constant ${value.name}`));
+      const { space, type } = this.module.globals.get(value.name);
+      if (space !== 3) return number(null, this.library.constants.places.get(value.name) ?? fail(`no constant ${value.name}`));
+      // A kernel has one workgroup array at most, from the first word on.
+      this.workgroupWords = Math.max(this.workgroupWords ?? 0, sizeOf(type) / 4);
+      return number(null, 0);
     }
     if (value.k === 'param' && inst.known?.[value.index]) return inst.known[value.index];
     if (value.k === 'param' && value.byval && inst.entry) return number(null, this.argumentPlaces.get(value));
@@ -715,7 +716,7 @@ class Writer {
       if (/^\d+u$/.test(text.s) && typeof by === 'number') c += Number.parseInt(text.s, 10) * by;
       else {
         parts.push(text);
-        terms.push(by === 1 ? text.s : `(${text.s} * ${typeof by === 'number' ? `${by}u` : by})`);
+        terms.push(by === 1 ? text.s : by === 0.25 ? `(${text.s} >> 2u)` : `(${text.s} * ${typeof by === 'number' ? `${by}u` : by})`);
       }
     };
     if (root) term(this.leaf(root), k);
@@ -732,7 +733,8 @@ class Writer {
     const base = gep.args[0], memory = this.memory.memoryOf(this.inst, base);
     if (memory?.id) return this.sum(walked(this.address(base), memory, gep.source, gep.args.slice(1))[0]);
     const vars = variableParts(gep).map(({ index, stride }) => {
-      if (stride % 4) throw Error(`${this.fn.name}: a stride of ${stride} bytes in words`);
+      // One of bytes goes from a word's start to another's, as a word is read or written there (OIDN's images).
+      if (stride % 4 && stride !== 1) throw Error(`${this.fn.name}: a stride of ${stride} bytes in words`);
       return { index, k: stride / 4 };
     });
     return this.sum({ ...this.address(base), vars });
@@ -1513,7 +1515,7 @@ class Writer {
     // Where WGSL cannot tell that every path has returned.
     const end = fn.type.k === 'void' || returns_(root) ? '' : `  return ${this.zero(fn.type)};\n`;
     return {
-      name: inst.name, entry: inst.entry, locals,
+      name: inst.name, entry: inst.entry, locals, workgroupWords: this.workgroupWords,
       text: `fn ${inst.name}(${params.join(', ')})${returns} {\n${this.goIds.size ? '  var go = 0;\n' : ''}${body}${end}}`,
       args: inst.entry ? fn.params.map((param) => ({ name: param.name, at: this.argumentPlaces.get(param), kind: param.byval ? 'struct' : param.type.k === 'ptr' ? memory.spaceOf(inst, param) : 'value' })) : undefined,
       argsSize: at,

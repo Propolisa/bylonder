@@ -6,10 +6,13 @@
 // each in its own, their image files JPEG and OpenEXR; bakes in a row; a panorama saved as Radiance HDR and opened again; a
 // large mesh; the 3D View's Rendered shading (wasm/cycles-view.cc), which follows a moved object, undenoised until its
 // weights are there; and an animation's frames (editors/render/cycles-source.js), each as a render at that frame gives it,
-// also cancelled, while it denoises too.
+// also cancelled, while it denoises too. Denoised with Use GPU, its commands pass the WebGPU worker's own checks on a
+// stand-in for the GPU, and the CPU takes over where the GPU has no memory for it or stops; cancelled there, the render is
+// still read, and the next one denoised.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { Worker } from 'node:worker_threads';
 import { until } from './until.js';
 
 // Cycles renders on threads of its own (its session's).
@@ -18,6 +21,7 @@ const { blenderMain, blenderModule } = await import('../src/bmesh/bmesh-wasm.js'
 const { panels } = await import('../src/python/bpy_interface.js');
 const { blendData, pointerStruct, setContextPointer, structFind } = await import('../src/python/bpy_rna.js');
 const { cyclesWarm, loadCycles } = await import('../src/render/cycles.js');
+const { takeFailure } = await import('../src/render/cycles-webgpu/device.js');
 const { files, remoteFolder } = await import('../src/port/wasm.js');
 const { weightsURL } = await import('../src/render/oidn.js');
 const { subscribeReports } = await import('../src/windowmanager/wm-reports.js');
@@ -84,13 +88,42 @@ assert.deepEqual(render(), rgba, 'a render again, without weights to denoise wit
 await until(() => warnings.length);
 assert.match(warnings.join(), /^Not denoised: .*weights/);
 remoteFolder('/blender/oidn/', (file) => weightsURL(file.replace('.tza', '')));
-const denoised = await differencesFrom(render(), 'window-light-64x48-denoised.rgba');
+const onCPU = render(), denoised = await differencesFrom(onCPU, 'window-light-64x48-denoised.rgba');
 assert.ok(denoised.every((d) => d < 1), `denoised as desktop Blender does: mean differences ${rounded(denoised)} of 255`);
 // In tiles, as Cycles renders what is larger than 2048 pixels, each written to a file (OpenEXR) and read back at the end,
 // where the whole is denoised.
 scene.cycles.tile_size = 32;
 assert.ok((await differencesFrom(render(), 'window-light-64x48-denoised.rgba')).every((d) => d < 1), 'denoised in tiles too');
-scene.cycles.use_denoising = false;
+// Use GPU: gpu-worker.js in a thread with a stand-in for the browser's WebGPU, which takes every call as a GPU would whose
+// buffers stay empty, but for a binding outside its buffer. The worker checks that it has each kernel and that each pointer
+// is in the buffer its argument names.
+const [CONVOLUTIONS, READY, READS, ASKED] = [0, 1, 2, 3], [NO_TENSORS, NO_READS, HOLD] = [1, 2, 3], told = (what) => Atomics.load(standIn, what);
+const standIn = new Int32Array(new SharedArrayBuffer(16));
+const gpu = new Worker(new URL(`data:text/javascript,${encodeURIComponent(`(${standInGPU})(${JSON.stringify(new URL('../src/render/cycles-webgpu/gpu-worker.js', import.meta.url).href)})`)}`), { workerData: standIn });
+gpu.on('error', (error) => { throw error; });
+gpu.postMessage({ memory: x.memory, channel: cycles.cycles_webgpu_channel() >>> 0, kernels: new URL('../src/bmesh/cycles-kernels.json', import.meta.url).href });
+await until(() => told(READY));
+const renderDevice = (type) => {
+  files.set('/device.py', new TextEncoder().encode(`import bpy
+preferences = bpy.context.preferences.addons['cycles'].preferences
+preferences.compute_device_type = '${type}'
+preferences.refresh_devices()
+for device in preferences.devices: device.use = device.type == '${type}'
+`));
+  main.run('script.python_file_run', { filepath: '/device.py' });
+};
+renderDevice('WEBGPU');
+Object.assign(scene.cycles, { denoising_use_gpu: true, tile_size: 2048 });
+render();
+assert.equal(takeFailure(), null, 'the worker takes every command of the denoiser');
+assert.equal(told(CONVOLUTIONS), 16, "each of the network's convolutions, whole");
+Atomics.store(standIn, ASKED, NO_TENSORS);
+warnings.length = 0;
+assert.deepEqual(render(), onCPU, 'without memory on the GPU the CPU denoises');
+assert.equal(takeFailure(), null, 'and the render is not started again');
+await until(() => warnings.length);
+assert.deepEqual(warnings, ['Cycles denoises on the CPU: out of memory'], 'it says why, once');
+Object.assign(scene.cycles, { use_denoising: false, tile_size: 32 });
 assert.deepEqual(render(), rgba, 'and one in tiles is the same image');
 scene.cycles.tile_size = 2048;
 // Each face its own material: eight strips, red and blue by their material index, filling the camera's view across.
@@ -129,9 +162,35 @@ scene.camera = camera
 `));
 main.run('script.python_file_run', { filepath: '/strips.py' });
 assert.deepEqual(['/tmp/red.jpg', '/tmp/blue.exr'].map((path) => files.get(path)[0]), [0xff, 0x76], 'a JPEG and an OpenEXR file');
-const strips = render(), at = (x, y) => strips.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
-const seen = PATTERN.map((_, i) => { const [r, , b] = at(i * 8 + 4, 24); return r > 2 * b ? 0 : b > 2 * r ? 1 : '?'; });
-assert.deepEqual(seen, PATTERN, `each strip renders its own material: ${seen.join('')}, not ${PATTERN.join('')}`);
+const strips = (pixels) => PATTERN.map((_, i) => { const [r, , b] = pixels.slice((24 * 64 + i * 8 + 4) * 4); return r > 2 * b ? 0 : b > 2 * r ? 1 : '?'; });
+assert.deepEqual(strips(render()), PATTERN, 'each strip renders its own material');
+// A GPU that stops once it has denoised, as the picture is read back.
+scene.cycles.use_denoising = true;
+Atomics.store(standIn, ASKED, NO_READS);
+warnings.length = 0;
+assert.deepEqual(strips(render()), PATTERN, 'the CPU denoises what the GPU cannot give back');
+await until(() => warnings.length);
+assert.deepEqual(warnings, ['Cycles denoises on the CPU: WebGPU: no reads'], 'and says why');
+// Cancelled while the GPU denoises what it rendered: the picture is still read from it, not denoised, and with Persistent
+// Data, which keeps the device, the next render runs on it.
+const world = { mainSync: { blender: main, withMeshes: (run) => run() } };
+scene.cycles.device = 'GPU';
+scene.render.use_persistent_data = true;
+Atomics.store(standIn, CONVOLUTIONS, 0);
+Atomics.store(standIn, ASKED, HOLD);
+const onGPU = await cyclesSource(world), cancelled = onGPU.renderFrame();
+await until(() => told(CONVOLUTIONS));
+const reads = told(READS);
+await Promise.all([onGPU.dispose(), assert.rejects(cancelled, { name: 'AbortError' })]);
+assert.ok(told(READS) > reads, 'the picture of a render cancelled in its denoise is read');
+Atomics.store(standIn, CONVOLUTIONS, 0);
+render();
+assert.ok(told(CONVOLUTIONS) >= 16, 'the next render is denoised');
+assert.equal(takeFailure(), null, 'on the same device');
+scene.render.use_persistent_data = false;
+Object.assign(scene.cycles, { device: 'CPU', use_denoising: false });
+renderDevice('NONE');
+await gpu.terminate();
 // Baking again and again, on the page's thread and Cycles' (object.bake into an image of the strips): the page's
 // thread-locals of Cycles are its own, so no bake overwrites the allocator's state, which a later allocation trapped on.
 files.set('/bakes.py', new TextEncoder().encode(`import bpy, json
@@ -257,7 +316,7 @@ function stopDevice() {
   Atomics.store(channel, STOPPED, 1);
 }
 warnings.length = 0;
-const world = { mainSync: { blender: main, withMeshes: (run) => run() } }, ended = [];
+const ended = [];
 // Its waits (Atomics.waitAsync) do not hold Node.
 setInterval(() => {}, 1000);
 const animation = () => cyclesSource(world, () => ({ async advance(frame) { main.frame = frame; }, dispose: () => ended.push(x.render_job_running(main.C, main.scene)) }));
@@ -323,3 +382,41 @@ await falls.dispose();
 x.free(size);
 console.log(`Cycles renders Window Light as desktop Blender does, again too: mean differences ${rounded(differences)} of 255 per channel, denoised ${rounded(denoised)}; each face its own material, a panorama as HDR, a large mesh, the 3D View and an animation`);
 process.exit(0);
+
+// In a thread of its own: `standIn` counts the convolutions launched and the buffers read, and has that the worker is ready
+// and what is asked of the GPU: to have no memory for the denoiser's tensors, to let nothing be read, or not to end a
+// denoise before something else is read.
+async function standInGPU(url) {
+  const { parentPort, workerData: standIn } = process.getBuiltinModule('node:worker_threads'), { readFileSync } = process.getBuiltinModule('node:fs');
+  const nothing = () => {}, [NO_TENSORS, NO_READS, HOLD] = [1, 2, 3], asked = (what) => Atomics.load(standIn, 3) === what;
+  let work = Promise.resolve(), end = nothing;
+  const buffer = ({ size, label }) => ({
+    size, label, destroy: nothing, unmap: nothing,
+    async mapAsync() { if (asked(NO_READS)) throw Error('no reads'); },
+    getMappedRange(at, length = size) { Atomics.add(standIn, 2, 1); return new ArrayBuffer(length); },
+  });
+  function launch(label) {
+    if (!label.startsWith('conv_')) return;
+    if (Atomics.compareExchange(standIn, 3, HOLD, 0) === HOLD) work = new Promise((resolve) => { end = resolve; });
+    Atomics.add(standIn, 0, 1);
+  }
+  const pass = (label) => ({ setPipeline: nothing, setBindGroup: nothing, end: nothing, dispatchWorkgroupsIndirect: nothing, dispatchWorkgroups: () => launch(label) });
+  const device = {
+    features: new Set(), limits: { maxBufferSize: 2 ** 30 }, lost: new Promise(nothing), addEventListener: nothing,
+    queue: { submit: nothing, writeBuffer: nothing, onSubmittedWorkDone: () => work },
+    createBuffer: buffer, createShaderModule: nothing, createBindGroupLayout: nothing, createPipelineLayout: nothing, createComputePipeline: nothing, createComputePipelineAsync: async () => ({}),
+    createCommandEncoder: () => ({ beginComputePass: ({ label }) => pass(label), copyBufferToBuffer: () => end(), clearBuffer: nothing, finish: nothing }),
+    createBindGroup({ entries }) {
+      for (const { resource: { buffer, offset = 0, size = buffer.size - offset } } of entries) if (offset % 256 || offset + size > buffer.size) throw Error(`a binding of ${size} at ${offset} in ${buffer.label}`);
+    },
+    pushErrorScope: nothing, popErrorScope: async () => (asked(NO_TENSORS) ? {} : null),
+  };
+  const constants = new Proxy({}, { get: () => 0 });
+  Object.assign(globalThis, { GPUBufferUsage: constants, GPUShaderStage: constants, GPUMapMode: constants });
+  const adapter = { features: new Set(), limits: { maxBufferSize: 2 ** 30, maxStorageBufferBindingSize: 2 ** 30 }, requestDevice: async () => device };
+  Object.defineProperty(globalThis, 'navigator', { value: { gpu: { requestAdapter: async () => adapter } } });
+  globalThis.fetch = async (file) => ({ ok: true, json: async () => JSON.parse(readFileSync(new URL(file))) });
+  globalThis.addEventListener = (type, listener) => parentPort.on('message', (data) => listener({ data }));
+  globalThis.postMessage = ({ ready }) => ready && Atomics.store(standIn, 1, 1);
+  await import(url);
+}

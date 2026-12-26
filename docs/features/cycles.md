@@ -2,7 +2,7 @@
 id: cycles
 title: Cycles
 summary: Blender's own Cycles path tracer in the page, for Render Image, Render Animation and the 3D Viewport's Rendered shading, on the GPU through WebGPU or on all the page's processors; fetched the first time the render engine becomes Cycles.
-expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the page's processors. Denoising takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.
+expect: The same picture as desktop Blender's Cycles for the same samples and seed, whether the scene's Device is CPU or GPU Compute, and denoised by Open Image Denoise as there, with Blender's settings, on the page's processors or, with Use GPU and in the 3D View, on the GPU. Denoising on the processors takes 4 to 6 times as long as on the desktop, less with Quality on Balanced or Fast, and the first time fetches its trained weights (23 MB at Blender's defaults for renders, 2 MB for the 3D View). An animation renders each frame as Render Image at that frame does, into a video or a ZIP of images. The first render on the GPU waits for the browser to compile the scene's kernels; a scene the GPU cannot render goes on the CPU with a message that says why.
 blender_version: 5.2.3
 blender_manual:
   - https://docs.blender.org/manual/en/5.2/render/cycles/index.html
@@ -42,11 +42,13 @@ code:
   - src/render/cycles-view.js
   - src/render/cycles-webgpu/device.js
   - src/render/cycles-webgpu/gpu-worker.js
+  - src/render/cycles-webgpu/conv.js
   - src/render/cycles-webgpu/link.js
   - tools/blender-port/wasm/cycles-webgpu.cc
   - tools/blender-port/wasm/cycles-view.cc
   - tools/blender-port/cycles-webgpu/build.mjs
   - tools/blender-port/deps/oidn.sh
+  - tools/blender-port/deps/oidn/webgpu/webgpu_engine.cpp
 tests:
   - tests/cycles-wasm.test.js
   - tests/threads-wasm.test.js
@@ -57,8 +59,8 @@ limits:
   - The CPU device runs Cycles' plain (scalar) kernel with Embree, slower than desktop Blender's. Cycles' SSE4.2 kernel on WebAssembly SIMD128 (through SIMDe) measured 1 to 6% faster at first and 0.82x at 5.2.3, so it is not used.
   - The GPU device needs a browser with WebGPU. The first render of a scene with nodes or BSDFs not used before waits while the browser compiles kernels for them; the browser keeps what it compiled.
   - On the GPU the scene and its images take at most 1 GB each, or less where the browser's limit for one buffer is lower.
-  - Denoising runs on the page's processors, also for a render on the GPU; its Use GPU has no device to use. A render that is cancelled is not denoised.
-  - Denoising takes 4 to 6 times as long as on the desktop. At 960 x 540 on 4 threads, desktop Blender and Bylonder take 2.0 and 12.3 s with Blender's defaults for renders (Quality High), 1.1 and 4.9 s on Balanced, 0.9 and 3.8 s on Fast, and 0.4 and 1.5 s for the 3D View's defaults.
+  - On the GPU the denoiser takes 255 to 510 MB of its memory at 1920 x 1080 beside the scene. Where the browser refuses it, or the GPU is lost, the processors denoise, and the Info editor says why. A render that is cancelled is not denoised.
+  - Denoising on the processors takes 4 to 6 times as long as on the desktop. At 960 x 540 on 4 threads, desktop Blender and Bylonder take 2.0 and 12.3 s with Blender's defaults for renders (Quality High), 1.1 and 4.9 s on Balanced, 0.9 and 3.8 s on Fast, and 0.4 and 1.5 s for the 3D View's defaults.
   - A render that cannot fetch the denoiser or its weights, or has no memory for it, finishes undenoised, and the Info editor says so. The 3D View shows its image undenoised while it fetches them.
   - No Open Shading Language, no path guiding and no NanoVDB volumes yet, on either device.
   - OpenEXR textures that store luminance and chroma (Y, RY, BY) render magenta; those with RGB channels are read.
@@ -115,7 +117,8 @@ of the EEVEE look.
 
 6. **Denoising.** Properties > Render > Sampling > Render > Denoise is on, as in Blender, with its Passes, Prefilter and
    Quality; the Render Result window says when Cycles denoises. Quality on Balanced or Fast is quicker and fetches smaller
-   networks. Sampling > Viewport > Denoise does the same for Rendered shading, from its Start Sample on.
+   networks. Use GPU, off as in Blender, denoises on the GPU, also what the processors render. Sampling > Viewport >
+   Denoise does the same for Rendered shading, from its Start Sample on, and takes the GPU where the browser has WebGPU.
 
    ![A render of 8 samples, noisy and denoised](../media/features/cycles/denoise.png)
 

@@ -238,6 +238,13 @@ precedence = "override"
 SPDX-FileCopyrightText = ["Sony Pictures Imageworks Inc., et al.", "Blender Authors", "2026 Chris Stanley"]
 SPDX-License-Identifier = "BSD-3-Clause AND Apache-2.0"
 
+# Open Image Denoise's WebGPU device, after its own devices, and what it changes in Open Image Denoise.
+[[annotations]]
+path = ["tools/blender-port/deps/oidn/webgpu/**", "tools/blender-port/wasm/patches/deps/oidn-webgpu.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Intel Corporation", "2026 Chris Stanley"]
+SPDX-License-Identifier = "Apache-2.0"
+
 # Babylon.js: its node editors' block catalogs, forked by tools/babylon-editor/vendor.mjs, and its type declarations.
 [[annotations]]
 path = ["src/editors/space_node/babylon/*-blocks.js", "public/babylon-types.json"]

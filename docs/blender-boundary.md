@@ -292,7 +292,7 @@ a view, synchronized after each evaluation of Main, its image drawn by `src/rend
 
 ### Open Image Denoise
 
-Cycles' denoiser and the compositor's Denoise node are Open Image Denoise's own CPU device (`WITH_OPENIMAGEDENOISE` on
+Cycles' denoiser and the compositor's Denoise node are Open Image Denoise, by its own CPU device (`WITH_OPENIMAGEDENOISE` on
 their targets in the manifest), built as the side module `oidn.wasm` (0.4 MB, 0.1 MB compressed) by
 `tools/blender-port/deps/oidn.sh`. Its kernels are written in ISPC, whose release has no WebAssembly target: ISPC
 compiles them to LLVM IR for a generic 8 wide target, `deps/oidn/ispc-wasm.py` makes that what clang 18 reads for
@@ -312,6 +312,13 @@ Nothing waits for `oidn.wasm` but a render that denoises. What stops the denoise
 fetched, no memory) is a warning in the Info editor, from any thread
 (`wasm/include/report-warning.h`), and the image stays as rendered (`patches/cycles_oidn.patch`,
 `patches/compositor_oidn.patch`), where on the desktop an error ends the render. A cancelled render is not denoised.
+
+`tools/blender-port/deps/oidn/webgpu` adds a WebGPU device to OIDN, as its CUDA and Metal ones are, in the same module
+(`patches/deps/oidn-webgpu.patch`): OIDN keeps the filters, networks, tiling, weights and its GPU kernels, which the
+translator of Cycles' kernels makes WGSL of, and the convolution is `src/render/cycles-webgpu/conv.js`. It writes its
+commands to Cycles' WebGPU device (`cycles-webgpu.cc` `device_webgpu_denoiser`), so Cycles' Use GPU, and Automatic in the
+3D View, denoise on the browser's GPU by Blender's own rules (`docs/notes/cycles-webgpu-status.md` Denoising). What stops
+it there the CPU device makes up for. The compositor has no GPU denoiser: its node runs on the CPU device.
 
 ### Motion tracking
 

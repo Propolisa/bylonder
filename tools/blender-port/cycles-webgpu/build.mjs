@@ -1,11 +1,12 @@
 // Cycles' GPU kernels as WGSL, made from Cycles' own sources and never edited by hand:
 //   node tools/blender-port/cycles-webgpu/build.mjs [work directory]
 // The tracked Blender's intern/cycles (work/blender of the module build, or CYCLES_SOURCE), with the lines of
-// sources.mjs changed and device/ as its kernel/device/webgpu, compiled by clang to LLVM IR as one module of all of
-// Cycles' kernels, optimized for size by opt with functions kept as functions, and written as a library of WGSL
-// functions (llvm-ir.mjs, memory.mjs, structure.mjs, wgsl.mjs) into src/bmesh/cycles-kernels.json, which the page puts
-// each kernel together from (src/render/cycles-webgpu/link.js). It takes about 20 seconds and needs clang and opt 18
-// (the module build's; LLVM_BIN names their folder). Unchanged inputs are not built again.
+// sources.mjs changed and device/ as its kernel/device/webgpu, and Open Image Denoise's own GPU kernels (the module
+// build's sources of it, or OIDN_SOURCE), compiled by clang to LLVM IR as one module of all the kernels, optimized for
+// size by opt with functions kept as functions, and written as a library of WGSL functions (llvm-ir.mjs, memory.mjs,
+// structure.mjs, wgsl.mjs) into src/bmesh/cycles-kernels.json, which the page puts each kernel together from
+// (src/render/cycles-webgpu/link.js). It takes about 20 seconds and needs clang and opt 18 (the module build's; LLVM_BIN
+// names their folder). Unchanged inputs are not built again.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -19,10 +20,11 @@ import { FROM, link, openLibrary } from '../../../src/render/cycles-webgpu/link.
 
 const here = fileURLToPath(new URL('.', import.meta.url)), root = join(here, '../../..');
 const cycles = process.env.CYCLES_SOURCE ?? join(root, 'work/blender/intern/cycles');
+const oidn = process.env.OIDN_SOURCE ?? join(root, 'work/wasm-build/deps', `oidn-${JSON.parse(readFileSync(join(here, '../manifest.json'), 'utf8')).modules['bmesh/bmesh.wasm'].dependencies.oidn.tag}`);
 const out = process.argv[2] ?? join(root, '.tools/cycles-webgpu');
 const target = join(root, 'src/bmesh/cycles-kernels.json');
-// The kernels a render has; those of denoising and baking by a GPU's own denoiser are not offered on WebGPU.
-const LEFT_OUT = /^filter_/;
+// What only OptiX's denoiser needs of Cycles' kernels.
+const LEFT_OUT = /^filter_color_(preprocess|flip_y)$/;
 // The largest text a kernel may have, with every node type: what compilers take in a reasonable time.
 const BUDGET = 1000000;
 
@@ -56,6 +58,9 @@ function sources() {
   }
   if (unmatched().length) throw Error(`rules of sources.mjs that Cycles' sources no longer have anything for:\n${unmatched().join('\n')}`);
   for (const path of files(join(here, 'device'))) texts.set(`kernel/device/webgpu/${relative(join(here, 'device'), path).replaceAll('\\', '/')}`, readFileSync(path, 'utf8'));
+  for (const part of ['common', 'core', 'devices/gpu']) for (const path of files(join(oidn, part))) {
+    if (path.endsWith('.h')) texts.set(`oidn/${relative(oidn, path).replaceAll('\\', '/')}`, readFileSync(path, 'utf8'));
+  }
   texts.set('kernel/device/webgpu/uses.h', usesHeader(closures));
   return texts;
 }
@@ -82,7 +87,7 @@ for (const [name, text] of texts) {
   mkdirSync(dirname(join(src, name)), { recursive: true });
   writeFileSync(join(src, name), text);
 }
-llvm('clang', [...CLANG, '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, '-S', '-emit-llvm', join(src, 'kernel/device/webgpu/kernel.cpp'), '-o', front]);
+llvm('clang', [...CLANG, '-I', join(src, 'kernel/device/webgpu/include'), '-I', src, '-I', join(src, 'oidn'), '-S', '-emit-llvm', join(src, 'kernel/device/webgpu/kernel.cpp'), '-o', front]);
 // The launch's constants do not change during it, which C++ cannot say of a struct with constructors.
 const ir = readFileSync(front, 'utf8').replace(/^(@kernel_params = external .*)\bglobal\b/m, '$1constant');
 writeFileSync(front, ir);
@@ -108,7 +113,6 @@ const json = {
   // Each shape of private memory: what its array is of (none where its members have their own), what of it is kept free for
   // null, and the shapes whose members are in it.
   shapes: memory.classes.map(({ id, kind, quads, nullable, edges }) => ({ id, kind, ...(quads ? { quads } : {}), ...(nullable ? { nullable } : {}), ...(edges.length ? { members: edges } : {}) })),
-  workgroupWords: library.workgroupWords,
   constants: { layout: module.globals.get('webgpu_params_layout').init.v >>> 0, at, words, size: at + words.length * 4 },
   uses: usesTable(numbers('webgpu_usage')),
 };

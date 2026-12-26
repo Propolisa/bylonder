@@ -11,6 +11,7 @@
 #include "device/kernel.h"
 #include "device/queue.h"
 
+#include "integrator/denoiser.h"
 #include "integrator/path_trace_work_gpu.h"
 
 #include "kernel/integrator/state.h"
@@ -29,6 +30,7 @@
 
 #include "../cycles-webgpu/device/closures.h"
 #include "../cycles-webgpu/device/params.h"
+#include "../deps/oidn/webgpu/webgpu_queue.h"
 
 #include "kernel/svm/node_types.h"
 
@@ -96,7 +98,8 @@ uint word_offset(const uintptr_t pointer)
 }
 Space space_of(device_memory &mem)
 {
-  /* Cycles' memory that its GPU kernels change with atomics (counters, queues, the render buffers). */
+  /* Cycles' memory that its GPU kernels change with atomics (counters, queues, the render buffers), and what the
+   * denoiser reads beside the render buffers. */
   static const set<string> atomics = {"integrator_queue_counter",
                                       "integrator_shader_sort_counter",
                                       "integrator_shader_raytrace_sort_counter",
@@ -107,7 +110,8 @@ Space space_of(device_memory &mem)
                                       "integrator_next_shadow_path_index",
                                       "num_queued_paths",
                                       "num_active_pixels",
-                                      "RenderBuffers"};
+                                      "RenderBuffers",
+                                      "denoiser guiding passes buffer"};
   /* The scene's arrays that kernels write (data_arrays.h KERNEL_DATA_ARRAY_WRITABLE). */
   static const set<string> written = {"image_texture_tile_descriptors", "image_texture_tile_access_state"};
   const string name = mem.log_name();
@@ -202,6 +206,10 @@ class HeapAllocator {
     }
     return 0;
   }
+  bool has_room(const size_t size) const
+  {
+    return std::any_of(free_.begin(), free_.end(), [&](const auto &block) { return block.second >= align_up(size, HEAP_ALIGNMENT); });
+  }
   void free(const size_t offset)
   {
     const auto block = used_blocks_.find(offset);
@@ -269,10 +277,11 @@ class WebGPUDevice : public GPUDevice {
     }
   }
 
-  /* What stops the device is told the page as well, which takes the scene to the CPU (cycles-webgpu/device.js). */
+  /* What stops the device is told the page as well, which takes the scene to the CPU (cycles-webgpu/device.js), but for
+   * one that only denoises what the CPU renders (OIDNDenoiserGPU). */
   void set_error(const string &error) override
   {
-    if (!have_error()) {
+    if (!have_error() && (renders || !memory_[HEAP].size_)) {
       const thread_scoped_lock lock(writing);
       channel.error[error.copy(channel.error, sizeof(channel.error) - 1)] = 0;
       __atomic_store_n(&channel.stopped, 1, __ATOMIC_RELEASE);
@@ -335,6 +344,12 @@ class WebGPUDevice : public GPUDevice {
 
   bool load_kernels(const uint kernel_features) override
   {
+    /* The denoiser's, asked for beside the scene's (Denoiser::load_kernels). A device that has stopped says so when it is to
+     * denoise, where the CPU takes over. */
+    if (kernel_features == KERNEL_FEATURE_DENOISING) {
+      send("\"op\":\"denoiser\"");
+      return true;
+    }
     string names;
     for (int kernel = 0; kernel < DEVICE_KERNEL_NUM; kernel++) {
       if (kernel_used(DeviceKernel(kernel), kernel_features)) {
@@ -417,9 +432,45 @@ class WebGPUDevice : public GPUDevice {
     send(string_printf("\"op\":\"watch\",%s", field("flag", uintptr_t(unwanted)).c_str()));
   }
 
+  /* Waits for the denoiser's commands. A moved view the worker sees itself (watch); a render that ends asks the denoiser,
+   * and the device drops the denoise alone: the render is still read from it, and with Persistent Data the next one runs
+   * on it. */
+  bool synchronize(const Denoiser &denoiser)
+  {
+    const int last = send("\"op\":\"sync\"");
+    bool dropped = false;
+    while (!have_error() && !wait_for(channel.done[number_], last, 0.1)) {
+      if (denoiser.is_cancelled() && !(denoiser.cancel_requested && *denoiser.cancel_requested)) {
+        cancel();
+        dropped = true;
+      }
+    }
+    if (dropped) {
+      __atomic_store_n(&channel.cancelled[number_], 0, __ATOMIC_RELEASE);
+    }
+    return check(last);
+  }
+
+  /* The denoiser's tensors' buffer, made anew with `size` bytes (none for 0); false without the memory. */
+  bool reserve_tensors(const size_t size)
+  {
+    bool made = false;
+    return check(send(string_printf("\"op\":\"tensors\",%s,%s", field("size", size).c_str(), field("made", uintptr_t(&made)).c_str()))) && made;
+  }
+
+  /* Memory for the denoiser's weights; without any the device has stopped, and nothing uses the place. */
+  void *alloc_weights(const size_t size)
+  {
+    space_ = HEAP;
+    void *pointer = nullptr;
+    return alloc_device(pointer, size) ? pointer : reinterpret_cast<void *>(4);
+  }
+
   void zero(const device_ptr at, const size_t size)
   {
-    send(string_printf("\"op\":\"zero\",%s,%s", field("at", at).c_str(), field("size", size).c_str()));
+    if (!have_error()) {
+      send(string_printf("\"op\":\"zero\",%s,%s", field("at", at).c_str(), field("size", size).c_str()));
+    }
   }
 
   void mem_zero(device_memory &mem) override
@@ -550,6 +601,14 @@ class WebGPUDevice : public GPUDevice {
     free = total - memory_[HEAP].used_;
   }
 
+  /* Whether render buffers of `size` bytes would be allocated (GPUDevice::generic_alloc). */
+  bool has_room(const size_t size)
+  {
+    size_t total, free;
+    get_device_memory_info(total, free);
+    return size + device_working_headroom < free && memory_[ATOMICS].has_room(size);
+  }
+
   bool alloc_device(void *&device_pointer, const size_t size) override
   {
     HeapAllocator &memory = memory_[space_];
@@ -589,9 +648,13 @@ class WebGPUDevice : public GPUDevice {
     write(uintptr_t(device_pointer), host_pointer, size);
   }
 
-  /* A copy the worker makes at once, from the host's memory, before the device goes on. */
+  /* A copy the worker makes at once, from the host's memory, before the device goes on. On a device that has stopped the
+   * place may be none, for want of memory: an invalid write stops the worker's other devices too. */
   void write(const device_ptr to, const void *from, const size_t size)
   {
+    if (have_error()) {
+      return;
+    }
     check(send(string_printf("\"op\":\"write\",%s,%s,%s",
                              field("to", to).c_str(),
                              field("from", uintptr_t(from)).c_str(),
@@ -608,6 +671,9 @@ class WebGPUDevice : public GPUDevice {
   }
 
   unique_ptr<DeviceQueue> gpu_queue_create() override;
+
+  /* Paths are traced on it. */
+  bool renders = false;
 
  private:
   /* The worker keeps each device's memory and constants apart by its place among them. */
@@ -759,6 +825,40 @@ class WebGPUDeviceQueue : public DeviceQueue {
 unique_ptr<DeviceQueue> WebGPUDevice::gpu_queue_create()
 {
   return make_unique<WebGPUDeviceQueue>(this);
+}
+
+void device_webgpu_watch(Device *device, const bool *unwanted)
+{
+  static_cast<WebGPUDevice *>(device)->watch(unwanted);
+}
+
+bool device_webgpu_has_room(Device *device, const size_t size)
+{
+  return static_cast<WebGPUDevice *>(device)->has_room(size);
+}
+
+/* Open Image Denoise's WebGPU device (deps/oidn/webgpu) on the denoiser's: its weights in the heap, its tensors in a
+ * buffer of their own, and the images it denoises in the render buffers, where Cycles has them. */
+static WebGPUDevice &device_of(void *denoiser)
+{
+  return *static_cast<WebGPUDevice *>(static_cast<Denoiser *>(denoiser)->get_denoiser_device());
+}
+OIDNDevice device_webgpu_denoiser(Denoiser *denoiser)
+{
+  const OIDNWebGPUQueue queue = {
+      denoiser,
+      [](void *denoiser, const char *command) {
+        if (!device_of(denoiser).have_error()) {
+          device_of(denoiser).send(command);
+        }
+      },
+      [](void *denoiser) { return device_of(denoiser).synchronize(*static_cast<Denoiser *>(denoiser)); },
+      [](void *denoiser, const size_t size) { return device_of(denoiser).reserve_tensors(size); },
+      [](void *denoiser, const size_t size) { return device_of(denoiser).alloc_weights(size); },
+      [](void *denoiser, void *pointer) { device_of(denoiser).free_device(pointer); },
+      [](void *denoiser, void *to, const void *from, const size_t size) { device_of(denoiser).write(uintptr_t(to), from, size); },
+      size_t(channel.heap_mib) << 20};
+  return oidnNewWebGPUDevice(&queue);
 }
 
 /* Cycles' path tracing with whole bounces between two reads of its counters. PathTraceWorkGPU runs the kernel most paths
@@ -971,6 +1071,7 @@ unique_ptr<PathTraceWork> device_webgpu_path_trace_work(Device *device,
                                                         DeviceScene *device_scene,
                                                         const bool *cancel_requested_flag)
 {
+  static_cast<WebGPUDevice *>(device)->renders = true;
   return make_unique<PathTraceWorkWebGPU>(device, film, device_scene, cancel_requested_flag);
 }
 
@@ -1110,7 +1211,7 @@ void device_webgpu_info(vector<DeviceInfo> &devices)
   info.has_gpu_queue = true;
   info.has_nanovdb = false;
   info.has_osl = false;
-  info.denoisers = DENOISER_NONE;
+  info.denoisers = DENOISER_OPENIMAGEDENOISE;
   devices.push_back(info);
 }
 

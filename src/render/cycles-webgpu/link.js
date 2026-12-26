@@ -10,7 +10,7 @@ const BINDINGS = {
   H: () => '@group(0) @binding(2) var<storage, read_write> H: array<i32>;',
   A: () => '@group(0) @binding(3) var<storage, read_write> A: array<atomic<u32>>;',
   I: () => '@group(0) @binding(4) var<storage, read> I: array<u32>;',
-  W: (library) => `var<workgroup> W: array<atomic<i32>, ${library.workgroupWords}>;`,
+  W: (library, found) => `var<workgroup> W: array<atomic<i32>, ${Math.max(...[...found.values()].map(({ workgroupWords = 0 }) => workgroupWords))}>;`,
 };
 const WORK = { global_id: 'global_invocation_id', local_id: 'local_invocation_id', group_id: 'workgroup_id', num_groups: 'num_workgroups' };
 // A launch's arguments take the uniform block's words but the last, FROM: the first item of the launch's part this
@@ -117,7 +117,7 @@ export function link(library, kernel, nodes = null, closures = CLOSURES) {
   const { threads } = library.parts.get(entry);
   const { constants, sizes } = placed(library, entry, found, closures);
   if (used.has('global_id')) used.add('G');
-  const lines = Object.entries(BINDINGS).filter(([name]) => used.has(name)).map(([, declare]) => declare(library));
+  const lines = Object.entries(BINDINGS).filter(([name]) => used.has(name)).map(([, declare]) => declare(library, found));
   const ids = Object.keys(WORK).filter((name) => used.has(name));
   for (const name of ids) lines.push(`var<private> ${name}: u32;`);
   // Where a node type is tested among other conditions.

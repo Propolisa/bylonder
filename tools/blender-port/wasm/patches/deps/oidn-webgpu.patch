@@ -1,0 +1,113 @@
+port-override: a WebGPU device (deps/oidn/webgpu): its type, its weights' layout, and tiles where the GPU has no room for the whole.
+diff --git a/core/engine.h b/core/engine.h
+index eef47f5..f7ec176 100644
+--- a/core/engine.h
++++ b/core/engine.h
+@@ -46,6 +46,7 @@ OIDN_NAMESPACE_BEGIN
+ 
+     // Heap
+     virtual Ref<Heap> newHeap(size_t byteSize, Storage storage);
++    virtual bool hasRoom(size_t byteSize) { return true; } // whether a heap can be so large, where it is known before
+ 
+     // Buffer
+     virtual SizeAndAlignment getBufferByteSizeAndAlignment(size_t byteSize, Storage storage);
+diff --git a/core/tensor_layout.h b/core/tensor_layout.h
+index cf284c9..05d0872 100644
+--- a/core/tensor_layout.h
++++ b/core/tensor_layout.h
+@@ -30,6 +30,8 @@ OIDN_NAMESPACE_BEGIN
+ 
+     hwc,
+     ohwi,
++
++    OIhw4i4o,       // blocked (WebGPU)
+   };
+ 
+   // -----------------------------------------------------------------------------------------------
+@@ -224,6 +226,13 @@ OIDN_NAMESPACE_BEGIN
+     }
+   };
+ 
++  template<>
++  struct TensorLayoutTraits<TensorLayout::OIhw4i4o>
++  {
++    template<typename T>
++    using ByteOffset = TensorByteOffsetOIhwBiBo<T, 4>;
++  };
++
+   template<>
+   struct TensorLayoutTraits<TensorLayout::OIhw8i8o>
+   {
+@@ -405,6 +414,8 @@ OIDN_NAMESPACE_BEGIN
+     case TensorLayout::oihw:
+     case TensorLayout::ohwi:
+       return {4, 1};
++    case TensorLayout::OIhw4i4o:
++      return {4, 4};
+     case TensorLayout::IOhw8i8o:
+     case TensorLayout::OIhw8i8o:
+       return {4, 8};
+diff --git a/core/tensor_reorder.cpp b/core/tensor_reorder.cpp
+index 382f6f3..8f3ff08 100644
+--- a/core/tensor_reorder.cpp
++++ b/core/tensor_reorder.cpp
+@@ -46,6 +46,7 @@ OIDN_NAMESPACE_BEGIN
+     bool ok =
+       tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+       tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
++      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw4i4o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+       tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+       tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+       tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+diff --git a/core/unet_filter.cpp b/core/unet_filter.cpp
+index 8556f66..4dc2277 100644
+--- a/core/unet_filter.cpp
++++ b/core/unet_filter.cpp
+@@ -302,7 +302,8 @@ OIDN_NAMESPACE_BEGIN
+     tileCountH = 1;
+     tileCountW = 1;
+ 
+-    const int minTileDim = max(4*tileOverlap, 768); // MPS has slightly different output using smaller tiles
++    // MPS has slightly different output using smaller tiles; a browser may give WebGPU's buffers 128 MB only
++    const int minTileDim = max(4*tileOverlap, device->getType() == DeviceType::WebGPU ? 512 : 768);
+     const int minTileH = round_up(minTileDim, tileAlignment, tilePadH);
+     const int minTileW = round_up(minTileDim, tileAlignment, tilePadW);
+ 
+@@ -656,6 +657,13 @@ OIDN_NAMESPACE_BEGIN
+       }
+     #endif
+ 
++      // Smaller tiles are tried where the GPU refuses the memory
++      if (!device->getEngine(instanceID)->hasRoom(scratchByteSize))
++      {
++        resetModel();
++        return false;
++      }
++
+       // Allocate the scratch buffer
+       auto scratchArena = device->getSubdevice(instanceID)->newScratchArena(scratchByteSize);
+       auto scratch = scratchArena->newBuffer(scratchByteSize);
+diff --git a/include/OpenImageDenoise/oidn.h b/include/OpenImageDenoise/oidn.h
+index ee82870..f17f611 100644
+--- a/include/OpenImageDenoise/oidn.h
++++ b/include/OpenImageDenoise/oidn.h
+@@ -89,6 +89,7 @@ typedef enum
+   OIDN_DEVICE_TYPE_CUDA  = 3, // CUDA device
+   OIDN_DEVICE_TYPE_HIP   = 4, // HIP device
+   OIDN_DEVICE_TYPE_METAL = 5, // Metal device
++  OIDN_DEVICE_TYPE_WEBGPU = 6, // WebGPU device (tools/blender-port/deps/oidn/webgpu)
+ } OIDNDeviceType;
+ 
+ // Error codes
+diff --git a/include/OpenImageDenoise/oidn.hpp b/include/OpenImageDenoise/oidn.hpp
+index 06ab568..2cfcc4b 100644
+--- a/include/OpenImageDenoise/oidn.hpp
++++ b/include/OpenImageDenoise/oidn.hpp
+@@ -691,6 +691,7 @@ OIDN_NAMESPACE_BEGIN
+     CUDA  = OIDN_DEVICE_TYPE_CUDA,  // CUDA device
+     HIP   = OIDN_DEVICE_TYPE_HIP,   // HIP device
+     Metal = OIDN_DEVICE_TYPE_METAL, // Metal device
++    WebGPU = OIDN_DEVICE_TYPE_WEBGPU, // WebGPU device
+   };
+ 
+   // Error codes

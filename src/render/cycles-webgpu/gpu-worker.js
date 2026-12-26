@@ -3,7 +3,9 @@
 // devices (a render's, a 3D View's) from their channel in the module's shared memory and runs each device's in order,
 // apart from the others', and counts on the channel's words how many are done. Each has its memory and constants here
 // (Memory), and all share the kernels, put together (link.js) for the shader nodes a scene has from the library
-// tools/blender-port/cycles-webgpu made for this version of Cycles.
+// tools/blender-port/cycles-webgpu made for this version of Cycles. Open Image Denoise's WebGPU device
+// (tools/blender-port/deps/oidn/webgpu) sends its kernels and convolutions (conv.js) the same way.
+import { blockOf, convolution, groupsOf, rangesOf, VARIANTS, variantOf } from './conv.js';
 import { FROM, link, openLibrary } from './link.js';
 
 // The channel's words (cycles-webgpu.cc Channel), those from DONE on one for each device, its error and its ring.
@@ -22,9 +24,10 @@ const PIECE = 1 << 24, PIECES = 4, INLINE = 1 << 12;
 const STAGING = 1 << 16;
 // A submission takes the GPU about `part` ms, and a launch that takes longer is submitted in parts, of LEAST items at
 // least: the page's own drawing gets its turn between them, and none holds the GPU for as long as its driver allows. It
-// has LAUNCHES at most, so that the GPU works on them while the next are written. The GPU has `ahead` ms of work at most:
-// what a moved 3D View's next image waits for. A render alone, whose picture nobody moves, may hold it longer. Of a launch
-// that only the device knows the size of, the parts that are likely empty are BEYOND times as large.
+// has LAUNCHES at most, so that the GPU works on them while the next are written. The GPU has `ahead` ms of work at most,
+// from Cycles' devices at work alike: what a moved 3D View's next image waits for, beside another's denoise too. A render
+// alone, whose picture nobody moves, may hold it longer. Of a launch that only the device knows the size of, the parts that
+// are likely empty are BEYOND times as large.
 // A software GPU, for which each submission is a good deal of work itself, gets larger ones.
 const VIEW = { part: 8, ahead: 40 }, RENDER = { part: 16, ahead: 100 }, SOFTWARE = { part: 50, ahead: 200 }, LEAST = 1 << 8, LAUNCHES = 32, BEYOND = 4;
 // Work is timed over TIMED ms at least, as the browser tells of its end late, and by a few ms more or less.
@@ -32,7 +35,7 @@ const TIMED = 16, PASSES = 8;
 // How often a wait looks whether Cycles still wants what it is for, in ms.
 const LOOK = 5;
 
-let memory, channel, device, heapMiB, software, launches, layout, encoder = null;
+let memory, channel, device, heapMiB, software, halves, launches, layout, encoder = null;
 
 const words = () => new Int32Array(memory.buffer, channel >>> 0, CANCELLED + MAX_DEVICES);
 const bytes = (at, size) => new Uint8Array(memory.buffer, at >>> 0, size);
@@ -57,6 +60,7 @@ async function open() {
     const { limits } = adapter;
     device = await adapter.requestDevice({
       label: 'Cycles',
+      requiredFeatures: ['shader-f16'].filter((feature) => adapter.features.has(feature)),
       requiredLimits: {
         maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
         maxBufferSize: limits.maxBufferSize,
@@ -64,6 +68,7 @@ async function open() {
       },
     });
     software = /swiftshader|llvmpipe|software/i.test(`${adapter.info?.architecture} ${adapter.info?.description}`) || adapter.info?.isFallbackAdapter;
+    halves = device.features.has('shader-f16');
     heapMiB = Math.floor(Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize, SPACE) / 2 ** 20);
     await library;
   } catch (error) {
@@ -77,6 +82,9 @@ async function open() {
     Atomics.store(words(), READY, 0);
     failAll(unavailable);
     pipelines.clear();
+    convolutions.clear();
+    waiting = none();
+    sent = [];
     encoder = null;
     open();
   });
@@ -140,9 +148,10 @@ const onGPU = () => sent.filter(({ done }) => !done), timeOf = (submissions) => 
 // The least time from a submission to the word of its end with the GPU idle: the browser's part of it, or more.
 let trip = Infinity;
 // The items a millisecond each kernel runs, and the launches (LAUNCH) of none: guessed at first, a scan of the paths'
-// states faster than a kernel on them.
+// states and one on pixels faster than a kernel on paths. A convolution's are its multiplications.
 const LAUNCH = 'launch', pace = new Map();
-const paceOf = (kernel) => pace.get(kernel) ?? (kernel === LAUNCH ? 1 << 5 : /_array$|_reset$|^prefix_sum$/.test(kernel) ? 1 << 20 : 1 << 11);
+const GUESSES = [[/^launch$/, 1 << 5], [/_array$|_reset$|^prefix_sum$/, 1 << 20], [/^conv_/, 1 << 27], [/^(oidn|filter|film)_/, 1 << 16], [/./, 1 << 11]];
+const paceOf = (kernel) => pace.get(kernel) ?? GUESSES.find(([name]) => name.test(kernel))[1];
 // The most a kernel's counted launches had of the items they could have, of those judged last.
 let share = new Map();
 
@@ -238,6 +247,9 @@ class Memory {
   // Where in the module's memory Cycles says whether the samples it renders are still wanted, or 0.
   unwanted = 0;
   #bindGroup = null;
+  // The denoiser's tensors, which its kernels take in the heap's place.
+  tensors = null;
+  #tensorGroup = null;
 
   constructor({ constants }, view) {
     this.view = view;
@@ -256,7 +268,7 @@ class Memory {
     if (old?.size >= size) return;
     const grown = Math.min(heapMiB * 2 ** 20, align(Math.max(size, (old?.size ?? 2 ** 22) * 1.5), 2 ** 20));
     this.buffers[label] = device.createBuffer({ label, size: grown, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-    this.#bindGroup = null;
+    this.#bindGroup = this.#tensorGroup = null;
     if (!old) return;
     encode().copyBufferToBuffer(old, 0, this.buffers[label], 0, old.size);
     flush();
@@ -290,26 +302,54 @@ class Memory {
     }
   }
 
-  get bindGroup() {
-    return (this.#bindGroup ??= device.createBindGroup({ layout, entries: [
+  // A buffer of `size` bytes for the tensors in place of the one there is, none for 0: whether there was memory for it. One
+  // over the limit is an error of another kind, which would stop every device.
+  async makeTensors(size) {
+    this.tensors?.destroy();
+    this.tensors = this.#tensorGroup = null;
+    if (!size) return true;
+    if (size > device.limits.maxBufferSize) return false;
+    device.pushErrorScope('out-of-memory');
+    const made = device.createBuffer({ label: 'tensors', size: align(size, 4), usage: GPUBufferUsage.STORAGE });
+    if (await device.popErrorScope()) return false;
+    this.tensors = made;
+    return true;
+  }
+
+  get bindGroup() { return (this.#bindGroup ??= this.#group(this.buffers.heap)); }
+  get tensorGroup() { return (this.#tensorGroup ??= this.#group(this.tensors)); }
+  #group(heap) {
+    const { atomics, images, scene } = this.buffers;
+    return device.createBindGroup({ layout, entries: [
       { binding: 0, resource: { buffer: this.params } }, { binding: 1, resource: { buffer: launches.buffer, size: SLOT } },
-      ...['heap', 'atomics', 'images', 'scene'].map((space, i) => ({ binding: 2 + i, resource: { buffer: this.buffers[space] } })),
-    ] }));
+      ...[heap, atomics, images, scene].map((buffer, i) => ({ binding: 2 + i, resource: { buffer } })),
+    ] });
   }
 
   destroy() {
+    this.tensors?.destroy();
     for (const buffer of [this.params, ...this.counted.buffers, ...Object.values(this.buffers), ...this.spare]) buffer.destroy();
     this.drop();
   }
 }
 
+const bufferAt = (binding, type, more) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type, ...more } }), SLOTS = { hasDynamicOffset: true, minBindingSize: SLOT };
 // One layout for all kernels (link.js BINDINGS), so one bind group serves every launch.
 function bindings() {
-  const at = (binding, entry) => ({ binding, visibility: GPUShaderStage.COMPUTE, ...entry });
-  layout = device.createBindGroupLayout({ entries: [
-    at(0, { buffer: { type: 'uniform' } }), at(1, { buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: SLOT } }),
-    ...['storage', 'storage', 'read-only-storage', 'read-only-storage'].map((type, i) => at(2 + i, { buffer: { type } })),
+  layout = device.createBindGroupLayout({ entries: [bufferAt(0, 'uniform'), bufferAt(1, 'uniform', SLOTS), bufferAt(2, 'storage'), bufferAt(3, 'storage'), bufferAt(4, 'read-only-storage'), bufferAt(5, 'read-only-storage')] });
+}
+
+// The convolutions' pipelines and their layouts, by variant (conv.js).
+const convolutions = new Map();
+function convolutionFor(variant) {
+  const made = convolutions.get(variant);
+  if (made) return made;
+  const bound = device.createBindGroupLayout({ entries: [
+    bufferAt(0, 'uniform', SLOTS), bufferAt(1, 'storage'), ...(variant === 'concat' ? [bufferAt(2, 'storage')] : []), bufferAt(3, 'storage'), bufferAt(4, 'read-only-storage'), bufferAt(5, 'read-only-storage'),
   ] });
+  const one = { bound, ...compiled(`conv_${variant}`, bound, convolution(variant, halves)) };
+  convolutions.set(variant, one);
+  return one;
 }
 
 // Launches of as many work items as a counter on the device says, which only it knows: idle ones would still clear a
@@ -325,8 +365,7 @@ struct Part { first: u32, size: u32, threads: u32 }
 }`;
 let groups = null;
 function groupsPipeline() {
-  const at = (binding, entry) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: entry });
-  const bound = device.createBindGroupLayout({ entries: [at(0, { type: 'uniform', hasDynamicOffset: true }), at(1, { type: 'read-only-storage' }), at(2, { type: 'storage' })] });
+  const bound = device.createBindGroupLayout({ entries: [bufferAt(0, 'uniform', SLOTS), bufferAt(1, 'read-only-storage'), bufferAt(2, 'storage')] });
   const module = device.createShaderModule({ label: 'groups', code: GROUPS });
   groups = { bound, pipeline: device.createComputePipeline({ layout: device.createPipelineLayout({ bindGroupLayouts: [bound] }), compute: { module } }) };
 }
@@ -364,8 +403,21 @@ const FIRST = [...['reset', 'init_from_camera', 'intersect_closest', 'queued_pat
 const ALWAYS = ['DENOISING', 'film_pass_adaptive_aux_buffer'];
 // What the scene's shaders use, as KernelData says (sources.mjs USES), and how many closures: its word max_closures.
 const MAX_CLOSURES = 1;
+// The denoiser's, compiled before it has a picture to denoise; but for those of pictures denoised in tiles.
+const DENOISER = ['filter_guiding_preprocess', 'film_convert_float3', 'filter_color_postprocess', 'oidn_autoexposure_downsample', 'oidn_autoexposure_reduce',
+  'oidn_autoexposure_reduce_final', 'oidn_input_process_4', 'oidn_input_process_8', 'oidn_input_process_12', 'oidn_output_process'];
 let library, compiling = 0;
 const pipelines = new Map();
+// The pipeline of `code`, which counts among those the page says are compiled (device.js) until it is.
+function compiled(label, bound, code) {
+  const module = device.createShaderModule({ label, code });
+  const one = { compiled: false, pipeline: device.createComputePipelineAsync({
+    label, layout: device.createPipelineLayout({ bindGroupLayouts: [bound] }), compute: { module, entryPoint: 'main' },
+  }) };
+  postMessage({ compiling: ++compiling });
+  one.pipeline.then(() => { one.compiled = true; }, () => {}).then(() => postMessage({ compiling: --compiling }));
+  return one;
+}
 // `kernel` compiled for the scene's nodes, and whether its launches run whole (its work items look at each other): one
 // compiled for more of them serves too, so an edit that adds no node type compiles nothing.
 async function pipelineFor(kernel, { nodes, closures }) {
@@ -376,20 +428,16 @@ async function pipelineFor(kernel, { nodes, closures }) {
   const made = pipelines.get(kernel) ?? pipelines.set(kernel, []).get(kernel);
   const found = made.find((one) => one.closures >= closures && [...needed].every((node) => one.nodes.has(node)));
   if (found) return found;
-  const code = link(kernels, kernel, needed, closures), whole = /\b(group|local)_id\b/.test(code), module = device.createShaderModule({ label: kernel, code });
-  const pipeline = device.createComputePipelineAsync({
-    label: kernel, layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), compute: { module, entryPoint: 'main' },
-  });
-  const one = { nodes: needed, closures, whole, pipeline, compiled: false, args: part.args, threads: part.threads };
+  const code = link(kernels, kernel, needed, closures), whole = /\b(group|local)_id\b/.test(code);
+  const one = Object.assign(compiled(kernel, layout, code), { nodes: needed, closures, whole, args: part.args, threads: part.threads });
   made.push(one);
-  postMessage({ compiling: ++compiling });
-  pipeline.then(() => { one.compiled = true; }, () => made.splice(made.indexOf(one), 1)).then(() => postMessage({ compiling: --compiling }));
+  one.pipeline.catch(() => made.splice(made.indexOf(one), 1));
   return one;
 }
 
-// Whether Cycles wants no more of what a device was given: its session ends (cycles-webgpu.cc cancel), or its samples are
-// to start again, as a 3D View's do that is moved: the page's thread waits until they have ended.
-const unwanted = (on, target) => Atomics.load(words(), CANCELLED + on) || target.unwanted && bytes(target.unwanted, 1)[0];
+// Whether Cycles wants no more of what a device was given: it failed, its session ends (cycles-webgpu.cc cancel), or its
+// samples are to start again, as a 3D View's do that is moved: the page's thread waits until they have ended.
+const unwanted = (on, target) => Atomics.load(words(), FAILED + on) || Atomics.load(words(), CANCELLED + on) || target.unwanted && bytes(target.unwanted, 1)[0];
 // Whether `promise` came to its end, with what it was for still wanted.
 async function awaited(promise, on, target) {
   let pending = true;
@@ -399,6 +447,30 @@ async function awaited(promise, on, target) {
     await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, LOOK))]);
   }
   return !unwanted(on, target);
+}
+
+// `size` items of a kernel's work, in parts that each take the GPU its share of time, submitted once what it has to do
+// before leaves room for them. `partOf(items)` is about so many as a launch can have, and `encode(from, part, items)` writes
+// one. Of a counted launch (`count`), whose size only the device knows, twice as many as last time are likely; the parts
+// after those are larger, as they mostly find nothing to do.
+async function inParts({ on, kernel, size, count = null }, target, partOf, encode) {
+  const limits = software ? SOFTWARE : [...devices.values()].some((each) => each.view) ? VIEW : RENDER, rate = paceOf(kernel);
+  const likely = count ? Math.min((share.get(kernel) ?? 1) * 2, 1) * size : size;
+  const own = () => onGPU().filter(({ launches }) => launches.some((each) => each.on === on));
+  const ahead = () => limits.ahead / new Set(onGPU().flatMap(({ launches }) => launches.map((each) => each.on))).size;
+  for (let from = 0, part; from < size; from += part) {
+    const beyond = from >= likely ? BEYOND : 1;
+    part = partOf(rate * limits.part * beyond);
+    const items = Math.min(part, size - from), ms = items / rate / beyond + 1 / paceOf(LAUNCH);
+    if (waiting.launches.length === LAUNCHES || waiting.launches.length && waiting.ms + ms > limits.part) flush();
+    while (own().length && timeOf(own()) + waiting.ms + ms > ahead()) {
+      flush();
+      if (!await awaited(own()[0].end, on, target)) return;
+    }
+    waiting.launches.push({ on, kernel, from, items, count });
+    waiting.ms += ms;
+    encode(from, part, items);
+  }
 }
 
 const hex = (text) => Uint8Array.from(text.match(/../g) ?? [], (pair) => parseInt(pair, 16));
@@ -465,8 +537,9 @@ const COMMANDS = {
   // A kernel on `size` work items with Cycles' arguments in order (cycles-webgpu.cc enqueue), as the library lays them
   // out: pointers as word offsets, scalars as their bits, structs as their bytes. With `count`, `size` is the most it can
   // be, and the counter it points to, as the launches before leave it, the last argument, which ends the kernel's work.
-  async dispatch({ on, kernel, size, count: counter, args: values }, target) {
-    if (unwanted(on, target)) return;
+  // With `tensors`, what else would be in the heap is in the denoiser's tensors.
+  async dispatch({ on, kernel, size, count: counter, args: values, tensors }, target) {
+    if (unwanted(on, target) || tensors && !target.tensors) return;
     // The scene is on the device now: what its samples run is compiled at once, the rest when it is launched.
     if (!target.ahead) for (const first of FIRST) if (target.kernels.includes(first)) pipelineFor(first, target).catch(() => {});
     target.ahead = true;
@@ -484,26 +557,13 @@ const COMMANDS = {
         view.setUint32(at, (value % SPACE) / 4, true);
       }
     });
-    const limits = software ? SOFTWARE : [...devices.values()].some((each) => each.view) ? VIEW : RENDER, rate = paceOf(kernel);
-    const partOf = (ms) => (whole ? size : Math.min(align(Math.max(rate * ms, LEAST), threads), 65535 * threads));
     const { counted } = target, count = counter ? { size } : null;
     if (count) {
       counted.take(...target.located(counter));
       target.read(counted.count, 0, 4, (read) => { count.items = read ? new Int32Array(read.slice().buffer)[0] : NaN; });
     }
-    // Twice as many as last time are likely; the parts after those are larger, as they mostly find nothing to do.
-    const likely = count ? Math.min((share.get(kernel) ?? 1) * 2, 1) * size : size;
-    for (let from = 0, part; from < size; from += part) {
-      const beyond = from >= likely ? BEYOND : 1;
-      part = partOf(limits.part * beyond);
-      const items = Math.min(part, size - from), ms = items / rate / beyond + 1 / paceOf(LAUNCH);
-      if (waiting.launches.length === LAUNCHES || waiting.launches.length && waiting.ms + ms > limits.part) flush();
-      while (onGPU().length && timeOf(onGPU()) + waiting.ms + ms > limits.ahead) {
-        flush();
-        if (!await awaited(onGPU()[0].end, on, target)) return;
-      }
-      waiting.launches.push({ kernel, from, items, count });
-      waiting.ms += ms;
+    const partOf = (items) => (whole ? size : Math.min(align(Math.max(items, LEAST), threads), 65535 * threads));
+    await inParts({ on, kernel, size, count }, target, partOf, (from, part, items) => {
       view.setUint32(FROM, from, true);
       // Room for both slots, or a submission between them would write over the first.
       launches.room(2);
@@ -511,11 +571,41 @@ const COMMANDS = {
       if (count) counted.part(at + args.at(-1).at, from, part, threads);
       const pass = encode().beginComputePass({ label: kernel });
       pass.setPipeline(pipeline);
-      pass.setBindGroup(0, target.bindGroup, [at]);
+      pass.setBindGroup(0, tensors ? target.tensorGroup : target.bindGroup, [at]);
       if (count) pass.dispatchWorkgroupsIndirect(counted.indirect, 0);
       else pass.dispatchWorkgroups(Math.ceil(items / threads));
       pass.end();
-    }
+    });
+  },
+
+  // What the denoiser runs is compiled while the picture is still made.
+  denoiser(_, target) {
+    for (const kernel of DENOISER) pipelineFor(kernel, target).catch(() => {});
+    VARIANTS.forEach(convolutionFor);
+  },
+
+  // The buffer of the denoiser's tensors, as Memory makeTensors has it, and whether there was memory for it, said at `made`.
+  async tensors({ size, made }, target) {
+    flush();
+    bytes(made, 1)[0] = Number(await target.makeTensors(size));
+  },
+
+  // A convolution of the denoiser's (conv.js), as many rows of its workgroups at a time as the GPU has time for.
+  async conv({ on, ...conv }, target) {
+    if (unwanted(on, target) || !target.tensors) return;
+    const variant = variantOf(conv), one = convolutionFor(variant);
+    if (!one.compiled && !await awaited(one.pipeline, on, target)) return;
+    const pipeline = await one.pipeline, { across, rows, deep, work } = groupsOf(conv, halves);
+    const { tensors, buffers: { heap } } = target, ranges = rangesOf(conv).map((range, i) => ({ binding: i + 1, resource: { buffer: i < 3 ? tensors : heap, ...range } }));
+    const group = device.createBindGroup({ layout: one.bound, entries: [{ binding: 0, resource: { buffer: launches.buffer, size: SLOT } }, ...ranges.filter(({ resource }) => resource.size)] });
+    const partOf = (multiplied) => Math.max(Math.floor(multiplied / work), 1) * work;
+    await inParts({ on, kernel: `conv_${variant}`, size: rows * work }, target, partOf, (from, part, items) => {
+      const at = launches.add(blockOf(conv, from / work)), pass = encode().beginComputePass({ label: `conv_${variant}` });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group, [at]);
+      pass.dispatchWorkgroups(across, items / work, deep);
+      pass.end();
+    });
   },
 
   // All done, and what was read before given to Cycles; at once where it wants nothing more.

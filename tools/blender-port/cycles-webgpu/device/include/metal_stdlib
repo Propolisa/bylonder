@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Empty: compat.h gives what OIDN uses of it. */
+#pragma once

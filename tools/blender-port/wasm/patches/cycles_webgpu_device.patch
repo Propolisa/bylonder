@@ -234,6 +234,234 @@ diff -ruN a/intern/cycles/device/device.h b/intern/cycles/device/device.h
    DEVICE_MASK_ALL = ~0
  };
  
+diff -ruN a/intern/cycles/integrator/denoiser.cpp b/intern/cycles/integrator/denoiser.cpp
+--- a/intern/cycles/integrator/denoiser.cpp
++++ b/intern/cycles/integrator/denoiser.cpp
+@@ -167,6 +167,10 @@
+ #ifdef WITH_OPENIMAGEDENOISE
+     /* If available and allowed, then we will use OpenImageDenoise on GPU, otherwise on CPU. */
+     if (use_gpu_oidn_denoiser(single_denoiser_device, effective_denoiser_params)) {
++#  ifdef __wasm__
++      return make_unique<OIDNDenoiserWebGPU>(
++          single_denoiser_device, cpu_fallback_device, effective_denoiser_params);
++#  endif
+       return make_unique<OIDNDenoiserGPU>(single_denoiser_device, effective_denoiser_params);
+     }
+ #endif
+diff -ruN a/intern/cycles/integrator/denoiser.h b/intern/cycles/integrator/denoiser.h
+--- a/intern/cycles/integrator/denoiser.h
++++ b/intern/cycles/integrator/denoiser.h
+@@ -109,6 +109,11 @@
+   Device *get_denoiser_device() const;
+ 
+   std::function<bool(void)> is_cancelled_cb;
++#ifdef __wasm__
++  /* Set by the thread that waits until the denoiser has stopped, for a 3D View that moved: Bylonder's WebGPU device looks
++   * at it itself. */
++  const bool *cancel_requested = nullptr;
++#endif
+ 
+   bool is_cancelled() const
+   {
+diff -ruN a/intern/cycles/integrator/denoiser_oidn_gpu.cpp b/intern/cycles/integrator/denoiser_oidn_gpu.cpp
+--- a/intern/cycles/integrator/denoiser_oidn_gpu.cpp
++++ b/intern/cycles/integrator/denoiser_oidn_gpu.cpp
+@@ -20,8 +20,93 @@
+ #    define oidnExecuteFilterAsync oidnExecuteFilter
+ #  endif
+ 
++#  ifdef __wasm__
++#    include "integrator/denoiser_oidn.h"
++
++#    include <report-warning.h>
++#  endif
++
+ CCL_NAMESPACE_BEGIN
+ 
++#  ifdef __wasm__
++/* tools/blender-port/wasm/cycles-webgpu.cc */
++OIDNDevice device_webgpu_denoiser(Denoiser *denoiser);
++void device_webgpu_watch(Device *device, const bool *unwanted);
++bool device_webgpu_has_room(Device *device, size_t size);
++
++OIDNDenoiserWebGPU::OIDNDenoiserWebGPU(Device *denoiser_device,
++                                       Device *cpu_device,
++                                       const DenoiseParams &params)
++    : OIDNDenoiserGPU(denoiser_device, params), cpu_device_(cpu_device)
++{
++}
++
++bool OIDNDenoiserWebGPU::denoise_buffer(const BufferParams &buffer_params,
++                                        const BufferParams &denoised_buffer_params,
++                                        RenderBuffers *render_buffers,
++                                        const int num_samples,
++                                        const bool allow_inplace_modification,
++                                        const float2 pixel_jitter)
++{
++  if (!on_cpu_) {
++    failure_.clear();
++    const bool on_device = render_buffers->buffer.device == denoiser_device_;
++    /* A copy of the render buffers that has no room there would stop the device, and with it the render that is done. */
++    if (!on_device && !device_webgpu_has_room(denoiser_device_,
++                                              sizeof(float) * denoised_buffer_params.pass_stride *
++                                                  denoised_buffer_params.width *
++                                                  denoised_buffer_params.height))
++    {
++      failure_ = "out of memory";
++    }
++    else {
++      device_webgpu_watch(denoiser_device_, cancel_requested);
++      /* The guiding passes stay as they are: the CPU may have to denoise by them. */
++      const bool denoised = OIDNDenoiserGPU::denoise_buffer(
++          buffer_params, denoised_buffer_params, render_buffers, num_samples, false, pixel_jitter);
++      device_webgpu_watch(denoiser_device_, nullptr);
++      /* What a cancelled one leaves in the denoised pass is not the picture's. */
++      if (is_cancelled()) {
++        return false;
++      }
++      if (denoiser_device_->have_error()) {
++        /* With the device the image is rendered on, the whole render goes to the CPU. */
++        if (on_device) {
++          return false;
++        }
++        failure_ = denoiser_device_->error_message();
++      }
++      else if (denoised) {
++        return true;
++      }
++    }
++    if (failure_.empty()) {
++      return false;
++    }
++    report_warning(("Cycles denoises on the CPU: " + failure_).c_str());
++    DenoiseParams params = params_;
++    params.use_gpu = false;
++    on_cpu_ = make_unique<OIDNDenoiser>(cpu_device_, params);
++    on_cpu_->is_cancelled_cb = [this]() { return is_cancelled(); };
++    on_cpu_->interactive = interactive;
++  }
++  DenoiseParams params = params_;
++  params.use_gpu = false;
++  on_cpu_->set_params(params);
++  return on_cpu_->ready() && on_cpu_->denoise_buffer(buffer_params,
++                                                     denoised_buffer_params,
++                                                     render_buffers,
++                                                     num_samples,
++                                                     allow_inplace_modification,
++                                                     pixel_jitter);
++}
++
++static bool denoiser_progress(void *user, double /*done*/)
++{
++  return !static_cast<Denoiser *>(user)->is_cancelled();
++}
++#  endif
++
+ #  if OIDN_VERSION < 20300
+ static const char *oidn_device_type_to_string(const OIDNDeviceType type)
+ {
+@@ -187,7 +272,19 @@
+     if (error_message == nullptr) {
+       error_message = "Unspecified OIDN error";
+     }
++#  ifdef __wasm__
++    /* As the CPU's denoiser has it (OIDNDenoiser::commit_and_execute_filter). */
++    if (err == OIDN_ERROR_CANCELLED) {
++      return true;
++    }
++    /* For what stops the GPU the CPU denoises (denoise_buffer); without the weights it could not either. */
++    if (err != OIDN_ERROR_INVALID_OPERATION) {
++      failure_ = error_message;
++      return false;
++    }
++#  else
+     LOG_ERROR << "OIDN error: " << error_message;
++#  endif
+     set_error(error_message);
+     return false;
+   }
+@@ -235,6 +332,11 @@
+       break;
+     }
+ #  endif
++#  ifdef __wasm__
++    case DEVICE_WEBGPU:
++      base_.oidn_device_ = device_webgpu_denoiser(this);
++      break;
++#  endif
+ #  if defined(OIDN_DEVICE_HIP) && defined(WITH_HIP)
+     case DEVICE_HIP: {
+       hipStream_t stream = nullptr;
+@@ -257,7 +359,20 @@
+ 
+   oidnCommitDevice(base_.oidn_device_);
+   base_.load_custom_weights();
++#  ifdef __wasm__
++  /* A cancelled render does not wait for the weights the page still fetches. */
++  if (!base_.create_filters(params_.quality, use_pass_albedo, use_pass_normal)) {
++    return false;
++  }
++  for (const OIDNFilter filter : {base_.oidn_filter_, base_.albedo_filter_, base_.normal_filter_}) {
++    if (filter) {
++      oidnSetFilterProgressMonitorFunction(filter, denoiser_progress, static_cast<Denoiser *>(this));
++    }
++  }
++  return true;
++#  else
+   return base_.create_filters(params_.quality, use_pass_albedo, use_pass_normal);
++#  endif
+ }
+ 
+ bool OIDNDenoiserGPU::denoise_configure_if_needed(DenoiseContext &context)
+diff -ruN a/intern/cycles/integrator/denoiser_oidn_gpu.h b/intern/cycles/integrator/denoiser_oidn_gpu.h
+--- a/intern/cycles/integrator/denoiser_oidn_gpu.h
++++ b/intern/cycles/integrator/denoiser_oidn_gpu.h
+@@ -54,7 +54,32 @@
+ 
+   /* Filter memory usage limit if we ran out of memory with OIDN's default limit. */
+   int max_mem_ = 768;
++
++#  ifdef __wasm__
++  /* Why the GPU could not denoise. */
++  string failure_;
++#  endif
++};
++
++#  ifdef __wasm__
++/* Bylonder's: on its WebGPU device (tools/blender-port/wasm/cycles-webgpu.cc), and on the CPU once the GPU cannot, for
++ * want of memory or because it was lost. */
++class OIDNDenoiserWebGPU : public OIDNDenoiserGPU {
++ public:
++  OIDNDenoiserWebGPU(Device *denoiser_device, Device *cpu_device, const DenoiseParams &params);
++
++  bool denoise_buffer(const BufferParams &buffer_params,
++                      const BufferParams &denoised_buffer_params,
++                      RenderBuffers *render_buffers,
++                      int num_samples,
++                      bool allow_inplace_modification,
++                      float2 pixel_jitter) override;
++
++ private:
++  Device *cpu_device_;
++  unique_ptr<Denoiser> on_cpu_;
+ };
++#  endif
+ 
+ CCL_NAMESPACE_END
+ 
+diff -ruN a/intern/cycles/integrator/path_trace.cpp b/intern/cycles/integrator/path_trace.cpp
+--- a/intern/cycles/integrator/path_trace.cpp
++++ b/intern/cycles/integrator/path_trace.cpp
+@@ -592,6 +592,9 @@
+   /* Use actual parameters, if available */
+   if (denoise_device_ && denoiser_) {
+     render_scheduler_.set_denoiser_params(denoiser_->get_params());
++#ifdef __wasm__
++    denoiser_->cancel_requested = &render_cancel_.is_requested;
++#endif
+   }
+   else {
+     render_scheduler_.set_denoiser_params(effective_denoise_params);
 diff -ruN a/intern/cycles/integrator/path_trace_work.cpp b/intern/cycles/integrator/path_trace_work.cpp
 --- a/intern/cycles/integrator/path_trace_work.cpp
 +++ b/intern/cycles/integrator/path_trace_work.cpp

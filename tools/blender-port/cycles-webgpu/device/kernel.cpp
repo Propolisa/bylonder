@@ -28,6 +28,8 @@
 
 #include "kernel/device/gpu/kernel.h"
 
+#include "kernel/device/webgpu/oidn.h"
+
 /* The launch's pointers into the atomics buffer (what kernels count or write atomically) and into the heap (what else
  * they write), by their place in it; the others are into the scene. */
 #define WEBGPU_MEMBER(name) offsetof(KernelParamsWebGPU, name), sizeof(KernelParamsWebGPU::name)

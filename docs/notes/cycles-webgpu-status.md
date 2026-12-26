@@ -6,8 +6,9 @@ beside its CPU device. Nothing of Cycles is rewritten by hand: a build turns its
 ## The build
 
 `node tools/blender-port/cycles-webgpu/build.mjs` makes `src/bmesh/cycles-kernels.json` from the tracked Blender's
-`intern/cycles` in about 20 seconds, with the clang and opt 18 of the module build. `blender_build.py` runs it after the
-link, so the kernels are in the same release as `cycles.wasm`, under the same key (`scripts/module.mjs`).
+`intern/cycles` and Open Image Denoise's GPU kernels in about 20 seconds, with the clang and opt 18 of the module build.
+`blender_build.py` runs it after the link, so the kernels are in the same release as `cycles.wasm`, under the same key
+(`scripts/module.mjs`).
 
 1. `sources.mjs` copies Cycles' headers with a few lines changed (`SUBSTITUTIONS`, each with its reason) and a few files
    replaced (`OVERRIDES`, in `device/overrides/`, each saying why). The build stops when a Blender update changes a
@@ -22,8 +23,8 @@ link, so the kernels are in the same release as `cycles.wasm`, under the same ke
 WGSL has no pointers into buffers, and copies arrays when a function changes them.
 
 - Device memory is four storage buffers: the scene's arrays (read only, read as whole vectors), the images' pixels (read
-  only), what kernels write, and what they change atomically. A pointer is a word offset in one of them, known at build
-  time; a function used with two of them is written twice.
+  only), what kernels write, and what they change atomically, with the render buffers and what the denoiser reads. A
+  pointer is a word offset in one of them, known at build time; a function used with two of them is written twice.
 - Private memory is split by what is reached together: a struct becomes one array per member, and a pointer to it the
   index of the object. Where a pointer's use mixes types, the memory is an array of words. link.js places each kernel's
   locals in those arrays, sized for the closures the scene has. A function given a pointer to a struct's first member
@@ -98,6 +99,67 @@ bounces a read and whole launches, 32 at most in a submission; a slow adapter re
 | Submissions | 467 | 70 |
 | Launches | 605 | 503 |
 
+## Denoising
+
+Open Image Denoise has a device for each kind of GPU: a small engine under the same filters, networks, tiling and kernels.
+`tools/blender-port/deps/oidn/webgpu` is one for WebGPU, in `oidn.wasm` beside OIDN's CPU device. Its engine writes commands
+to the ring Cycles' WebGPU device has, so the worker runs them in order with Cycles' own, on the render buffers where they
+are.
+
+- OIDN's own GPU kernels (`devices/gpu`: the exposure, the images into tensors and back) go through the translator with
+  Cycles' (`cycles-webgpu/device/oidn.h`).
+- The convolution is ours (`src/render/cycles-webgpu/conv.js`), as each of OIDN's GPU devices has its own. A workgroup reads
+  a region of pixels once into its memory and uses it for the filter's nine places; the upsampling before it and the pooling
+  after it are part of it. Tensors are halves in memory. The arithmetic is in halves where the GPU has `shader-f16`, else in
+  floats.
+- The tensors have a buffer of their own: at 1920 x 1080, 255 MB with Quality Fast, 383 MB for the 3D View's default
+  network and 510 MB for the largest. Where the browser refuses it OIDN takes smaller tiles, which give the same
+  picture, down to about 75 MB. Then its CPU device denoises, with a message that says why (`OIDNDenoiserWebGPU` in
+  `patches/cycles_webgpu_device.patch`). So it does when the GPU that denoises a CPU render is lost; a GPU render starts
+  again on the CPU, as without denoising. The render buffers are one buffer that is not tiled, 150 MB for a denoised 3D
+  View of 1920 x 1080: where the browser gives a buffer 128 MB, WebGPU's least, a picture of that size is denoised on
+  the CPU.
+- A convolution is submitted in parts, by rows of its workgroups, as launches are, its pace counted in multiplications.
+  The worker looks at Cycles' flag for a moved 3D View meanwhile, and so does a filter that waits for its weights. Views
+  and renders at work together share what the GPU may have ahead (`inParts`), so a denoise keeps no other from it. A
+  render cancelled in its denoise drops the denoise alone: its picture is read as it was rendered, and with Persistent
+  Data the next render runs on the same device.
+- The denoiser's kernels and the four kinds of convolution are compiled when Cycles sets the denoiser up, before its first
+  samples are done.
+- Besides its 16 convolutions (19 in a large network) a denoised image is 8 more launches, each on a pixel an item, and one
+  wait for the GPU. It reads nothing back but the image shown, as an image that is not denoised.
+
+The worker on simulated GPUs: a 3D View of 1920 x 1080 denoised by the default network, moved at 40 moments of a denoise.
+TFLOPS are what a GPU reaches in the convolution, not what its maker says of it:
+
+| GPU | A denoise | In parts | The longest | The first denoise's longest | Longest wait at a move |
+| --- | --- | --- | --- | --- | --- |
+| 10 TFLOPS | 57 ms | 11 | 8 ms | 0.2 ms | 5 ms |
+| 5 TFLOPS | 110 ms | 18 | 15 ms | 0.4 ms | 5 ms |
+| 1.5 TFLOPS | 358 ms | 54 | 10 ms | 1.4 ms | 5 ms |
+| 0.5 TFLOPS | 1065 ms | 148 | 10 ms | 4 ms | 5 ms |
+| 0.2 TFLOPS | 2655 ms | 438 | 14 ms | 11 ms | 5 ms |
+
+Render Image's default (three large networks) is 3.9 s at 1 TFLOPS in this arithmetic.
+
+Two at once on the same simulated GPUs: how long the next image of a moved view takes, mean and worst, while another works
+at 1920 x 1080. Before, all devices waited for one budget, which the first to wait took:
+
+| GPU | Alone | Beside a view's denoise, before | Now | Beside a view that traces, before | Now |
+| --- | --- | --- | --- | --- | --- |
+| 10 TFLOPS | 4 ms | 16, 38 ms | 13, 21 ms | 28, 28 ms | 15, 15 ms |
+| 3 TFLOPS | 7 ms | 31, 52 ms | 19, 25 ms | 33, 50 ms | 22, 29 ms |
+| 1 TFLOPS | 17 ms | 74, 142 ms | 30, 37 ms | 76, 93 ms | 31, 47 ms |
+| 0.5 TFLOPS | 32 ms | 136, 302 ms | 60, 68 ms | 110, 144 ms | 64, 82 ms |
+| 0.2 TFLOPS | 77 ms | 738, 2212 ms | 158, 170 ms | 375, 487 ms | 155, 178 ms |
+
+The other takes longer for it while the view moves: the denoise 1058 ms, not 653, at 1 TFLOPS. With three views that all
+denoise at 0.2 TFLOPS none waits longer than 41 ms for the GPU, where one waited 1.8 s, and all are done as soon as before.
+
+Against OIDN's CPU device on the same picture, for the 13 networks Cycles' settings take, in floats (SwiftShader) and in
+halves (Mesa's llvmpipe): at most 2e-3 apart in the mean and 2e-2 in the worst pixel, relative to its value; the networks of
+the normals 3e-4 and 5e-3, absolute.
+
 ## Numbers
 
 The size of the WGSL and the time DXC (what Chrome compiles with on Windows) takes for it, on one core of a busy server;
@@ -115,14 +177,16 @@ whose shading kernels no browser compiled. The scene is one with Principled BSDF
 | shade_surface | 9.4 MB | 855 KB | 172 KB | 1.7 s |
 
 `shade_surface` takes 11 s for a scene with every part of the Principled BSDF, mesh lights with the light tree, and
-noise, Voronoi, image, bump, normal map and color nodes. The library of all 70 kernels is 3.2 MB, 570 KB compressed.
+noise, Voronoi, image, bump, normal map and color nodes. The library of all 82 kernels is 3.2 MB, 560 KB compressed.
 
 ## Checks
 
-- `tests/cycles-webgpu-kernels.test.js`: WebGPU in Chromium takes every kernel (5 seconds, once per build).
+- `tests/cycles-webgpu-kernels.test.js`: WebGPU in Chromium takes every kernel, and the convolution gives what a plain loop
+  does (some seconds, once per build). With `--all` it tries each kind of convolution, in halves too where the GPU has them:
+  for a change to `conv.js`.
 - `tests/cycles-webgpu-ir.test.js`: the translator and the source changes.
-- `tests/cycles-wasm.test.js`: the kernels are made for the installed `cycles.wasm`, and a 3D View's session follows
-  the scene.
+- `tests/cycles-wasm.test.js`: the kernels are made for the installed `cycles.wasm`, a 3D View's session follows the scene,
+  and the worker takes every command of the denoiser, on a stand-in for the GPU that then refuses its memory.
 
 Pictures of 50 small scenes (each BSDF node and part of the Principled BSDF, both kinds of subsurface scattering, bump
 and displacement, images with each filter and extension, the procedural textures, every light, world and camera, hair,
@@ -132,6 +196,7 @@ except where the CPU traces with Embree (hair, volumes: noise).
 ## Open
 
 - Not tried on a real GPU yet: only on software WebGPU adapters, in Chrome and in Dawn. On those the time says little:
-  SwiftShader compiles `shade_surface` for minutes, then takes a millisecond a path.
+  SwiftShader compiles `shade_surface` for minutes, then takes a millisecond a path. How fast the convolution is on a real
+  GPU, and whether workgroups of another shape would be faster, is not known.
 - The light tree's importance functions are most of what mesh lights add to `shade_surface` (3 s of the 11).
 - Cycles' texture cache (tiled images) is not read on the GPU; such a scene goes on the CPU.
