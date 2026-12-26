@@ -1,7 +1,7 @@
 // Drives Bylonder's production build in Chromium, for the smoke tests and the visual parity harness.
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
@@ -74,13 +74,18 @@ export async function openApp(browser, url, { example, link = example === undefi
   if (!fullResolution) await context.addInitScript(() => { try { localStorage.getItem("bylonder:render-resolution:v1") ?? localStorage.setItem("bylonder:render-resolution:v1", JSON.stringify({ mode: "custom", ratio: 4 })); } catch {} });
   if (place) await context.addInitScript(() => { try { localStorage.getItem("bylonder-place") ?? localStorage.setItem("bylonder-place", "assume"); } catch {} });
   for (const script of init) await context.addInitScript(script);
-  const page = await context.newPage(), pausedAt = await pauser(page);
+  const at = {};
+  const opening = async () => {
+    at.page = await context.newPage();
+    at.pausedAt = await pauser(at.page);
+    return openIn(at.page, at.pausedAt, url, { example, node, link, ui });
+  };
   try {
-    return await Promise.race([openIn(page, pausedAt, url, { example, node, link, ui }), after(OPENING).then(() => { throw Error(`the app did not open within ${OPENING / 1000} s`); })]);
+    return await Promise.race([opening(), limit(OPENING).then(() => { throw Error(`the app did not open within ${OPENING / 1000} s`); })]);
   } catch (error) {
-    error.stack += `\n${await evidence({ page, pausedAt }, "opening")}`;
+    error.stack += `\n${at.page ? await evidence(at, "opening") : `its page never came: ${await processes(browser)}`}`;
     // Left open it would go on drawing beside the checks after it.
-    await context.close();
+    await within(30000, context.close());
     throw error;
   }
 }
@@ -183,23 +188,46 @@ async function pauser(page) {
   await cdp.send("Debugger.enable");
   return async () => {
     const paused = new Promise((resolve) => cdp.once("Debugger.paused", resolve));
-    await cdp.send("Debugger.pause");
-    const at = await Promise.race([paused, after(5000)]);
-    await cdp.send("Debugger.resume").catch(() => {});
+    cdp.send("Debugger.pause").catch(() => {});
+    const at = await within(5000, paused);
+    cdp.send("Debugger.resume").catch(() => {});
     return at ? at.callFrames.slice(0, 40).map(({ functionName }) => functionName || "(anonymous)").join(" < ") : "no JavaScript or WASM";
   };
 }
+// A time limit, which does not keep the run going once all else is done.
+const limit = (ms) => after(ms, undefined, { ref: false });
+// A promise's value, or undefined when it is not there within `ms` or fails: a stuck page answers nothing.
+const within = (ms, promise) => Promise.race([Promise.resolve(promise).catch(() => {}), limit(ms)]);
+
+// What Chromium's processes do, as Linux tells it without their help: each thread's time over a second, and the state of
+// those a page waits on (R running, S or D waiting).
+async function processes(browser) {
+  const told = await within(5000, browser?.newBrowserCDPSession().then((cdp) => cdp.send("SystemInfo.getProcessInfo")));
+  if (!told || process.platform !== "linux") return "the browser tells nothing of its processes";
+  const threads = () => new Map(told.processInfo.filter(({ type }) => /renderer|GPU/i.test(type)).flatMap(({ type, id }) => {
+    try {
+      return readdirSync(`/proc/${id}/task`).map((thread) => {
+        const [, name, rest] = /\((.*)\) (.*)/.exec(readFileSync(`/proc/${id}/task/${thread}/stat`, "utf8")), [state, ...numbers] = rest.split(" ");
+        return [`${type} ${id} ${name}${thread === String(id) ? " (main)" : ` ${thread}`}`, { state, ticks: +numbers[10] + +numbers[11] }];
+      });
+    } catch { return []; }
+  }));
+  const before = threads();
+  await after(1000);
+  return [...threads()].map(([name, { state, ticks }]) => ({ name, state, ms: 10 * (ticks - (before.get(name)?.ticks ?? ticks)) }))
+    .filter(({ name, ms }) => ms > 50 || name.endsWith("(main)")).sort((a, b) => b.ms - a.ms).slice(0, 20).map(({ name, state, ms }) => `${name}: ${state}, ${ms} ms`).join("; ");
+}
 
 // What a failed check says of its page: its picture in test-results/, which CI keeps for a failed run, or what a page too
-// stuck to give one is running, twice (WASM's functions by number: the release's bmesh-names.wasm has their names).
+// stuck to give one is running, twice (WASM's functions by number: the release's bmesh-names.wasm has their names), and
+// what the browser's processes do.
 export async function evidence({ page, pausedAt }, name) {
   mkdirSync("test-results", { recursive: true });
   const path = join("test-results", `${name.replace(/\W+/g, "-")}.png`);
-  const taken = await page.screenshot({ path, timeout: 15000 }).then(() => true, () => false);
-  if (taken) return `Screenshot: ${path}`;
-  const first = await pausedAt();
+  if (await within(15000, page.screenshot({ path, timeout: 15000 }).then(() => true))) return `Screenshot: ${path}`;
+  const first = await within(10000, pausedAt?.());
   await after(1000);
-  return `The page is stuck in ${first}\na second later in ${await pausedAt()}`;
+  return `The page (${page.frames().map((frame) => frame.url()).join(", ")}) is stuck in ${first}\na second later in ${await within(10000, pausedAt?.())}\n${await processes(page.context().browser())}`;
 }
 
 // What the scene window runs in the place of Blender's own code, or adds, once a first visit boots (src/coverage/seam.js),
