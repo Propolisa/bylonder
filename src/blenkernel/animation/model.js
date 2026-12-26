@@ -58,6 +58,7 @@ export function createAnimationModel(onChange = () => {}, { time = createSceneTi
   };
   // Every F-Curve with the Bylonder channel it animates.
   const tracks = () => curves ??= (() => {
+    ids.forgetFreed();
     const byOwner = new Map(), fcurvesOf = (owner) => byOwner.get(owner) ?? byOwner.set(owner, anim.fcurves(owner)).get(owner);
     return [...known].flatMap((ref) => {
       const place = placeOf(ref), [id, path] = JSON.parse(ref);

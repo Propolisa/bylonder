@@ -9,6 +9,7 @@ import { createSelection } from '../src/editors/object/selection.js';
 import { buildMesh } from '../src/editors/object/mesh-catalog.js';
 import { createHistory } from '../src/editors/undo/storage.js';
 import { asObject } from '../src/runtime/object-transform.js';
+import { registerObjects } from '../src/blenkernel/animation/bindings.js';
 import { sceneMain } from './scene-main.js';
 
 const scene = new Scene(new NullEngine()), objects = [];
@@ -31,7 +32,12 @@ const sync = sceneMain(world, selection);
 history = createHistory(objects, () => {}, { main: sync, capture: () => world.collections.capture() ?? null, restore: (state) => world.collections.apply(state ?? undefined) });
 const live = () => objects.filter((n) => !n.metadata?.wbDeleted && n.isEnabled(false)).map((n) => n.name).sort().join();
 selection.replace([cube, lamp, camera, ball]);
-sync.run(() => sync.blender.run('object.delete', { use_global: false, confirm: false }));
+// The keys an operator inserted are read (keying) before the view follows it: not those of the objects it deleted.
+registerObjects(world.animation, objects);
+sync.run(() => {
+  world.animation.keying(() => sync.blender.run('object.delete', { use_global: false, confirm: false }));
+  assert.ok(!world.animation.ids.has('object:cube'), 'the deleted objects are forgotten as their keys are read');
+});
 history.commit();
 assert.equal(live(), '');
 history.undo();

@@ -2,6 +2,7 @@
 // are in too): an object for each Bylonder object, by key ('object:' and its node id), whoever asks first (the scene
 // sync, main-sync.js, or animation data for an object not built yet). An object made again with another type keeps its animation.
 import { blenderMain, blenderModule } from '../bmesh/bmesh-wasm.js';
+import { ID_OB } from './main-evaluated.js';
 
 const { exports: x } = blenderModule;
 
@@ -44,6 +45,11 @@ export function createBlenderIDs(blender = blenderMain()) {
     },
     // Drops the object for a key that Blender's code freed (an Outliner delete).
     forget: (key) => objects.delete(key),
+    // The same for every one Main no longer holds, before the scene sync has seen what Blender's code did.
+    forgetFreed() {
+      const held = new Set(blender.ids(ID_OB));
+      for (const [key, { ob }] of objects) if (!held.has(ob)) objects.delete(key);
+    },
     // Forgets every object and adopted ID, as Main was replaced (a .blend read freed them); onClear's listeners drop what
     // they held of Main.
     clear() {
